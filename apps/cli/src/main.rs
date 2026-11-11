@@ -9,7 +9,8 @@
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `check --mutants`: 0 = every mutant tested (C0038 is a warning), 2 = not checked (an
-//! untrusted repo, no `cargo-mutants`), partial (time limit) or could not run.
+//! untrusted repo, no `cargo-mutants` or `stryker`), partial (time limit, a missing tool for
+//! some runs) or could not run.
 //! `check --baseline` / `--new-since`: 0 = no new findings, 1 = new findings, 2 = could not run.
 //! `chat`: 0 = ok, 2 = could not run.
 //! `tui`: 0 = ok, 2 = could not run.
@@ -275,10 +276,11 @@ struct CheckArgs {
     /// With `--semver`: the git ref to compare with instead.
     #[arg(long, value_name = "REF", requires = "semver")]
     semver_baseline: Option<String>,
-    /// Mutation testing of the `holds` evidence with `cargo-mutants` (opt-in, trusted repos
-    /// only, in the agent's sandbox; never installed by Connor): mutate the functions of
-    /// COMPONENT (default: every component) that its Rust `by` tests reach, run only those
-    /// tests in a temp copy, and warn (C0038) for each mutant that survives. Runs nothing else.
+    /// Mutation testing of the `holds` evidence with `cargo-mutants` and StrykerJS (opt-in,
+    /// trusted repos only, in the agent's sandbox; never installed by Connor): mutate the
+    /// functions of COMPONENT (default: every component) that its Rust `by` tests reach and
+    /// the files its Vitest `by` tests import, run only those tests in a temp copy, and warn
+    /// (C0038) for each mutant that survives. Runs nothing else.
     #[arg(long, value_name = "COMPONENT", num_args = 0..=1, default_missing_value = "",
           conflicts_with_all = ["fix", "baseline", "new_since", "update_coverage", "evidence", "semver"])]
     mutants: Option<String>,

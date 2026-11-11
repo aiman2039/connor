@@ -63,10 +63,31 @@ calls in the SCIP index, and runs only those tests (`-p <package> -f <file> -F <
 --exact <test>…`, one run per test package). `cargo-mutants` mutates its own temp copy of
 the tree, never the checkout. Each mutant that survives in a function a statement's tests
 reach is the warning C0038 (weak evidence) at the `holds` line: it names the statement,
-the mutation and the tests that still pass. Vitest `by` tests are not mutated. Connor looks
+the mutation and the tests that still pass. Connor looks
 `cargo-mutants` up on `PATH` and in `~/.cargo/bin` and never fetches it: without it (or in
 an untrusted repo) the run prints `not checked: …` with the install command (`cargo install
---locked cargo-mutants`) and exits 2. `--mutants-minutes <n>` (default 30) limits the whole
+--locked cargo-mutants`) and exits 2.
+
+Vitest `by` tests (`by <file> "<title>"`) are mutated with StrykerJS (`@stryker-mutator/core`
+with `@stryker-mutator/vitest-runner`), one run per folder with a `package.json`, through
+the same sandbox. Stryker mutates only the component's source files that the `by` test files
+reference in the SCIP index (so it needs the TypeScript index), runs only those test files
+(`testFiles`, per-test coverage, no bail), and works in its own sandbox under a temp dir:
+its report, its sandbox copy and the vite and vitest caches go there (Connor wraps the
+project's `vitest.config.*` / `vite.config.*` to move the caches out of `node_modules`; the
+config is imported by Node, so a TypeScript config needs Node 22.18 or later). The checkout
+is never changed. A mutant that the `by` tests of a statement reach (Stryker's coverage)
+and none of them kills is C0038, even when another test of the same file kills it; it
+names the statement, the mutant (`file:line:column: Mutator -> replacement`) and the `by`
+tests. Connor looks `stryker` up in `node_modules/.bin` of that folder and of each folder
+above it, then on `PATH`, and never installs it; a `node_modules/.bin/stryker` counts only
+with the vitest runner installed next to it. Without it that folder is `not checked: …`
+with the install command (`npm install --save-dev @stryker-mutator/core
+@stryker-mutator/vitest-runner`, in that folder); Connor's own `apps/frontend` does not list
+them, so install them there to mutate its tests. When some runs have their tool and others
+do not, the missing ones are `partial: not checked: …` lines (exit 2). Stryker writes its
+report only at the end, so a Stryker run cut by the time limit is `partial: vitest `<dir>`:
+no result: …` and reports no mutants; its progress line is printed when it ends. `--mutants-minutes <n>` (default 30) limits the whole
 run; stderr shows `mutants: <package>: 12 of 40 tested, 1 survived` while it runs, and a run
 stopped by the limit reports the mutants tested so far, a `partial: …` line and exit 2. A
 full run exits 0 (C0038 does not fail the check). It runs nothing else: no other stage
@@ -154,7 +175,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0035 | A construct that a `forbid` line names, in the component's own non-test Rust or TypeScript code, at its `file:line`: `unsafe` (block, fn, impl, trait); `panic` (`.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`); `index` (`v[i]`, `&s[1..]`); `blocking_in_async` (a `std::sync` lock guard held across `.await`, or a blocking `std::fs` / `std::thread::sleep` call, in async code). TypeScript: `unsafe` (`any`, `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error`, `eval`, `new Function`); `panic` (`throw` outside `try`, non-null `x!`; not `as` casts); no `index`; `blocking_in_async` (a `fs` / `child_process` `*Sync` call in async code). Found with tree-sitter; the SCIP index, when it has the file, confirms the `std` / `@types/node` item. | Return an error, use `.get`, drop the guard before `.await`, use `tokio::fs` or `spawn_blocking`. | Yes, only with `until` (target = `<rule>:<file>`, e.g. `panic:a/src/lib.rs`) | No |
 | C0036 | A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches `sink` without passing `gate` (the message has the shortest bypass, `file:line` per call). A guard end that names no function is C0012. | Call the gate on that path, or change the guard. | Yes (target = the sink's folder) | No |
 | C0037 | Spec lines that cannot all hold. Stage 2 encodes `uses`, the root `layers` and `layer` lines, `tag` rules, `never` / `never direct`, flow steps (`->` / `=>` need a dependency, `~> within n` a chain of at most `n`; a `generated` end adds nothing), `uses crate:x` against `never [transitive] effect` / `effects` and `guard` against a direct-call step as clauses, and the SAT solver `varisat` decides them. The message lists a minimal unsatisfiable core: the `.connor.md` lines, each one needed. No index needed. See "Spec consistency". | Remove or change one of the lines. | No | No |
-| C0038 | Warning, only from `connor check --mutants`: a `cargo-mutants` mutant of a function that the Rust `by` tests of a `holds` statement reach survives those tests (weak evidence). Names the statement, the mutation and the tests that still pass. | Assert on the result of the function, or add a `by` test. | No | No |
+| C0038 | Warning, only from `connor check --mutants`: a `cargo-mutants` mutant of a function that the Rust `by` tests of a `holds` statement reach survives those tests, or a StrykerJS mutant of a file its Vitest `by` tests import is reached by them and killed by none (weak evidence). Names the statement, the mutation and the tests that still pass. | Assert on the result of the function, or add a `by` test. | No | No |
 | C0039 | Warning: a `never` / `never direct` line that the root `layers` and `tag` rules already imply (no dependency, or chain of dependencies, those rules allow reaches the folder). | Remove the line. | Yes (target = the `never` folder) | No |
 | C0040 | Under a component's `require holds property` or `require holds proof`: one of its `holds` claims has a lower evidence tier (`example`, or `property` under `proof`). | Add a property test or a Kani harness as a `by` line, write `unverified "…" reason "…"`, or lower the `require holds` line. | No | No |
 

@@ -479,6 +479,11 @@
   a surviving mutant is the warning C0038 (weak evidence) at the `holds` line, naming the mutation and the tests that still pass.
   Progress on stderr; a run cut by the limit reports what it tested (`partial`, exit 2).
   Code: `check/evidence/mutants.rs`.
+- Mutation testing of Vitest evidence (#691, docs/check.md): `--mutants` also runs StrykerJS (`@stryker-mutator/core` + `@stryker-mutator/vitest-runner`) once per `package.json` folder, same trust/sandbox/limit rules;
+  `stryker` is looked up in `node_modules/.bin` (that folder, then up to the root; needs the vitest runner next to it), then `PATH`, never installed (missing: `not checked` / `partial: not checked` with `npm install --save-dev @stryker-mutator/core @stryker-mutator/vitest-runner`; `apps/frontend` does not list them).
+  It mutates only the component files the `by` test files reference in the SCIP index, runs only those test files, and keeps its sandbox, report and vite/vitest caches in a temp dir (a wrapper vitest config moves the caches out of `node_modules`);
+  a mutant the statement's `by` tests reach but none kills is C0038. A Stryker run cut by the limit has no result (`partial`).
+  Code: `check/evidence/stryker.rs`.
 
 ## Indexes
 
