@@ -8,6 +8,7 @@ mod routes;
 mod rust_crates;
 #[cfg(test)]
 pub(crate) mod rust_crates_fixture;
+mod rust_surface;
 mod sources;
 mod test_modules;
 mod tools;

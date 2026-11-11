@@ -88,7 +88,7 @@ pub(crate) fn rust_analyzer_available() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// A dependency edit: every package depends on `base`.
+/// A body-only dependency edit: every package depends on `base`.
 pub(crate) const BASE_EDIT: &str = "pub fn value() -> u8 {\n    2\n}\npub struct Item;\nimpl Item {\n    pub fn get(&self) -> u8 {\n        value()\n    }\n}\n";
 
 /// `true` makes this thread's Rust index one `rust-analyzer scip .` run.
@@ -102,3 +102,6 @@ pub(crate) fn take_last_members() -> Vec<String> {
     members.sort();
     members
 }
+
+/// A dependency edit that adds a public item to `base`.
+pub(crate) const BASE_SURFACE_EDIT: &str = "pub fn value() -> u8 {\n    2\n}\npub fn extra() {}\npub struct Item;\nimpl Item {\n    pub fn get(&self) -> u8 {\n        value()\n    }\n}\n";
