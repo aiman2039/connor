@@ -161,6 +161,8 @@ export const api = {
   sendAgentQueue: (id: string) => post<AgentRunStarted>(`/api/agent/threads/${id}/queued/send`, {}),
   /** Stops the run in progress; `cancelled` is false when the thread has none. */
   cancelAgent: (id: string) => post<{ cancelled: boolean }>(`/api/agent/threads/${id}/cancel`),
+  /** "Stop lead and children" (#779): the lead's run, then its working spawned threads. */
+  cancelAgentTree: (id: string) => post<{ cancelled: boolean; children: number }>(`/api/agent/threads/${id}/cancel-tree`),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),

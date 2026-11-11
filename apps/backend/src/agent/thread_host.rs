@@ -1,7 +1,8 @@
 //! The host of a lead thread's children (#657).
 //!
 //! A lead thread (header `orchestrate`, set only by the user) gets the tools
-//! `spawn_thread`, `list_threads`, `read_thread`, `wait_threads` and `prompt_thread`. A child's run must
+//! `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` and
+//! `stop_thread`. A child's run must
 //! outlive the lead's tool call, so it needs a long-lived process: the frontend that runs
 //! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). `connor serve`
 //! (`routes`) and `connor tui` (its `host` module) do; without a host the tools are not
@@ -89,6 +90,15 @@ pub trait ThreadHost: Send + Sync {
         call: &str,
         prompt: String,
     ) -> HostFuture<'_, Result<QueueOutcome, String>>;
+
+    /// Stops the run of `id` in this host as the user's Stop does (`POST …/cancel`, Esc):
+    /// the model call or tool in progress stops and the run ends `cancelled`. `false` =
+    /// no run of `id` here. The caller (`stop_thread`, #779) checked that `id` is the
+    /// lead's working child. The default (a host that cannot stop runs) stops nothing,
+    /// and `stop_thread` tells the lead to ask the user.
+    fn cancel(&self, _id: &str) -> bool {
+        false
+    }
 
     /// Thread list rows, with `working` and `stalled_secs` for the runs of this host.
     fn rows(&self) -> Result<Vec<ThreadSummary>, String>;

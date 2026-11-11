@@ -104,6 +104,18 @@ impl AgentRuns {
         }
     }
 
+    /// Tests: lists a run of `id` that no task drives (no model call, no command), so a
+    /// test runs without subprocesses (evidence runs in the agent's sandbox). Returns its
+    /// cancel handle; the run stays listed until the test ends.
+    #[cfg(test)]
+    pub(crate) fn hold(&self, id: &str) -> RunCancel {
+        let live = Arc::new(LiveRun::new());
+        let cancel = live.cancel.clone();
+        self.lock().insert(id.to_string(), live);
+        self.touch();
+        cancel
+    }
+
     fn get(&self, id: &str) -> Option<Arc<LiveRun>> {
         self.lock().get(id).cloned()
     }

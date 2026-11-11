@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type { AgentThreadView, CommandSpec, PromptPreview, QueuedMessage } from '../../api/types.js';
 import { contextChip } from '../../api/agentModels.js';
 import { CommandList } from '../../commands/CommandMenu.js';
@@ -34,6 +36,8 @@ interface Props {
   sendQueue: () => void;
   setPlan: (on: boolean) => Promise<void>;
   stopRun: () => Promise<void>;
+  /** A lead's "Stop lead and children" (#779); absent on other threads. */
+  stopTree?: () => Promise<void>;
   submit: (text: string) => void;
   pickCommand: (spec: CommandSpec) => void;
   /** A file-tree row or chart card dropped on the composer: pin that file (#728). */
@@ -337,6 +341,7 @@ export function Composer(p: Props) {
             Stop
           </button>
         )}
+        {running && p.stopTree && <StopTreeButton stopTree={p.stopTree} />}
         <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || (!input.trim() && !images.length)} onClick={() => submit(input)}>
           {running ? 'Queue' : busy || 'Send'}
         </button>
@@ -345,5 +350,34 @@ export function Composer(p: Props) {
     {error && <div className="agent-error">{error}</div>}
     </div>
     </>
+  );
+}
+
+/** A lead's "Stop all" (#779): the first click asks, the second stops the lead's run and
+ * the runs of its working spawned threads. */
+export function StopTreeButton({ stopTree, asking = false }: { stopTree: () => Promise<void>; asking?: boolean }) {
+  const [ask, setAsk] = useState(asking);
+  if (!ask) {
+    return (
+      <button className="sm danger" title="Stop lead and children: this run and the threads it started that work" onClick={() => setAsk(true)}>
+        Stop all
+      </button>
+    );
+  }
+  return (
+    <span className="row" role="alertdialog" aria-label="Stop lead and children">
+      <button
+        className="sm danger"
+        onClick={() => {
+          setAsk(false);
+          void stopTree();
+        }}
+      >
+        Stop lead and children
+      </button>
+      <button className="sm" onClick={() => setAsk(false)}>
+        Cancel
+      </button>
+    </span>
   );
 }

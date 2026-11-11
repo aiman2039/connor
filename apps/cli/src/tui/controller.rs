@@ -116,8 +116,9 @@ pub struct Controller {
     thread_changes: tokio::sync::watch::Receiver<u64>,
     /// `/orchestrate`: the next new thread is a lead.
     orchestrate_next: bool,
-    /// Fleet `s` on this lead asked to confirm "Stop children"; a second `s` stops them.
-    stop_armed: Option<String>,
+    /// Fleet `s` (or `S`, #779) on this lead asked to confirm "Stop children" ("Stop lead
+    /// and children"); the same key again stops them.
+    stop_armed: Option<(char, String)>,
     compact_at_tokens: u64,
     bridge: Bridge,
     open: Option<OpenThread>,

@@ -28,6 +28,14 @@ interface Props {
   details?: Record<string, CardDetail>;
   /** The lead whose "Stop children" confirm is open at first (tests). */
   confirmStop?: string;
+  /** The lead whose "Stop lead and children" confirm is open at first (tests). */
+  confirmStopAll?: string;
+}
+
+/** A lead's open stop confirm: its children only, or the lead too (#779). */
+interface StopAsk {
+  lead: string;
+  all: boolean;
 }
 
 /** Loads each card's details again when its thread is saved anew (`last_ms`). */
@@ -56,7 +64,7 @@ function useDetails(threads: AgentThreadHeader[], given: Record<string, CardDeta
 /** Fleet / Needs-You: every thread that needs the user or works, as cards with the
  * pending request, the changes, and Approve once / Deny / Diff / Open. Live through the
  * thread list, which follows `thread.attention_changed`. */
-export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop }: Props) {
+export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop, confirmStopAll }: Props) {
   const cards = fleetCards(threads);
   const orphans = offBoardLeads(threads, cards);
   const shown = cards.flatMap((c) => [c.thread, ...c.children]);
@@ -66,16 +74,19 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
   const [error, setError] = useState('');
   /** The last Copy cd / Open in terminal result, under its card. */
   const [note, setNote] = useState<{ id: string; text: string } | null>(null);
-  /** The lead whose "Stop children" waits for the user's confirm. */
-  const [stopping, setStopping] = useState<string | null>(confirmStop ?? null);
+  /** The lead whose "Stop children" or "Stop lead and children" waits for the user's confirm. */
+  const [stopping, setStopping] = useState<StopAsk | null>(
+    confirmStopAll ? { lead: confirmStopAll, all: true } : confirmStop ? { lead: confirmStop, all: false } : null,
+  );
 
-  /** Cancels the lead's working children; the lead itself runs on. */
-  async function stopChildren(lead: string) {
+  /** Cancels the lead's working children; with `all`, the lead first (#779), else the lead runs on. */
+  async function stopChildren(lead: string, all: boolean) {
     setStopping(null);
     setBusy(lead);
     setError('');
     try {
-      await Promise.all(workingChildren(threads, lead).map((c) => api.cancelAgent(c.id)));
+      if (all) await api.cancelAgentTree(lead);
+      else await Promise.all(workingChildren(threads, lead).map((c) => api.cancelAgent(c.id)));
       onChanged();
     } catch (e) {
       setError(describeError(e));
@@ -139,28 +150,39 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
   }
 
   /** The "Stop children" confirm of `lead`, which has `kids` working children. */
-  const stopConfirm = (lead: string, kids: number) =>
-    stopping === lead && (
-      <div className="row fleet-confirm" role="alertdialog" aria-label="Stop children">
-        <span>
-          Stop {kids} working thread{kids === 1 ? '' : 's'} this lead started? The lead runs on.
-        </span>
-        <button className="danger sm" onClick={() => void stopChildren(lead)}>
-          Stop {kids}
+  const stopConfirm = (lead: string, kids: number) => {
+    if (stopping?.lead !== lead) return null;
+    const { all } = stopping;
+    const threadsText = `${kids} working thread${kids === 1 ? '' : 's'} this lead started`;
+    return (
+      <div className="row fleet-confirm" role="alertdialog" aria-label={all ? 'Stop lead and children' : 'Stop children'}>
+        <span>{all ? `Stop the lead and the ${threadsText}?` : `Stop ${threadsText}? The lead runs on.`}</span>
+        <button className="danger sm" onClick={() => void stopChildren(lead, all)}>
+          {all ? 'Stop all' : `Stop ${kids}`}
         </button>
         <button className="sm" onClick={() => setStopping(null)}>
           Cancel
         </button>
       </div>
     );
+  };
 
-  /** The "Stop children" button of `lead`, until its confirm opens. */
-  const stopButton = (lead: string, kids: number) =>
-    kids > 0 &&
-    stopping !== lead && (
-      <button className="danger sm" disabled={busy === lead} onClick={() => setStopping(lead)}>
-        Stop children
-      </button>
+  /** The "Stop children" button of `lead`, and "Stop lead and children" while the lead
+   * works (#779), until a confirm opens. */
+  const stopButton = (lead: string, kids: number, leadWorks = false) =>
+    stopping?.lead !== lead && (
+      <>
+        {kids > 0 && (
+          <button className="danger sm" disabled={busy === lead} onClick={() => setStopping({ lead, all: false })}>
+            Stop children
+          </button>
+        )}
+        {leadWorks && (
+          <button className="danger sm" disabled={busy === lead} onClick={() => setStopping({ lead, all: true })}>
+            Stop lead and children
+          </button>
+        )}
+      </>
     );
 
   const card = (t: AgentThreadHeader, child: boolean) => {
@@ -211,7 +233,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
             Open
           </button>
           {t.worktree && <WorktreeTerminalButtons threadId={t.id} className="sm" onNote={(text) => setNote({ id: t.id, text })} />}
-          {stopButton(t.id, kids)}
+          {stopButton(t.id, kids, Boolean(t.orchestrate) && status === 'working')}
           {t.orchestrate && !child && wakeButton(t.id, !!t.wake_on_child_done)}
         </div>
         {stopConfirm(t.id, kids)}
