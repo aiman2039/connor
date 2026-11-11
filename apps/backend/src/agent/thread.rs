@@ -47,6 +47,16 @@ pub struct AgentThread {
     /// so the prompt stays the same (and cached) while the thread runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_pack: Option<super::scope_pack::ScopePack>,
+    /// Digest of the scope pack text last sent; a different pack adds a note to the next
+    /// message (#728). Saved, so a reopened thread notes a change made meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_digest: Option<String>,
+    /// The user's changes to the system prompt: parts turned off, files pinned (#728).
+    #[serde(
+        default,
+        skip_serializing_if = "super::prompt_parts::PromptParts::is_empty"
+    )]
+    pub prompt_parts: super::prompt_parts::PromptParts,
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
@@ -123,6 +133,8 @@ impl AgentThread {
             rules_digest: None,
             summary: None,
             scope_pack: None,
+            pack_digest: None,
+            prompt_parts: super::prompt_parts::PromptParts::default(),
             context_tokens: 0,
             compacted_messages: 0,
             rewritten_messages: BTreeMap::new(),
@@ -720,6 +732,13 @@ pub struct ContextItem {
     /// True for a section of the scope context pack (`pack: spec`, `pack: edges`, …).
     #[serde(default)]
     pub pack: bool,
+    /// True for a file the user pinned into this thread's prompt (`pin: <path>`).
+    #[serde(default)]
+    pub pin: bool,
+    /// True when the user turned this part off for the thread: it is not in the prompt,
+    /// and `tokens` is what it would cost.
+    #[serde(default)]
+    pub off: bool,
 }
 
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.

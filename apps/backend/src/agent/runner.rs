@@ -11,6 +11,7 @@ use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
+use super::prompt_parts::PromptParts;
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::scope_pack::ScopePack;
@@ -1297,7 +1298,7 @@ impl AgentRunner<'_> {
         let wrap = PromptWrap::collect(workspace_root, &thread.scope);
         let mut probe = thread.clone();
         let (system, items) = Self::build_system(workspace_root, config, &mut probe, &wrap);
-        let total_tokens = items.iter().map(|i| i.tokens).sum();
+        let total_tokens = Self::sent_tokens(&items);
         let (hooks, _) = HookHelpers::collect(workspace_root, &thread.scope);
         PromptPreview {
             user_message: wrap.wrap_user(text),

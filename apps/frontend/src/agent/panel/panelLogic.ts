@@ -20,6 +20,8 @@ export interface NewDraft {
   model: string;
   /** A lead thread (#657): it may start and follow threads in `connor serve`. */
   orchestrate?: boolean;
+  /** The dialog's title; "Context for this component" opens it to show the context first (#728). */
+  title?: string;
 }
 
 /** "Agent with this selection": start a new thread or continue one. */

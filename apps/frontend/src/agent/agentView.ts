@@ -211,12 +211,23 @@ export function wrapChip(preview: Pick<PromptPreview, 'wraps'> | null): string |
 
 /** Tokens the rules (AGENTS.md, rule toggles, wraps) add to every model call. */
 export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
-  return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
+  return preview.items.filter((i) => i.rule && !i.off).reduce((sum, i) => sum + i.tokens, 0);
+}
+
+/** True when the user may turn the part off for a thread (#728): rules and pack sections
+ * (the server's `PromptParts::toggleable`). */
+export function toggleable(item: Pick<PromptPreview['items'][number], 'rule' | 'pack'>): boolean {
+  return item.rule || item.pack;
+}
+
+/** The `off` list after turning `source` on or off. */
+export function togglePart(off: readonly string[], source: string): string[] {
+  return off.includes(source) ? off.filter((s) => s !== source) : [...off, source];
 }
 
 /** Tokens of the scope context pack (#724) in the system prompt. */
 export function packTokens(preview: Pick<PromptPreview, 'items'>): number {
-  return preview.items.filter((i) => i.pack).reduce((sum, i) => sum + i.tokens, 0);
+  return preview.items.filter((i) => i.pack && !i.off).reduce((sum, i) => sum + i.tokens, 0);
 }
 
 /** The rules budget of the server (`RULES_BUDGET_TOKENS` in `agent/runner.rs`): rules above

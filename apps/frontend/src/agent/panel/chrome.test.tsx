@@ -9,6 +9,7 @@ import { Composer } from './Composer.js';
 import { ActionsMenu, StatusStrip } from './StatusStrip.js';
 import { InterruptedWaitBanner } from './ApprovalBanner.js';
 import { ThreadDialogs } from './ThreadDialogs.js';
+import { partKind, previewSummary } from './ScopePreview.js';
 import { ThreadMenu } from './ThreadHeader.js';
 import type { ComposerState } from './useComposer.js';
 
@@ -233,6 +234,54 @@ describe('new thread dialog (#657)', () => {
     expect(off).not.toMatch(/<sel[e]ct/);
     expect(dialog(true)).toMatch(/role="switch" aria-checked="true" class="choice on"/);
     expect(dialog(true)).toContain('On: this thread may start threads');
+  });
+});
+
+describe('context before Start (#728)', () => {
+  const dialogs = (over: Partial<Parameters<typeof ThreadDialogs>[0]>) =>
+    renderToStaticMarkup(
+      <ThreadDialogs
+        thread={null}
+        threads={[]}
+        busy=""
+        models={null}
+        threadModel={null}
+        showArchived={false}
+        mainId={null}
+        labelContext={{ nowMs: 1, scope: null, mainId: null }}
+        rewindOpen={false}
+        setRewindOpen={noop}
+        forkDraft={null}
+        setForkDraft={noop}
+        selectionDraft={null}
+        setSelectionDraft={noop}
+        newDraft={null}
+        setNewDraft={noop}
+        fork={asyncNoop}
+        startThread={asyncNoop}
+        continueWith={asyncNoop}
+        {...over}
+      />,
+    );
+
+  it('the new-thread dialog and "Context for this component" show the scope\'s context', () => {
+    const html = dialogs({ newDraft: { scope: 'apps/web', goal: '', model: '', title: 'Context for this component' } });
+    expect(html).toContain('<h3>Context for this component</h3>');
+    expect(html).toContain('Context for apps/web');
+    expect(html).toContain('Loading the context…');
+  });
+
+  it('"Agent with this selection" shows it for a new thread only', () => {
+    const draft = { scope: 'apps/web', goal: '', context: 'sel', where: 'new' as const, target: '', model: '' };
+    expect(dialogs({ selectionDraft: draft })).toContain('Context for apps/web');
+    expect(dialogs({ selectionDraft: { ...draft, where: 'continue' } })).not.toContain('Context for apps/web');
+  });
+
+  it('sums the parts sent, without the parts turned off', () => {
+    const item = (source: string, tokens: number, over: Partial<PromptPreview['items'][number]> = {}) => ({ source, tokens, rule: false, pack: false, pin: false, off: false, ...over });
+    const items = [item('instructions', 100), item('AGENTS.md', 50, { rule: true }), item('a/AGENTS.md', 30, { rule: true, off: true }), item('pack: spec', 40, { pack: true })];
+    expect(previewSummary({ items, totalTokens: 190 })).toBe('System prompt ~190 tokens · 1 rule part ~50 · scope pack ~40');
+    expect(partKind(item('pin: x', 1, { pin: true }))).toBe('pinned');
   });
 });
 

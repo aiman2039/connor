@@ -1,0 +1,144 @@
+use super::*;
+use crate::agent::{AgentRunner, AgentThread};
+use crate::config::HarnessConfig;
+use crate::llm::Role;
+use crate::scope::{META_FILE, PromptWrap, TestRepo};
+use crate::spec::SPEC_FILE;
+
+const NOTE: &str = "[Connor] The scope context pack changed";
+
+/// A repo with components `.` and `a`, an AGENTS.md in `a`, and a file to pin.
+fn repo(tag: &str) -> TestRepo {
+    let dir = TestRepo::new(tag).canonical();
+    for (folder, prose) in [(".", "ROOT_PROSE"), ("a", "A_PROSE")] {
+        let path = dir.join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join(META_FILE), r#"{ "title": "T" }"#).unwrap();
+        spec(&dir, folder, prose);
+    }
+    std::fs::write(dir.join("a/AGENTS.md"), "A_RULE_TEXT").unwrap();
+    std::fs::write(dir.join("a/notes.txt"), "PINNED_NOTES").unwrap();
+    dir
+}
+
+fn spec(dir: &Path, folder: &str, prose: &str) {
+    std::fs::write(
+        dir.join(folder).join(SPEC_FILE),
+        format!("{prose}\n\n```connor\ncomponent {folder}\n```\n"),
+    )
+    .unwrap();
+}
+
+fn system(dir: &Path, thread: &mut AgentThread) -> (String, Vec<ContextItem>) {
+    let wrap = PromptWrap::collect(dir, &thread.scope);
+    AgentRunner::build_system(dir, &HarnessConfig::default(), thread, &wrap)
+}
+
+fn notes(thread: &AgentThread) -> usize {
+    thread
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::User)
+        .flat_map(|m| &m.content)
+        .filter(|b| matches!(b, crate::llm::ContentBlock::Text { text } if text.starts_with(NOTE)))
+        .count()
+}
+
+#[test]
+fn toggles_and_pins_change_the_prompt_only_when_the_user_changes_them() {
+    let dir = repo("prompt-parts-toggles");
+    let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+    let (first, items) = system(&dir, &mut thread);
+    assert!(first.contains("A_RULE_TEXT") && first.contains("SCOPE CONTEXT PACK"));
+    assert!(items.iter().all(|i| !i.off));
+    assert_eq!(
+        system(&dir, &mut thread).0,
+        first,
+        "stable without a change"
+    );
+
+    let off = ["a/AGENTS.md".to_string(), "pack: findings".to_string()];
+    thread.prompt_parts = thread
+        .prompt_parts
+        .update(&dir, off.into_iter().collect(), &["a/notes.txt".into()])
+        .unwrap();
+    let (second, items) = system(&dir, &mut thread);
+    assert_ne!(second, first);
+    assert!(!second.contains("A_RULE_TEXT"), "{second}");
+    assert!(second.contains("PINNED FILE `a/notes.txt`") && second.contains("PINNED_NOTES"));
+    let item = |source: &str| items.iter().find(|i| i.source == source).unwrap();
+    assert!(item("a/AGENTS.md").off && item("a/AGENTS.md").tokens > 0);
+    assert!(item("pack: findings").off);
+    assert!(item("pin: a/notes.txt").pin);
+    let total = AgentRunner::sent_tokens(&items);
+    assert!(total < items.iter().map(|i| i.tokens).sum::<u64>());
+
+    // The pin is the text of pin time: an edit to the file keeps the prompt (cache).
+    std::fs::write(dir.join("a/notes.txt"), "EDITED_NOTES").unwrap();
+    assert_eq!(system(&dir, &mut thread).0, second);
+    let again = thread
+        .prompt_parts
+        .update(
+            &dir,
+            thread.prompt_parts.off.clone(),
+            &["a/notes.txt".into()],
+        )
+        .unwrap();
+    assert_eq!(again, thread.prompt_parts);
+
+    // Instructions and the goal cannot be turned off.
+    thread.prompt_parts.off.insert("instructions".into());
+    assert!(system(&dir, &mut thread).0.contains("ACTIVE SCOPE"));
+}
+
+#[test]
+fn pins_refuse_paths_outside_secrets_and_large_files() {
+    let dir = repo("prompt-parts-refuse");
+    std::fs::write(dir.join(".env"), "SECRET=1").unwrap();
+    std::fs::write(dir.join("big.txt"), "x".repeat(MAX_PIN_BYTES as usize + 1)).unwrap();
+    let parts = PromptParts::default();
+    for path in [
+        "../x",
+        "/etc/hosts",
+        ".env",
+        ".git/config",
+        "big.txt",
+        "nope.txt",
+        "a",
+    ] {
+        let refused = parts.update(&dir, BTreeSet::new(), &[path.to_string()]);
+        assert!(refused.is_err(), "{path} was pinned");
+    }
+    let many: Vec<String> = (0..=MAX_PINS)
+        .map(|n| {
+            std::fs::write(dir.join(format!("f{n}.txt")), "x").unwrap();
+            format!("f{n}.txt")
+        })
+        .collect();
+    assert!(parts.update(&dir, BTreeSet::new(), &many).is_err());
+}
+
+#[test]
+fn a_spec_change_mid_thread_refreshes_the_pack_with_a_note() {
+    let dir = repo("prompt-parts-spec-change");
+    let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+    let (first, _) = system(&dir, &mut thread);
+    assert!(first.contains("A_PROSE"));
+    assert!(thread.pack_digest.is_some());
+    system(&dir, &mut thread);
+    assert_eq!(notes(&thread), 0, "no change, no note");
+
+    spec(&dir, "a", "CHANGED_PROSE");
+    let (second, _) = system(&dir, &mut thread);
+    assert!(second.contains("CHANGED_PROSE") && !second.contains("A_PROSE"));
+    assert_eq!(notes(&thread), 1);
+    assert_eq!(system(&dir, &mut thread).0, second);
+    assert_eq!(notes(&thread), 1, "one note per change");
+
+    // A reopened thread (no pack in memory) notes a change made while it was closed.
+    thread.scope_pack = None;
+    spec(&dir, ".", "ROOT_CHANGED");
+    let (third, _) = system(&dir, &mut thread);
+    assert!(third.contains("ROOT_CHANGED"));
+    assert_eq!(notes(&thread), 2);
+}

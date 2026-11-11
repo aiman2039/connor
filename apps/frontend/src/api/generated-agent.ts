@@ -496,7 +496,16 @@ rule: boolean,
 /**
  * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …).
  */
-pack: boolean, };
+pack: boolean, 
+/**
+ * True for a file the user pinned into this thread's prompt (`pin: <path>`).
+ */
+pin: boolean, 
+/**
+ * True when the user turned this part off for the thread: it is not in the prompt,
+ * and `tokens` is what it would cost.
+ */
+off: boolean, };
 
 /**
  * A folder's prompt wrap, for the preview.

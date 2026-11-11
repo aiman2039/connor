@@ -973,6 +973,84 @@
         "signature": "pub max_tokens: u32"
       },
       {
+        "path": "connor_backend::agent::prompt_parts",
+        "kind": "Constant",
+        "name": "MAX_PINS",
+        "signature": "pub const MAX_PINS: usize"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts",
+        "kind": "Constant",
+        "name": "MAX_PIN_BYTES",
+        "signature": "pub const MAX_PIN_BYTES: u64"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts",
+        "kind": "Struct",
+        "name": "PinnedFile",
+        "signature": "pub struct PinnedFile"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts",
+        "kind": "Struct",
+        "name": "PromptParts",
+        "signature": "pub struct PromptParts"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PinnedFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PinnedFile",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "Field",
+        "name": "off",
+        "signature": "pub off: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "Field",
+        "name": "pins",
+        "signature": "pub pins: Vec<PinnedFile, Global>"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "update",
+        "signature": "pub fn update(&self, root: &Path, off: BTreeSet<String>, paths: &[String]) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "pin_source",
+        "signature": "pub fn pin_source(path: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "pin_text",
+        "signature": "pub fn pin_text(pin: &PinnedFile) -> String"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "toggleable",
+        "signature": "pub fn toggleable(item: &ContextItem) -> bool"
+      },
+      {
         "path": "connor_backend::agent::requests",
         "kind": "Enum",
         "name": "RequestError",
@@ -1917,6 +1995,12 @@
       {
         "path": "connor_backend::agent::scope_pack::ScopePack",
         "kind": "Field",
+        "name": "inputs",
+        "signature": "pub inputs: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
         "name": "scope",
         "signature": "pub scope: String"
       },
@@ -1925,6 +2009,12 @@
         "kind": "Field",
         "name": "sections",
         "signature": "pub sections: Vec<(String, String), Global>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "digest",
+        "signature": "pub fn digest(&self) -> String"
       },
       {
         "path": "connor_backend::agent::scope_pack::ScopePack",
@@ -1949,6 +2039,12 @@
         "kind": "StaticMethod",
         "name": "current",
         "signature": "pub fn current(workspace_root: &Path, scope: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "inputs",
+        "signature": "pub fn inputs(workspace_root: &Path, scope: &str) -> String"
       },
       {
         "path": "connor_backend::agent::status",
@@ -2691,6 +2787,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "pack_digest",
+        "signature": "pub pack_digest: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "parked_wait",
         "signature": "pub parked_wait: Option<ParkedWait>"
       },
@@ -2705,6 +2807,12 @@
         "kind": "Field",
         "name": "plan",
         "signature": "pub plan: bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "prompt_parts",
+        "signature": "pub prompt_parts: PromptParts"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -2925,8 +3033,20 @@
       {
         "path": "connor_backend::agent::thread::ContextItem",
         "kind": "Field",
+        "name": "off",
+        "signature": "pub off: bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::ContextItem",
+        "kind": "Field",
         "name": "pack",
         "signature": "pub pack: bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::ContextItem",
+        "kind": "Field",
+        "name": "pin",
+        "signature": "pub pin: bool"
       },
       {
         "path": "connor_backend::agent::thread::ContextItem",
@@ -17803,6 +17923,12 @@
       {
         "path": "connor_backend::scip::cached::ScipIndex",
         "kind": "StaticMethod",
+        "name": "cache_dir",
+        "signature": "pub fn cache_dir(workspace_root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scip::cached::ScipIndex",
+        "kind": "StaticMethod",
         "name": "cached",
         "signature": "pub fn cached(workspace_root: &Path) -> Arc<CachedGraph>"
       },
@@ -21702,7 +21828,7 @@
         "path": "apps/frontend/src/agent/AgentCenterView",
         "kind": "Function",
         "name": "AgentCenterView",
-        "signature": "function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props)"
+        "signature": "function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentCenterView",
@@ -21799,6 +21925,12 @@
         "kind": "Field",
         "name": "threadId",
         "signature": "threadId?: string"
+      },
+      {
+        "path": "apps/frontend/src/agent/AgentPanel::AgentScopeRequest",
+        "kind": "Field",
+        "name": "title",
+        "signature": "title?: string"
       },
       {
         "path": "apps/frontend/src/agent/AgentStatusView",
@@ -22129,6 +22261,18 @@
         "kind": "Function",
         "name": "timeAgo",
         "signature": "function timeAgo(nowMs: number, thenMs: number): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
+        "name": "togglePart",
+        "signature": "function togglePart(off: readonly string[], source: string): string[]"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
+        "name": "toggleable",
+        "signature": "function toggleable(item: Pick<PromptPreview['items'][number], 'rule' | 'pack'>): boolean"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -22919,6 +23063,24 @@
         "signature": "function Composer(p: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/panel/ScopePreview",
+        "kind": "Function",
+        "name": "ScopePreview",
+        "signature": "function ScopePreview({ scope }: { scope: string })"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/ScopePreview",
+        "kind": "Function",
+        "name": "partKind",
+        "signature": "function partKind(item: PromptPreview['items'][number]): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/ScopePreview",
+        "kind": "Function",
+        "name": "previewSummary",
+        "signature": "function previewSummary(preview: Pick<PromptPreview, 'items' | 'totalTokens'>): string"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/StatusStrip",
         "kind": "Function",
         "name": "ActionsMenu",
@@ -23085,6 +23247,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "scope: string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic::NewDraft",
+        "kind": "Field",
+        "name": "title",
+        "signature": "title?: string"
       },
       {
         "path": "apps/frontend/src/agent/panel/panelLogic::SelectionDraft",
@@ -23398,7 +23566,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "ContextItem",
-        "signature": "type ContextItem = { /** * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`. */ source: string, /** * Estimated tokens (characters / 4, rounded up). */ tokens: number, /** * True for rule files, which count against the rules budget. */ rule: boolean, /** * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …). */ pack: boolean, }"
+        "signature": "type ContextItem = { /** * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`. */ source: string, /** * Estimated tokens (characters / 4, rounded up). */ tokens: number, /** * True for rule files, which count against the rules budget. */ rule: boolean, /** * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …). */ pack: boolean, /** * True for a file the user pinned into this thread's prompt (`pin: <path>`). */ pin: boolean, /** * True when the user turned this part off for the thread: it is not in the prompt, * and `tokens` is what it would cost. */ off: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -24058,7 +24226,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "AgentThreadView",
-        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, }"
+        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -24315,6 +24483,18 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "PromptPartsBody",
+        "signature": "type PromptPartsBody = { /** * Sources of the parts to leave out (`pack: edges`, `apps/AGENTS.md`, …). */ off: Array<string>, /** * Repo-relative files pinned into the system prompt, in order. A file pinned already * keeps the text it had when pinned. */ pins: Array<string>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "PromptPartsView",
+        "signature": "type PromptPartsView = { off: Array<string>, pins: Array<string>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "ProposeEdgesBody",
         "signature": "type ProposeEdgesBody = { folder: string, }"
       },
@@ -24431,6 +24611,12 @@
         "kind": "TypeAlias",
         "name": "RunActionCommand",
         "signature": "type RunActionCommand = \"start\" | \"stop\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ScopePreviewBody",
+        "signature": "type ScopePreviewBody = { scope: string, /** * The first message, to show it wrapped; empty shows only the system prompt. */ text?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -25571,6 +25757,12 @@
         "kind": "Field",
         "name": "plan",
         "signature": "plan?: boolean"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentThreadView",
+        "kind": "Field",
+        "name": "promptParts",
+        "signature": "promptParts?: { off: string[]; pins: string[] }"
       },
       {
         "path": "apps/frontend/src/api/types::AgentThreadView",
@@ -31142,7 +31334,7 @@
         "path": "apps/frontend/src/files/FileTree",
         "kind": "Function",
         "name": "FileTree",
-        "signature": "function FileTree({ activePath, onOpen }: FileTreeProps)"
+        "signature": "function FileTree({ activePath, onOpen, onMenu }: FileTreeProps)"
       },
       {
         "path": "apps/frontend/src/files/FileTree",
@@ -31155,6 +31347,12 @@
         "kind": "Field",
         "name": "activePath",
         "signature": "activePath: string"
+      },
+      {
+        "path": "apps/frontend/src/files/FileTree::FileTreeProps",
+        "kind": "Field",
+        "name": "onMenu",
+        "signature": "onMenu?: (node: FlowNode, x: number, y: number) => void"
       },
       {
         "path": "apps/frontend/src/files/FileTree::FileTreeProps",
@@ -34257,6 +34455,12 @@
         "kind": "Field",
         "name": "clearSelection",
         "signature": "clearSelection: () => void"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::MenuContext",
+        "kind": "Field",
+        "name": "contextFor",
+        "signature": "contextFor: (node: FlowNode) => void"
       },
       {
         "path": "apps/frontend/src/workspace/chartMenus::MenuContext",

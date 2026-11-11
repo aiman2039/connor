@@ -324,6 +324,10 @@
   It never reads `.env*` paths or a spec that points outside the repo.
   `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the web context view's Pack tab, the TUI context view.
   A chart selection of one node carries all of its edges (`selectionContext`). Preview before Start, toggles and re-send on change: #728.
+- Context before Start and per-thread prompt parts (#728, docs/agent.md "Context preview"): `POST /api/agent/preview {scope}` previews a prospective thread (no thread made);
+  the selection and new-thread dialogs and "Context for this component" (chart node and file-tree menus) show it (`agent/panel/ScopePreview.tsx`).
+  `AgentThread.prompt_parts` (`agent/prompt_parts.rs`, `PUT …/prompt-parts`) turns rule and pack parts off and pins files (text read at pin time, so the prompt changes only on a user change).
+  The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
 
 ## Agent tools
 

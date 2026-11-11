@@ -4,6 +4,7 @@ import { visibleThreads } from '../../commands/accountCommands.js';
 import { Select } from '../../ui/Select.js';
 import { threadLabel, threadTree } from '../agentView.js';
 import { finishedReplies, firstLine } from '../mentions.js';
+import { ScopePreview } from './ScopePreview.js';
 import { keyOf, type ForkDraft, type NewDraft, type SelectionDraft } from './panelLogic.js';
 
 interface Props {
@@ -166,6 +167,7 @@ export function ThreadDialogs(p: Props) {
                 <small>Adds the selection to that thread's next message.</small>
               </button>
             </div>
+            {selectionDraft.where === 'new' && <ScopePreview scope={selectionDraft.scope} />}
             {selectionDraft.where === 'new' && (
               <div className="field">
                 <span>Model</span>
@@ -215,7 +217,7 @@ export function ThreadDialogs(p: Props) {
       {newDraft && (
         <div className="agent-dialog-bg" onClick={() => setNewDraft(null)}>
           <div className="agent-dialog" role="dialog" aria-label="New thread" onClick={(e) => e.stopPropagation()}>
-            <h3>New thread</h3>
+            <h3>{newDraft.title ?? 'New thread'}</h3>
             <label className="field">
               <span>Goal</span>
               <input value={newDraft.goal} placeholder="Optional; re-sent every turn" onChange={(e) => setNewDraft({ ...newDraft, goal: e.target.value })} />
@@ -224,6 +226,7 @@ export function ThreadDialogs(p: Props) {
               <span>Scope</span>
               <input value={newDraft.scope} onChange={(e) => setNewDraft({ ...newDraft, scope: e.target.value })} />
             </label>
+            <ScopePreview scope={newDraft.scope} />
             <div className="field">
               <span>Model</span>
               <Select

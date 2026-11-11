@@ -48,7 +48,8 @@ const MAX_FILE_BYTES: u64 = 256 * 1024;
 const MEMO_TTL: Duration = Duration::from_secs(30);
 const MEMO_KEEP: usize = 8;
 
-type Memo = (PathBuf, String, Instant, Option<ScopePack>);
+/// Checkout root, scope, [`ScopePack::inputs`], when it was built, the pack.
+type Memo = (PathBuf, String, String, Instant, Option<ScopePack>);
 static MEMO: Mutex<Vec<Memo>> = Mutex::new(Vec::new());
 
 /// The token budget of each pack section (estimated as characters / 4).
@@ -72,8 +73,8 @@ impl PackBudget {
     };
 }
 
-/// The pack of one scope. Saved in the thread, so the system prompt does not change while
-/// the thread runs.
+/// The pack of one scope. Kept in the thread, so the system prompt does not change while
+/// the thread runs, unless its inputs change (#728).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopePack {
     /// The thread scope it was built for.
@@ -82,23 +83,31 @@ pub struct ScopePack {
     pub component: String,
     /// `(name, text)`, in prompt order; the first is the header.
     pub sections: Vec<(String, String)>,
+    /// [`ScopePack::inputs`] when it was built: a different value means the scope's spec
+    /// files or the code index on disk changed, and the pack is built again (#728).
+    #[serde(default)]
+    pub inputs: String,
 }
 
 impl ScopePack {
-    /// The pack for `scope`, reused when the same checkout asked for it in the last
-    /// [`MEMO_TTL`]. `None` when the repo has no component (no `.connor.jsonc`).
-    /// Blocking: walks the repo and reads the index on disk.
+    /// The pack for `scope`, reused when the same checkout asked for it with the same
+    /// [`Self::inputs`] in the last [`MEMO_TTL`]. `None` when the repo has no component
+    /// (no `.connor.jsonc`). Blocking: walks the repo and reads the index on disk.
     pub fn current(workspace_root: &Path, scope: &str) -> Option<Self> {
+        let inputs = Self::inputs(workspace_root, scope);
         let mut memo = MEMO.lock().unwrap_or_else(PoisonError::into_inner);
-        memo.retain(|(_, _, at, _)| at.elapsed() < MEMO_TTL);
-        if let Some((_, _, _, pack)) = memo
+        memo.retain(|(_, _, _, at, _)| at.elapsed() < MEMO_TTL);
+        if let Some((_, _, _, _, pack)) = memo
             .iter()
-            .find(|(root, s, _, _)| root == workspace_root && s == scope)
+            .find(|(root, s, i, _, _)| root == workspace_root && s == scope && *i == inputs)
         {
             return pack.clone();
         }
         drop(memo);
-        let pack = Self::build(workspace_root, scope, PackBudget::DEFAULT);
+        let pack = Self::build(workspace_root, scope, PackBudget::DEFAULT).map(|mut pack| {
+            pack.inputs.clone_from(&inputs);
+            pack
+        });
         let mut memo = MEMO.lock().unwrap_or_else(PoisonError::into_inner);
         if memo.len() >= MEMO_KEEP {
             memo.remove(0);
@@ -106,10 +115,56 @@ impl ScopePack {
         memo.push((
             workspace_root.to_path_buf(),
             scope.to_string(),
+            inputs,
             Instant::now(),
             pack.clone(),
         ));
         pack
+    }
+
+    /// A cheap digest of what the pack is built from (#728): the `.connor.jsonc` and
+    /// `.connor.md` of the scope and its parents, and the list of index files on disk (name,
+    /// size, time), which changes when the code edges are indexed again. Read before every
+    /// model call, so it reads no other file.
+    pub fn inputs(workspace_root: &Path, scope: &str) -> String {
+        let mut text = String::new();
+        for folder in ScopeHelpers::folder_chain(scope) {
+            for name in [META_FILE, SPEC_FILE] {
+                let content = std::fs::read_to_string(workspace_root.join(&folder).join(name))
+                    .unwrap_or_default();
+                text.push_str(&format!("{folder}/{name}\0{content}\0"));
+            }
+        }
+        let mut files: Vec<String> = Vec::new();
+        let cache = ScipIndex::cache_dir(workspace_root);
+        for dir in std::fs::read_dir(&cache).into_iter().flatten().flatten() {
+            for file in std::fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let Ok(meta) = file.metadata() else { continue };
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_millis());
+                files.push(format!(
+                    "{}/{} {} {modified}",
+                    dir.file_name().to_string_lossy(),
+                    file.file_name().to_string_lossy(),
+                    meta.len()
+                ));
+            }
+        }
+        files.sort();
+        text.push_str(&files.join("\n"));
+        ScopeHelpers::sha256_hex(&text)
+    }
+
+    /// Digest of the pack text, saved on the thread to see a change (#728).
+    pub fn digest(&self) -> String {
+        ScopeHelpers::sha256_hex(&self.text())
     }
 
     /// Builds the pack now. `None` when the repo has no component.
@@ -162,6 +217,7 @@ impl ScopePack {
             scope,
             component,
             sections,
+            inputs: String::new(),
         })
     }
 
@@ -184,7 +240,7 @@ impl ScopePack {
 
     fn header(scope: &str, component: &str, budget: PackBudget) -> String {
         format!(
-            "SCOPE CONTEXT PACK for `{scope}` (component `{component}`), built when the thread started; it does not change during the thread.\nIt covers: the spec of the scope and its parents, nearest first (`{META_FILE}` metadata without {omitted}, and `{SPEC_FILE}`); the title and one-liner of each direct child component; the code edges and public API of `{component}` from the code index on disk; and the findings of the check stages that need no index (metadata, intent).\nToken budget per section: spec {}, children {}, edges {}, API {}, findings {}. A cut list says how much it left out. For the rest use `read_file`, `load_rules`, `scip_query` (`definitions`, `callers`, `callees`, `references`) and `connor_check`. Secret files (`.env*`) and files outside the repo are never in it.",
+            "SCOPE CONTEXT PACK for `{scope}` (component `{component}`), built when the thread started; when the scope's spec files or the code index change, it is built again and a note says so.\nIt covers: the spec of the scope and its parents, nearest first (`{META_FILE}` metadata without {omitted}, and `{SPEC_FILE}`); the title and one-liner of each direct child component; the code edges and public API of `{component}` from the code index on disk; and the findings of the check stages that need no index (metadata, intent).\nToken budget per section: spec {}, children {}, edges {}, API {}, findings {}. A cut list says how much it left out. For the rest use `read_file`, `load_rules`, `scip_query` (`definitions`, `callers`, `callees`, `references`) and `connor_check`. Secret files (`.env*`) and files outside the repo are never in it.",
             budget.spec,
             budget.children,
             budget.edges,

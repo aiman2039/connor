@@ -12,7 +12,11 @@ impl AgentRunner<'_> {
         items: Vec<ContextItem>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) {
-        let rules: u64 = items.iter().filter(|i| i.rule).map(|i| i.tokens).sum();
+        let rules: u64 = items
+            .iter()
+            .filter(|i| i.rule && !i.off)
+            .map(|i| i.tokens)
+            .sum();
         if rules > RULES_BUDGET_TOKENS {
             Self::emit(
                 thread,
@@ -24,11 +28,16 @@ impl AgentRunner<'_> {
                 },
             );
         }
-        let total_tokens = items.iter().map(|i| i.tokens).sum();
+        let total_tokens = Self::sent_tokens(&items);
         on_event(AgentEvent::Context {
             items,
             total_tokens,
         });
+    }
+
+    /// Tokens of the parts sent (not turned off).
+    pub(crate) fn sent_tokens(items: &[ContextItem]) -> u64 {
+        items.iter().filter(|i| !i.off).map(|i| i.tokens).sum()
     }
 
     pub(crate) fn estimate_tokens(text: &str) -> u64 {
@@ -76,7 +85,7 @@ impl AgentRunner<'_> {
         Self::build_system(self.workspace_root, self.config, thread, wrap)
     }
 
-    pub(super) fn build_system(
+    pub(crate) fn build_system(
         workspace_root: &Path,
         config: &HarnessConfig,
         thread: &mut AgentThread,
@@ -99,109 +108,147 @@ impl AgentRunner<'_> {
         }
         thread.rules_digest = Some(digest);
 
-        // (source, text, counts against the rules budget, a scope pack section)
-        let mut parts: Vec<(String, String, bool, bool)> = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
         if !wrap.system_prefix.is_empty() {
-            parts.push((
-                "system prefix".to_string(),
-                wrap.system_prefix.clone(),
-                true,
-                false,
-            ));
+            parts.push(Part::rule("system prefix", wrap.system_prefix.clone()));
         }
-        parts.push((
-            "instructions".to_string(),
+        parts.push(Part::plain(
+            "instructions",
             format!(
                 "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. For a task with several steps, keep a todo list with the `todo` tool and update it as you go. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
-            false,
-            false,
         ));
         if thread.plan {
-            parts.push((
-                "plan mode".to_string(),
-                PLAN_MODE_PROMPT.to_string(),
-                false,
-                false,
-            ));
+            parts.push(Part::plain("plan mode", PLAN_MODE_PROMPT.to_string()));
         }
         for rule in ConfigHelpers::rules() {
             if config.rules.contains(&rule.id) {
-                parts.push((
-                    format!("rule toggle: {}", rule.id),
+                parts.push(Part::rule(
+                    &format!("rule toggle: {}", rule.id),
                     format!("RULE: {}", rule.prompt),
-                    true,
-                    false,
                 ));
             }
         }
         for (path, content, _) in &chain {
-            parts.push((
-                path.clone(),
-                format!("## {path}\n{}", content.trim()),
-                true,
-                false,
-            ));
+            parts.push(Part::rule(path, format!("## {path}\n{}", content.trim())));
         }
         if let Some(statements) =
             crate::spec::StatementPrompt::collect(workspace_root, &thread.scope)
         {
-            parts.push(("component statements".to_string(), statements, true, false));
+            parts.push(Part::rule("component statements", statements));
         }
-        if thread
-            .scope_pack
-            .as_ref()
-            .is_none_or(|pack| pack.scope != thread.scope)
-        {
-            thread.scope_pack = ScopePack::current(workspace_root, &thread.scope);
-        }
+        Self::refresh_pack(workspace_root, thread);
         if let Some(pack) = &thread.scope_pack {
             for (source, text) in pack.parts() {
-                parts.push((source, text, false, true));
+                parts.push(Part {
+                    pack: true,
+                    ..Part::plain(&source, text)
+                });
             }
         }
+        for pin in &thread.prompt_parts.pins {
+            parts.push(Part {
+                pin: true,
+                ..Part::plain(
+                    &PromptParts::pin_source(&pin.path),
+                    PromptParts::pin_text(pin),
+                )
+            });
+        }
         if !thread.goal.trim().is_empty() {
-            parts.push((
-                "goal".to_string(),
-                format!("GOAL: {}", thread.goal.trim()),
-                false,
-                false,
-            ));
+            parts.push(Part::plain("goal", format!("GOAL: {}", thread.goal.trim())));
         }
         if let Some(summary) = thread.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-            parts.push((
-                "summary".to_string(),
+            parts.push(Part::plain(
+                "summary",
                 format!(
                     "EARLIER CONVERSATION (summary of compacted turns):\n{}",
                     summary.trim()
                 ),
-                false,
-                false,
             ));
         }
         if !wrap.system_suffix.is_empty() {
-            parts.push((
-                "system suffix".to_string(),
-                wrap.system_suffix.clone(),
-                true,
-                false,
-            ));
+            parts.push(Part::rule("system suffix", wrap.system_suffix.clone()));
         }
-        let items = parts
+        let items: Vec<ContextItem> = parts
             .iter()
-            .map(|(source, text, rule, pack)| ContextItem {
-                source: source.clone(),
-                tokens: Self::estimate_tokens(text),
-                rule: *rule,
-                pack: *pack,
+            .map(|part| {
+                let mut item = ContextItem {
+                    source: part.source.clone(),
+                    tokens: Self::estimate_tokens(&part.text),
+                    rule: part.rule,
+                    pack: part.pack,
+                    pin: part.pin,
+                    off: false,
+                };
+                item.off = PromptParts::toggleable(&item)
+                    && thread.prompt_parts.off.contains(&item.source);
+                item
             })
             .collect();
         let prompt = parts
             .into_iter()
-            .map(|(_, text, _, _)| text)
+            .zip(&items)
+            .filter(|(_, item)| !item.off)
+            .map(|(part, _)| part.text)
             .collect::<Vec<_>>()
             .join("\n\n");
         (prompt, items)
+    }
+
+    /// Builds the thread's scope pack when it has none for its scope, or when the pack's
+    /// inputs (the scope's spec files, the code index on disk) changed. A pack that differs
+    /// from the one last sent adds a note to the user turn about to be sent, as a rules
+    /// change does (#728).
+    fn refresh_pack(workspace_root: &Path, thread: &mut AgentThread) {
+        let fresh = match &thread.scope_pack {
+            Some(pack) if pack.scope == thread.scope => {
+                pack.inputs != ScopePack::inputs(workspace_root, &thread.scope)
+            }
+            _ => true,
+        };
+        if !fresh {
+            return;
+        }
+        thread.scope_pack = ScopePack::current(workspace_root, &thread.scope);
+        let digest = thread.scope_pack.as_ref().map(ScopePack::digest);
+        if thread.pack_digest.is_some() && thread.pack_digest != digest {
+            thread.push_user_blocks(vec![ContentBlock::Text {
+                text: "[Connor] The scope context pack changed (the scope's .connor.jsonc or .connor.md, its edges, or the code index); the system prompt now has the current pack.".to_string(),
+            }]);
+        }
+        thread.pack_digest = digest;
+    }
+}
+
+/// One part of the system prompt, and what kind of part it is.
+struct Part {
+    source: String,
+    text: String,
+    /// Counts against the rules budget.
+    rule: bool,
+    /// A scope pack section.
+    pack: bool,
+    /// A file the user pinned.
+    pin: bool,
+}
+
+impl Part {
+    fn plain(source: &str, text: String) -> Self {
+        Self {
+            source: source.to_string(),
+            text,
+            rule: false,
+            pack: false,
+            pin: false,
+        }
+    }
+
+    fn rule(source: &str, text: String) -> Self {
+        Self {
+            rule: true,
+            ..Self::plain(source, text)
+        }
     }
 }

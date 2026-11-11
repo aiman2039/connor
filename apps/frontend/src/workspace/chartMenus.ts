@@ -27,6 +27,8 @@ export interface MenuContext {
   /** "Agent on common folder": a new thread scoped to `folder`. */
   agentAt: (folder: string) => void;
   askAgent: (ids: string[], extra?: { from: string; to: string }[]) => void;
+  /** "Context for this component" (#728): what a thread on the node's scope gets, before Start. */
+  contextFor: (node: FlowNode) => void;
   traceable: (node: FlowNode) => boolean;
   traceFrom: (node: FlowNode) => void;
   routeFrom: (node: FlowNode) => void;
@@ -51,6 +53,7 @@ export function nodeMenu(node: FlowNode, c: MenuContext): MenuItem[] {
     { label: isFile ? 'Open file' : 'Drill in', disabled: !canDrill(node), onSelect: () => c.openCard(node) },
     { label: 'Agent here', onSelect: () => c.agentHere(node) },
     { label: 'Agent with this node…', onSelect: () => c.askAgent([node.id]) },
+    { label: 'Context for this component', hint: 'System prompt, rules and scope pack', onSelect: () => c.contextFor(node) },
     { separator: true },
     { label: 'Trace from here', disabled: c.graphMode === 'files' || !c.traceable(node), onSelect: () => c.traceFrom(node) },
     { label: 'Route to…', hint: 'Then click the target node', onSelect: () => c.routeFrom(node) },

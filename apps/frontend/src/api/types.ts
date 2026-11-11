@@ -342,6 +342,8 @@ export interface AgentThreadView {
   todos?: TodoItem[];
   /** A lead's `wait_threads` that a server restart interrupted (#657); nothing runs until Resume. */
   interruptedWait?: { threads: number; remainingSecs: number } | null;
+  /** Parts of the system prompt turned off for this thread, and files pinned in it (#728). */
+  promptParts?: { off: string[]; pins: string[] };
 }
 
 /** POST /api/agent/threads/{id}/mentions: what `@path` mentions attached. */
