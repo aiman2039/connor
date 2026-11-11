@@ -365,7 +365,7 @@ fn spec_mermaid_prints_diagrams() {
     );
     assert!(text.contains("## Flow `f` (a)"), "{text}");
     assert!(text.contains("p0->>p1: x → y"), "{text}");
-    assert!(text.contains("class n0 open"), "{text}");
+    assert!(text.contains("class n0 finding"), "{text}");
     let plain = connor(&[
         "spec",
         "mermaid",
@@ -376,7 +376,10 @@ fn spec_mermaid_prints_diagrams() {
     assert_eq!(plain.status.code(), Some(0));
     let plain = stdout(&plain);
     assert!(plain.contains("  n0 --> n1\n"), "{plain}");
-    assert!(!plain.contains("open"), "{plain}");
+    assert!(
+        !plain.contains("open") && !plain.contains("classDef"),
+        "{plain}"
+    );
 }
 
 #[test]
