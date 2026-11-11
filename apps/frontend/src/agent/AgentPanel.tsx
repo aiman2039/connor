@@ -89,6 +89,8 @@ interface Props {
   onShowClaims?: () => void;
   /** `/fleet`: the Fleet / Needs-You board in the center pane. */
   onShowFleet?: () => void;
+  /** Opens the Providers page (the keys). */
+  onOpenProviders?: () => void;
   /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
   onOpenQueue?: (request: QueueRequest) => void;
   /** A model call ended, so the status in the top bar may have changed. */
@@ -96,7 +98,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenProviders, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -528,6 +530,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             }
             commands={commands}
             helpFocus={helpFocus}
+            onOpenProviders={onOpenProviders}
             summaryEdit={summaryEdit}
             providersFocus={providersFocus}
             onProvidersChanged={() => void refreshModels()}

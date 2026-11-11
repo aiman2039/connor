@@ -322,7 +322,7 @@ See what a thread changed:
 
 To work in the worktree yourself, use **Copy cd** (copies `cd <worktree folder>`) or
 **Open in terminal** (macOS: opens the Terminal app there; elsewhere it copies the `cd`
-command) on the web status strip or on the thread's Fleet card. The server takes the
+command) in the web status strip's **Actions ▾** menu or on the thread's Fleet card. The server takes the
 folder from the saved thread only (`GET`/`POST /api/agent/threads/{id}/terminal`); the
 browser never runs a shell.
 

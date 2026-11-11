@@ -1,5 +1,6 @@
 import type { AgentModels } from '../api/types.js';
-import { quotaText, sameModel } from '../api/agentModels.js';
+import { initialModel, quotaText } from '../api/agentModels.js';
+import { ModelPicker } from './ModelPicker.js';
 import { ProvidersSection } from './ProvidersSection.js';
 
 interface Props {
@@ -49,30 +50,9 @@ export function ProvidersTab({ models, onChanged }: Props) {
       )}
 
       <div className="card">
-        <h3>Available models</h3>
-        {!models && <p className="note">Loading models…</p>}
-        {models && models.available.length === 0 && <p className="note">No provider has a key, so no model is available.</p>}
-        {models && models.available.length > 0 && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>Model</th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.available.map((m) => (
-                <tr key={`${m.provider}|${m.model}`}>
-                  <td>{m.provider}</td>
-                  <td>
-                    <code>{m.model}</code>
-                    {sameModel(m, models.default) ? <span className="note"> · default</span> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <h3>Models</h3>
+        <p className="note">Every model your keys open, from each provider's own list. A thread picks one with its model chip.</p>
+        <ModelPicker current={initialModel(models) ?? { provider: '', model: '' }} models={models} locked />
       </div>
     </div>
   );

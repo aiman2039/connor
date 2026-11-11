@@ -115,11 +115,12 @@ describe('agent panel chrome', () => {
   it('shows the worktree, GitHub and run rows as one status strip with an Actions menu', () => {
     const html = strip(thread());
     expect(html.match(/class="agent-strip"/g)).toHaveLength(1);
-    expect(html).toContain('apps/web');
+    // A worktree thread shows its branch (the scope is in the title); Diff, Copy cd and
+    // Open in terminal moved into the Actions menu.
     expect(html).toContain('connor/t1');
-    expect(html).toContain('>Diff<');
-    expect(html).toContain('>Copy cd<');
-    expect(html).toContain('>Open in terminal<');
+    expect(html).not.toContain('>Diff<');
+    expect(html).not.toContain('>Copy cd<');
+    expect(html).not.toContain('>Open in terminal<');
     expect(html).toContain('Actions ▾');
     // The actions are in the closed menu, not in rows of their own.
     expect(html).not.toContain('Draft PR');
@@ -139,10 +140,10 @@ describe('agent panel chrome', () => {
 
   it('lists merge, apply, run actions and the pull request in the Actions menu', () => {
     const items = (pr: PrState) =>
-      [...renderToStaticMarkup(<ActionsMenu applying={false} run={runState([action('dev', 'running'), action('test', 'exited')])} pr={pr} close={noop} onCopyMerge={noop} onApply={noop} />).matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map(
+      [...renderToStaticMarkup(<ActionsMenu applying={false} run={runState([action('dev', 'running'), action('test', 'exited')])} pr={pr} close={noop} diffOpen={false} onDiff={noop} onCopyCd={noop} onTerminal={noop} onCopyMerge={noop} onApply={noop} />).matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map(
         (m) => m[1],
       );
-    expect(items(prState())).toEqual(['Copy merge command', 'Apply to main checkout…', 'Stop dev', 'running', 'Start test', 'exited 0', 'Draft PR…']);
+    expect(items(prState())).toEqual(['Show diff', 'Copy cd', 'Open in terminal', 'Copy merge command', 'Apply to main checkout…', 'Stop dev', 'running', 'Start test', 'exited 0', 'Draft PR…']);
     const linked = prState({ forge: { pr: { repo: 'o/r', number: 7, title: 'x', url: 'u' } } });
     expect(items(linked).slice(-2)).toEqual(['Push…', 'Checks']);
   });

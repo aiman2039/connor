@@ -377,10 +377,11 @@ The **Agent** tab:
   lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
 - Above the transcript, two rows: the thread header (name, state, Switch, fork, new, **⋯**)
-  and one status strip: the scope, the token count, the branch, the issue and pull request
-  links, each running run action, the requests button when agents filed change requests
-  (Accept or Dismiss), **Diff** (what the thread changed), **Copy cd** and **Open in
-  terminal** (macOS Terminal; elsewhere it copies the `cd`), and **Actions ▾**: **Copy merge
+  and one status strip: the branch (or the scope, without a worktree), the token count, the
+  issue and pull request links, each running run action, the requests button when agents
+  filed change requests (Accept or Dismiss), and **Actions ▾**: **Show diff** (what the
+  thread changed), **Copy cd** and **Open in terminal** (macOS Terminal; elsewhere it copies
+  the `cd`), **Copy merge
   command** (`git merge connor/<id>`; Connor never merges), **Apply to main checkout…**,
   start or stop each run action and show its output, **Draft PR…** / **Push…** and
   **Checks**. **Remove worktree…** is in the thread's **⋯** menu (deletes the worktree

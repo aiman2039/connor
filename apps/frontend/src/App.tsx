@@ -1162,6 +1162,7 @@ export default function App() {
                   onOpenOnChart={openOnChart}
                   onShowClaims={() => openClaims({})}
                   onShowFleet={openFleet}
+                  onOpenProviders={() => setActiveTab('providers')}
                   onOpenQueue={(q) => void queue.openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />

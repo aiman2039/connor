@@ -6505,13 +6505,11 @@ button.topbar-icon {
 .model-row-provider {
   grid-area: provider;
 }
-.agent-keys {
-  margin: 4px 0 20px;
+.model-row.browse {
+  cursor: default;
 }
-.agent-keys > summary {
-  cursor: pointer;
-  color: var(--muted);
-  margin-bottom: 10px;
+.model-row.browse:hover {
+  background: transparent;
 }
 
 /* Zoom floats on the chart's bottom-left corner; the Edges menu has Kinds and Show. */
