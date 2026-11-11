@@ -110,6 +110,25 @@ describe('fleet stop children (#657)', () => {
     expect(confirm).not.toContain('>Stop children<');
   });
 
+  it('offers Stop lead and children on a working lead, and asks to confirm first (#779)', () => {
+    const html = board();
+    expect(html.match(/>Stop lead and children</g)).toHaveLength(1);
+    const confirm = renderToStaticMarkup(
+      <FleetBoard threads={threads} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} confirmStopAll="lead" />,
+    );
+    expect(confirm).toMatch(/role="alertdialog" aria-label="Stop lead and children"/);
+    expect(confirm).toContain('Stop the lead and the 2 working threads this lead started?');
+    expect(confirm).toContain('>Stop all</button>');
+    expect(confirm).not.toContain('>Stop lead and children<');
+    // A lead that does not work has only Stop children.
+    const idle = threads.map((x) => (x.id === 'lead' ? { ...x, status: 'done' as const } : x));
+    const quiet = renderToStaticMarkup(
+      <FleetBoard threads={idle} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} />,
+    );
+    expect(quiet).not.toContain('>Stop lead and children<');
+    expect(quiet.match(/>Stop children</g)).toHaveLength(1);
+  });
+
   it('offers Stop children for a lead that is not on the board', () => {
     const idle = [
       t('lead', 'idle', { orchestrate: true, title: 'Big lead' }),

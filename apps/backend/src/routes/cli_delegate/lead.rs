@@ -1,6 +1,7 @@
 //! The lead tools on a CLI lead (#783): a root thread with `orchestrate` on a CLI instance
-//! gets `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` and
-//! `thread_options` from its turn's MCP server, beside `delegate`.
+//! gets `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`,
+//! `thread_options` and `stop_thread` (#779, through the host's `cancel`) from its turn's
+//! MCP server, beside `delegate`.
 //!
 //! - One implementation with API leads ([`LeadCall`]): the same checks, limits (5 working
 //!   children, 10 `spawn_thread` + `prompt_thread` calls per turn, depth 1, no overlap),
@@ -173,6 +174,7 @@ mod tests {
             "wait_threads",
             "prompt_thread",
             "thread_options",
+            "stop_thread",
         ] {
             assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
         }
@@ -239,6 +241,39 @@ mod tests {
         assert!(prompt.text.contains("CLI run cap reached"), "{prompt:?}");
         assert_eq!(host.spawned().len(), 1);
         assert_eq!(states.cli_runs("p"), 10);
+    }
+
+    #[tokio::test]
+    async fn a_cli_lead_stops_its_own_working_child_and_nothing_else() {
+        let repo = repo(0);
+        make_lead(&repo);
+        let host = FakeHost::new(&repo, false);
+        let lead = turn(&repo, Arc::clone(&host), super::super::DELEGATE_WAIT);
+        assert!(!call(&lead, "spawn_thread", spawn("a/b")).await.is_error);
+        let child = host.spawned()[0].clone();
+        let stopped = call(
+            &lead,
+            "stop_thread",
+            json!({ "id": child, "reason": "not needed" }),
+        )
+        .await;
+        assert!(
+            !stopped.is_error
+                && stopped
+                    .text
+                    .starts_with(&format!("stopped thread `{child}`")),
+            "{stopped:?}"
+        );
+        let listed = call(&lead, "list_threads", json!({})).await;
+        assert!(
+            listed.text.contains("stopped by lead: not needed"),
+            "{listed:?}"
+        );
+        let other = call(&lead, "stop_thread", json!({ "id": "p" })).await;
+        assert!(
+            other.is_error && other.text.contains("not a thread you started"),
+            "{other:?}"
+        );
     }
 
     #[tokio::test]

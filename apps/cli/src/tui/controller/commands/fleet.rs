@@ -5,7 +5,8 @@
 //!
 //! Lead threads (#657): a blocked child that runs in this process is answered there, in
 //! the background, also while the lead's run (its `wait_threads`) goes on. `s` twice on a
-//! lead stops its children that run here ("Stop children"); `r` resumes a lead's
+//! lead stops its children that run here ("Stop children"); `S` twice stops the lead too
+//! ("Stop lead and children", #779); `r` resumes a lead's
 //! interrupted wait.
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +17,7 @@ use connor_backend::agent::{
 
 use super::Controller;
 use crate::tui::bridge::Job;
+use crate::tui::controller::run_state::CancelCause;
 use crate::tui::lines::LineHelpers;
 use crate::tui::render::Render;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
@@ -92,7 +94,7 @@ impl Controller {
         let count = |s: ThreadRunStatus| shown.iter().filter(|r| r.status == s).count();
         let mut lines = vec![
             format!(
-                "{} blocked · {} error · {} done · {} working — Enter opens · a approves once · d denies · v diff · s stops a lead's children · r resumes a wait",
+                "{} blocked · {} error · {} done · {} working — Enter opens · a approves once · d denies · v diff · s stops a lead's children · S the lead and its children · r resumes a wait",
                 count(ThreadRunStatus::Blocked),
                 count(ThreadRunStatus::Error),
                 count(ThreadRunStatus::Done),
@@ -215,10 +217,12 @@ impl Controller {
         key: char,
     ) -> Result<(), String> {
         let armed = self.stop_armed.take();
+        let confirmed = armed.is_some_and(|(k, lead)| k == key && lead == id);
         match key {
             'a' => self.fleet_decide(id, Decision::AllowOnce),
             'd' => self.fleet_decide(id, Decision::Deny),
-            's' => self.fleet_stop_children(id, armed.as_deref() == Some(id)),
+            's' => self.fleet_stop_children(id, confirmed),
+            'S' => self.fleet_stop_tree(id, confirmed),
             'r' => self.fleet_resume_wait(id),
             'v' => {
                 self.fleet_open(id)?;
@@ -255,24 +259,14 @@ impl Controller {
     /// `s` on a lead: the first asks to confirm, the second stops its children that run
     /// here. Blocked children keep their requests; the lead runs on.
     fn fleet_stop_children(&mut self, lead: &str, confirmed: bool) -> Result<(), String> {
-        let working = self
-            .store
-            .summaries()
-            .unwrap_or_default()
-            .iter()
-            .filter(|r| {
-                r.header.origin.is_spawned()
-                    && r.header.origin.parent() == Some(lead)
-                    && self.threads.is_running(&r.header.id)
-            })
-            .count();
+        let working = self.working_children(lead);
         if working == 0 {
             return Err(format!(
                 "no thread that {lead} started works in this terminal"
             ));
         }
         if !confirmed {
-            self.stop_armed = Some(lead.to_string());
+            self.stop_armed = Some(('s', lead.to_string()));
             self.app.flash = Some(format!(
                 "Stop {working} working thread(s) this lead started? The lead runs on. Press s again."
             ));
@@ -281,6 +275,50 @@ impl Controller {
         let stopped = self.threads.stop_children(lead);
         self.app.flash = Some(format!(
             "stopping {stopped} thread(s) after their current step"
+        ));
+        Ok(())
+    }
+
+    /// The children of `lead` that run in this terminal.
+    fn working_children(&self, lead: &str) -> usize {
+        self.store
+            .summaries()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| {
+                r.header.origin.is_spawned()
+                    && r.header.origin.parent() == Some(lead)
+                    && self.threads.is_running(&r.header.id)
+            })
+            .count()
+    }
+
+    /// `S` on a lead (#779): the first asks to confirm, the second stops the lead's run
+    /// (as Esc does) and then its children that run here. Blocked children keep their
+    /// requests.
+    fn fleet_stop_tree(&mut self, lead: &str, confirmed: bool) -> Result<(), String> {
+        let lead_runs =
+            self.app.status.running && self.open.as_ref().is_some_and(|o| o.header.id == lead);
+        let working = self.working_children(lead);
+        if !lead_runs && working == 0 {
+            return Err(format!(
+                "neither {lead} nor a thread it started works in this terminal"
+            ));
+        }
+        if !confirmed {
+            self.stop_armed = Some(('S', lead.to_string()));
+            self.app.flash = Some(format!(
+                "Stop the lead and its {working} working thread(s)? Press S again."
+            ));
+            return Ok(());
+        }
+        // The lead first, so it starts no child meanwhile.
+        if lead_runs {
+            self.cancel_run(CancelCause::User);
+        }
+        let stopped = self.threads.stop_children(lead);
+        self.app.flash = Some(format!(
+            "stopping the lead and {stopped} thread(s) after their current step"
         ));
         Ok(())
     }

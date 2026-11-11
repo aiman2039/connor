@@ -447,6 +447,11 @@ impl ThreadHost for TuiThreads {
         Box::pin(async move { result })
     }
 
+    fn cancel(&self, id: &str) -> bool {
+        let runs = self.runs.lock();
+        runs.get(id).map(|run| run.cancel.cancel()).is_some()
+    }
+
     fn queue(
         &self,
         id: &str,

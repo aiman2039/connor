@@ -79,12 +79,14 @@ const PLAN_TOOLS: &[&str] = &[
     "load_rules",
     "todo",
     SCIP_TOOL,
-    // A lead thread's reads and its wait (#657), and `thread_options` (#782);
-    // `prompt_thread` is refused, and `spawn_thread` runs only with `plan: true`.
+    // A lead thread's reads and its wait (#657), `thread_options` (#782) and
+    // `stop_thread` (#779: stopping a child's run writes no file); `prompt_thread` is
+    // refused, and `spawn_thread` runs only with `plan: true`.
     "list_threads",
     "read_thread",
     "wait_threads",
     "thread_options",
+    "stop_thread",
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
@@ -359,7 +361,7 @@ impl ToolHelpers {
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
             "delegate" | "todo" | "spawn_thread" | "list_threads" | "read_thread"
-            | "wait_threads" | "prompt_thread" => {
+            | "wait_threads" | "prompt_thread" | "stop_thread" => {
                 Err(format!("`{name}` runs only inside the agent loop"))
             }
             other => Err(format!("unknown tool `{other}`")),

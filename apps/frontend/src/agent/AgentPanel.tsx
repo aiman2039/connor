@@ -133,7 +133,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
   const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, dropQueued, sendQueue } = actions;
-  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
+  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, stopTree, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
 
   // A different thread: drop any pending remove or delete confirmation.
   useEffect(() => {
@@ -449,6 +449,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             sendQueue={sendQueue}
             setPlan={setPlan}
             stopRun={stopRun}
+            stopTree={threads.find((h) => h.id === thread.id)?.orchestrate ? stopTree : undefined}
             submit={submit}
             pickCommand={pickCommand}
             onPin={(path) => {

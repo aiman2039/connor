@@ -5,15 +5,52 @@
 
 use std::sync::Arc;
 
+use axum::Json;
+use axum::extract::{Path as AxumPath, State};
+use serde::Serialize;
 use tokio::sync::watch;
 
 use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     CliStates, HostFuture, NewQueued, QueueOutcome, QueuedFrom, SpawnedThread, ThreadHost,
-    ThreadOrigin, ThreadSpawn, ThreadStore, ThreadSummary,
+    ThreadOrigin, ThreadRunStatus, ThreadSpawn, ThreadStore, ThreadSummary,
 };
 use crate::error::BackendError;
+
+/// `POST /api/agent/threads/{id}/cancel-tree` (#779).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AgentCancelTreeResponse {
+    /// `false` = the lead has no run in progress.
+    pub cancelled: bool,
+    /// Working children of the lead whose runs were stopped.
+    pub children: usize,
+}
+
+impl RouteHelpers {
+    /// "Stop lead and children" (#779): stops the lead's run, then the run of each working
+    /// child it spawned, each as `POST …/cancel` does. Blocked children keep their requests.
+    pub(super) async fn cancel_agent_tree(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<AgentCancelTreeResponse>, BackendError> {
+        // The lead first, so it starts no child meanwhile.
+        let cancelled = state.agent_runs.cancel(&id);
+        let children = Self::thread_rows(&state)?
+            .iter()
+            .filter(|r| {
+                !r.header.archived
+                    && r.status == ThreadRunStatus::Working
+                    && matches!(&r.header.origin, ThreadOrigin::Spawned { parent, .. } if *parent == id)
+            })
+            .filter(|r| state.agent_runs.cancel(&r.header.id))
+            .count();
+        Ok(Json(AgentCancelTreeResponse {
+            cancelled,
+            children,
+        }))
+    }
+}
 
 /// The [`ThreadHost`] of runs on this server.
 pub(super) struct ServeThreads {
@@ -109,6 +146,10 @@ impl ThreadHost for ServeThreads {
                 .await
                 .map_err(|err| err.to_string())
         })
+    }
+
+    fn cancel(&self, id: &str) -> bool {
+        self.state.agent_runs.cancel(id)
     }
 
     fn queue(

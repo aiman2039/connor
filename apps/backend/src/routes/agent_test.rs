@@ -1912,3 +1912,77 @@ async fn a_scope_preview_needs_no_thread_and_prompt_parts_change_the_thread_prom
     .await;
     assert!(matches!(refused, Err(BackendError::BadRequest { .. })));
 }
+
+#[tokio::test]
+async fn cancel_tree_stops_the_leads_working_children() {
+    use crate::agent::{AgentThread, ThreadHeader, ThreadOrigin, ThreadStore};
+    use crate::routes::thread_host::AgentCancelTreeResponse;
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let store = ThreadStore::new(&root);
+    let header = |id: &str, origin: ThreadOrigin, orchestrate: bool| ThreadHeader {
+        id: id.to_string(),
+        goal: "g".to_string(),
+        title: None,
+        provider: "anthropic".to_string(),
+        model: "test-model".to_string(),
+        effort: None,
+        created_ms: 1,
+        origin,
+        worktree: None,
+        archived: false,
+        orchestrate,
+        prompted_by_call: None,
+        wake_on_child_done: false,
+    };
+    let spawned = |parent: &str| ThreadOrigin::Spawned {
+        parent: parent.to_string(),
+        call: "s0".to_string(),
+    };
+    for (id, origin, lead) in [
+        ("lead", ThreadOrigin::Root, true),
+        ("kid", spawned("lead"), false),
+        ("idle", spawned("lead"), false),
+        ("theirs", spawned("other"), false),
+    ] {
+        let thread = AgentThread::new(id.to_string(), "a".to_string(), "g".to_string());
+        store.create(&header(id, origin, lead), &thread).unwrap();
+    }
+    let state = SharedState::new(root.to_path_buf(), scripted_turns(Vec::new()));
+    // The lead, `kid` and `theirs` have runs in progress (held: no model call or command,
+    // so nothing depends on timing or the sandbox). `idle` has none. A held run's cancel
+    // is the handle `POST …/cancel` sets; `the_cancel_route_stops_a_running_command`
+    // shows that it ends a real run `cancelled`.
+    let lead = state.agent_runs.hold("lead");
+    let kid = state.agent_runs.hold("kid");
+    let theirs = state.agent_runs.hold("theirs");
+    let stopped =
+        RouteHelpers::cancel_agent_tree(State(Arc::clone(&state)), AxumPath("lead".into()))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(
+        stopped,
+        AgentCancelTreeResponse {
+            cancelled: true,
+            children: 1
+        }
+    );
+    assert!(lead.is_cancelled(), "the lead's run is stopped");
+    assert!(kid.is_cancelled(), "its working child is stopped");
+    assert!(!theirs.is_cancelled(), "another lead's child runs on");
+    // Without a lead run, the children are still stopped.
+    let stopped =
+        RouteHelpers::cancel_agent_tree(State(Arc::clone(&state)), AxumPath("other".into()))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(
+        stopped,
+        AgentCancelTreeResponse {
+            cancelled: false,
+            children: 1
+        }
+    );
+    assert!(theirs.is_cancelled());
+}

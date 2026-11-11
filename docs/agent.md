@@ -41,7 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
-| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options` | A lead thread only (in `connor serve` and `connor tui`; a CLI lead in `connor serve` over MCP, #783): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
+| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options`, `stop_thread` | A lead thread only (in `connor serve` and `connor tui`; a CLI lead in `connor serve` over MCP, #783): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
@@ -615,6 +615,17 @@ A lead thread starts other threads and follows them. It is the in-app form of
     queued message keeps it too, so a replayed call (same call id) sends or queues
     nothing twice. A queued prompt counts toward the 10 calls per turn and is checked
     against the cost cap when it is queued.
+  - `stop_thread { id, reason? }` (#779): stops a working child the lead started, through
+    `ThreadHost::cancel`: the same path as the user's Stop (`POST …/cancel` in `connor
+    serve`, the child's `RunCancel` in `connor tui`), so the child's run ends `cancelled`
+    and a `wait_threads` on it returns. The call waits (at most 30 s) until the run ended
+    and saved, then adds a `[context]` note `stopped by lead[: reason]` to the child's
+    next turn; `list_threads` and `read_thread` show it ("stopped by lead: …") until the
+    child runs again, and the child's next run reads it. Refused for a thread the lead
+    did not start (the user's, another lead's) and for a blocked child ("waiting for the
+    user's approval …; ask the user"): its request stays the user's. A child that is not
+    working is left as it is ("nothing to stop"), so a replayed call changes nothing. It
+    does not count toward the 10 calls per turn.
 - Limits (constants, not settings): 5 children working or waiting for approval at once
   per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
   `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
@@ -657,15 +668,21 @@ A lead thread starts other threads and follows them. It is the in-app form of
   runs on. The lead has no approve, deny or grant tool, and "allow always" grants are per
   thread. `list_threads`, `read_thread` and `wait_threads` show a blocked child and its
   request, so the lead can tell the user what to approve.
-- Plan mode: `list_threads`, `read_thread`, `wait_threads` and `thread_options` run;
-  `prompt_thread` is refused, and `spawn_thread` runs only with `plan: true` (it never
-  widens: a lead in plan mode starts only read-only children).
+- Plan mode: `list_threads`, `read_thread`, `wait_threads`, `thread_options` and
+  `stop_thread` (#779: stopping a child's run changes no file) run; `prompt_thread` is
+  refused, and `spawn_thread` runs only with `plan: true` (it never widens: a lead in
+  plan mode starts only read-only children).
 - Stop: Stop on the lead stops only the lead. The Fleet card of a lead with working
   children has "Stop children": after the user confirms, it cancels each working child
   the lead spawned (`POST …/cancel`); blocked children keep their requests, and the lead
   runs on. A lead that has no card (idle, archived or not listed) but has working
   children gets a line above the cards ("Lead <title> (<state>) · N working threads")
-  with the same "Stop children".
+  with the same "Stop children". "Stop lead and children" (#779) is a separate action:
+  on the Fleet card of a working lead and as "Stop all" beside Stop in the web Agent
+  panel of a running lead, each after a confirm, and `S` twice on the lead in `connor
+  tui` `/fleet`. It stops the lead's run first (so it starts no child meanwhile), then
+  each working child it spawned (`POST /api/agent/threads/{id}/cancel-tree` →
+  `{cancelled, children}`; blocked children keep their requests).
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
 - Restart: children are saved threads; their runs end with `connor serve` (or the

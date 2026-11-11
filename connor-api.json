@@ -3705,6 +3705,12 @@
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",
         "kind": "Method",
+        "name": "cancel",
+        "signature": "pub fn cancel(&self, _id: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadHost",
+        "kind": "Method",
         "name": "pool",
         "signature": "pub fn pool(&self) -> Option<&ModelPool>"
       },
@@ -24325,6 +24331,12 @@
         "signature": "function Composer(p: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/panel/Composer",
+        "kind": "Function",
+        "name": "StopTreeButton",
+        "signature": "function StopTreeButton({ stopTree, asking = false }: { stopTree: () => Promise<void>; asking?: boolean })"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/ScopePreview",
         "kind": "Function",
         "name": "ScopePreview",
@@ -28720,7 +28732,7 @@
         "path": "apps/frontend/src/attention/FleetBoard",
         "kind": "Function",
         "name": "FleetBoard",
-        "signature": "function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop }: Props)"
+        "signature": "function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop, confirmStopAll }: Props)"
       },
       {
         "path": "apps/frontend/src/attention/FleetBoard",

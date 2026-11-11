@@ -261,6 +261,17 @@ export function useThreadActions(c: ActionInputs) {
     });
   }
 
+  /** "Stop lead and children" (#779): the lead's run, then its working spawned threads. */
+  async function stopTree() {
+    const id = thread?.id;
+    if (!id) return;
+    dispatchRun({ type: 'run', label: 'Stopping…' });
+    await guarded(async () => {
+      await api.cancelAgentTree(id);
+    });
+    void refreshList();
+  }
+
   /** Shows `next` as the live reply now. */
   function showLive(next: LiveReply) {
     if (liveTimer.current) clearTimeout(liveTimer.current);
@@ -602,6 +613,7 @@ export function useThreadActions(c: ActionInputs) {
     open,
     run,
     stopRun,
+    stopTree,
     send,
     queueCommand,
     openHelp,

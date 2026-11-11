@@ -29,6 +29,8 @@ struct FakeHost {
     pool: Option<crate::llm::ModelPool>,
     /// The host runs CLI threads (#783).
     cli: bool,
+    /// The threads `cancel` was called on.
+    cancels: Mutex<Vec<String>>,
 }
 
 impl FakeHost {
@@ -43,6 +45,7 @@ impl FakeHost {
             froms: Mutex::default(),
             pool: None,
             cli: false,
+            cancels: Mutex::default(),
         })
     }
 
@@ -133,6 +136,16 @@ impl ThreadHost for FakeHost {
             })
             .map_err(|err| err.to_string());
         Box::pin(async move { result })
+    }
+
+    /// A working thread's run ends at once (`idle`).
+    fn cancel(&self, id: &str) -> bool {
+        self.cancels.lock().unwrap().push(id.to_string());
+        let working = self.states.lock().unwrap().get(id) == Some(&ThreadRunStatus::Working);
+        if working {
+            self.set(id, ThreadRunStatus::Idle);
+        }
+        working
     }
 
     fn rows(&self) -> Result<Vec<ThreadSummary>, String> {
@@ -1511,4 +1524,129 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
     let text = options(Some(2_000_000));
     assert!(text.contains("cost cap reached"), "{text}");
     assert!(options(None).contains("(no cost cap)"));
+}
+
+fn stop_call(id: &str, child: &str, reason: Option<&str>) -> (String, &'static str, Value) {
+    let mut input = json!({ "id": child });
+    if let Some(reason) = reason {
+        input["reason"] = json!(reason);
+    }
+    (id.to_string(), "stop_thread", input)
+}
+
+#[tokio::test]
+async fn stop_thread_stops_a_working_child_and_its_wait_returns() {
+    let mut lead = Lead::new(vec![
+        calls(vec![stop_call("x1", "kid", Some("wrong approach"))]),
+        calls(vec![
+            (
+                "w1".to_string(),
+                "wait_threads",
+                json!({ "ids": ["kid"], "timeout_secs": 5 }),
+            ),
+            ("l1".to_string(), "list_threads", json!({})),
+            ("r1".to_string(), "read_thread", json!({ "id": "kid" })),
+            // A replay finds it stopped and changes nothing.
+            stop_call("x2", "kid", None),
+        ]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(
+        results[0].0.starts_with("stopped thread `kid`"),
+        "{}",
+        results[0].0
+    );
+    assert!(results[1].0.starts_with("wait ended"), "{}", results[1].0);
+    assert!(
+        results[2].0.contains("stopped by lead: wrong approach"),
+        "{}",
+        results[2].0
+    );
+    assert!(
+        results[3]
+            .0
+            .contains("idle (stopped by lead: wrong approach)"),
+        "{}",
+        results[3].0
+    );
+    assert!(results[4].0.contains("not working"), "{}", results[4].0);
+    assert_eq!(*host.cancels.lock().unwrap(), ["kid"]);
+    // The reason is a `[context]` note of the child's next turn.
+    let (_, kid, _) = ThreadStore::new(&lead.root).load("kid").unwrap();
+    assert_eq!(
+        kid.pending_context().as_deref(),
+        Some("stopped by lead: wrong approach")
+    );
+}
+
+#[tokio::test]
+async fn stop_thread_refuses_other_threads_and_a_blocked_child_keeps_its_request() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            stop_call("x1", "user", None),
+            stop_call("x2", "theirs", None),
+            stop_call("x3", "asks", None),
+        ]),
+        text("ok"),
+    ]);
+    let store = ThreadStore::new(&lead.root);
+    let user = AgentThread::new("user".to_string(), "b".to_string(), "g".to_string());
+    store
+        .create(&header("user", ThreadOrigin::Root, false), &user)
+        .unwrap();
+    let theirs = AgentThread::new("theirs".to_string(), "c1".to_string(), "g".to_string());
+    store
+        .create(&header("theirs", spawned("other-lead"), false), &theirs)
+        .unwrap();
+    let approval = Approval::Write {
+        path: "c2/x".to_string(),
+        reason: "r".to_string(),
+    };
+    lead.child("asks", "c2", Some(approval));
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("user", ThreadRunStatus::Working);
+    host.set("theirs", ThreadRunStatus::Working);
+    host.set("asks", ThreadRunStatus::Blocked);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    for result in &results[..2] {
+        assert!(result.1);
+        assert!(
+            result.0.contains("not a thread you started"),
+            "{}",
+            result.0
+        );
+    }
+    assert!(results[2].1);
+    assert!(
+        results[2]
+            .0
+            .contains("waiting for the user's approval of a write to `c2/x`; ask the user"),
+        "{}",
+        results[2].0
+    );
+    assert!(host.cancels.lock().unwrap().is_empty(), "nothing cancelled");
+    let (_, asks, _) = ThreadStore::new(&lead.root).load("asks").unwrap();
+    assert!(asks.pending.is_some(), "the request stays the user's");
+    assert!(asks.pending_context().is_none());
+}
+
+#[tokio::test]
+async fn plan_mode_allows_stop_thread() {
+    let mut lead = Lead::new(vec![calls(vec![stop_call("x1", "kid", None)]), text("ok")]);
+    lead.thread.plan = true;
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(results[0].0.starts_with("stopped thread `kid`"));
+    assert_eq!(*host.cancels.lock().unwrap(), ["kid"]);
 }

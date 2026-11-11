@@ -5,7 +5,7 @@ import type { AgentThreadView, PromptPreview, RunActionView } from '../../api/ty
 import type { PrState } from '../../forge/PrPanel.js';
 import { promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
 import type { RunActionsState } from '../RunOutput.js';
-import { Composer } from './Composer.js';
+import { Composer, StopTreeButton } from './Composer.js';
 import { ActionsMenu, StatusStrip } from './StatusStrip.js';
 import { InterruptedWaitBanner } from './ApprovalBanner.js';
 import { ThreadDialogs } from './ThreadDialogs.js';
@@ -301,5 +301,15 @@ describe('interrupted wait banner (#657)', () => {
     expect(banner({ interruptedWait: { threads: 1, remainingSecs: 0 } })).toContain('its time is up');
     expect(banner({ interruptedWait: { threads: 1, remainingSecs: 9 }, running: true })).toBe('');
     expect(banner({})).toBe('');
+  });
+
+  it('offers a lead Stop all, which asks before it stops the lead and its children', () => {
+    const closed = renderToStaticMarkup(<StopTreeButton stopTree={asyncNoop} />);
+    expect(closed).toContain('>Stop all</button>');
+    expect(closed).not.toContain('alertdialog');
+    const asking = renderToStaticMarkup(<StopTreeButton stopTree={asyncNoop} asking />);
+    expect(asking).toMatch(/role="alertdialog" aria-label="Stop lead and children"/);
+    expect(asking).toContain('>Stop lead and children</button>');
+    expect(asking).toContain('>Cancel</button>');
   });
 });

@@ -556,6 +556,19 @@ mod tests {
             Box::pin(async { Err("not used".to_string()) })
         }
 
+        /// A working child's run ends at once (`idle`, #779).
+        fn cancel(&self, id: &str) -> bool {
+            let working = self.states.lock().unwrap().get(id) == Some(&ThreadRunStatus::Working);
+            if working {
+                self.states
+                    .lock()
+                    .unwrap()
+                    .insert(id.to_string(), ThreadRunStatus::Idle);
+                self.signal.send_modify(|v| *v += 1);
+            }
+            working
+        }
+
         fn queue(
             &self,
             _: &str,

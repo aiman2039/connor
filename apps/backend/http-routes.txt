@@ -18,6 +18,7 @@ POST /api/agent/threads/{id}/apply
 POST /api/agent/threads/{id}/archive
 GET /api/agent/threads/{id}/attachments/{sha}
 POST /api/agent/threads/{id}/cancel
+POST /api/agent/threads/{id}/cancel-tree
 POST /api/agent/threads/{id}/command
 POST /api/agent/threads/{id}/compact
 GET /api/agent/threads/{id}/compare

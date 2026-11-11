@@ -313,6 +313,10 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
             .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
             .route(
+                "/agent/threads/{id}/cancel-tree",
+                post(Self::cancel_agent_tree),
+            )
+            .route(
                 "/agent/threads/{id}/queued",
                 get(Self::list_agent_queue).post(Self::queue_agent_message),
             )

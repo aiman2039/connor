@@ -269,6 +269,62 @@ async fn fleet_stop_children_stops_a_working_child_and_the_lead_runs_on() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn fleet_stop_lead_and_children_stops_both() {
+    let root = repo(Some(HOLD_HOOK));
+    let mut c = controller(
+        &root,
+        json!([
+            { "content": [spawn("s1", "b", "read b/f.txt"),
+                          tool_use("w1", "wait_threads", json!({ "until": "all" }))],
+              "stop": "tool_use" },
+            { "content": [tool_use("c1", "read_file", json!({ "path": "b/f.txt" }))],
+              "stop": "tool_use" },
+        ]),
+    );
+    type_line(&mut c, "/orchestrate");
+    let lead = open_id(&c);
+    type_line(&mut c, "go");
+    until(&mut c, "the child works in its hook", |_| {
+        root.join("started").exists()
+    })
+    .await;
+    let kid = children(&root, &lead).remove(0);
+    assert!(c.threads.is_running(&kid));
+    assert!(c.app.status.running, "the lead waits");
+
+    type_line(&mut c, "/fleet");
+    let picker = c.app.overlay.as_ref().unwrap().picker.as_ref().unwrap();
+    assert_eq!(picker.items[0].id, lead);
+    // The first `S` asks; the second stops the lead and its child.
+    press(&mut c, KeyCode::Char('S'));
+    let asked = c.app.flash.clone().unwrap_or_default();
+    assert!(
+        asked.starts_with("Stop the lead and its 1 working thread(s)?"),
+        "{asked}"
+    );
+    press(&mut c, KeyCode::Char('S'));
+    let stopped = c.app.flash.clone().unwrap_or_default();
+    assert!(
+        stopped.starts_with("stopping the lead and 1 thread"),
+        "{stopped}"
+    );
+    std::fs::write(root.join("release"), "").unwrap();
+
+    settle(&mut c).await;
+    until(&mut c, "the child run ended", |c| {
+        !c.threads.is_running(&kid)
+    })
+    .await;
+    assert!(!c.app.status.running, "the lead stopped");
+    let lead_results = results(&root, &lead);
+    assert!(lead_results[1].1, "{lead_results:?}");
+    assert!(
+        lead_results[1].0.contains("not finished"),
+        "the wait ended by the cancel: {lead_results:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn plan_mode_refuses_spawn_thread_in_the_terminal() {
     let root = repo(None);
     let mut c = controller(
