@@ -19395,6 +19395,12 @@
       {
         "path": "connor_backend::scip::tools",
         "kind": "Struct",
+        "name": "BunInstaller",
+        "signature": "pub struct BunInstaller"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
         "name": "IndexSkip",
         "signature": "pub struct IndexSkip"
       },
@@ -19403,12 +19409,6 @@
         "kind": "Struct",
         "name": "IndexerNeed",
         "signature": "pub struct IndexerNeed"
-      },
-      {
-        "path": "connor_backend::scip::tools",
-        "kind": "Struct",
-        "name": "NpmInstaller",
-        "signature": "pub struct NpmInstaller"
       },
       {
         "path": "connor_backend::scip::tools",
@@ -19660,7 +19660,7 @@
         "path": "connor_backend::scip::tools::ToolInstaller",
         "kind": "TraitMethod",
         "name": "install",
-        "signature": "pub fn install(&self, prefix: &Path, package: &str) -> Result<(), String>"
+        "signature": "pub fn install(&self, store: &ToolStore, prefix: &Path, package: &str) -> Result<(), String>"
       },
       {
         "path": "connor_backend::scip::watch::ScipIndex",

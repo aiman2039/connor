@@ -1,6 +1,8 @@
 //! A pinned `scip-typescript` that Connor fetches once into `~/.connor/tools` (#633), for a
-//! repo that does not list it as a dev dependency. The user's own npm installs it into
-//! Connor's folder: never into the repo's `package.json` or `node_modules`.
+//! repo that does not list it as a dev dependency. A pinned Bun installs it from a
+//! lockfile kept in this repo into Connor's folder (#795): no Node or npm needed, and
+//! never into the repo's `package.json` or `node_modules`. Other pinned binaries
+//! (rust-analyzer) use the same consent and `crate::tools`.
 //!
 //! Lookup order for a TypeScript project: the repo's `node_modules/.bin`, `PATH`, then the
 //! fetched copy. Fetching needs a yes: the prompt in a terminal, `--fetch-tools`, or
@@ -9,14 +11,13 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::Duration;
 
+use super::bun::{BunInstall, SCIP_TYPESCRIPT_BUN};
 use super::cache::{IndexError, IndexerKind};
 use super::langs::LangIndexers;
 use super::rust_analyzer::RustAnalyzer;
 use super::worktree::WorktreeIndexHelpers;
 use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
-use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use crate::scope::RepoTrust;
 use crate::tools::{Downloader, HttpDownloader, PinnedTool, ToolStore};
 
@@ -26,7 +27,6 @@ pub const SCIP_TYPESCRIPT_PACKAGE: &str = "@sourcegraph/scip-typescript";
 const TOOLS_DIR: &str = ".connor/tools/scip-typescript";
 /// The program inside a version folder.
 const BIN: &str = "node_modules/.bin/scip-typescript";
-const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);
 
 /// A language whose indexer `--skip-index` can turn off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,54 +145,21 @@ impl FetchPolicy {
     }
 }
 
-/// Installs an npm package under a folder. The real one runs npm; tests use a fake.
+/// Installs an npm package under a folder. The real one uses the pinned Bun; tests use
+/// a fake.
 pub trait ToolInstaller {
     /// Installs `package` (`name@version`) so that its programs land in
-    /// `<prefix>/node_modules/.bin`.
-    fn install(&self, prefix: &Path, package: &str) -> Result<(), String>;
+    /// `<prefix>/node_modules/.bin`; `store` holds the other pinned tools (Bun).
+    fn install(&self, store: &ToolStore, prefix: &Path, package: &str) -> Result<(), String>;
 }
 
-/// `npm install --prefix <prefix> <package>` with the user's npm, run in `prefix` (so no
-/// `.npmrc` of the repo applies) with install scripts off.
-pub struct NpmInstaller;
+/// The pinned `scip-typescript` installed by the pinned Bun from the lockfile in this
+/// repo (#795): no Node or npm needed, no install scripts, every package's sha512 fixed.
+pub struct BunInstaller;
 
-impl ToolInstaller for NpmInstaller {
-    fn install(&self, prefix: &Path, package: &str) -> Result<(), String> {
-        let prefix_arg = prefix
-            .to_str()
-            .ok_or_else(|| format!("path is not UTF-8: {}", prefix.display()))?;
-        let argv: Vec<String> = [
-            "npm",
-            "install",
-            "--prefix",
-            prefix_arg,
-            "--ignore-scripts",
-            "--no-audit",
-            "--no-fund",
-            "--loglevel=error",
-            package,
-        ]
-        .map(String::from)
-        .to_vec();
-        let output = ProcessHelpers::run_blocking(ProcessRequest {
-            argv: &argv,
-            cwd: prefix,
-            stdin: None,
-            env: &[],
-            timeout: INSTALL_TIMEOUT,
-            max_stream_bytes: MAX_STREAM_BYTES,
-        })
-        .map_err(|err| format!("cannot run npm: {err}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
-        Err(format!(
-            "npm install failed ({}): {}",
-            output.status,
-            tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
-        ))
+impl ToolInstaller for BunInstaller {
+    fn install(&self, store: &ToolStore, prefix: &Path, _package: &str) -> Result<(), String> {
+        BunInstall::install(store, prefix, &SCIP_TYPESCRIPT_BUN, &HttpDownloader)
     }
 }
 
@@ -343,7 +310,7 @@ impl ScipTools {
     }
 
     /// `npm install --prefix ~/.connor/tools/scip-typescript/<version> …`: the command that
-    /// fetches the pinned copy by hand.
+    /// installs the pinned copy by hand, for a user who has Node and declined the fetch.
     pub fn install_command() -> String {
         format!(
             "npm install --prefix ~/{TOOLS_DIR}/{SCIP_TYPESCRIPT_VERSION} {}",
@@ -406,7 +373,7 @@ impl ScipTools {
         std::fs::create_dir_all(&tmp)
             .map_err(|err| format!("cannot create {}: {err}", tmp.display()))?;
         let installed = installer
-            .install(&tmp, &Self::package())
+            .install(&self.store(), &tmp, &Self::package())
             .and_then(|()| {
                 if tmp.join(BIN).is_file() {
                     Ok(())
@@ -530,7 +497,7 @@ impl ScipTools {
         }
         let names: Vec<String> = projects.iter().map(|p| format!("`{p}`")).collect();
         let question = format!(
-            "scip-typescript is not installed for {}, so Connor cannot index that TypeScript code.\nDownload {} once with your npm into ~/{TOOLS_DIR}/{SCIP_TYPESCRIPT_VERSION} (used for every repo; nothing in the repo changes)? [y/N] ",
+            "scip-typescript is not installed for {}, so Connor cannot index that TypeScript code.\nDownload {} and a pinned Bun to run it (about 45 MB, no Node needed) once into ~/{TOOLS_DIR}/{SCIP_TYPESCRIPT_VERSION} (used for every repo; nothing in the repo changes)? [y/N] ",
             names.join(", "),
             Self::package()
         );
@@ -554,7 +521,7 @@ mod tests {
     use super::*;
     use crate::scope::TestRepo;
 
-    /// Writes the program where npm would, and counts its calls. No network.
+    /// Writes the program where Bun would, and counts its calls. No network.
     #[derive(Default)]
     struct FakeInstaller {
         calls: Cell<u32>,
@@ -562,7 +529,7 @@ mod tests {
     }
 
     impl ToolInstaller for FakeInstaller {
-        fn install(&self, prefix: &Path, package: &str) -> Result<(), String> {
+        fn install(&self, _store: &ToolStore, prefix: &Path, package: &str) -> Result<(), String> {
             self.calls.set(self.calls.get() + 1);
             assert_eq!(
                 package,
