@@ -571,7 +571,7 @@
   `connor check` exits 2 when there are no error findings; the turn gate pauses as unverified; `connor approve`/`connor api` still fail.
 - scip-typescript lookup (#633): the repo's `node_modules/.bin`, `PATH`,
   then the pinned copy (`SCIP_TYPESCRIPT_VERSION`, 0.4.0) in `~/.connor/tools/scip-typescript/<version>/` (used only when the project has a `node_modules`).
-  Fetching it (`npm install --prefix` with the user's npm, `--ignore-scripts`, never the repo's `package.json`) needs a yes:
+  Fetching it (the pinned Bun `BUN`, then `bun install --frozen-lockfile --ignore-scripts` from `scip/bun_locks/scip-typescript.lock` and a launcher `node_modules/.bin/scip-typescript` that runs it with that Bun: no Node or npm, never the repo's `package.json`; #795, `scip/bun.rs`) needs a yes:
   the one-time terminal prompt of `connor check`/`connor init` (a no is remembered in `declined-<version>`),
   `--fetch-tools`,
   or `tools.fetch: on`, a user-level key that neither repo file can set (`scip/tools.rs`). `rust-analyzer` lookup (#794, `scip/rust_analyzer.rs`): the `PATH` copy when its `--version` runs in the repo (a rustup proxy without the component does not), else the pinned standalone release (`RUST_ANALYZER`) in `~/.connor/tools/rust-analyzer/<version>/`, fetched with the same yes (`ScipTools::pinned`, `offer_pinned`) through `tools::ToolStore` (sha256-checked upstream archive, #793).

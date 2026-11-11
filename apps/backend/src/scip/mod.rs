@@ -1,4 +1,5 @@
 mod background;
+mod bun;
 mod cache;
 mod cached;
 mod descriptor;
@@ -34,7 +35,7 @@ use serde::Serialize;
 use sources::SourceHelpers;
 use test_modules::TestModules;
 pub use tools::{
-    FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed, NpmInstaller,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed,
     SCIP_TYPESCRIPT_PACKAGE, ScipTools, ToolInstaller,
 };
 
@@ -483,7 +484,7 @@ impl ScipHelpers {
     /// copy needs the project's `node_modules`: without it imports do not resolve, and
     /// the reason says to install them (#627).
     fn ts_indexer(workspace_root: &Path, project: &Path) -> Option<PathBuf> {
-        Self::ts_indexer_with(workspace_root, project, ScipTools::global(), &NpmInstaller)
+        Self::ts_indexer_with(workspace_root, project, ScipTools::global(), &BunInstaller)
     }
 
     fn ts_indexer_with(
@@ -1029,7 +1030,7 @@ mod tests {
         std::fs::create_dir_all(fetched.parent().unwrap()).unwrap();
         std::fs::write(&fetched, "").unwrap();
         let find =
-            || ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), Some(&tools), &NpmInstaller);
+            || ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), Some(&tools), &BunInstaller);
         let on_path = which::which("scip-typescript").ok();
         assert_eq!(
             find(),
@@ -1046,7 +1047,7 @@ mod tests {
             "the repo's own first"
         );
         assert_eq!(
-            ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), None, &NpmInstaller),
+            ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), None, &BunInstaller),
             Some(dir.join("node_modules/.bin/scip-typescript"))
         );
     }

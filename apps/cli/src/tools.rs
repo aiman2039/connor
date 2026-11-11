@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    FetchOutcome, FetchPolicy, IndexSkip, NpmInstaller, RUST_ANALYZER, RustAnalyzer, ScipTools,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer, ScipTools,
 };
 use connor_backend::tools::HttpDownloader;
 
@@ -73,7 +73,7 @@ impl ToolsGate {
             "rustup component add rust-analyzer",
         );
         let projects = ScipTools::projects_needing_fetch(root);
-        let outcome = tools.offer(&projects, &mut ask, &NpmInstaller);
+        let outcome = tools.offer(&projects, &mut ask, &BunInstaller);
         Self::report("scip-typescript", outcome, &ScipTools::install_command());
         Ok(())
     }

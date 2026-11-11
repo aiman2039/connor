@@ -1,0 +1,213 @@
+//! The JavaScript indexers without Node (#795): a pinned Bun from upstream, and each
+//! indexer installed by that Bun from a lockfile kept in this repo
+//! (`bun install --frozen-lockfile --ignore-scripts`: every package version and sha512
+//! is fixed), then started through a small launcher that runs it with that Bun.
+
+use std::path::Path;
+use std::time::Duration;
+
+use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
+use crate::tools::{ArchiveKind, Downloader, PinnedTool, ToolAsset, ToolStore};
+
+const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);
+
+/// The pinned Bun runtime (`scripts/tool-pins.sh` updates it). x64 builds are the
+/// `baseline` ones, which run on CPUs without AVX2.
+pub const BUN: PinnedTool = PinnedTool {
+    name: "bun",
+    version: "1.4.4",
+    assets: &[
+        ToolAsset {
+            target: "macos-aarch64",
+            url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-aarch64.zip",
+            sha256: "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
+            kind: ArchiveKind::Zip,
+            bin: "bun-darwin-aarch64/bun",
+        },
+        ToolAsset {
+            target: "macos-x86_64",
+            url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-x64-baseline.zip",
+            sha256: "d4a155adfbfd09155eb3ba05c9e3a544f39297d7a68616d3c7759f67ab5c47dc",
+            kind: ArchiveKind::Zip,
+            bin: "bun-darwin-x64-baseline/bun",
+        },
+        ToolAsset {
+            target: "linux-x86_64",
+            url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64-baseline.zip",
+            sha256: "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76",
+            kind: ArchiveKind::Zip,
+            bin: "bun-linux-x64-baseline/bun",
+        },
+        ToolAsset {
+            target: "linux-aarch64",
+            url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-aarch64.zip",
+            sha256: "baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e",
+            kind: ArchiveKind::Zip,
+            bin: "bun-linux-aarch64/bun",
+        },
+    ],
+};
+
+/// An npm indexer that Bun installs from a fixed lockfile and runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BunPackage {
+    /// The program name: the launcher is `node_modules/.bin/<program>`.
+    pub program: &'static str,
+    pub package_json: &'static str,
+    /// The `bun.lock` that fixes every package and its sha512.
+    pub lock: &'static str,
+    /// The script Bun runs, relative to `node_modules`.
+    pub entry: &'static str,
+}
+
+/// `@sourcegraph/scip-typescript` at [`super::SCIP_TYPESCRIPT_VERSION`].
+pub const SCIP_TYPESCRIPT_BUN: BunPackage = BunPackage {
+    program: "scip-typescript",
+    package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@sourcegraph/scip-typescript\": \"0.4.0\"\n  }\n}\n",
+    lock: include_str!("bun_locks/scip-typescript.lock"),
+    entry: "@sourcegraph/scip-typescript/dist/src/main.js",
+};
+
+pub struct BunInstall;
+
+impl BunInstall {
+    /// Fetches the pinned Bun (when it is not there yet), installs `package` into
+    /// `prefix` from its lockfile and writes the launcher `node_modules/.bin/<program>`.
+    pub fn install(
+        store: &ToolStore,
+        prefix: &Path,
+        package: &BunPackage,
+        downloader: &dyn Downloader,
+    ) -> Result<(), String> {
+        let bun = store.install(&BUN, downloader)?;
+        let write = |name: &str, text: &str| {
+            std::fs::write(prefix.join(name), text)
+                .map_err(|err| format!("cannot write {name} in {}: {err}", prefix.display()))
+        };
+        write("package.json", package.package_json)?;
+        write("bun.lock", package.lock)?;
+        let argv: Vec<String> = [
+            bun.to_string_lossy().as_ref(),
+            "install",
+            "--frozen-lockfile",
+            "--ignore-scripts",
+            "--no-progress",
+            "--no-summary",
+        ]
+        .map(String::from)
+        .to_vec();
+        let output = ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd: prefix,
+            stdin: None,
+            env: &[],
+            timeout: INSTALL_TIMEOUT,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        })
+        .map_err(|err| format!("cannot run bun: {err}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
+            return Err(format!(
+                "bun install failed ({}): {}",
+                output.status,
+                tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+            ));
+        }
+        if !prefix.join("node_modules").join(package.entry).is_file() {
+            return Err(format!(
+                "bun install made no `node_modules/{}`",
+                package.entry
+            ));
+        }
+        Self::write_launcher(prefix, &bun, package)
+    }
+
+    /// `node_modules/.bin/<program>`: runs the entry script with the pinned Bun. The
+    /// script is found next to the launcher, so the install folder can be renamed.
+    fn write_launcher(prefix: &Path, bun: &Path, package: &BunPackage) -> Result<(), String> {
+        let bin_dir = prefix.join("node_modules/.bin");
+        std::fs::create_dir_all(&bin_dir)
+            .map_err(|err| format!("cannot create {}: {err}", bin_dir.display()))?;
+        let launcher = bin_dir.join(package.program);
+        // Bun links the package's own bin here, which needs Node: replace it.
+        let _ = std::fs::remove_file(&launcher);
+        let bun = Self::sh_quote(&bun.to_string_lossy());
+        let text = format!(
+            "#!/bin/sh\n# Written by Connor: runs {} with the pinned Bun, no Node needed.\nexec {bun} \"$(dirname \"$0\")/../{}\" \"$@\"\n",
+            package.program, package.entry
+        );
+        std::fs::write(&launcher, text)
+            .map_err(|err| format!("cannot write {}: {err}", launcher.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755))
+                .map_err(|err| format!("cannot make {} executable: {err}", launcher.display()))?;
+        }
+        Ok(())
+    }
+
+    /// `'text'` for `sh`, with any `'` kept.
+    fn sh_quote(text: &str) -> String {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bun_has_an_archive_per_release_target_and_the_lock_pins_the_indexer() {
+        for target in [
+            "macos-aarch64",
+            "macos-x86_64",
+            "linux-x86_64",
+            "linux-aarch64",
+        ] {
+            let asset = BUN.asset_for(target).unwrap();
+            assert!(
+                asset.url.contains(&format!("bun-v{}", BUN.version)),
+                "{target}"
+            );
+            assert_eq!(asset.sha256.len(), 64);
+            assert!(asset.bin.ends_with("/bun"));
+        }
+        let pin = format!(
+            "\"@sourcegraph/scip-typescript\": \"{}\"",
+            super::super::SCIP_TYPESCRIPT_VERSION
+        );
+        assert!(SCIP_TYPESCRIPT_BUN.package_json.contains(&pin));
+        assert!(SCIP_TYPESCRIPT_BUN.lock.contains(&pin));
+        // Every package of the lock carries its sha512.
+        let packages = SCIP_TYPESCRIPT_BUN.lock.matches("\"sha512-").count();
+        assert!(packages >= 5, "{packages}");
+    }
+
+    #[test]
+    fn the_launcher_runs_the_entry_next_to_it_with_the_pinned_bun() {
+        let prefix = crate::scope::TestRepo::new("bun-launcher");
+        let fake_bun = prefix.join("it's bun");
+        std::fs::write(&fake_bun, "#!/bin/sh\necho \"ran $1 $2\"\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake_bun, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        BunInstall::write_launcher(&prefix, &fake_bun, &SCIP_TYPESCRIPT_BUN).unwrap();
+        let launcher = prefix.join("node_modules/.bin/scip-typescript");
+        let out = std::process::Command::new(&launcher)
+            .arg("index")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            stdout.trim(),
+            format!(
+                "ran {}/../@sourcegraph/scip-typescript/dist/src/main.js index",
+                launcher.parent().unwrap().display()
+            )
+        );
+    }
+}
