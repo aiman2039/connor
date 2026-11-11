@@ -492,6 +492,7 @@ to a component folder strictly inside its own scope.
   restart). After your answer the caller asks each waiting child's current request in
   turn (or takes its result when you answered in the child itself).
 - Limits: depth 2, and 3 `delegate` calls per user turn (so at most 3 children at once).
+  CLI threads get the same tool over MCP under `connor serve` (see "CLI instances").
   The per-turn limit is fixed, not a setting: a repo's `.connor.jsonc` could otherwise
   raise how many children write in your worktree at once.
 - For a component outside the scope, the model must use `request_change`.
@@ -1175,8 +1176,8 @@ Each one is one account with its own config folder:
 - `connor chat --instance <id> --scope <folder> "…"` starts a saved thread on the instance
   (`provider` `cli:<id>`, its own worktree like any thread; `--no-worktree` opts out) and
   runs one turn in its scope folder. `connor chat --resume <thread> "…"` runs the next
-  turn in the agent's own session (`session/load`), also after a restart. Top-level turns
-  only: `delegate` stays on API providers. The thread log keeps the user and agent text;
+  turn in the agent's own session (`session/load`), also after a restart. `connor chat`
+  and `connor tui` turns get no `delegate` (only `connor serve` does, see below). The thread log keeps the user and agent text;
   tool calls stay in the agent's session.
 - One-shot structured asks (#671): `/review`, `/init`, `/bisect` (web and `connor tui`)
   on a CLI thread, chart Refresh stale with a CLI instance as the model (the queue's Model
@@ -1221,8 +1222,24 @@ Each one is one account with its own config folder:
   cannot wait once its turn ended). The gate's baseline runs before each turn while the
   gate is on. What does not apply: Connor's hooks (`user_prompt_submit`, `pre_tool`,
   `post_tool`, `turn_end`), component checks, plan mode, `!cmd`, `/compact`, images,
-  `delegate` and MCP servers from `.connor.jsonc` (the agent uses its own tools and
+  and MCP servers from `.connor.jsonc` (the agent uses its own tools and
   config). An edit sent without a diff cannot be checked against `holds` tests.
+- `delegate` on a CLI thread (#670, `connor serve` only): each turn gets one MCP server
+  that offers only `delegate { component, task }`, passed in `session/new|load`
+  `mcpServers` when the adapter takes HTTP MCP servers (`mcpCapabilities.http`; else a
+  notice says the turn has no `delegate`). It listens on 127.0.0.1 on a free port for
+  that turn only, and each request needs the turn's secret (`Authorization: Bearer …`,
+  256 random bits); a request with a browser `Origin` is refused. The rules are those of
+  API threads: a component inside the scope (not the scope itself), depth 2, 3 calls per
+  turn, and a call whose component overlaps a running one waits for it. The child is a
+  CLI thread under the caller (`delegated_by_call` `mcp-…`, same instance and worktree,
+  cwd = the component folder) that runs on the server like any run: its permission
+  requests show in Fleet and the attention list, and the MCP call blocks until the
+  child's run ends, then returns its last message and the summary line. A 2 h timeout,
+  a stopped turn or a cancelled call returns "delegation interrupted; open thread <id>",
+  never an allow; the child keeps its own run. A restart loses the call with the adapter
+  process: the waiting children are kept in `.connor-state/threads/<id>.delegating.json`,
+  and the caller's next turn starts with the interrupted result.
   `connor acp` (Connor as an editor's agent) does not run CLI threads.
 - Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
 

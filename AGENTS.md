@@ -410,6 +410,11 @@
   the caller pauses on the first request in call order and keeps the later results and waiting children in its pending step
   (`ToolStep::ahead`, saved as `ahead` in the pending record),
   asking each waiting child's current request in turn.
+- CLI delegate (#670, `routes/cli_delegate.rs`): under `connor serve` each CLI turn gets an MCP server that offers only `delegate`
+  (`rmcp` streamable HTTP, stateless; 127.0.0.1, free port, per-turn `Authorization: Bearer` secret, browser `Origin` refused), passed as `CliThreadTurn::mcp` in `session/new|load` when the adapter has `mcpCapabilities.http`.
+  Same rules as API threads (`agent::DelegateRules`: target, depth 2, 3 per turn, overlapping calls wait); the child is a CLI thread under the caller on the same instance and worktree, run through `ServeThreads` (a `Delegated` spawn keeps the caller's worktree).
+  The call blocks while the child asks (Fleet shows it) until the child's run ends; a 2 h timeout, a stopped turn or a cancelled call returns "delegation interrupted; open thread <id>", never an allow.
+  Waiting children are kept in `<id>.delegating.json`; after a restart the caller's next turn starts with the interrupted result. `connor chat`/`tui` CLI turns pass no server.
 - Delegate events: the caller's stream gets `delegated` events (started, paused, done, failed)
   and, while the child runs, compact `delegate_progress` events
   (the child's model calls, run phase, active tool and todo count: a live status line in the web Agent panel and `connor tui`,

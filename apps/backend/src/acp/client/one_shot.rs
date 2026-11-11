@@ -87,6 +87,7 @@ impl CliOneShot {
             cancel: None,
             // A scratch session: no repo to keep the quota in.
             quota_root: None,
+            mcp: None,
         }
         .run(tx);
         let collect = async {

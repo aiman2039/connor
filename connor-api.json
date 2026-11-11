@@ -91,6 +91,12 @@
       {
         "path": "connor_backend::acp::client",
         "kind": "Struct",
+        "name": "CliMcp",
+        "signature": "pub struct CliMcp"
+      },
+      {
+        "path": "connor_backend::acp::client",
+        "kind": "Struct",
         "name": "CliTurn",
         "signature": "pub struct CliTurn<'a>"
       },
@@ -167,6 +173,24 @@
         "signature": "pub reply: Sender<Decision>"
       },
       {
+        "path": "connor_backend::acp::client::CliMcp",
+        "kind": "Field",
+        "name": "headers",
+        "signature": "pub headers: Vec<(String, String), Global>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliMcp",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::acp::client::CliMcp",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
+      },
+      {
         "path": "connor_backend::acp::client::CliTurn",
         "kind": "Field",
         "name": "cancel",
@@ -177,6 +201,12 @@
         "kind": "Field",
         "name": "launch",
         "signature": "pub launch: &'a CliLaunch"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
+        "name": "mcp",
+        "signature": "pub mcp: Option<&'a CliMcp>"
       },
       {
         "path": "connor_backend::acp::client::CliTurn",
@@ -357,6 +387,12 @@
         "kind": "Field",
         "name": "host",
         "signature": "pub host: &'a (dyn InstanceHost + Sync + 'static)"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "mcp",
+        "signature": "pub mcp: Option<&'a CliMcp>"
       },
       {
         "path": "connor_backend::acp::client::thread::CliThreadTurn",
@@ -557,6 +593,78 @@
         "kind": "Field",
         "name": "thread",
         "signature": "pub thread: &'a mut AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::delegate",
+        "kind": "Struct",
+        "name": "DelegateInput",
+        "signature": "pub struct DelegateInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::delegate",
+        "kind": "Struct",
+        "name": "DelegateRules",
+        "signature": "pub struct DelegateRules"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "call_id",
+        "signature": "pub call_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "parent_id",
+        "signature": "pub parent_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "parent_scope",
+        "signature": "pub parent_scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "task",
+        "signature": "pub task: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateRules",
+        "kind": "Constant",
+        "name": "MAX_PER_TURN",
+        "signature": "pub const MAX_PER_TURN: usize"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateRules",
+        "kind": "StaticMethod",
+        "name": "child",
+        "signature": "pub fn child(store: &ThreadStore, input: &DelegateInput<'_>) -> Result<(ThreadHeader, AgentThread), String>"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateRules",
+        "kind": "StaticMethod",
+        "name": "overlap",
+        "signature": "pub fn overlap(a: &str, b: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::delegate::DelegateRules",
+        "kind": "StaticMethod",
+        "name": "result",
+        "signature": "pub fn result(thread: &AgentThread, outcome: &str) -> String"
       },
       {
         "path": "connor_backend::agent::display",
@@ -4835,6 +4943,18 @@
         "kind": "Method",
         "name": "load",
         "signature": "pub fn load(&self, id: &str) -> Option<CliThreadRecord>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "set_waiting_children",
+        "signature": "pub fn set_waiting_children(&self, id: &str, children: &[String]) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "waiting_children",
+        "signature": "pub fn waiting_children(&self, id: &str) -> Vec<String>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",

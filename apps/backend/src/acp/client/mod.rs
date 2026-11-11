@@ -27,11 +27,11 @@ use std::time::Duration;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ContentBlock, Implementation, InitializeRequest, LoadSessionRequest,
-    NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SelectedPermissionOutcome, SessionId, SessionNotification, SetSessionConfigOptionRequest,
-    SetSessionModeRequest, StopReason as AcpStop, TextContent,
+    CancelNotification, ContentBlock, HttpHeader, Implementation, InitializeRequest,
+    LoadSessionRequest, McpServer, McpServerHttp, NewSessionRequest, PermissionOption,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionNotification,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason as AcpStop, TextContent,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo};
 use tokio::sync::{mpsc, oneshot};
@@ -75,6 +75,17 @@ pub enum CliError {
     Protocol { reason: String },
 }
 
+/// An MCP server Connor gives the agent's session (#670): the per-turn `delegate` tool of
+/// `connor serve`, on 127.0.0.1 with a per-turn secret in `headers`. Passed only to an
+/// adapter that takes HTTP MCP servers (`mcpCapabilities.http`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliMcp {
+    pub name: String,
+    pub url: String,
+    /// Sent on each request, e.g. `Authorization: Bearer <secret>`.
+    pub headers: Vec<(String, String)>,
+}
+
 /// One turn on a CLI instance.
 pub struct CliTurn<'a> {
     pub launch: &'a CliLaunch,
@@ -87,6 +98,8 @@ pub struct CliTurn<'a> {
     /// The repo whose `.connor-state/cli-quota` keeps the quota windows the adapter reports
     /// (`llm::CliQuotas`); `None` keeps nothing.
     pub quota_root: Option<&'a std::path::Path>,
+    /// Connor's MCP server for the session; `None` = the session gets no MCP server.
+    pub mcp: Option<&'a CliMcp>,
 }
 
 /// How the turn ended.
@@ -272,6 +285,7 @@ impl CliTurn<'_> {
             .await
             .map_err(Self::protocol)?;
         let cwd = self.scope.cwd().to_path_buf();
+        let servers = self.mcp_servers(shared, init.agent_capabilities.mcp_capabilities.http);
         let (session, modes, model) = if let Some(id) = self.resume {
             if !init.agent_capabilities.load_session {
                 return Err(CliError::Start {
@@ -281,7 +295,7 @@ impl CliTurn<'_> {
             let session = SessionId::new(id);
             shared.mapper().replaying = true;
             let loaded = cx
-                .send_request(LoadSessionRequest::new(session.clone(), cwd))
+                .send_request(LoadSessionRequest::new(session.clone(), cwd).mcp_servers(servers))
                 .block_task()
                 .await;
             shared.mapper().replaying = false;
@@ -294,7 +308,7 @@ impl CliTurn<'_> {
             (session, modes, model)
         } else {
             let created = cx
-                .send_request(NewSessionRequest::new(cwd))
+                .send_request(NewSessionRequest::new(cwd).mcp_servers(servers))
                 .block_task()
                 .await
                 .map_err(Self::protocol)?;
@@ -308,6 +322,31 @@ impl CliTurn<'_> {
         self.pin_mode(cx, &session, modes).await?;
         self.pick_model(cx, &session, model).await?;
         Ok(session)
+    }
+
+    /// The session's MCP servers: Connor's, when the adapter takes HTTP servers. Without
+    /// it the agent works as before, and a notice says that `delegate` is not offered.
+    fn mcp_servers(&self, shared: &Shared, http: bool) -> Vec<McpServer> {
+        let Some(mcp) = self.mcp else {
+            return Vec::new();
+        };
+        if !http {
+            shared.emit(AgentEvent::Notice {
+                text: format!(
+                    "the `{}` adapter takes no HTTP MCP servers, so this turn has no `delegate`",
+                    self.launch.instance
+                ),
+            });
+            return Vec::new();
+        }
+        let headers = mcp
+            .headers
+            .iter()
+            .map(|(name, value)| HttpHeader::new(name.clone(), value.clone()))
+            .collect();
+        vec![McpServer::Http(
+            McpServerHttp::new(mcp.name.clone(), mcp.url.clone()).headers(headers),
+        )]
     }
 
     /// Puts the session in the pinned mode, or refuses when it cannot.

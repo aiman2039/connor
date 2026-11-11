@@ -143,6 +143,31 @@ impl CliStates {
         Self::lock_held(&dir.join(format!("{id}.lock"))).then_some(status)
     }
 
+    /// The delegated children whose `delegate` MCP call (#670) waits, from
+    /// `<id>.delegating.json`. Left over after a restart, they are the calls it cut short.
+    pub fn waiting_children(&self, id: &str) -> Vec<String> {
+        std::fs::read(self.dir.join(format!("{id}.delegating.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Saves the waiting children; an empty list removes the file.
+    pub fn set_waiting_children(&self, id: &str, children: &[String]) -> std::io::Result<()> {
+        let path = self.dir.join(format!("{id}.delegating.json"));
+        if children.is_empty() {
+            return match std::fs::remove_file(&path) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+                _ => Ok(()),
+            };
+        }
+        std::fs::create_dir_all(&self.dir)?;
+        let bytes = serde_json::to_vec(children).map_err(std::io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, &path)
+    }
+
     fn lock_held(path: &Path) -> bool {
         let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) else {
             return false;

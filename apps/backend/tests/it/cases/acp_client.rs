@@ -16,13 +16,14 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
     AgentCapabilities, ConfigOptionUpdate, ContentBlock, ContentChunk, CurrentModeUpdate,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
-    NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest,
-    PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionMode,
-    SessionModeState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
-    SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse, StopReason,
-    TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields, ToolKind, UsageUpdate,
+    McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse, PermissionOption,
+    PermissionOptionKind, PromptRequest, PromptResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelectOption, SessionId, SessionMode, SessionModeState, SessionNotification,
+    SessionUpdate, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
+    SetSessionModeRequest, SetSessionModeResponse, StopReason, TextContent, ToolCall,
+    ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind, UsageUpdate,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
 use connor_backend::acp::client::{CliError, CliEvent, CliOneShot, CliScope, CliTurn, CliTurnEnd};
@@ -60,7 +61,12 @@ struct FakeAgent {
     model: Mutex<String>,
     loaded: std::sync::atomic::AtomicBool,
     cwd: Mutex<PathBuf>,
+    /// The HTTP MCP server Connor gave the session (#670): URL and headers.
+    mcp: Mutex<Option<McpTarget>>,
 }
+
+/// An MCP server's URL and headers.
+type McpTarget = (String, Vec<(String, String)>);
 
 impl FakeAgent {
     async fn serve(scenario: String) -> Result<(), agent_client_protocol::Error> {
@@ -70,6 +76,7 @@ impl FakeAgent {
             model: Mutex::new("m1".to_string()),
             loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
+            mcp: Mutex::new(None),
         });
         let (on_new, on_load, on_mode, on_option, on_prompt) = (
             Arc::clone(&agent),
@@ -84,8 +91,11 @@ impl FakeAgent {
             .on_receive_request(
                 async |_: InitializeRequest, responder, _cx| {
                     responder.respond(
-                        InitializeResponse::new(ProtocolVersion::V1)
-                            .agent_capabilities(AgentCapabilities::new().load_session(true)),
+                        InitializeResponse::new(ProtocolVersion::V1).agent_capabilities(
+                            AgentCapabilities::new()
+                                .load_session(true)
+                                .mcp_capabilities(McpCapabilities::new().http(true)),
+                        ),
                     )
                 },
                 agent_client_protocol::on_receive_request!(),
@@ -98,6 +108,7 @@ impl FakeAgent {
                             .respond_with_error(agent_client_protocol::Error::auth_required());
                     }
                     on_new.cwd.lock().unwrap().clone_from(&request.cwd);
+                    on_new.keep_mcp(&request.mcp_servers);
                     let mut response = NewSessionResponse::new("fake-session");
                     if on_new.uses_options() {
                         response = response.config_options(on_new.options());
@@ -111,6 +122,7 @@ impl FakeAgent {
             .on_receive_request(
                 async move |request: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
                     on_load.cwd.lock().unwrap().clone_from(&request.cwd);
+                    on_load.keep_mcp(&request.mcp_servers);
                     *on_load.mode.lock().unwrap() = "default".to_string();
                     on_load
                         .loaded
@@ -168,6 +180,101 @@ impl FakeAgent {
             )
             .connect_to(Stdio::new())
             .await
+    }
+
+    fn keep_mcp(&self, servers: &[McpServer]) {
+        *self.mcp.lock().unwrap() = servers.iter().find_map(|server| match server {
+            McpServer::Http(http) => Some((
+                http.url.clone(),
+                http.headers
+                    .iter()
+                    .map(|h| (h.name.clone(), h.value.clone()))
+                    .collect(),
+            )),
+            _ => None,
+        });
+    }
+
+    /// One JSON-RPC request to Connor's MCP server; the `result` (or `error`) object.
+    async fn mcp_call(&self, method: &str, params: serde_json::Value) -> serde_json::Value {
+        let (url, headers) = self.mcp.lock().unwrap().clone().expect("no MCP server");
+        let mut request = reqwest::Client::new()
+            .post(&url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }));
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let text = request.send().await.unwrap().text().await.unwrap();
+        // A JSON body, or an SSE stream whose `data:` lines carry the reply.
+        std::iter::once(text.as_str())
+            .chain(text.lines().filter_map(|l| l.strip_prefix("data:")))
+            .filter_map(|chunk| serde_json::from_str::<serde_json::Value>(chunk.trim()).ok())
+            .find(|v| v["id"] == 7)
+            .map_or_else(
+                || panic!("no reply to {method}: {text}"),
+                |v| {
+                    if v["result"].is_null() {
+                        v["error"].clone()
+                    } else {
+                        v["result"].clone()
+                    }
+                },
+            )
+    }
+
+    /// `delegate` (#670): the parent (scope `a`) calls the MCP tool for `a/c`; the child
+    /// (its folder is `a/c`) asks to write outside `a/c`, then reports the answer.
+    async fn delegate_turn(
+        &self,
+        session: &SessionId,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let say = |text: &str| {
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new(text),
+                ))),
+            ))
+        };
+        if self.cwd.lock().unwrap().ends_with("a/c") {
+            let answer = self
+                .ask(session, cx, "k1", ToolKind::Edit, "../out.txt")
+                .await?;
+            say(&format!("child wrote={answer}"))?;
+            return Ok(StopReason::EndTurn);
+        }
+        self.mcp_call(
+            "initialize",
+            serde_json::json!({
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": { "name": "fake", "version": "1" }
+            }),
+        )
+        .await;
+        let tools = self.mcp_call("tools/list", serde_json::json!({})).await;
+        let names: Vec<String> = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        let result = self
+            .mcp_call(
+                "tools/call",
+                serde_json::json!({ "name": "delegate", "arguments": { "component": "a/c", "task": "write out.txt" } }),
+            )
+            .await;
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        say(&format!(
+            "tools={} error={} delegate={}",
+            names.join(","),
+            result["isError"],
+            text.replace('\n', " | ")
+        ))?;
+        Ok(StopReason::EndTurn)
     }
 
     fn modes(&self) -> SessionModeState {
@@ -308,6 +415,9 @@ impl FakeAgent {
             });
             say(&reply.to_string())?;
             return Ok(StopReason::EndTurn);
+        }
+        if self.scenario == "delegate" {
+            return self.delegate_turn(session, cx).await;
         }
         if self.scenario == "hang" {
             std::future::pending::<()>().await;
@@ -508,6 +618,7 @@ async fn turn_on(
         prompt: "go",
         cancel: None,
         quota_root: Some(root),
+        mcp: None,
     }
     .run(tx);
     let collect = async {
@@ -748,6 +859,7 @@ async fn a_missing_adapter_is_a_start_error() {
         prompt: "go",
         cancel: None,
         quota_root: None,
+        mcp: None,
     }
     .run(tx)
     .await
@@ -1400,6 +1512,91 @@ async fn serve_inner() {
     assert_eq!(status.as_u16(), 202);
     let view = wait_view(&state, &id, |v| v["running"] == false).await;
     assert!(view.to_string().contains("echo: third"), "{view}");
+}
+
+/// #670: a CLI thread's `delegate` over the per-turn MCP server. The child is a CLI thread
+/// under the caller; its approval shows in the thread list (Fleet) while the call waits,
+/// and the caller gets the child's result after the user answers.
+#[test]
+fn serve_gives_a_cli_turn_delegate_over_mcp_and_the_call_waits_for_the_childs_approval() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-delegate-cfg").canonical();
+    let config = dir.join("claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    let providers =
+        serde_json::json!({ "instances": { "fake": fake_instance(&config, "delegate") } });
+    run_child(&dir, "delegate_inner", &providers, &[]);
+}
+
+#[tokio::test]
+async fn delegate_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("delegate");
+    for dir in ["a", "a/c"] {
+        std::fs::create_dir_all(repo.root.join(dir)).unwrap();
+        std::fs::write(repo.root.join(dir).join(".connor.jsonc"), "{}").unwrap();
+    }
+    let state = SharedState::new(repo.root.clone(), Err("no API model".to_string()));
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/agent/threads",
+        Some(serde_json::json!({ "scope": "a", "goal": "", "provider": "cli:fake" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/start"),
+        Some(serde_json::json!({ "message": { "text": "delegate it" } })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 202);
+
+    // The child asks; it is listed blocked under the caller while the call waits.
+    let mut child = None;
+    for _ in 0..600 {
+        let (_, rows) = call(&state, "GET", "/api/agent/threads", None).await;
+        child = rows.as_array().unwrap().iter().find_map(|r| {
+            (r["parent"] == id.as_str() && r["status"] == "blocked")
+                .then(|| r["id"].as_str().unwrap().to_string())
+        });
+        if child.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let child = child.expect("the delegated child did not ask");
+    let view = wait_view(&state, &child, |v| !v["pending"].is_null()).await;
+    assert_eq!(view["pending"]["kind"], "write", "{view}");
+    assert_eq!(view["scope"], "a/c", "{view}");
+    let (_, parent) = call(&state, "GET", &format!("/api/agent/threads/{id}"), None).await;
+    assert_eq!(parent["running"], true, "the caller waits: {parent}");
+    let (_, attention) = call(&state, "GET", "/api/agent/attention", None).await;
+    assert!(attention.to_string().contains(&child), "{attention}");
+
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{child}/start"),
+        Some(serde_json::json!({ "decision": { "decision": "allow_once" } })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 202);
+    let view = wait_view(&state, &id, |v| v["running"] == false).await;
+    let text = view.to_string();
+    assert!(text.contains("tools=delegate error=false"), "{text}");
+    assert!(text.contains("child wrote=allow"), "{text}");
+    assert!(
+        text.contains(&format!("[delegated] thread `{child}` on `a/c`: done")),
+        "{text}"
+    );
 }
 
 async fn wait_view(
