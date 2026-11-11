@@ -470,6 +470,9 @@ impl RouteHelpers {
                     "the CLI agent keeps its own context; `/compact` does not apply",
                 ));
             }
+            AgentInput::ResumeWait => {
+                return Err(Self::cli_refusal("a CLI instance thread is never a lead"));
+            }
         };
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let live = Arc::new(LiveRun::new());
@@ -604,6 +607,9 @@ impl RouteHelpers {
                     .await
                     .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn))
             }
+            AgentInput::ResumeWait => {
+                Box::pin(runner.resume_wait(thread, &mut |e| live.push(e))).await
+            }
         }
     }
 
@@ -677,6 +683,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         }
     }
 

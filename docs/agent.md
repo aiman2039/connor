@@ -500,13 +500,18 @@ A lead thread starts other threads and follows them. It is the in-app form of
   `connor tui` and `connor acp` have no host and do not offer the tools. A lead on a CLI
   instance does not get them either.
 - Tools (`agent/runner_threads.rs`):
-  - `spawn_thread { component, goal, prompt }`: makes a saved thread (`parent` = the lead,
-    `spawned_by_call` = the call id) on a component folder (with `.connor.jsonc`) inside the
-    lead's scope or equal to it. It gets its own worktree and branch `connor/<id>` from the
-    lead's branch tip (uncommitted lead changes are not carried, as for a fork), the lead's
-    provider, model and effort, and `orchestrate` off. Its run starts in the background
-    with `prompt` as the first message, and the call returns the id at once. A replayed
-    call (same call id) does not make a second child.
+  - `spawn_thread { component, goal, prompt, provider?, model? }`: makes a saved thread
+    (`parent` = the lead, `spawned_by_call` = the call id) on a component folder (with
+    `.connor.jsonc`) inside the lead's scope or equal to it. It gets its own worktree and
+    branch `connor/<id>` from the lead's branch tip (uncommitted lead changes are not
+    carried, as for a fork), the lead's provider, model and effort, and `orchestrate` off.
+    `provider` (an API provider or instance `<provider>:<id>`) and `model` pick another
+    model for the child; an unset one keeps the lead's (a new provider without `model`
+    gets its first model). A value the managed settings lock is refused
+    (`LayeredSettings::model_conflict`), and so is a CLI instance (`cli:<id>`: it reports
+    no tokens, so the cost cap cannot hold it); the provider needs a key. Its run starts
+    in the background with `prompt` as the first message, and the call returns the id and
+    model at once. A replayed call (same call id) does not make a second child.
   - `list_threads {}`: the lead's children: status, stall time, scope, branch, label,
     tokens, cost estimate, model calls, files written, and what a blocked child waits for.
   - `read_thread { id, last? }`: the child's last `last` replies (default 1, at most 5; up
@@ -520,17 +525,29 @@ A lead thread starts other threads and follows them. It is the in-app form of
     while it waits; a cancel of the lead ends the wait at once. While it waits, the run
     sends `threads_waiting { tool_call_id, threads }` (display only, not saved): the web
     Agent panel and `connor tui` show "waiting on N threads" until the call's result.
+    The wait is saved in the lead (`parked_wait` in its state record: the call id, the
+    thread ids, `until`, the start and the deadline) and cleared when it ends; see
+    Restart.
   - `prompt_thread { id, prompt }`: a follow-up message to a child that is done, idle or
     ended with an error; its run starts in the background (`ThreadHost::prompt`) and the
     call returns at once. Refused while the child works, while it waits for the user's
     approval (the lead cannot answer a request; only `POST …/decision` does), for an
-    archived child, and for a thread the lead did not start.
+    archived child, and for a thread the lead did not start. The child's header keeps the
+    call id (`prompted_by_call`, saved before its run starts), so a replayed call (same
+    call id) sends nothing twice.
 - Limits (constants, not settings): 5 children working or waiting for approval at once
   per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
   `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
   keeps `delegate` with its own limits). A new child must not overlap an active child
   (not idle or archived): neither may be the other or inside it (`.` holds all). A
   prompted child must not overlap another active child either.
+- Cost cap: the children of one lead may spend `threads.costCap` USD together (default
+  10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
+  children count; a child whose model has no price counts 0). Once they reach it,
+  `spawn_thread` and `prompt_thread` are refused with the spent sum and the cap; running
+  children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
+  key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo
+  file cannot set it, so a repo cannot raise it.
 - Approvals: a child is a normal thread. Its requests go to the user: attention state
   `blocked`, a notification, the Fleet board (the child sits under its lead), and
   `connor thread approve`. A blocked child does not mark the lead blocked, and the lead
@@ -542,13 +559,25 @@ A lead thread starts other threads and follows them. It is the in-app form of
 - Stop: Stop on the lead stops only the lead. The Fleet card of a lead with working
   children has "Stop children": after the user confirms, it cancels each working child
   the lead spawned (`POST …/cancel`); blocked children keep their requests, and the lead
-  runs on.
+  runs on. A lead that has no card (idle, archived or not listed) but has working
+  children gets a line above the cards ("Lead <title> (<state>) · N working threads")
+  with the same "Stop children".
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
 - Restart: children are saved threads; their runs end with `connor serve`, and nothing
-  resumes by itself. The lead's open `wait_threads` call is answered "interrupted".
-- Later (#657): a parked wait that holds no run slot, per-child model choice, TUI
-  hosting, and a cost cap.
+  resumes by itself: no model call is made until the user acts. A lead whose run stopped
+  inside `wait_threads` (its saved wait still has no result) shows an interrupted wait:
+  `interrupted_wait` on its thread row (`GET /api/agent/threads`; thread lists say
+  "interrupted wait"), a Fleet card with "Interrupted wait … Resume?" and a Resume
+  button, and in the web Agent panel the `interruptedWait { threads, remainingSecs }` of
+  the thread view as an "Interrupted wait — Resume?" banner. Resume (`POST
+  /api/agent/threads/{id}/start {"resume_wait": {}}`, `AgentRunner::resume_wait`, run
+  event `resume_wait`) waits again on the same threads until the saved deadline (one
+  that passed ends the wait at once), and the model then goes on as after any
+  `wait_threads`. The other calls of that step get the "interrupted" result and never run
+  again, so no spawn or prompt is repeated. A new message instead of Resume answers the
+  wait "interrupted" and drops it, like any other open call.
+- Later (#657): TUI hosting, and a wait that holds no run slot while it waits.
 
 ## Change requests
 
@@ -790,6 +819,7 @@ first source that sets it, highest first:
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned scip-typescript without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
 `model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):
 `openrouter:work` (an API instance, its own key only, with `model.name` or the provider's

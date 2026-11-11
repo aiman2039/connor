@@ -141,6 +141,7 @@ mod tests {
             status: ThreadRunStatus::Idle,
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),
@@ -160,6 +161,7 @@ mod tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                prompted_by_call: None,
             },
             preview: None,
             last_ms,

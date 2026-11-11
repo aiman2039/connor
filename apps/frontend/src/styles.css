@@ -6048,6 +6048,9 @@ button.topbar-icon {
   flex-wrap: wrap;
   gap: 6px;
 }
+.fleet-lead {
+  margin-bottom: 8px;
+}
 .fleet-confirm span {
   font-size: var(--fs-sm);
   color: var(--warn);

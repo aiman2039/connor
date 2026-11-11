@@ -17,7 +17,7 @@ import { setupApi } from '../commands/setupCommands.js';
 import { publishThread } from '../machines/livePhase.js';
 import { writeStored } from '../ui/safeStorage.js';
 import { describeError } from '../ui/toasts.js';
-import { ApprovalBanner } from './panel/ApprovalBanner.js';
+import { ApprovalBanner, InterruptedWaitBanner } from './panel/ApprovalBanner.js';
 import { commandHandlers as buildCommandHandlers } from './panel/commandHandlers.js';
 import { Composer } from './panel/Composer.js';
 import { keyOf, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
@@ -411,6 +411,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
               dismissRequest={dismissRequest}
             />
             <ApprovalBanner thread={thread} busy={busy} decide={decide} open={open} />
+            <InterruptedWaitBanner thread={thread} busy={busy} resume={() => void run('Waiting on the threads again…', () => api.startAgent(thread.id, { resume_wait: {} }))} />
           </div>
 
           <Composer

@@ -292,6 +292,7 @@ impl RouteHelpers {
             worktree: None,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let thread = AgentThread::new(id, scope.to_string(), goal.to_string());
         ThreadStore::new(&root).create(&header, &thread)?;

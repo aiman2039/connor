@@ -52,6 +52,8 @@ pub enum AgentError {
     AwaitingApproval,
     #[error("the thread has no pending permission request")]
     NothingPending,
+    #[error("the thread has no saved `wait_threads` call to resume")]
+    NothingParked,
     #[error(transparent)]
     Illegal(#[from] IllegalTransition),
 }
@@ -543,6 +545,11 @@ impl AgentRunner<'_> {
     /// Starts the run machine from the thread's state and checks `event` is legal.
     fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
         Self::recover(thread)?;
+        // A saved `wait_threads` that the user did not resume is over: its call is
+        // answered "interrupted".
+        if thread.parked_wait.take().is_some() {
+            thread.close_interrupted();
+        }
         thread.rate_limit = None;
         thread.run.start(thread.pending.is_some());
         thread

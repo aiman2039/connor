@@ -7,16 +7,24 @@
 //! Limits are constants, not settings (a repo file could otherwise widen the number of
 //! writers at once): [`SPAWN_MAX_WORKING`] children working at once, [`SPAWN_MAX_PER_TURN`]
 //! `spawn_thread` and `prompt_thread` calls per user turn, depth 1 (a child cannot be a
-//! lead).
+//! lead). The cost cap on the children's model spend is user-level only
+//! (`threads.costCap`, [`COST_CAP_ENV`]; no repo file sets it).
+//!
+//! A `wait_threads` wait is saved in the lead (`AgentThread::parked_wait`). After a
+//! restart of `connor serve` nothing runs by itself: the lead shows an interrupted wait,
+//! and the user's Resume ([`AgentRunner::resume_wait`]) waits again on the same threads
+//! for the time left; no other call of that step runs again.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::agent::store::{
     ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadStore, ThreadSummary,
 };
-use crate::agent::thread_host::{ThreadHost, ThreadSpawn};
-use crate::llm::ToolSpec;
+use crate::agent::thread::ParkedWait;
+use crate::agent::thread_host::{ChildModel, ThreadHost, ThreadSpawn};
+use crate::config::LayeredSettings;
+use crate::llm::{Role, ToolSpec};
 
 /// Children of one lead that work (or wait for an approval) at once.
 pub(super) const SPAWN_MAX_WORKING: usize = 5;
@@ -31,6 +39,11 @@ const WAIT_TICK: Duration = Duration::from_secs(5);
 const READ_CHARS: usize = 8_000;
 /// Most replies `read_thread` gives (`last`).
 const READ_MAX_REPLIES: u64 = 5;
+/// The variable of the `threads.costCap` setting: USD the children of one lead may spend
+/// (estimated) before `spawn_thread` and `prompt_thread` are refused; `off` = no cap.
+pub(super) const COST_CAP_ENV: &str = "CONNOR_THREADS_COST_CAP";
+/// The cap when nothing sets it, in USD.
+const COST_CAP_DEFAULT_USD: f64 = 10.0;
 
 /// The lead's tools.
 pub(super) const THREAD_TOOLS: [&str; 5] = [
@@ -49,13 +62,6 @@ struct Lead<'h> {
     host: &'h dyn ThreadHost,
 }
 
-/// When `wait_threads` returns.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Until {
-    Any,
-    All,
-}
-
 pub(super) struct ThreadTools;
 
 impl ThreadTools {
@@ -72,11 +78,13 @@ impl ThreadTools {
         vec![
             spec(
                 "spawn_thread",
-                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), your model, and runs in the background: the call returns its id at once. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; active children must not overlap.",
+                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), your model unless you name another `provider` / `model`, and runs in the background: the call returns its id at once. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; active children must not overlap. Refused once your threads spent the user's cost cap.",
                 json!({ "type": "object", "properties": {
                     "component": { "type": "string", "description": "Repo-relative component folder" },
                     "goal": { "type": "string", "description": "One line: what the thread must reach" },
-                    "prompt": { "type": "string", "description": "The thread's first message: the task, the constraints, and what to report" } },
+                    "prompt": { "type": "string", "description": "The thread's first message: the task, the constraints, and what to report" },
+                    "provider": { "type": "string", "description": "Optional provider or API instance (`anthropic`, `openai`, `openrouter`, `<provider>:<id>`); default: yours" },
+                    "model": { "type": "string", "description": "Optional model id; default: yours (or the provider's first model)" } },
                     "required": ["component", "goal", "prompt"], "additionalProperties": false }),
             ),
             spec(
@@ -221,6 +229,91 @@ impl ThreadTools {
         Ok(())
     }
 
+    /// The cost cap in micro-USD from the setting's value: unset = the default, `off` = no
+    /// cap. A value that is not a positive number keeps the default.
+    pub(super) fn cost_cap(value: Option<&str>) -> Option<u64> {
+        let usd = match value.map(str::trim) {
+            None | Some("") => COST_CAP_DEFAULT_USD,
+            Some("off") => return None,
+            Some(raw) => match raw.parse::<f64>() {
+                Ok(usd) if usd.is_finite() && usd > 0.0 => usd,
+                _ => {
+                    tracing::warn!(
+                        "`threads.costCap` = `{raw}` is not a positive number of USD; using {COST_CAP_DEFAULT_USD}"
+                    );
+                    COST_CAP_DEFAULT_USD
+                }
+            },
+        };
+        Some((usd * 1_000_000.0) as u64)
+    }
+
+    /// The estimated spend of `children`, in micro-USD. A child without a price counts 0.
+    fn spent(children: &[&ThreadSummary]) -> u64 {
+        children.iter().filter_map(|r| r.cost.micro_usd).sum()
+    }
+
+    fn usd(micro: u64) -> String {
+        format!("${:.2}", micro as f64 / 1_000_000.0)
+    }
+
+    /// The cost cap: refused once the children spent `cap` (micro-USD).
+    fn cost_budget(children: &[&ThreadSummary], cap: Option<u64>) -> Result<(), String> {
+        let Some(cap) = cap else {
+            return Ok(());
+        };
+        let spent = Self::spent(children);
+        if spent >= cap {
+            return Err(format!(
+                "cost cap reached: your threads spent about {} of the user's cap of {} (`threads.costCap` in ~/.connor/settings.jsonc or {COST_CAP_ENV}); finish with the threads you have, and tell the user",
+                Self::usd(spent),
+                Self::usd(cap)
+            ));
+        }
+        Ok(())
+    }
+
+    /// The provider and model a `spawn_thread` call asks for; `None` = the lead's. A value
+    /// the managed settings lock is refused, and so is a CLI instance (it reports no
+    /// tokens, so the cost cap cannot hold it).
+    pub(super) fn child_model(
+        input: &Value,
+        settings: Option<&LayeredSettings>,
+    ) -> Result<Option<ChildModel>, String> {
+        let field = |key: &str| {
+            input
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
+        let choice = ChildModel {
+            provider: field("provider"),
+            model: field("model"),
+        };
+        if choice == ChildModel::default() {
+            return Ok(None);
+        }
+        if let Some(provider) = &choice.provider
+            && provider.starts_with(crate::agent::CLI_PROVIDER_PREFIX)
+        {
+            return Err(format!(
+                "provider `{provider}` is a CLI instance: it reports no tokens, so the cost cap cannot hold it; use an API provider"
+            ));
+        }
+        if let Some(settings) = settings
+            && let Some(reason) = settings.model_conflict_in(
+                choice.provider.as_deref(),
+                choice.model.as_deref(),
+                None,
+            )
+        {
+            return Err(reason);
+        }
+        Ok(Some(choice))
+    }
+
     /// The text of the `last` newest assistant replies, oldest first, cut to
     /// [`READ_CHARS`] (the newest text is kept).
     fn replies(thread: &AgentThread, last: usize) -> String {
@@ -338,6 +431,13 @@ impl ThreadTools {
     }
 }
 
+/// Milliseconds since the Unix epoch (a saved wait outlives the process).
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 impl AgentRunner<'_> {
     /// The thread as a lead, or why it is not one.
     fn lead(&self, thread: &AgentThread) -> Result<Lead<'_>, String> {
@@ -374,10 +474,15 @@ impl AgentRunner<'_> {
         }
     }
 
+    /// The user's cost cap of this process (micro-USD); `None` = off.
+    fn cost_cap() -> Option<u64> {
+        ThreadTools::cost_cap(LayeredSettings::var(COST_CAP_ENV).as_deref())
+    }
+
     /// Runs one of [`THREAD_TOOLS`]: the result text and whether it is an error.
     pub(super) async fn thread_tool(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         call: &ToolCall,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> (String, bool) {
@@ -400,6 +505,7 @@ impl AgentRunner<'_> {
         let raw = ThreadTools::text_arg(&call.input, "component")?;
         let goal = ThreadTools::text_arg(&call.input, "goal")?;
         let prompt = ThreadTools::text_arg(&call.input, "prompt")?;
+        let model = ThreadTools::child_model(&call.input, LayeredSettings::global())?;
         let component = ToolHelpers::spawn_target(
             &ToolContext {
                 workspace_root: self.workspace_root,
@@ -420,6 +526,7 @@ impl AgentRunner<'_> {
             ));
         }
         ThreadTools::turn_budget(thread, &call.id)?;
+        ThreadTools::cost_budget(&children, Self::cost_cap())?;
         ThreadTools::working_budget(&children, None)?;
         ThreadTools::no_overlap(&children, &component, None)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
@@ -430,9 +537,7 @@ impl AgentRunner<'_> {
             provider: header.provider.clone(),
             model: header.model.clone(),
             effort: header.effort.clone(),
-            created_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+            created_ms: now_ms(),
             origin: ThreadOrigin::Spawned {
                 parent: thread.id.clone(),
                 call: call.id.clone(),
@@ -440,10 +545,12 @@ impl AgentRunner<'_> {
             worktree: None,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let spawned = host
             .spawn(ThreadSpawn {
                 header: child,
+                model,
                 thread: AgentThread::new(id, component.clone(), goal),
                 prompt,
                 from_branch: header.worktree.map(|wt| wt.branch),
@@ -454,8 +561,8 @@ impl AgentRunner<'_> {
             |b| format!(" on branch `{b}`"),
         );
         Ok(format!(
-            "started thread `{}` on `{component}`{branch}. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply. Its permission requests go to the user, not to you.",
-            spawned.id
+            "started thread `{}` on `{component}`{branch} with model `{}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply. Its permission requests go to the user, not to you.",
+            spawned.id, spawned.model
         ))
     }
 
@@ -472,6 +579,12 @@ impl AgentRunner<'_> {
                 "`{id}` is not a thread you started; see `list_threads`"
             ));
         };
+        // A replayed call (a restart) does not send the prompt twice.
+        if child.header.prompted_by_call.as_deref() == Some(call.id.as_str()) {
+            return Ok(format!(
+                "this call already sent the prompt to thread `{id}`; see `list_threads`"
+            ));
+        }
         if child.header.archived {
             return Err(format!(
                 "thread `{id}` is archived; start a new thread instead"
@@ -497,11 +610,12 @@ impl AgentRunner<'_> {
             ThreadRunStatus::Idle | ThreadRunStatus::Done | ThreadRunStatus::Error => {}
         }
         ThreadTools::turn_budget(thread, &call.id)?;
+        ThreadTools::cost_budget(&children, Self::cost_cap())?;
         ThreadTools::working_budget(&children, Some(&id))?;
         if let Some(scope) = child.scope.as_deref() {
             ThreadTools::no_overlap(&children, scope, Some(&id))?;
         }
-        host.prompt(&id, prompt).await?;
+        host.prompt(&id, &call.id, prompt).await?;
         Ok(format!(
             "sent the prompt to thread `{id}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply."
         ))
@@ -510,18 +624,25 @@ impl AgentRunner<'_> {
     fn list_threads(&self, thread: &AgentThread) -> Result<String, String> {
         let Lead { host, .. } = self.lead(thread)?;
         let rows = host.rows()?;
-        let children: Vec<&ThreadSummary> = ThreadTools::children(&rows, &thread.id)
-            .into_iter()
-            .filter(|r| !r.header.archived)
-            .collect();
+        let all = ThreadTools::children(&rows, &thread.id);
+        let children: Vec<&ThreadSummary> =
+            all.iter().copied().filter(|r| !r.header.archived).collect();
         if children.is_empty() {
             return Ok("you have not started any thread".to_string());
         }
         let store = ThreadStore::for_thread_root(self.workspace_root);
-        let lines: Vec<String> = children
+        let mut lines: Vec<String> = children
             .iter()
             .map(|row| ThreadTools::line(&store, row))
             .collect();
+        let spent = ThreadTools::usd(ThreadTools::spent(&all));
+        lines.push(match Self::cost_cap() {
+            Some(cap) => format!(
+                "spent by your threads: about {spent} of the user's cap of {}",
+                ThreadTools::usd(cap)
+            ),
+            None => format!("spent by your threads: about {spent} (no cost cap)"),
+        });
         Ok(lines.join("\n"))
     }
 
@@ -563,30 +684,26 @@ impl AgentRunner<'_> {
         ))
     }
 
-    /// Waits on the host's change signal (and a 5 s tick) until `until` holds for the
-    /// threads, the timeout passes, or the run is cancelled. No model call is made.
+    /// Checks the call, saves the wait in the lead (`parked_wait`, so a restart resumes
+    /// it), waits, and clears it.
     async fn wait_threads(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         call: &ToolCall,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<String, String> {
         let Lead { host, .. } = self.lead(thread)?;
-        let until = match call.input.get("until").and_then(Value::as_str) {
-            None | Some("any") => Until::Any,
-            Some("all") => Until::All,
+        let all = match call.input.get("until").and_then(Value::as_str) {
+            None | Some("any") => false,
+            Some("all") => true,
             Some(other) => return Err(format!("`until` must be `any` or `all`, not `{other}`")),
         };
-        let timeout = call
+        let timeout_secs = call
             .input
             .get("timeout_secs")
             .and_then(Value::as_u64)
             .unwrap_or(WAIT_MAX_SECS)
             .clamp(1, WAIT_MAX_SECS);
-        let mut changes = host.changes();
-        changes.borrow_and_update();
-        let started = Instant::now();
-        let deadline = started + Duration::from_secs(timeout);
         let rows = host.rows()?;
         let children = ThreadTools::children(&rows, &thread.id);
         let ids: Vec<String> = match call.input.get("ids").and_then(Value::as_array) {
@@ -615,30 +732,62 @@ impl AgentRunner<'_> {
         if ids.is_empty() {
             return Ok("none of your threads is working; nothing to wait for".to_string());
         }
+        let started_ms = now_ms();
+        thread.parked_wait = Some(ParkedWait {
+            call_id: call.id.clone(),
+            ids,
+            all,
+            started_ms,
+            deadline_ms: started_ms + timeout_secs * 1000,
+            timeout_secs,
+        });
+        self.checkpoint(thread);
+        let result = self.wait_parked(thread, on_event).await;
+        thread.parked_wait = None;
+        result
+    }
+
+    /// Waits on the host's change signal (and a 5 s tick) until the saved wait's condition
+    /// holds for its threads, its deadline passes, or the run is cancelled. No model call
+    /// is made.
+    async fn wait_parked(
+        &self,
+        thread: &AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<String, String> {
+        let Lead { host, .. } = self.lead(thread)?;
+        let Some(wait) = thread.parked_wait.clone() else {
+            return Err("no wait is saved".to_string());
+        };
+        let mut changes = host.changes();
+        changes.borrow_and_update();
         let store = ThreadStore::for_thread_root(self.workspace_root);
         let cancel = thread.cancel.clone();
         let mut shown = false;
         loop {
             let rows = host.rows()?;
-            let watched: Vec<&ThreadSummary> =
-                rows.iter().filter(|r| ids.contains(&r.header.id)).collect();
+            let watched: Vec<&ThreadSummary> = rows
+                .iter()
+                .filter(|r| wait.ids.contains(&r.header.id))
+                .collect();
             let settled = watched
                 .iter()
                 .filter(|r| r.status != ThreadRunStatus::Working)
                 .count();
-            let holds = match until {
-                Until::Any => settled > 0,
-                Until::All => settled == watched.len(),
+            let holds = if wait.all {
+                settled == watched.len()
+            } else {
+                settled > 0
             };
-            let now = Instant::now();
-            if holds || now >= deadline {
+            let now = now_ms();
+            if holds || now >= wait.deadline_ms {
                 let head = if holds {
                     format!(
                         "wait ended after {} s",
-                        now.duration_since(started).as_secs()
+                        now.saturating_sub(wait.started_ms) / 1000
                     )
                 } else {
-                    format!("timed out after {timeout} s")
+                    format!("timed out after {} s", wait.timeout_secs)
                 };
                 let lines: Vec<String> = watched
                     .iter()
@@ -653,12 +802,12 @@ impl AgentRunner<'_> {
             if !shown {
                 // The status line of the frontends; the result ends it.
                 on_event(AgentEvent::ThreadsWaiting {
-                    tool_call_id: call.id.clone(),
+                    tool_call_id: wait.call_id.clone(),
                     threads: watched.len() - settled,
                 });
                 shown = true;
             }
-            let pause = WAIT_TICK.min(deadline - now);
+            let pause = WAIT_TICK.min(Duration::from_millis(wait.deadline_ms - now));
             let signal = async {
                 // A closed signal cannot wake the wait; the tick still bounds it.
                 if let Ok(Err(_)) = tokio::time::timeout(pause, changes.changed()).await {
@@ -669,6 +818,88 @@ impl AgentRunner<'_> {
                 return Err(format!("not finished: {CANCELLED}"));
             }
         }
+    }
+
+    /// The saved wait of a lead whose run stopped inside `wait_threads` (a restart): the
+    /// last message is the model's and has that call, with no result. `None` otherwise.
+    pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait> {
+        let wait = thread.parked_wait.as_ref()?;
+        if thread.pending.is_some() {
+            return None;
+        }
+        let last = thread
+            .messages
+            .last()
+            .filter(|m| m.role == Role::Assistant)?;
+        last.content
+            .iter()
+            .any(|b| matches!(b, ContentBlock::ToolUse { id, .. } if *id == wait.call_id))
+            .then_some(wait)
+    }
+
+    /// The user's Resume of a lead's `wait_threads` call that a restart of `connor serve`
+    /// interrupted (#657): waits again on the same threads until the saved deadline, then
+    /// the model goes on. Never started without the user.
+    /// The other calls of that step get the "interrupted" result: none runs again, so no
+    /// spawn is repeated. A thread with no open wait is refused.
+    pub async fn resume_wait(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        let Some(wait) = Self::parked_wait_of(thread).cloned() else {
+            thread.parked_wait = None;
+            return Err(AgentError::NothingParked);
+        };
+        // The interrupted run ends in the transition log; its open calls stay open.
+        if matches!(
+            thread.run.phase(),
+            RunPhase::CallingModel | RunPhase::RunningTools
+        ) {
+            thread.run.apply(RunEvent::Interrupted)?;
+        }
+        thread.rate_limit = None;
+        thread.run.start(false);
+        Self::step(thread, RunEvent::ResumeWait, on_event)?;
+        let calls: Vec<ToolCall> = thread
+            .messages
+            .last()
+            .map(|m| {
+                m.content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::ToolUse { id, name, input } => Some(ToolCall {
+                            id: id.clone(),
+                            name: name.clone(),
+                            input: input.clone(),
+                        }),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut results = Vec::new();
+        for call in &calls {
+            let outcome = if call.id == wait.call_id {
+                let outcome = self.wait_parked(thread, on_event).await;
+                thread.parked_wait = None;
+                match outcome {
+                    Ok(text) => (text, false),
+                    Err(text) => (text, true),
+                }
+            } else {
+                (crate::agent::thread::INTERRUPTED.to_string(), true)
+            };
+            results.push(Self::finish_call(call, outcome, on_event));
+        }
+        if thread.cancel_requested() {
+            thread.push_user_blocks(results);
+            return Self::end_cancelled(thread, on_event);
+        }
+        Self::step(thread, RunEvent::Results, on_event)?;
+        thread.push_user_blocks(results);
+        let mcp = self.mcp(thread, on_event).await;
+        self.drive(thread, &mcp, on_event).await
     }
 }
 

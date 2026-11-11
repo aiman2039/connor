@@ -122,6 +122,7 @@ mod tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                prompted_by_call: None,
             },
             preview: None,
             last_ms: 1,
@@ -131,6 +132,7 @@ mod tests {
             cost: PriceTable::builtin().estimate(provider, model, usage),
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
         }
     }
 

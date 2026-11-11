@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use super::agent::AgentInput;
+use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     HostFuture, SpawnedThread, ThreadHost, ThreadSpawn, ThreadStore, ThreadSummary,
@@ -27,10 +27,21 @@ impl ServeThreads {
     async fn start(&self, spawn: ThreadSpawn) -> Result<SpawnedThread, BackendError> {
         let ThreadSpawn {
             mut header,
+            model,
             thread,
             prompt,
             from_branch,
         } = spawn;
+        if let Some(model) = model {
+            // Unset fields keep the lead's; the managed locks and the key are checked.
+            let requested = RequestedModel {
+                provider: model.provider,
+                model: model.model,
+            };
+            let choice = RouteHelpers::choose_model(&self.state, requested, Some(&header))?;
+            header.provider = choice.account().label();
+            header.model = choice.model;
+        }
         let root = RouteHelpers::canonical_root(&self.state)?;
         header.worktree =
             RouteHelpers::new_worktree(&root, &header.id, from_branch.as_deref()).await?;
@@ -43,17 +54,25 @@ impl ServeThreads {
         // The run goes on in the background; its result is not awaited.
         let _run = RouteHelpers::launch_run(&self.state, &header.id, input, guard)?;
         Ok(SpawnedThread {
+            model: format!("{}/{}", header.provider, header.model),
             id: header.id,
             branch: header.worktree.map(|wt| wt.branch),
         })
     }
 
-    async fn follow_up(&self, id: &str, prompt: String) -> Result<(), BackendError> {
+    async fn follow_up(&self, id: &str, call: &str, prompt: String) -> Result<(), BackendError> {
         let lock = self.state.agent_lock(id).await;
         // A run that started since the lead looked (the user, another call) keeps it.
         let Ok(guard) = lock.try_lock_owned() else {
             return Err(RouteHelpers::run_in_progress(id));
         };
+        // Saved before the run starts, so a replay of the call is seen.
+        let store = ThreadStore::new(&RouteHelpers::canonical_root(&self.state)?);
+        let header = store.header(id)?;
+        store.set_header(&crate::agent::ThreadHeader {
+            prompted_by_call: Some(call.to_string()),
+            ..header
+        })?;
         let input = AgentInput::Message {
             text: prompt,
             images: Vec::new(),
@@ -68,10 +87,11 @@ impl ThreadHost for ServeThreads {
         Box::pin(async move { self.start(spawn).await.map_err(|err| err.to_string()) })
     }
 
-    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
+    fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
         let id = id.to_string();
+        let call = call.to_string();
         Box::pin(async move {
-            self.follow_up(&id, prompt)
+            self.follow_up(&id, &call, prompt)
                 .await
                 .map_err(|err| err.to_string())
         })

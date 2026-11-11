@@ -247,6 +247,7 @@ impl RequestStore {
             worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());
         thread.add_context(&Self::context_note(&request));

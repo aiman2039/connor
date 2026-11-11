@@ -336,6 +336,7 @@ impl ChatCommand {
             worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, scope, goal);
         if let Some(item) = item {

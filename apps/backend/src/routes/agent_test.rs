@@ -1628,3 +1628,126 @@ async fn the_check_route_checks_the_thread_worktree() {
     assert!(!broken(&reply), "{reply}");
     assert_eq!(check("&thread=nope".to_string()).await.0, 404);
 }
+
+/// A lead (#657) whose run stopped inside `wait_threads` `w1` on its done child `kid`, as a
+/// restarted server finds it.
+fn interrupted_lead(root: &std::path::Path) {
+    use crate::agent::{AgentThread, ParkedWait, ThreadHeader, ThreadOrigin, ThreadStore};
+    let store = ThreadStore::new(root);
+    let header = |id: &str, origin: ThreadOrigin, orchestrate: bool| ThreadHeader {
+        id: id.to_string(),
+        goal: "g".to_string(),
+        title: None,
+        provider: "anthropic".to_string(),
+        model: "test-model".to_string(),
+        effort: None,
+        created_ms: 1,
+        origin,
+        worktree: None,
+        archived: false,
+        orchestrate,
+        prompted_by_call: None,
+    };
+    let kid = AgentThread::new("kid".to_string(), "a".to_string(), "g".to_string());
+    let spawned = ThreadOrigin::Spawned {
+        parent: "lead".to_string(),
+        call: "s0".to_string(),
+    };
+    store.create(&header("kid", spawned, false), &kid).unwrap();
+    let mut lead = AgentThread::new("lead".to_string(), "a".to_string(), "g".to_string());
+    store
+        .create(&header("lead", ThreadOrigin::Root, true), &lead)
+        .unwrap();
+    lead.messages = vec![
+        Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text {
+                text: "go".to_string(),
+            }],
+            raw: None,
+        },
+        Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::ToolUse {
+                id: "w1".to_string(),
+                name: "wait_threads".to_string(),
+                input: serde_json::json!({ "ids": ["kid"] }),
+            }],
+            raw: None,
+        },
+    ];
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    lead.parked_wait = Some(ParkedWait {
+        call_id: "w1".to_string(),
+        ids: vec!["kid".to_string()],
+        all: false,
+        started_ms: now - 1_000,
+        deadline_ms: now + 600_000,
+        timeout_secs: 900,
+    });
+    store.save(&mut lead, 0).unwrap();
+}
+
+#[tokio::test]
+async fn an_interrupted_wait_waits_for_resume_and_resume_continues() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::write(root.join("a/.connor.jsonc"), "{}\n").unwrap();
+    interrupted_lead(&root);
+    // The server starts again: nothing runs by itself.
+    let state = SharedState::new(root.to_path_buf(), scripted(&["all done"]));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let view = view_of(&state, "lead").await;
+    assert!(!view.running);
+    let wait = view
+        .interrupted_wait
+        .as_ref()
+        .expect("shown as an interrupted wait");
+    assert_eq!(wait.threads, 1);
+    assert!(wait.remaining_secs > 500, "{}", wait.remaining_secs);
+    let said = |view: &agent::AgentThreadView| {
+        view.transcript.iter().any(
+            |e| matches!(e, agent::TranscriptEntry::Assistant { text, .. } if text == "all done"),
+        )
+    };
+    assert!(!said(&view), "no model call before Resume");
+    let rows = RouteHelpers::thread_rows(&state).unwrap();
+    let lead = rows.iter().find(|r| r.header.id == "lead").unwrap();
+    assert!(lead.interrupted_wait);
+    assert!(
+        !rows
+            .iter()
+            .find(|r| r.header.id == "kid")
+            .unwrap()
+            .interrupted_wait
+    );
+
+    // Resume: the wait ends (the child is not working) and the model goes on.
+    let (_, started) = RouteHelpers::start_agent_run(
+        State(Arc::clone(&state)),
+        AxumPath("lead".to_string()),
+        Json(agent::AgentStartBody::ResumeWait(
+            agent::AgentResumeWaitBody {},
+        )),
+    )
+    .await
+    .unwrap();
+    assert!(started.0.running);
+    let view = wait_for_end(&state, "lead").await;
+    assert!(said(&view), "the model went on after the wait");
+    assert!(view.interrupted_wait.is_none());
+    let rows = RouteHelpers::thread_rows(&state).unwrap();
+    assert!(
+        !rows
+            .iter()
+            .find(|r| r.header.id == "lead")
+            .unwrap()
+            .interrupted_wait
+    );
+    let body: agent::AgentStartBody =
+        serde_json::from_value(serde_json::json!({ "resume_wait": {} })).unwrap();
+    assert!(matches!(body, agent::AgentStartBody::ResumeWait(_)));
+}

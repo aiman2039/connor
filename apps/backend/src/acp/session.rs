@@ -86,6 +86,7 @@ impl SessionHelpers {
             worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);
@@ -561,6 +562,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let store = ThreadStore::new(&root);
         store.create(&header, &thread).unwrap();

@@ -345,6 +345,7 @@ impl AgentRunner<'_> {
             worktree: parent_header.worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let thread = AgentThread::new(id, component, task.clone());
         Ok(Plan {

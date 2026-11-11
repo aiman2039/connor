@@ -21,6 +21,8 @@ struct FakeHost {
     start: ThreadRunStatus,
     signal: watch::Sender<u64>,
     prompts: Mutex<Vec<String>>,
+    /// The estimated cost (micro-USD) each listed thread reports.
+    costs: Mutex<HashMap<String, u64>>,
 }
 
 impl FakeHost {
@@ -31,6 +33,7 @@ impl FakeHost {
             start,
             signal: watch::Sender::new(0),
             prompts: Mutex::default(),
+            costs: Mutex::default(),
         })
     }
 
@@ -42,8 +45,12 @@ impl FakeHost {
 }
 
 impl ThreadHost for FakeHost {
-    fn spawn(&self, spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>> {
+    fn spawn(&self, mut spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>> {
         Box::pin(async move {
+            if let Some(model) = spawn.model.take() {
+                spawn.header.provider = model.provider.unwrap_or(spawn.header.provider);
+                spawn.header.model = model.model.unwrap_or(spawn.header.model);
+            }
             ThreadStore::new(&self.root)
                 .create(&spawn.header, &spawn.thread)
                 .map_err(|err| err.to_string())?;
@@ -53,15 +60,25 @@ impl ThreadHost for FakeHost {
                 .insert(spawn.header.id.clone(), self.start);
             self.prompts.lock().unwrap().push(spawn.prompt);
             Ok(SpawnedThread {
+                model: format!("{}/{}", spawn.header.provider, spawn.header.model),
                 id: spawn.header.id,
                 branch: None,
             })
         })
     }
 
-    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
+    fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
         let id = id.to_string();
+        let call = call.to_string();
         Box::pin(async move {
+            let store = ThreadStore::new(&self.root);
+            let header = store.header(&id).map_err(|err| err.to_string())?;
+            store
+                .set_header(&ThreadHeader {
+                    prompted_by_call: Some(call),
+                    ..header
+                })
+                .map_err(|err| err.to_string())?;
             self.states.lock().unwrap().insert(id.clone(), self.start);
             self.prompts.lock().unwrap().push(format!("{id}: {prompt}"));
             Ok(())
@@ -73,9 +90,13 @@ impl ThreadHost for FakeHost {
             .summaries()
             .map_err(|err| err.to_string())?;
         let states = self.states.lock().unwrap();
+        let costs = self.costs.lock().unwrap();
         for row in &mut rows {
             if let Some(status) = states.get(&row.header.id) {
                 row.status = *status;
+            }
+            if let Some(micro) = costs.get(&row.header.id) {
+                row.cost.micro_usd = Some(*micro);
             }
         }
         Ok(rows)
@@ -110,6 +131,7 @@ fn header(id: &str, origin: ThreadOrigin, orchestrate: bool) -> ThreadHeader {
         worktree: None,
         archived: false,
         orchestrate,
+        prompted_by_call: None,
     }
 }
 
@@ -201,6 +223,26 @@ impl Lead {
     }
 
     async fn send(&mut self, host: Option<&dyn ThreadHost>) -> RunEnd {
+        self.run(host, None, false).await.unwrap()
+    }
+
+    /// A run that saves the thread after each step, as `connor serve` does.
+    async fn send_saved(&mut self, host: &dyn ThreadHost) -> RunEnd {
+        let saver = ThreadSaver::new(ThreadStore::new(&self.root), 0);
+        self.run(Some(host), Some(&saver), false).await.unwrap()
+    }
+
+    /// [`AgentRunner::resume_wait`]: the user's Resume after a restart.
+    async fn resume(&mut self, host: &dyn ThreadHost) -> Result<RunEnd, AgentError> {
+        self.run(Some(host), None, true).await
+    }
+
+    async fn run(
+        &mut self,
+        host: Option<&dyn ThreadHost>,
+        saver: Option<&ThreadSaver>,
+        resume: bool,
+    ) -> Result<RunEnd, AgentError> {
         let runner = AgentRunner {
             client: &self.client,
             workspace_root: &self.root,
@@ -211,14 +253,19 @@ impl Lead {
                 max_steps: 4,
                 compact_at_tokens: 0,
             },
-            saver: None,
+            saver,
             threads: host,
         };
         let events = &mut self.events;
-        runner
-            .send(&mut self.thread, "go", &mut |e| events.push(e))
-            .await
-            .unwrap()
+        if resume {
+            runner
+                .resume_wait(&mut self.thread, &mut |e| events.push(e))
+                .await
+        } else {
+            runner
+                .send(&mut self.thread, "go", &mut |e| events.push(e))
+                .await
+        }
     }
 
     /// Each tool result `(content, is_error)`, in order.
@@ -651,4 +698,353 @@ async fn prompt_thread_counts_toward_the_spawn_limits() {
     assert!(is_error);
     assert!(content.contains("at most 5"), "{content}");
     assert!(host.prompts.lock().unwrap().is_empty());
+}
+
+/// A lead whose saved run stopped inside `wait_threads` `w1` (a restart): the step also
+/// had `spawn_thread` `s1`, and the wait on `kid` times out `deadline_in_ms` from now.
+fn parked_lead(responses: Vec<ModelResponse>, deadline_in_ms: i64) -> Lead {
+    let mut lead = Lead::new(responses);
+    lead.child("kid", "a", None);
+    lead.thread.messages = vec![
+        Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text {
+                text: "go".to_string(),
+            }],
+            raw: None,
+        },
+        calls(vec![
+            spawn_call("s1", "b"),
+            (
+                "w1".to_string(),
+                "wait_threads",
+                json!({ "ids": ["kid"], "timeout_secs": 600 }),
+            ),
+        ])
+        .message,
+    ];
+    let now = now_ms();
+    lead.thread.parked_wait = Some(ParkedWait {
+        call_id: "w1".to_string(),
+        ids: vec!["kid".to_string()],
+        all: false,
+        started_ms: now - 1_000,
+        deadline_ms: now.saturating_add_signed(deadline_in_ms),
+        timeout_secs: 600,
+    });
+    // Saved and opened again, as a restarted server finds it.
+    let store = ThreadStore::new(&lead.root);
+    store.save(&mut lead.thread, 0).unwrap();
+    let (_, thread, _) = store.load("lead").unwrap();
+    lead.thread = thread;
+    lead
+}
+
+#[tokio::test]
+async fn resume_continues_a_saved_wait_and_no_spawn_runs_again() {
+    let mut lead = parked_lead(vec![text("all done")], 60_000);
+    assert_eq!(
+        AgentRunner::parked_wait_of(&lead.thread).map(|w| w.ids.clone()),
+        Some(vec!["kid".to_string()]),
+        "the wait is saved in the lead"
+    );
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let later = Arc::clone(&host);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        later.set("kid", ThreadRunStatus::Done);
+    });
+    let started = Instant::now();
+    assert_eq!(
+        lead.resume(&*host).await.unwrap(),
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "woke on the change"
+    );
+    let results = lead.results();
+    assert_eq!(results.len(), 2);
+    assert!(results[0].1);
+    assert!(results[0].0.starts_with("interrupted"), "{}", results[0].0);
+    assert!(!results[1].1);
+    assert!(results[1].0.starts_with("wait ended"), "{}", results[1].0);
+    assert!(results[1].0.contains("`kid` done"), "{}", results[1].0);
+    assert!(
+        lead.children().iter().all(|h| h.id == "kid"),
+        "the spawn did not run again"
+    );
+    assert!(host.prompts.lock().unwrap().is_empty());
+    assert_eq!(lead.requests().len(), 1, "one model call, after the wait");
+    assert!(lead.thread.parked_wait.is_none());
+    assert!(lead.events.iter().any(|e| matches!(
+        e,
+        AgentEvent::Phase(view) if view.last.is_some_and(|t| t.event == RunEvent::ResumeWait)
+    )));
+}
+
+#[tokio::test]
+async fn a_restart_makes_no_model_call_and_a_message_instead_of_resume_ends_the_wait() {
+    let mut lead = parked_lead(vec![text("ok")], 60_000);
+    // Opened again after the restart: an interrupted wait, and no model call.
+    let rows = ThreadStore::new(&lead.root).summaries().unwrap();
+    let row = rows.iter().find(|r| r.header.id == "lead").unwrap();
+    assert!(row.interrupted_wait);
+    assert_ne!(row.status, ThreadRunStatus::Working);
+    assert!(lead.requests().is_empty());
+    // The user writes instead of resuming: the wait is answered "interrupted" and over.
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let started = Instant::now();
+    lead.send(Some(&*host)).await;
+    assert!(started.elapsed() < Duration::from_secs(2), "no wait");
+    assert!(lead.thread.parked_wait.is_none());
+    assert!(
+        !lead
+            .events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ThreadsWaiting { .. }))
+    );
+    let request = &lead.requests()[0];
+    assert!(
+        format!("{:?}", request.messages).contains("interrupted"),
+        "the open call has the interrupted result"
+    );
+    assert!(lead.children().iter().all(|h| h.id == "kid"));
+}
+
+#[tokio::test]
+async fn a_resumed_wait_keeps_the_saved_deadline() {
+    // The deadline passed while the server was down: the wait ends at once.
+    let mut lead = parked_lead(vec![text("ok")], -1_000);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let started = Instant::now();
+    lead.resume(&*host).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    let (content, is_error) = &lead.results()[1];
+    assert!(!is_error);
+    assert!(content.starts_with("timed out after 600 s"), "{content}");
+}
+
+#[tokio::test]
+async fn only_an_open_saved_wait_resumes() {
+    // A wait whose call has a result is over: nothing resumes.
+    let mut lead = parked_lead(vec![text("ok")], 60_000);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    lead.thread.push_user_blocks(vec![ContentBlock::ToolResult {
+        tool_use_id: "w1".to_string(),
+        content: "x".to_string(),
+        is_error: false,
+    }]);
+    assert!(AgentRunner::parked_wait_of(&lead.thread).is_none());
+    let err = lead.resume(&*host).await.unwrap_err();
+    assert!(matches!(err, AgentError::NothingParked), "{err:?}");
+    assert!(lead.thread.parked_wait.is_none());
+    assert!(lead.requests().is_empty(), "no model call");
+}
+
+#[tokio::test]
+async fn a_wait_is_saved_while_it_waits_and_cleared_after() {
+    let mut lead = Lead::new(vec![
+        calls(vec![(
+            "w1".to_string(),
+            "wait_threads",
+            json!({ "until": "all", "timeout_secs": 30 }),
+        )]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let later = Arc::clone(&host);
+    let root = lead.root.clone();
+    let seen = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let (_, saved, _) = ThreadStore::new(&root).load("lead").unwrap();
+        later.set("kid", ThreadRunStatus::Done);
+        saved.parked_wait
+    });
+    lead.send_saved(&*host).await;
+    let wait = seen.await.unwrap().expect("saved while it waits");
+    assert_eq!(
+        (
+            wait.call_id.as_str(),
+            wait.ids.clone(),
+            wait.all,
+            wait.timeout_secs
+        ),
+        ("w1", vec!["kid".to_string()], true, 30)
+    );
+    assert_eq!(wait.deadline_ms - wait.started_ms, 30_000);
+    let (_, saved, _) = ThreadStore::new(&lead.root).load("lead").unwrap();
+    assert!(saved.parked_wait.is_none(), "cleared when the wait ended");
+}
+
+#[tokio::test]
+async fn a_replayed_prompt_thread_sends_nothing_twice() {
+    let mut lead = Lead::new(vec![
+        calls(vec![prompt_call("p1", "kid"), prompt_call("p1", "kid")]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Done);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(!results[1].1, "{}", results[1].0);
+    assert!(
+        results[1].0.contains("already sent the prompt"),
+        "{}",
+        results[1].0
+    );
+    assert_eq!(*host.prompts.lock().unwrap(), ["kid: next"]);
+    let saved = ThreadStore::new(&lead.root).header("kid").unwrap();
+    assert_eq!(saved.prompted_by_call.as_deref(), Some("p1"));
+}
+
+#[test]
+fn the_cost_cap_is_ten_dollars_unless_the_user_sets_it() {
+    assert_eq!(ThreadTools::cost_cap(None), Some(10_000_000));
+    assert_eq!(ThreadTools::cost_cap(Some("2.5")), Some(2_500_000));
+    assert_eq!(ThreadTools::cost_cap(Some("off")), None);
+    for bad in ["-1", "0", "lots", "NaN"] {
+        assert_eq!(ThreadTools::cost_cap(Some(bad)), Some(10_000_000), "{bad}");
+    }
+    // A user-level key: a repo file cannot set it.
+    let home = crate::scope::TestRepo::new("lead-cap-home");
+    let root = crate::scope::TestRepo::new("lead-cap-repo");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    std::fs::create_dir_all(root.join(".connor")).unwrap();
+    std::fs::write(
+        root.join(".connor.jsonc"),
+        r#"{ "threads": { "costCap": 1000 } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".connor/settings.local.jsonc"),
+        r#"{ "threads": { "costCap": "off" } }"#,
+    )
+    .unwrap();
+    let key = LayeredSettings::key_of_env(COST_CAP_ENV).unwrap();
+    let resolve = || {
+        LayeredSettings::load(Some(&home), &root)
+            .unwrap()
+            .resolve(key, &|_| None)
+            .value
+    };
+    assert_eq!(resolve(), None, "repo files are ignored");
+    std::fs::write(
+        home.join(".connor/settings.jsonc"),
+        r#"{ "threads": { "costCap": 3 } }"#,
+    )
+    .unwrap();
+    assert_eq!(resolve().as_deref(), Some("3"));
+}
+
+#[tokio::test]
+async fn the_cost_cap_refuses_spawns_and_prompts() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            ("l1".to_string(), "list_threads", json!({})),
+            spawn_call("s1", "b"),
+            prompt_call("p1", "kid"),
+        ]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    lead.child("old", "c1", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Done);
+    host.set("old", ThreadRunStatus::Done);
+    // $6 + $4 = the default cap of $10.
+    host.costs.lock().unwrap().extend([
+        ("kid".to_string(), 6_000_000),
+        ("old".to_string(), 4_000_000),
+    ]);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(
+        results[0]
+            .0
+            .contains("spent by your threads: about $10.00 of the user's cap of $10.00"),
+        "{}",
+        results[0].0
+    );
+    for refused in &results[1..] {
+        assert!(refused.1);
+        assert!(refused.0.contains("cost cap reached"), "{}", refused.0);
+    }
+    assert_eq!(lead.children().len(), 2, "no new child");
+    assert!(host.prompts.lock().unwrap().is_empty());
+
+    // Under the cap, both run.
+    let mut lead = Lead::new(vec![
+        calls(vec![spawn_call("s1", "b"), prompt_call("p1", "kid")]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Done);
+    host.costs
+        .lock()
+        .unwrap()
+        .insert("kid".to_string(), 9_990_000);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(results.iter().all(|(_, err)| !err), "{results:?}");
+}
+
+#[test]
+fn a_child_model_is_checked_against_the_managed_locks() {
+    let home = crate::scope::TestRepo::new("lead-lock-home");
+    let root = crate::scope::TestRepo::new("lead-lock-repo");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    std::fs::write(
+        home.join(".connor/settings.managed.jsonc"),
+        r#"{ "model": { "provider": "anthropic", "name": "m" } }"#,
+    )
+    .unwrap();
+    let settings = LayeredSettings::load(Some(&home), &root).unwrap();
+    let choose = |input: Value| ThreadTools::child_model(&input, Some(&settings));
+    assert_eq!(choose(json!({})), Ok(None), "the lead's model");
+    assert_eq!(
+        choose(json!({ "provider": "anthropic", "model": "m" })),
+        Ok(Some(ChildModel {
+            provider: Some("anthropic".to_string()),
+            model: Some("m".to_string()),
+        }))
+    );
+    let err = choose(json!({ "model": "other" })).unwrap_err();
+    assert!(err.contains("`model.name` is locked to `m`"), "{err}");
+    let err = choose(json!({ "provider": "openai" })).unwrap_err();
+    assert!(err.contains("`model.provider` is locked"), "{err}");
+    let err = choose(json!({ "provider": "cli:claude" })).unwrap_err();
+    assert!(err.contains("CLI instance"), "{err}");
+    // No managed file: any API model.
+    assert!(ThreadTools::child_model(&json!({ "model": "other" }), None).is_ok());
+}
+
+#[tokio::test]
+async fn spawn_thread_takes_a_model_for_the_child() {
+    let mut lead = Lead::new(vec![
+        calls(vec![(
+            "s1".to_string(),
+            "spawn_thread",
+            json!({ "component": "a", "goal": "g", "prompt": "p", "provider": "openai", "model": "gpt-x" }),
+        )]),
+        text("ok"),
+    ]);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let (content, is_error) = &lead.results()[0];
+    assert!(!is_error, "{content}");
+    assert!(content.contains("with model `openai/gpt-x`"), "{content}");
+    let child = &lead.children()[0];
+    assert_eq!(
+        (child.provider.as_str(), child.model.as_str()),
+        ("openai", "gpt-x")
+    );
 }

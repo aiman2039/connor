@@ -207,6 +207,7 @@ impl InstanceCommand {
             worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let thread = AgentThread::new(id, scope, input.goal.to_string());
         store

@@ -211,6 +211,8 @@ describe('threadTree', () => {
   it('prefixes a row with its state unless idle', () => {
     expect(statusPrefix({ status: 'error' })).toBe('error · ');
     expect(statusPrefix({ status: 'idle' })).toBe('');
+    expect(statusPrefix({ status: 'idle', interrupted_wait: true })).toBe('interrupted wait · ');
+    expect(statusPrefix({ status: 'working', interrupted_wait: true })).toBe('working · ');
     expect(statusPrefix({})).toBe('');
   });
 

@@ -771,6 +771,7 @@ async fn a_cli_thread_lists_blocked_during_an_ask_and_resumes_its_session() {
         worktree: None,
         archived: false,
         orchestrate: false,
+        prompted_by_call: None,
     };
     store
         .create(

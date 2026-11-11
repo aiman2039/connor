@@ -232,6 +232,7 @@ mod tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                prompted_by_call: None,
             },
             preview: None,
             last_ms,
@@ -241,6 +242,7 @@ mod tests {
             cost: Default::default(),
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
         }
     }
 

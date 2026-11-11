@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::attention::AttentionHelpers;
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
-use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
+use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, RateLimit, Role, Usage};
@@ -70,6 +70,11 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub orchestrate: bool,
+    /// The lead's last `prompt_thread` call that ran this spawned child (#657): a
+    /// replayed call (after a restart) does not send the prompt twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub prompted_by_call: Option<String>,
 }
 
 /// How a thread came to be.
@@ -293,6 +298,11 @@ pub struct ThreadSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub stalled_secs: Option<u64>,
+    /// A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657):
+    /// the saved wait waits for the user's Resume. A frontend with the run live clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub interrupted_wait: bool,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -356,6 +366,8 @@ struct StateBrief {
     #[serde(default)]
     usage: Usage,
     rate_limit: Option<RateLimit>,
+    #[serde(default)]
+    parked_wait: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -408,6 +420,9 @@ struct ThreadState {
     handoff_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rate_limit: Option<RateLimit>,
+    /// A lead's `wait_threads` in progress (#657).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parked_wait: Option<ParkedWait>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
     /// When the record was written, in ms. `0` = an old log.
@@ -687,6 +702,7 @@ impl ThreadStore {
             turn_gate,
             handoff_seed,
             rate_limit,
+            parked_wait,
             tail,
             saved_ms: _,
         } = *state;
@@ -721,6 +737,7 @@ impl ThreadStore {
         thread.turn_gate = turn_gate;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
+        thread.parked_wait = parked_wait;
         // Notices of compacted messages went with them into the summary.
         notices.retain(|n| n.at >= compacted_messages);
         thread.notices_saved = notices.len();
@@ -861,6 +878,8 @@ impl ThreadStore {
             .as_ref()
             .and_then(|s| s.rate_limit.clone())
             .filter(|limit| limit.is_active(Self::now_ms()));
+        // A saved wait outlives its run only when the run stopped inside it.
+        let interrupted_wait = state.as_ref().is_some_and(|s| s.parked_wait.is_some());
         ThreadSummary {
             last_ms: last_ms.max(header.created_ms),
             header,
@@ -871,6 +890,7 @@ impl ThreadStore {
             cost,
             rate_limit,
             stalled_secs: None,
+            interrupted_wait,
         }
     }
 
@@ -990,6 +1010,7 @@ impl ThreadStore {
             turn_gate: thread.turn_gate.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),
+            parked_wait: thread.parked_wait.clone(),
             tail: thread.messages.get(final_len).cloned(),
             saved_ms: Self::now_ms(),
         })))
@@ -1138,6 +1159,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         }
     }
 

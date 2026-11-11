@@ -188,6 +188,7 @@ export function threadLabel(
   const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
   const parts = [timeAgo(context.nowMs, lastActive(thread))];
   if (thread.stalled_secs !== undefined) parts.unshift(stalledText(thread.stalled_secs));
+  if (interruptedWait(thread)) parts.unshift('interrupted wait');
   if (thread.status && thread.status !== 'idle') parts.unshift(thread.status);
   if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
   if (thread.delegated_by_call) parts.push('delegated');
@@ -251,11 +252,16 @@ function subtreeRanks(threads: readonly AgentThreadHeader[]): Map<string, number
   return ranks;
 }
 
+/** A lead whose `wait_threads` a server restart interrupted (#657) and no run follows now. */
+export function interruptedWait(thread: Pick<AgentThreadHeader, 'status' | 'interrupted_wait'>): boolean {
+  return !!thread.interrupted_wait && thread.status !== 'working';
+}
+
 /** `blocked · ` and the like before a list row's details; empty for an idle thread. A
  * stalled run says how long it has been quiet; a rate-limited thread says when the limit
- * resets, in local time. */
-export function statusPrefix(thread: Pick<AgentThreadHeader, 'status' | 'rate_limit' | 'stalled_secs'>): string {
-  const status = thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '';
+ * resets, in local time. A lead's interrupted wait says so (#657). */
+export function statusPrefix(thread: Pick<AgentThreadHeader, 'status' | 'rate_limit' | 'stalled_secs' | 'interrupted_wait'>): string {
+  const status = (thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '') + (interruptedWait(thread) ? 'interrupted wait · ' : '');
   const stalled = thread.stalled_secs === undefined ? '' : `${stalledText(thread.stalled_secs)} · `;
   return status + stalled + rateLimitText(thread.rate_limit);
 }
