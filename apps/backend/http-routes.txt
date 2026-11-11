@@ -73,6 +73,7 @@ GET /api/components
 GET /api/config/defaults
 POST /api/expand
 GET /api/explore
+GET /api/explore/status
 GET /api/feedback
 GET /api/file
 PUT /api/file

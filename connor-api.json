@@ -11123,6 +11123,102 @@
         "kind": "Field",
         "name": "truncated",
         "signature": "pub truncated: bool"
+      },
+      {
+        "path": "connor_backend::explore::git_status",
+        "kind": "Enum",
+        "name": "TreeGitStatus",
+        "signature": "pub enum TreeGitStatus"
+      },
+      {
+        "path": "connor_backend::explore::git_status",
+        "kind": "Struct",
+        "name": "TreeStatus",
+        "signature": "pub struct TreeStatus"
+      },
+      {
+        "path": "connor_backend::explore::git_status",
+        "kind": "Struct",
+        "name": "TreeStatusEntry",
+        "signature": "pub struct TreeStatusEntry"
+      },
+      {
+        "path": "connor_backend::explore::git_status",
+        "kind": "Struct",
+        "name": "TreeStatusHelpers",
+        "signature": "pub struct TreeStatusHelpers"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeGitStatus",
+        "kind": "EnumMember",
+        "name": "Added",
+        "signature": "Added"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeGitStatus",
+        "kind": "EnumMember",
+        "name": "Deleted",
+        "signature": "Deleted"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeGitStatus",
+        "kind": "EnumMember",
+        "name": "Ignored",
+        "signature": "Ignored"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeGitStatus",
+        "kind": "EnumMember",
+        "name": "Modified",
+        "signature": "Modified"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeGitStatus",
+        "kind": "EnumMember",
+        "name": "Untracked",
+        "signature": "Untracked"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatus",
+        "kind": "Field",
+        "name": "entries",
+        "signature": "pub entries: Vec<TreeStatusEntry, Global>"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatus",
+        "kind": "Field",
+        "name": "git",
+        "signature": "pub git: bool"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatusEntry",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: bool"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatusEntry",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatusEntry",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: TreeGitStatus"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatusHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(porcelain: &str) -> Vec<TreeStatusEntry>"
+      },
+      {
+        "path": "connor_backend::explore::git_status::TreeStatusHelpers",
+        "kind": "StaticMethod",
+        "name": "status",
+        "signature": "pub fn status(root: &Path) -> Result<TreeStatus, BackendError>"
       }
     ],
     "apps/backend/src/feedback": [
@@ -23521,6 +23617,24 @@
         "signature": "type FilePreview = { path: string, /** * SHA-256 of the whole file; send it back when saving to detect conflicts. */ sha: string, size: number, binary: boolean, truncated: boolean, text: string, }"
       },
       {
+        "path": "apps/frontend/src/api/generated-explore",
+        "kind": "TypeAlias",
+        "name": "TreeGitStatus",
+        "signature": "type TreeGitStatus = \"added\" | \"modified\" | \"deleted\" | \"untracked\" | \"ignored\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-explore",
+        "kind": "TypeAlias",
+        "name": "TreeStatus",
+        "signature": "type TreeStatus = { /** * False when the root is not a git checkout (then `entries` is empty). */ git: boolean, entries: Array<TreeStatusEntry>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-explore",
+        "kind": "TypeAlias",
+        "name": "TreeStatusEntry",
+        "signature": "type TreeStatusEntry = { /** * Workspace-relative path with `/`, without a trailing `/`. */ path: string, dir: boolean, status: TreeGitStatus, }"
+      },
+      {
         "path": "apps/frontend/src/api/generated-graph",
         "kind": "TypeAlias",
         "name": "GraphDiff",
@@ -30696,6 +30810,12 @@
       },
       {
         "path": "apps/frontend/src/files/FileTree",
+        "kind": "Constant",
+        "name": "TREE_INDENT",
+        "signature": "const TREE_INDENT"
+      },
+      {
+        "path": "apps/frontend/src/files/FileTree",
         "kind": "Function",
         "name": "FileTree",
         "signature": "function FileTree({ activePath, onOpen }: FileTreeProps)"
@@ -30717,6 +30837,12 @@
         "kind": "Field",
         "name": "onOpen",
         "signature": "onOpen: (node: FlowNode) => void"
+      },
+      {
+        "path": "apps/frontend/src/files/TreeIcon",
+        "kind": "Function",
+        "name": "TreeIcon",
+        "signature": "function TreeIcon({ icon, size = 16, color }: { icon: FileIcon; size?: number; color?: string })"
       },
       {
         "path": "apps/frontend/src/files/componentFiles",
@@ -30755,6 +30881,54 @@
         "signature": "function isConnorFence(info: string): boolean"
       },
       {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "Constant",
+        "name": "LANG_ICONS",
+        "signature": "const LANG_ICONS: ReadonlySet<string>"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "Function",
+        "name": "extension",
+        "signature": "function extension(name: string): string"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "Function",
+        "name": "fileIcon",
+        "signature": "function fileIcon(fileName: string): FileIcon"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "Function",
+        "name": "folderIcon",
+        "signature": "function folderIcon(folderName: string, open: boolean, ignored: boolean): LucideName"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "Function",
+        "name": "folderRole",
+        "signature": "function folderRole(folderName: string, ignored: boolean): FolderRole"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "TypeAlias",
+        "name": "FileIcon",
+        "signature": "type FileIcon = { kind: 'lang'; name: string } | { kind: 'lucide'; name: LucideName }"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "TypeAlias",
+        "name": "FolderRole",
+        "signature": "type FolderRole = 'source' | 'test' | 'excluded' | 'plain'"
+      },
+      {
+        "path": "apps/frontend/src/files/fileIcons",
+        "kind": "TypeAlias",
+        "name": "LucideName",
+        "signature": "type LucideName = | 'File' | 'FileArchive' | 'FileAxis3d' | 'FileBox' | 'FileBraces' | 'FileChartColumn' | 'FileCode' | 'FileCog' | 'FileDiff' | 'FileImage' | 'FileKey' | 'FileLock' | 'FileMusic' | 'FileSliders' | 'FileSpreadsheet' | 'FileTerminal' | 'FileText' | 'FileType' | 'FileVideoCamera' | 'Database' | 'Folder' | 'FolderOpen' | 'FolderCode' | 'FolderCheck' | 'FolderGit' | 'FolderX'"
+      },
+      {
         "path": "apps/frontend/src/files/markdown",
         "kind": "Function",
         "name": "isMarkdown",
@@ -30765,6 +30939,78 @@
         "kind": "Function",
         "name": "markdownToHtml",
         "signature": "function markdownToHtml(text: string): string"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Class",
+        "name": "StatusIndex",
+        "signature": "class StatusIndex"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Constant",
+        "name": "STATUS_LETTER",
+        "signature": "const STATUS_LETTER: Record<TreeGitStatus, string>"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Function",
+        "name": "folderTint",
+        "signature": "function folderTint(role: FolderRole): FolderTint"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Function",
+        "name": "statusColor",
+        "signature": "function statusColor(status: TreeGitStatus): string"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Interface",
+        "name": "FolderTint",
+        "signature": "interface FolderTint"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors",
+        "kind": "Interface",
+        "name": "PathStatus",
+        "signature": "interface PathStatus"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::FolderTint",
+        "kind": "Field",
+        "name": "fill",
+        "signature": "fill?: string"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::FolderTint",
+        "kind": "Field",
+        "name": "icon",
+        "signature": "icon?: string"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::PathStatus",
+        "kind": "Field",
+        "name": "letter",
+        "signature": "letter?: string"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::PathStatus",
+        "kind": "Field",
+        "name": "status",
+        "signature": "status: TreeGitStatus"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::StatusIndex",
+        "kind": "Constructor",
+        "name": "constructor",
+        "signature": "constructor(status: TreeStatus | null)"
+      },
+      {
+        "path": "apps/frontend/src/files/treeColors::StatusIndex",
+        "kind": "Method",
+        "name": "of",
+        "signature": "of(path: string, isFolder: boolean): PathStatus | null"
       }
     ],
     "apps/frontend/src/fixthread": [

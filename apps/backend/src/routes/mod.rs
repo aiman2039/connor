@@ -257,6 +257,7 @@ impl RouteHelpers {
                 get(Self::get_layout).post(Self::save_layout),
             )
             .route("/explore", get(Self::explore_level))
+            .route("/explore/status", get(Self::tree_status))
             .route("/compile", post(Self::compile_prompt))
             .route("/generate", post(Self::generate_graph))
             .route("/expand", post(Self::expand_node))

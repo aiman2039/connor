@@ -1,9 +1,13 @@
+mod git_status;
+
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::error::BackendError;
+pub use git_status::{TreeGitStatus, TreeStatus, TreeStatusEntry, TreeStatusHelpers};
+
 use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, META_FILE, ScopeHelpers};
 
 /// Upper bound of children returned for one folder so large folders stay readable.

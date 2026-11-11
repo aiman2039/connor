@@ -13,3 +13,19 @@ How Connor relates to archify:
 - No archify source code, prompts, or assets are included in this repository.
 
 If archify code, prompts, or assets are ever copied into Connor, ship archify's full `LICENSE` and `NOTICE` with them and mark the copied files as modified, as Apache-2.0 section 4 requires.
+
+## Material Icon Theme
+
+- Project: https://github.com/material-extensions/vscode-material-icon-theme
+- License: MIT (full text in `apps/frontend/src/files/langs/LICENSE`)
+- Copyright (c) 2025 Material Extensions
+
+The coloured file-type icons of the web file tree (`apps/frontend/src/files/langs/*.svg`) are unmodified SVGs from Material Icon Theme, copied from Terminator's `crates/app/assets/langs`.
+
+## Lucide
+
+- Project: https://lucide.dev (npm `lucide-react`)
+- License: ISC (https://github.com/lucide-icons/lucide/blob/main/LICENSE)
+- Copyright (c) 2026 Lucide Icons and Contributors
+
+The web file tree's folder icons and fallback file icons are Lucide components (`apps/frontend/src/files/TreeIcon.tsx`); the npm package ships its own license.

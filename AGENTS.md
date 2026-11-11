@@ -528,3 +528,9 @@
   `CONNOR_WATCH=off` turns the watcher off.
   A watcher error only gives a warning.
   `connor check` always builds synchronously.
+- Web file tree (#718): icons, colours and indent like Terminator's explorer.
+  File icons: Material Icon Theme SVGs (MIT, `apps/frontend/src/files/langs`, separate files loaded per row) by name, then extension; else Lucide (`lucide-react`, ISC).
+  Folder icons: Lucide by role (`fileIcons.ts`): ignored or build output → FolderX, `src`/`lib` → FolderCode, tests → FolderCheck, `.git`/`.github` → FolderGit.
+  Colours are the `--tree-*` and `--git-*` tokens in `styles.css` (dark in `:root`, light under `[data-theme='light']`); test and excluded folders get a faint row.
+  `GET /api/explore/status` (read-only) gives the porcelain status of the workspace root; file names take their status colour and letter, folders with changes inside the modified colour.
+  14px indent per level with 1px guide lines.
