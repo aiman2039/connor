@@ -50,6 +50,20 @@
   --edge-route: #f0a35e;
   --edge-idle: #56616a;
   --edge-proposal: #e0b050;
+  /* File tree (#718, Terminator's explorer): IntelliJ folder roles; test and excluded rows
+   * get the same colour at alpha 30/255. Light values are under [data-theme='light']. */
+  --tree-source: #548af7;
+  --tree-test: #57965c;
+  --tree-test-fill: rgba(87, 150, 92, 0.118);
+  --tree-excluded: #c77d55;
+  --tree-excluded-fill: rgba(199, 125, 85, 0.118);
+  --tree-guide: rgba(139, 148, 155, 0.22);
+  /* Git status of a file name in the tree (Terminator's Islands dark preset). */
+  --git-added: #73bd79;
+  --git-modified: #70aeff;
+  --git-deleted: #de6a66;
+  --git-untracked: #e88f89;
+  --git-ignored: #d69a6b;
   --serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif;
   --radius: 6px;
   --ctl-h: 28px;
@@ -58,6 +72,23 @@
   --fs-mono: 12px;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: dark;
+}
+
+/* Light values of the file tree tokens (#718). The app has no light theme yet; a light theme
+ * sets data-theme="light" on <html>. */
+:root[data-theme='light'] {
+  --tree-source: #3574f0;
+  --tree-test: #208a3c;
+  --tree-test-fill: rgba(32, 138, 60, 0.118);
+  --tree-excluded: #e66d17;
+  --tree-excluded-fill: rgba(230, 109, 23, 0.118);
+  --tree-guide: rgba(0, 0, 0, 0.12);
+  /* Darker versions of the dark set, readable on white. */
+  --git-added: #2f7d3b;
+  --git-modified: #3574f0;
+  --git-deleted: #c7222d;
+  --git-untracked: #c4524b;
+  --git-ignored: #a86b2e;
 }
 
 * {
@@ -537,11 +568,27 @@ button.scope-switch {
 }
 
 .tree-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 1px;
   border-radius: var(--radius);
   padding-right: 6px;
+}
+
+/* Test and excluded folders: a faint row of the folder colour (--row-fill). */
+.tree-row:where(.tinted) {
+  background: var(--row-fill);
+}
+
+/* One faint vertical line per ancestor level. */
+.tree-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--tree-guide);
+  pointer-events: none;
 }
 
 .tree-row:hover {
@@ -598,14 +645,26 @@ button.scope-switch {
 
 .tree-glyph {
   flex: none;
-  width: 12px;
-  text-align: center;
-  font-size: var(--fs-sm);
-  color: var(--faint);
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
 }
 
-.tree-glyph.folder {
-  color: var(--accent);
+.tree-icon {
+  flex: none;
+  display: block;
+}
+
+/* Git status letter, right-aligned in the row. */
+.tree-status {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
 }
 
 .tree-name {

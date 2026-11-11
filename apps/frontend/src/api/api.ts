@@ -45,6 +45,7 @@ import type {
   ThreadQueue,
   ThreadStatus,
   TraceResult,
+  TreeStatus,
   TurnGateView,
   UsageLogEntry,
 } from './types.js';
@@ -79,6 +80,8 @@ export const api = {
   search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
+  /** Git status of the workspace root, for the file tree colours. */
+  treeStatus: () => get<TreeStatus>('/api/explore/status'),
   compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>
     post<CompiledPrompt>('/api/compile', { goal, scopeFolder, config }),
   generate: (goal: string, scopeFolder: string, config: HarnessConfig) =>

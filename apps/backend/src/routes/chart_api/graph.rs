@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
-use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
+use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel, TreeStatus, TreeStatusHelpers};
 use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
@@ -374,6 +374,20 @@ impl RouteHelpers {
             path: &query.path,
         })?;
         Ok(Json(level))
+    }
+
+    /// `GET /api/explore/status`: git status of the workspace root for the file tree
+    /// (read-only).
+    pub(in crate::routes) async fn tree_status(
+        State(state): State<Arc<SharedState>>,
+    ) -> Result<Json<TreeStatus>, BackendError> {
+        let root = state.workspace_root.clone();
+        let status = tokio::task::spawn_blocking(move || TreeStatusHelpers::status(&root))
+            .await
+            .map_err(|err| BackendError::Provider {
+                reason: format!("git status task failed: {err}"),
+            })??;
+        Ok(Json(status))
     }
 
     /// Asks the model for links static analysis cannot see from one component, validates
@@ -1661,6 +1675,29 @@ mod tests {
         assert_eq!(
             hot,
             json!({ "range": "HEAD~1..working tree", "components": { "a": 2 } })
+        );
+    }
+
+    #[tokio::test]
+    async fn tree_status_api_reports_git_status_or_no_git() {
+        let root = repo();
+        write(&root, "a/x.rs", "1");
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
+        let (status, cold) = call(Arc::clone(&state), "GET", "/api/explore/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(cold, json!({ "git": false, "entries": [] }));
+
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "t@t"]);
+        git(&root, &["config", "user.name", "t"]);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "one"]);
+        write(&root, "a/x.rs", "2");
+        let (status, hot) = call(state, "GET", "/api/explore/status", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            hot,
+            json!({ "git": true, "entries": [{ "path": "a/x.rs", "dir": false, "status": "modified" }] })
         );
     }
 

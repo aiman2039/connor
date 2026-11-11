@@ -13,3 +13,26 @@ export type FilePreview = { path: string,
 sha: string, size: number, binary: boolean, truncated: boolean, text: string, };
 
 export type ExploredLevel = { path: string, kind: string, nodes: Array<FlowNode>, edges: Array<FlowEdge>, truncated: boolean, };
+
+/**
+ * The status the file tree shows for one path.
+ */
+export type TreeGitStatus = "added" | "modified" | "deleted" | "untracked" | "ignored";
+
+/**
+ * One path of `git status`: a file, or a folder (`dir`) that is untracked or ignored as a whole.
+ */
+export type TreeStatusEntry = { 
+/**
+ * Workspace-relative path with `/`, without a trailing `/`.
+ */
+path: string, dir: boolean, status: TreeGitStatus, };
+
+/**
+ * `GET /api/explore/status`: the git status of the workspace root.
+ */
+export type TreeStatus = { 
+/**
+ * False when the root is not a git checkout (then `entries` is empty).
+ */
+git: boolean, entries: Array<TreeStatusEntry>, };

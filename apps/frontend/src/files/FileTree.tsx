@@ -4,6 +4,14 @@ import { api } from '../api/api.js';
 import { describeError } from '../ui/toasts.js';
 import { Icon } from '../ui/Icon.js';
 import { META_FILE } from './componentFiles.js';
+import { fileIcon, folderIcon, folderRole } from './fileIcons.js';
+import { StatusIndex, folderTint, statusColor } from './treeColors.js';
+import { TreeIcon } from './TreeIcon.js';
+
+/** Pixels per tree level (Terminator's explorer). */
+export const TREE_INDENT = 14;
+/** Left padding of a depth-0 row. */
+const TREE_PAD = 6;
 
 export interface FileTreeProps {
   /** Path of the level the canvas currently shows. Empty string means the component root. */
@@ -19,6 +27,7 @@ interface TreeRowProps {
   loading: Set<string>;
   childrenByPath: Record<string, FlowNode[]>;
   filter: string;
+  status: StatusIndex;
   onToggle: (path: string) => void;
   onOpen: (node: FlowNode) => void;
 }
@@ -40,7 +49,7 @@ function containsMatch(
 }
 
 function TreeRow(props: TreeRowProps) {
-  const { node, depth, activePath, expanded, loading, childrenByPath, filter, onToggle, onOpen } =
+  const { node, depth, activePath, expanded, loading, childrenByPath, filter, status, onToggle, onOpen } =
     props;
   const isFolder = node.kind !== 'file';
   const isOpen = expanded.has(node.folder);
@@ -50,12 +59,26 @@ function TreeRow(props: TreeRowProps) {
 
   if (!containsMatch(node, filter, childrenByPath)) return null;
 
+  const vcs = status.of(node.folder, isFolder);
+  const ignored = vcs?.status === 'ignored';
+  const tint = isFolder ? folderTint(folderRole(node.title, ignored)) : {};
+  const icon = isFolder
+    ? ({ kind: 'lucide', name: folderIcon(node.title, isOpen, ignored) } as const)
+    : fileIcon(node.title);
+
   return (
     <>
       <div
-        className={`tree-row${isActive ? ' active' : ''}${isOpen ? ' open' : ''}`}
-        style={{ paddingLeft: 6 + depth * 12 }}
+        className={`tree-row${isActive ? ' active' : ''}${isOpen ? ' open' : ''}${tint.fill ? ' tinted' : ''}`}
+        style={{ paddingLeft: TREE_PAD + depth * TREE_INDENT, ['--row-fill' as string]: tint.fill }}
       >
+        {Array.from({ length: depth }, (_, level) => (
+          <span
+            key={level}
+            className="tree-guide"
+            style={{ left: TREE_PAD + level * TREE_INDENT + TREE_INDENT / 2 }}
+          />
+        ))}
         {isFolder ? (
           <button
             className="tree-chevron"
@@ -71,9 +94,18 @@ function TreeRow(props: TreeRowProps) {
           <span className="tree-chevron spacer" />
         )}
         <button className="tree-label" onClick={() => onOpen(node)} title={node.folder}>
-          <span className={`tree-glyph${isFolder ? ' folder' : ''}`}><Icon name={isFolder ? 'folder' : 'file'} size={14} /></span>
-          <span className="tree-name">{node.title}</span>
+          <span className={`tree-glyph${isFolder ? ' folder' : ''}`} style={{ color: tint.icon }}>
+            <TreeIcon icon={icon} />
+          </span>
+          <span className="tree-name" style={{ color: vcs ? statusColor(vcs.status) : undefined }}>
+            {node.title}
+          </span>
           {node.hasConnorFile && <span className="tree-dot" title={`${META_FILE} metadata`} />}
+          {vcs?.letter && (
+            <span className="tree-status" style={{ color: statusColor(vcs.status) }} title={vcs.status}>
+              {vcs.letter}
+            </span>
+          )}
         </button>
       </div>
 
@@ -89,12 +121,13 @@ function TreeRow(props: TreeRowProps) {
               loading={loading}
               childrenByPath={childrenByPath}
               filter={filter}
+              status={status}
               onToggle={onToggle}
               onOpen={onOpen}
             />
           ))}
           {!isLoading && children.length === 0 && (
-            <div className="tree-empty" style={{ paddingLeft: 18 + depth * 12 }}>
+            <div className="tree-empty" style={{ paddingLeft: TREE_PAD + 16 + (depth + 1) * TREE_INDENT }}>
               empty
             </div>
           )}
@@ -110,6 +143,23 @@ export function FileTree({ activePath, onOpen }: FileTreeProps) {
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
+  const [status, setStatus] = useState(() => new StatusIndex(null));
+
+  // Status colours: read on mount and each time the window gets focus. Best effort.
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void api
+        .treeStatus()
+        .then((reply) => live && setStatus(new StatusIndex(reply)))
+        .catch(() => undefined);
+    read();
+    window.addEventListener('focus', read);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', read);
+    };
+  }, []);
 
   /** Loads one folder. While the backend is unreachable or restarting (5xx, network),
    * retries with backoff (1, 2, 4, 8 s) before showing the error with a Retry button. */
@@ -190,6 +240,7 @@ export function FileTree({ activePath, onOpen }: FileTreeProps) {
             loading={loading}
             childrenByPath={childrenByPath}
             filter={normalizedFilter}
+            status={status}
             onToggle={toggle}
             onOpen={onOpen}
           />
