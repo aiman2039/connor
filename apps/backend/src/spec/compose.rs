@@ -2,7 +2,7 @@
 //! `always <expr>`, `eventually <expr>` and `bound <n>`.
 
 use super::parser::SpecParser;
-use super::{Composition, MachineRef, PropertyKind, StateAtom, StateProperty};
+use super::{Composition, MachineRef, PropertyKind, StateAtom, StateProperty, VarTest};
 
 impl Composition {
     /// The most states a check visits when the block has no `bound`.
@@ -49,7 +49,7 @@ impl MachineRef {
 impl StateProperty {
     /// `<expr>` after `always` or `eventually`.
     pub(super) fn parse(kind: PropertyKind, text: &str, line: usize) -> Result<Self, String> {
-        const USAGE: &str = "expected `<machine>.<state>` atoms joined by `and` / `or`, each with an optional `not`";
+        const USAGE: &str = "expected `<machine>.<state>` or `<machine>.<var> <op> <n>` atoms joined by `and` / `or`, each with an optional `not`";
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut any = Vec::new();
         for group in text.split(" or ") {
@@ -60,6 +60,12 @@ impl StateProperty {
                     None => (false, atom),
                 };
                 let (machine, state) = atom.split_once('.').ok_or_else(|| USAGE.to_string())?;
+                let test = if state.contains(['=', '!', '<', '>']) {
+                    Some(VarTest::parse(state).map_err(|_| USAGE.to_string())?)
+                } else {
+                    None
+                };
+                let state = test.as_ref().map_or(state, |t| t.var.as_str());
                 if !SpecParser::is_name(machine) || !SpecParser::is_name(state) {
                     return Err(USAGE.to_string());
                 }
@@ -67,6 +73,7 @@ impl StateProperty {
                     machine: machine.to_string(),
                     state: state.to_string(),
                     negated,
+                    test,
                 });
             }
             any.push(all);
@@ -130,7 +137,7 @@ mod tests {
         assert_eq!(
             errors("machine s\n  compose m\n  initial i\n"),
             [
-                "machine `s` has `compose`: it cannot have `enum`, `table`, `initial`, `terminal`, transitions or `invariant`"
+                "machine `s` has `compose`: it cannot have `enum`, `table`, `initial`, `terminal`, transitions, `invariant` or `var`"
             ]
         );
         assert_eq!(
@@ -172,6 +179,15 @@ mod tests {
         assert_eq!(p.any[0][1].state, "busy");
         assert_eq!(p.statement(), "always not a.done and b.busy or a.idle");
         assert!(StateProperty::parse(PropertyKind::Always, "done", 1).is_err());
+        let v =
+            StateProperty::parse(PropertyKind::Always, "not m.retries >= 3 or m.done", 1).unwrap();
+        let test = v.any[0][0].test.as_ref().unwrap();
+        assert_eq!(
+            (v.any[0][0].state.as_str(), test.text()),
+            ("retries", "retries >= 3".to_string())
+        );
+        assert!(v.any[1][0].test.is_none());
+        assert!(StateProperty::parse(PropertyKind::Always, "m.x = 3", 1).is_err());
         assert!(StateProperty::parse(PropertyKind::Always, "a.x and", 1).is_err());
         assert_eq!(parse_bound("10_000"), Ok(10_000));
         assert!(parse_bound("0").is_err());

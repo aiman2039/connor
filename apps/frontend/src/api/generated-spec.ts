@@ -232,12 +232,52 @@ states_enum: SpecEndpoint,
 /**
  * The code table of `(From, Event, To)` entries.
  */
-table: SpecEndpoint, initial: string, terminal: Array<string>, transitions: Array<SpecTransition>, invariants: Array<SpecInvariant>, };
+table: SpecEndpoint, initial: string, terminal: Array<string>, transitions: Array<SpecTransition>, invariants: Array<SpecInvariant>, 
+/**
+ * `var <name> <min>..<max> [= <initial>]`: bounded integers that guards read and
+ * updates write.
+ */
+vars?: Array<SpecMachineVar>, };
 
 /**
- * `<from> -> <to> on <event>`.
+ * `<from> -> <to> on <event> [<guard>] / <updates>`; the guard and the updates are
+ * optional.
  */
-export type SpecTransition = { from: string, to: string, event: string, line: number, };
+export type SpecTransition = { from: string, to: string, event: string, line: number, 
+/**
+ * `[<var> <op> <n> and …]`: the transition can happen only when every test is true
+ * (on the values before it).
+ */
+guard?: Array<SpecVarTest>, 
+/**
+ * `/ <var> = | += | -= <n>, …`: applied together when the transition happens.
+ */
+updates?: Array<SpecVarUpdate>, };
+
+/**
+ * `var <name> <min>..<max> [= <initial>]`: an integer from `min` to `max`.
+ */
+export type SpecMachineVar = { name: string, min: number, max: number, initial: number, line: number, };
+
+/**
+ * `<var> <op> <n>`: a test of a machine variable.
+ */
+export type SpecVarTest = { var: string, op: SpecCompareOp, value: number, };
+
+/**
+ * `==`, `!=`, `<`, `<=`, `>`, `>=`.
+ */
+export type SpecCompareOp = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+
+/**
+ * `<var> = <n>`, `<var> += <n>` or `<var> -= <n>`.
+ */
+export type SpecVarUpdate = { var: string, op: SpecUpdateOp, value: number, };
+
+/**
+ * `=`, `+=`, `-=`.
+ */
+export type SpecUpdateOp = "set" | "add" | "sub";
 
 /**
  * `invariant <from> -> <to> via <state>`: every path passes through `state`.
@@ -282,9 +322,10 @@ any: Array<Array<SpecStateAtom>>, line: number, };
 export type SpecPropertyKind = "always" | "eventually";
 
 /**
- * `[not] <machine>.<state>`: the machine is (not) in the state.
+ * `[not] <machine>.<state>`: the machine is (not) in the state. With `test`,
+ * `[not] <machine>.<var> <op> <n>`: `state` is the variable and the test is on its value.
  */
-export type SpecStateAtom = { machine: string, state: string, negated: boolean, };
+export type SpecStateAtom = { machine: string, state: string, negated: boolean, test?: SpecVarTest, };
 
 /**
  * `folder` or `folder.symbol` (root: `.` or `.symbol`).

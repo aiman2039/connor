@@ -132,8 +132,8 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0013 | A breaking (major) change to the public API (public Rust items, exported TypeScript items) of a stable component since `connor-api.json`: an item removed or its signature changed. Names the components that use the changed items. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. Also one warning (`file <path> has <n> lines`) for each owned source file (rs, ts, tsx, mts, cts, js, jsx, mjs, cjs, py, go; not CSS; not test files) over 1,500 lines; a Rust file counts only the lines before its first `#[cfg(test)]`. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. Split a large file into smaller modules. `allow C0014 <file>` (repo-relative path) silences one file. | Yes | No |
 | C0015 | Components depend on each other in a cycle (one finding per cycle, listing its edges). | Remove one dependency: move the shared code to a third component. | Yes (target = the cycle id, in the first member's `.connor.md`) | No |
-| C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
-| C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant; or the stateright search of a `compose` block found a deadlock, a broken `always` / `eventually` property, or stopped at its `bound` (with a shortest trace). | Fix the transitions or the invariant. | Yes (target = machine name) | No |
+| C0016 | A `machine` block and its enum or transition table differ (a guarded transition is compared by its `(From, Event, To)` shape only). | Change the block or the code so they match. | Yes (target = machine name) | No |
+| C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant (guards count as possibly true); or the stateright search of a `compose` block found a deadlock, a `var` update out of its range, a broken `always` / `eventually` property, or stopped at its `bound` (with a shortest trace). | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 | C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
 | C0020 | Warning: the public API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
@@ -486,6 +486,11 @@ level, then in `span`:
 | `from` | no | The state before the event: checked (the first record of a stream sets it, since a log may start in the middle of a run). |
 | `to` | no | The state after the event: checked. |
 | `instance` | no | Runs logged in between each other, such as one per thread: each value is its own stream. |
+| `vars` | no | An object with the values of the machine's `var`s before the event, such as `{"retries": 1}`; a key is `<var>` or `<machine>.<var>`. The first record of a stream sets the values; a later one must match the values the replay has. |
+
+Guards are evaluated on the replayed values: they start at each `var`'s initial value and
+follow the updates of the transitions taken. A log that starts in the middle of a run
+should carry `vars` on its first record. An update that leaves the range is a break.
 
 States and events may be written as the code writes them (`ToolUse`, `RunEvent::ToolUse`);
 they are matched in snake_case. When the log names its fields differently, map them with

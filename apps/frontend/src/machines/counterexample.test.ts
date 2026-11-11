@@ -30,6 +30,16 @@ describe('parseTrace', () => {
     ]);
   });
 
+  it('reads machine variables apart from the states', () => {
+    const { trace } = parseTrace(
+      'machine `s`: `always m.n <= 3` is broken: (m.idle, m.n=0) -tick-> (m.idle, m.n=4, k.x)',
+    )!;
+    expect(trace.states.map((s) => [s.at, s.vars])).toEqual([
+      [{ m: 'idle' }, { 'm.n': 0 }],
+      [{ m: 'idle', k: 'x' }, { 'm.n': 4 }],
+    ]);
+  });
+
   it('keeps the places of the states after the hidden ones', () => {
     const { trace } = parseTrace(LONG)!;
     expect(trace.hidden).toBe(53);

@@ -3,6 +3,8 @@ import type { CheckDiagnostic, SpecMachine, SpecView } from '../api/types.js';
 /** One composed state of a trace: the state of each machine, by machine name. */
 export interface TraceState {
   at: Record<string, string>;
+  /** The value of each machine variable, by `<machine>.<var>` (#692). */
+  vars: Record<string, number>;
   /** The event that led here; `null` for the first state and the first after a gap. */
   via: string | null;
   /** Its place in the whole trace (0 = the initial state), counting hidden states. */
@@ -27,11 +29,13 @@ export interface Counterexample {
   trace: ParsedTrace;
 }
 
-const STATE = String.raw`\((?:[\w-]+\.[\w-]+)(?:, [\w-]+\.[\w-]+)*\)`;
+const PAIR = String.raw`[\w-]+\.[\w-]+(?:=-?\d+)?`;
+const STATE = String.raw`\((?:${PAIR})(?:, ${PAIR})*\)`;
 const TOKEN = new RegExp(String.raw`(${STATE})|-([\w-]+)->|… (\d+) more states …`, 'g');
 
 /** Reads `(m.a, n.x) -start-> (m.b, n.x) … 53 more states … (m.done, n.y)` out of a
- *  message (the format of `ComposeHelpers::search` in the backend). */
+ *  message (the format of `ComposeHelpers::search` in the backend). A variable shows as
+ *  `m.retries=1` after its machine's state. */
 export function parseTrace(message: string): { headline: string; trace: ParsedTrace } | null {
   const start = message.search(new RegExp(STATE));
   if (start < 0) return null;
@@ -44,12 +48,18 @@ export function parseTrace(message: string): { headline: string; trace: ParsedTr
     const [, state, event, more] = match;
     if (state) {
       const at: Record<string, string> = {};
+      const vars: Record<string, number> = {};
       for (const pair of state.slice(1, -1).split(', ')) {
+        const eq = pair.indexOf('=');
+        if (eq >= 0) {
+          vars[pair.slice(0, eq)] = Number(pair.slice(eq + 1));
+          continue;
+        }
         const dot = pair.indexOf('.');
         at[pair.slice(0, dot)] = pair.slice(dot + 1);
       }
       const index = states.length + hidden;
-      states.push({ at, via: gap ? null : pending, index });
+      states.push({ at, vars, via: gap ? null : pending, index });
       pending = null;
       gap = false;
     } else if (event) {

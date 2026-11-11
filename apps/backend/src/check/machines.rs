@@ -644,4 +644,24 @@ pub const TABLE: &[(Phase, Event, Phase)] = &[
             ]
         );
     }
+
+    #[test]
+    fn compare_sees_only_the_shape_of_a_guarded_transition() {
+        let m = machine(
+            "  var n 0..2\n  initial idle\n  terminal done, failed\n  idle -> idle on fail [n < 2] / n += 1\n  idle -> failed on fail [n == 2]\n  idle -> done on finish\n",
+        );
+        let table = [
+            ("idle", "fail", "idle"),
+            ("idle", "fail", "failed"),
+            ("idle", "finish", "done"),
+        ];
+        let states = ["idle", "done", "failed"];
+        assert!(MachineHelpers::compare(&m, &code(&states, &table)).is_empty());
+        assert_eq!(
+            messages(MachineHelpers::compare(&m, &code(&states, &table[1..]))),
+            ["transition `idle -> idle on fail` is not in the code table"]
+        );
+        // The flat search takes a guard as possibly true.
+        assert!(MachineHelpers::search(&m).is_empty());
+    }
 }

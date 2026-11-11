@@ -40,7 +40,7 @@ pub enum TraceCommands {
         #[arg(long)]
         machine: Option<String>,
         /// A field name of the log, as `<key>=<field>` (keys: machine, event, from, to,
-        /// instance); a dotted field is a path (`span.thread_id`). Repeatable.
+        /// instance, vars); a dotted field is a path (`span.thread_id`). Repeatable.
         #[arg(long = "field", value_name = "KEY=FIELD")]
         fields: Vec<String>,
         /// Repo root. Default: git top-level of the current directory.

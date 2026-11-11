@@ -55,12 +55,14 @@ mod forbid;
 mod holds;
 mod layers;
 mod machine;
+mod machine_diff;
 mod markdown;
 mod mermaid;
 mod migrate;
 mod packages;
 mod parser;
 mod proposal;
+mod vars;
 
 use serde::Serialize;
 
@@ -628,9 +630,27 @@ pub struct Machine {
     pub terminal: Vec<String>,
     pub transitions: Vec<Transition>,
     pub invariants: Vec<Invariant>,
+    /// `var <name> <min>..<max> [= <initial>]`: bounded integers that guards read and
+    /// updates write.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<MachineVar>>", optional))]
+    pub vars: Vec<MachineVar>,
 }
 
-/// `<from> -> <to> on <event>`.
+/// `var <name> <min>..<max> [= <initial>]`: an integer from `min` to `max`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecMachineVar"))]
+pub struct MachineVar {
+    pub name: String,
+    pub min: i32,
+    pub max: i32,
+    pub initial: i32,
+    pub line: usize,
+}
+
+/// `<from> -> <to> on <event> [<guard>] / <updates>`; the guard and the updates are
+/// optional.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "SpecTransition"))]
@@ -639,6 +659,60 @@ pub struct Transition {
     pub to: String,
     pub event: String,
     pub line: usize,
+    /// `[<var> <op> <n> and …]`: the transition can happen only when every test is true
+    /// (on the values before it).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<VarTest>>", optional))]
+    pub guard: Vec<VarTest>,
+    /// `/ <var> = | += | -= <n>, …`: applied together when the transition happens.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<VarUpdate>>", optional))]
+    pub updates: Vec<VarUpdate>,
+}
+
+/// `<var> <op> <n>`: a test of a machine variable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecVarTest"))]
+pub struct VarTest {
+    pub var: String,
+    pub op: CompareOp,
+    pub value: i32,
+}
+
+/// `==`, `!=`, `<`, `<=`, `>`, `>=`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecCompareOp"))]
+#[serde(rename_all = "snake_case")]
+pub enum CompareOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// `<var> = <n>`, `<var> += <n>` or `<var> -= <n>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecVarUpdate"))]
+pub struct VarUpdate {
+    pub var: String,
+    pub op: UpdateOp,
+    pub value: i32,
+}
+
+/// `=`, `+=`, `-=`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecUpdateOp"))]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateOp {
+    Set,
+    Add,
+    Sub,
 }
 
 /// `invariant <from> -> <to> via <state>`: every path passes through `state`.
@@ -706,7 +780,8 @@ pub enum PropertyKind {
     Eventually,
 }
 
-/// `[not] <machine>.<state>`: the machine is (not) in the state.
+/// `[not] <machine>.<state>`: the machine is (not) in the state. With `test`,
+/// `[not] <machine>.<var> <op> <n>`: `state` is the variable and the test is on its value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "SpecStateAtom"))]
@@ -714,6 +789,9 @@ pub struct StateAtom {
     pub machine: String,
     pub state: String,
     pub negated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub test: Option<VarTest>,
 }
 
 /// `folder` or `folder.symbol` (root: `.` or `.symbol`).

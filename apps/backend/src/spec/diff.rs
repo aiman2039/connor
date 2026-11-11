@@ -45,6 +45,7 @@ impl SpecDiff {
             Direction::Tighten,
         );
         diff.compositions(old, new);
+        diff.machine_vars(old, new);
         diff.expose(old, new);
         diff.claims(
             &Self::generated(old),

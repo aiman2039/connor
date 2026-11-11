@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::super::machines::MachineHelpers;
-use super::{Atom, ComposeHelpers, Composed, Goal, Part};
+use super::{At, Atom, ComposeHelpers, Composed, Goal, Part};
 use crate::spec::{Machine, MachineRef, PropertyKind, Spec};
 
 /// The JSON field names of a log record. A name is looked up in the record's `fields`,
@@ -31,6 +31,11 @@ pub struct TraceFields {
     /// What tells runs apart that are logged in between each other, such as a thread
     /// id (optional): each value is its own stream.
     pub instance: String,
+    /// An object with the values of the machine's `var`s before the event, such as
+    /// `{"retries": 1}` (optional). A key is `<var>` or `<machine>.<var>`. The first record
+    /// of a stream sets the values; later ones must match the values the spec's updates
+    /// give.
+    pub vars: String,
 }
 
 impl Default for TraceFields {
@@ -41,6 +46,7 @@ impl Default for TraceFields {
             from: "from".to_string(),
             to: "to".to_string(),
             instance: "instance".to_string(),
+            vars: "vars".to_string(),
         }
     }
 }
@@ -59,9 +65,10 @@ impl TraceFields {
             "from" => &mut self.from,
             "to" => &mut self.to,
             "instance" => &mut self.instance,
+            "vars" => &mut self.vars,
             _ => {
                 return Err(format!(
-                    "unknown key `{key}`: use machine, event, from, to or instance"
+                    "unknown key `{key}`: use machine, event, from, to, instance or vars"
                 ));
             }
         };
@@ -135,7 +142,7 @@ struct Target {
 struct Stream {
     target: usize,
     instance: Option<String>,
-    at: Vec<usize>,
+    at: At,
     met: Vec<bool>,
     steps: usize,
     runs: usize,
@@ -149,6 +156,8 @@ struct Record {
     from: Option<String>,
     to: Option<String>,
     instance: Option<String>,
+    /// `(key, value)` from the `vars` object.
+    vars: Vec<(String, i64)>,
 }
 
 pub struct TraceVerifier;
@@ -388,9 +397,16 @@ impl TraceVerifier {
     }
 
     fn start(all: &[Target], target: usize, instance: Option<String>) -> Stream {
-        let (at, met) = all
-            .get(target)
-            .map_or((Vec::new(), Vec::new()), Self::initial);
+        let (at, met) = all.get(target).map_or_else(
+            || {
+                let none = At {
+                    states: Vec::new(),
+                    values: Vec::new(),
+                };
+                (none, Vec::new())
+            },
+            Self::initial,
+        );
         Stream {
             target,
             instance,
@@ -402,8 +418,8 @@ impl TraceVerifier {
         }
     }
 
-    fn initial(target: &Target) -> (Vec<usize>, Vec<bool>) {
-        let at: Vec<usize> = target.model.parts.iter().map(|p| p.initial).collect();
+    fn initial(target: &Target) -> (At, Vec<bool>) {
+        let at = target.model.initial();
         let met = target
             .eventually
             .iter()
@@ -412,13 +428,75 @@ impl TraceVerifier {
         (at, met)
     }
 
-    fn ended(target: &Target, at: &[usize]) -> bool {
-        target
-            .model
+    fn ended(target: &Target, at: &At) -> bool {
+        target.model.terminal(at)
+    }
+
+    /// Sets (first step) or checks the values a record logs before its event.
+    fn values(
+        target: &Target,
+        stream: &mut Stream,
+        record: &Record,
+        part: Option<usize>,
+    ) -> Result<(), String> {
+        let model = &target.model;
+        for (key, value) in &record.vars {
+            let unknown = || format!("`{key}` in the log is not a `var` of the machine");
+            let slot = Self::slot(model, key, part).ok_or_else(unknown)?;
+            let (owner, var) = model
+                .parts
+                .iter()
+                .find_map(|p| Some((p, p.vars.get(slot.checked_sub(p.base)?)?)))
+                .ok_or_else(unknown)?;
+            let name = format!("{}.{}", owner.name, var.name);
+            let shown = model.show(&stream.at);
+            match (stream.steps, stream.at.values.get_mut(slot)) {
+                (0, Some(current)) => {
+                    *current = i32::try_from(*value)
+                        .ok()
+                        .filter(|v| (var.min..=var.max).contains(v))
+                        .ok_or_else(|| {
+                            format!("the log says `{name}` is {value}, out of {}", var.range())
+                        })?;
+                }
+                (_, Some(current)) if i64::from(*current) == *value => {}
+                _ => {
+                    return Err(format!(
+                        "the log says `{name}` was {value} before `{}`; the spec gives {shown}",
+                        record.event
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The slot of `<machine>.<var>`, or of `<var>` in the named part (or in the one part
+    /// that has it).
+    fn slot(model: &Composed, key: &str, part: Option<usize>) -> Option<usize> {
+        let (machine, var) = match key.split_once('.') {
+            Some((machine, var)) => (Some(machine), var),
+            None => (None, key),
+        };
+        let found: Vec<usize> = model
             .parts
             .iter()
-            .zip(at)
-            .all(|(part, state)| part.terminal.get(*state).copied().unwrap_or(false))
+            .enumerate()
+            .filter(|(i, p)| match machine {
+                Some(name) => p.name == name,
+                None => part.is_none_or(|named| named == *i),
+            })
+            .filter_map(|(_, p)| {
+                p.vars
+                    .iter()
+                    .position(|v| v.name == var)
+                    .map(|i| p.base + i)
+            })
+            .collect();
+        match found.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        }
     }
 
     /// Replays one record; `Err` is the break.
@@ -439,10 +517,10 @@ impl TraceVerifier {
             let state = Self::state(owner, from)?;
             if stream.steps == 0 {
                 // The log may start in the middle of a run, as in `connor spec replay`.
-                if let Some(slot) = stream.at.get_mut(p) {
+                if let Some(slot) = stream.at.states.get_mut(p) {
                     *slot = state;
                 }
-            } else if stream.at.get(p) != Some(&state) {
+            } else if stream.at.states.get(p) != Some(&state) {
                 let restarts = Self::ended(target, &stream.at)
                     && owner.initial == state
                     && !model.enabled(&stream.at, event);
@@ -463,6 +541,7 @@ impl TraceVerifier {
             stream.met = met;
             stream.runs += 1;
         }
+        Self::values(target, stream, record, part)?;
         if !model.enabled(&stream.at, event) {
             return Err(format!(
                 "`{}` cannot happen in {}",
@@ -470,11 +549,11 @@ impl TraceVerifier {
                 model.show(&stream.at)
             ));
         }
-        stream.at = model.step(&stream.at, event);
+        stream.at = model.step(&stream.at, event)?;
         stream.steps += 1;
         if let (Some((p, owner)), Some(to)) = (named, &record.to) {
             let state = Self::state(owner, to)?;
-            if stream.at.get(p) != Some(&state) {
+            if stream.at.states.get(p) != Some(&state) {
                 return Err(format!(
                     "`{}` leads to {}, but the log says `{}` went to `{to}`",
                     record.event,
@@ -525,12 +604,31 @@ impl TraceVerifier {
             from: name(&fields.from),
             to: name(&fields.to),
             instance: text(&fields.instance),
+            vars: Self::lookup(&value, &fields.vars)
+                .and_then(Value::as_object)
+                .map(|vars| {
+                    vars.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 
     /// A field as text: from `fields`, the top level, then `span`; or a dotted path.
     fn field(value: &Value, name: &str) -> Option<String> {
-        let found = if name.contains('.') {
+        let text = match Self::lookup(value, name)? {
+            Value::String(s) => s.trim_matches('"').to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => return None,
+        };
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// A field from `fields`, the top level, then `span`; or a dotted path.
+    fn lookup<'v>(value: &'v Value, name: &str) -> Option<&'v Value> {
+        if name.contains('.') {
             name.split('.').try_fold(value, |v, key| v.get(key))
         } else {
             ["fields", "", "span"].iter().find_map(|scope| {
@@ -541,14 +639,7 @@ impl TraceVerifier {
                 };
                 scope.and_then(|s| s.get(name))
             })
-        };
-        let text = match found? {
-            Value::String(s) => s.trim_matches('"').to_string(),
-            Value::Number(n) => n.to_string(),
-            Value::Bool(b) => b.to_string(),
-            _ => return None,
-        };
-        (!text.is_empty()).then_some(text)
+        }
     }
 }
 
@@ -694,6 +785,60 @@ mod tests {
             [(
                 4,
                 "`eventually m.b` is broken: the run ended in (m.d) without it".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn guards_are_evaluated_on_the_replayed_values_and_logged_values_are_checked() {
+        let spec = "component a\nmachine retry\n  enum a.P\n  table a.T\n  var tries 0..2\n  initial running\n  terminal done, failed\n  running -> retrying on fail [tries < 2] / tries += 1\n  running -> failed on fail [tries >= 2]\n  retrying -> running on retry\n  running -> done on finish\n";
+        let specs = [SpecParser::parse_dsl(spec, "a").unwrap()];
+        let run = |log: &str| {
+            let report = TraceVerifier::verify(TraceVerifyInput {
+                specs: &specs,
+                reader: log.as_bytes(),
+                max_bytes: 1 << 20,
+                machine: Some("retry"),
+                fields: &TraceFields::default(),
+            })
+            .unwrap();
+            breaks(&report)
+        };
+        let twice = "{\"event\":\"fail\"}\n{\"event\":\"retry\"}\n{\"event\":\"fail\",\"vars\":{\"tries\":1}}\n{\"event\":\"retry\"}\n";
+        assert!(run(twice).is_empty());
+        let third = format!("{twice}{{\"event\":\"fail\",\"to\":\"retrying\"}}\n");
+        assert_eq!(
+            run(&third),
+            [(
+                5,
+                "`fail` leads to (retry.failed, retry.tries=2), but the log says `retry` went to `retrying`"
+                    .to_string()
+            )]
+        );
+        let wrong = "{\"event\":\"fail\"}\n{\"event\":\"retry\",\"vars\":{\"retry.tries\":0}}\n";
+        assert_eq!(
+            run(wrong),
+            [(
+                2,
+                "the log says `retry.tries` was 0 before `retry`; the spec gives (retry.retrying, retry.tries=1)"
+                    .to_string()
+            )]
+        );
+        // A log that starts in the middle of a run sets the values from its first record.
+        let middle = "{\"event\":\"fail\",\"from\":\"running\",\"to\":\"retrying\",\"vars\":{\"tries\":2}}\n";
+        assert_eq!(
+            run(middle),
+            [(
+                1,
+                "`fail` leads to (retry.failed, retry.tries=2), but the log says `retry` went to `retrying`"
+                    .to_string()
+            )]
+        );
+        assert_eq!(
+            run("{\"event\":\"fail\",\"vars\":{\"tries\":7}}\n"),
+            [(
+                1,
+                "the log says `retry.tries` is 7, out of 0..2".to_string()
             )]
         );
     }
