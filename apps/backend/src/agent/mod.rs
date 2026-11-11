@@ -13,6 +13,7 @@ mod limits;
 mod requests;
 mod run_phase;
 mod runner;
+mod scope_pack;
 mod status;
 mod thread;
 mod thread_host;
@@ -66,6 +67,7 @@ pub use run_phase::{
 };
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
+pub use scope_pack::{PackBudget, ScopePack};
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{
     StoreError, ThreadHeader, ThreadLock, ThreadOrigin, ThreadRunStatus, ThreadSaver, ThreadStore,

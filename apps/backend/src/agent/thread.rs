@@ -43,6 +43,10 @@ pub struct AgentThread {
     /// Summary of turns removed by compaction; sent in the system prompt. User-editable.
     #[serde(default)]
     pub summary: Option<String>,
+    /// The scope context pack sent in the system prompt (#724), built once for the scope
+    /// so the prompt stays the same (and cached) while the thread runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_pack: Option<super::scope_pack::ScopePack>,
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
@@ -118,6 +122,7 @@ impl AgentThread {
             scope_grants: BTreeSet::new(),
             rules_digest: None,
             summary: None,
+            scope_pack: None,
             context_tokens: 0,
             compacted_messages: 0,
             rewritten_messages: BTreeMap::new(),
@@ -712,6 +717,9 @@ pub struct ContextItem {
     pub tokens: u64,
     /// True for rule files, which count against the rules budget.
     pub rule: bool,
+    /// True for a section of the scope context pack (`pack: spec`, `pack: edges`, …).
+    #[serde(default)]
+    pub pack: bool,
 }
 
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.

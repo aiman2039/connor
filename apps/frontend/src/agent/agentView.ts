@@ -214,6 +214,11 @@ export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
   return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
 }
 
+/** Tokens of the scope context pack (#724) in the system prompt. */
+export function packTokens(preview: Pick<PromptPreview, 'items'>): number {
+  return preview.items.filter((i) => i.pack).reduce((sum, i) => sum + i.tokens, 0);
+}
+
 /** The rules budget of the server (`RULES_BUDGET_TOKENS` in `agent/runner.rs`): rules above
  * it get a warning, since they are re-sent on every model call. */
 export const RULES_BUDGET_TOKENS = 32_000;
@@ -406,7 +411,7 @@ export function mergeCommand(branch: string): string {
   return `git merge ${branch}`;
 }
 
-export type ContextTab = 'message' | 'system' | 'wraps' | 'rules' | 'history';
+export type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'history';
 
 /** First messages offered in an empty thread. */
 export const STARTER_PROMPTS = [
@@ -427,6 +432,11 @@ export function contextTabs(
       id: 'system',
       label: preview ? `System ~${preview.totalTokens}` : 'System',
       title: 'Every part of the system prompt, with token estimates',
+    },
+    {
+      id: 'pack',
+      label: preview && packTokens(preview) > 0 ? `Pack ~${packTokens(preview)}` : 'Pack',
+      title: 'Scope context pack: spec, child components, edges, public API and findings of the scope, built when the thread started',
     },
     {
       id: 'wraps',

@@ -492,7 +492,11 @@ tokens: number,
 /**
  * True for rule files, which count against the rules budget.
  */
-rule: boolean, };
+rule: boolean, 
+/**
+ * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …).
+ */
+pack: boolean, };
 
 /**
  * A folder's prompt wrap, for the preview.
@@ -515,7 +519,12 @@ wraps: Array<WrapSource>,
 /**
  * `user_prompt_submit` hooks that run on send and may block or add context.
  */
-promptHooks: Array<string>, };
+promptHooks: Array<string>, 
+/**
+ * The scope context pack in the system prompt (#724); empty when the repo has no
+ * component.
+ */
+pack: string, };
 
 /**
  * Result of one check command.

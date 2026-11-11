@@ -13,6 +13,7 @@ use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
+use super::scope_pack::ScopePack;
 use super::store::ThreadSaver;
 use super::thread::{
     AgentEvent, AgentThread, Ahead, ChildRef, ContextItem, Decision, Pending, RunEnd, ToolCall,
@@ -154,6 +155,9 @@ pub struct PromptPreview {
     pub wraps: Vec<WrapSource>,
     /// `user_prompt_submit` hooks that run on send and may block or add context.
     pub prompt_hooks: Vec<String>,
+    /// The scope context pack in the system prompt (#724); empty when the repo has no
+    /// component.
+    pub pack: String,
 }
 
 /// A folder's prompt wrap, for the preview.
@@ -1309,6 +1313,11 @@ impl AgentRunner<'_> {
                 .filter(|h| h.event == HookEvent::UserPromptSubmit)
                 .map(|h| h.command.join(" "))
                 .collect(),
+            pack: probe
+                .scope_pack
+                .as_ref()
+                .map(ScopePack::text)
+                .unwrap_or_default(),
         }
     }
 }

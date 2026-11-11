@@ -672,6 +672,38 @@ Every model call gets, rebuilt each time:
 Rules of folders below the scope are not loaded up front; the model loads them with
 `load_rules` before it works there.
 
+## Scope context pack (#724)
+
+Each thread also gets a scope context pack in its system prompt, after the rules and
+before the goal. The server builds it the same way for every start (chart, file tree,
+`connor chat`, ACP), the first time it builds the thread's system prompt. The thread keeps
+it, so the system prompt stays the same (and the prompt cache stays valid) while the thread
+runs; a new scope (an "allow always" grant) gets a new pack. A repo with no `.connor.jsonc`
+gets no pack.
+
+| Section | What it holds | Token budget |
+|---|---|---|
+| `pack: about` | What the pack covers, the budgets, and the tools for the rest. | – |
+| `pack: spec` | `.connor.jsonc` metadata and `.connor.md` of the scope and each parent, nearest first. | 3000 |
+| `pack: children` | Title and one-liner of each direct child component. | 500 |
+| `pack: edges` | Code edges in and out of the component that holds the scope, each with its first `file:line` and the count of references; `[not in spec]` marks an edge no `uses` declares, and a declared `uses` with no reference is listed. | 800 |
+| `pack: public API` | Public items of that component (`connor api` rules): types and functions first, then members. | 600 |
+| `pack: findings` | Findings of the check stages that need no index (metadata, intent). | 400 |
+
+- Edges and API come from the code index already on disk (as `scip_query` without
+  `refresh`): no indexer runs. With no index, the sections say so; a stale index is named.
+  `cargo metadata` edges are not in the pack (`connor_check` has them).
+- A section over its budget stops and says how much it left out and which tool reads the
+  rest: `read_file`, `list_dir`, `scip_query` (`definitions`, `callers`, `references`) or
+  `connor_check`.
+- Never in the pack: secret paths (`.env*`), a spec file that points (symlink) outside the
+  repo, a spec file over 256 KB, and the `.connor.jsonc` keys `rules` and `prompt` (in the
+  system prompt already), `hooks`, `checks`, `mcp`, `scripts`, `copy` (commands,
+  environments, secret paths), `factsHash`, `facts`, and any key whose name looks like a
+  credential.
+- The pack does not change when a spec changes during the thread; re-sending it, a
+  preview before Start, and toggles per section are #728.
+
 ## MCP servers
 
 `mcp` in `.connor.jsonc` gives the agent the tools of stdio MCP servers:
@@ -773,8 +805,10 @@ Before you send, see exactly what the model gets:
 
 - Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
+  Pack (the scope context pack: its sections, their sizes, and its full text),
   Prefix/suffix, Rules, History, and Settings.
-- TUI: `c` opens the context view.
+- TUI: `c` opens the context view; pack sections are marked `(scope pack)` and the pack
+  text follows the parts.
 - API: `POST /api/agent/threads/{id}/preview` with `{"text":"…"}`.
 
 ## Decision log
