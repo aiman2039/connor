@@ -10,6 +10,7 @@ mod guard;
 mod kani;
 mod mutants;
 mod run;
+mod stryker;
 mod tier;
 
 pub use claims::EvidenceSummary;

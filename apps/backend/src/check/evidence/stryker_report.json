@@ -1,0 +1,210 @@
+{
+  "files": {
+    "src/math.ts": {
+      "language": "typescript",
+      "mutants": [
+        {
+          "id": "0",
+          "mutatorName": "BlockStatement",
+          "replacement": "{}",
+          "statusReason": "expected undefined to be 2 // Object.is equality",
+          "status": "Killed",
+          "killedBy": [
+            "0"
+          ],
+          "coveredBy": [
+            "0"
+          ],
+          "location": {
+            "end": {
+              "column": 2,
+              "line": 3
+            },
+            "start": {
+              "column": 40,
+              "line": 1
+            }
+          }
+        },
+        {
+          "id": "1",
+          "mutatorName": "ArithmeticOperator",
+          "replacement": "x - 1",
+          "statusReason": "expected +0 to be 2 // Object.is equality",
+          "status": "Killed",
+          "killedBy": [
+            "0"
+          ],
+          "coveredBy": [
+            "0"
+          ],
+          "location": {
+            "end": {
+              "column": 15,
+              "line": 2
+            },
+            "start": {
+              "column": 10,
+              "line": 2
+            }
+          }
+        },
+        {
+          "id": "2",
+          "mutatorName": "BlockStatement",
+          "replacement": "{}",
+          "statusReason": "expected undefined to be true // Object.is equality",
+          "status": "Killed",
+          "killedBy": [
+            "2"
+          ],
+          "coveredBy": [
+            "1",
+            "2"
+          ],
+          "location": {
+            "end": {
+              "column": 2,
+              "line": 7
+            },
+            "start": {
+              "column": 43,
+              "line": 5
+            }
+          }
+        },
+        {
+          "id": "3",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "true",
+          "status": "Survived",
+          "coveredBy": [
+            "1",
+            "2"
+          ],
+          "location": {
+            "end": {
+              "column": 17,
+              "line": 6
+            },
+            "start": {
+              "column": 10,
+              "line": 6
+            }
+          }
+        },
+        {
+          "id": "4",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "false",
+          "statusReason": "expected false to be true // Object.is equality",
+          "status": "Killed",
+          "killedBy": [
+            "2"
+          ],
+          "coveredBy": [
+            "1",
+            "2"
+          ],
+          "location": {
+            "end": {
+              "column": 17,
+              "line": 6
+            },
+            "start": {
+              "column": 10,
+              "line": 6
+            }
+          }
+        },
+        {
+          "id": "5",
+          "mutatorName": "EqualityOperator",
+          "replacement": "x >= 100",
+          "status": "Survived",
+          "coveredBy": [
+            "1",
+            "2"
+          ],
+          "location": {
+            "end": {
+              "column": 17,
+              "line": 6
+            },
+            "start": {
+              "column": 10,
+              "line": 6
+            }
+          }
+        },
+        {
+          "id": "6",
+          "mutatorName": "EqualityOperator",
+          "replacement": "x <= 100",
+          "statusReason": "expected false to be true // Object.is equality",
+          "status": "Killed",
+          "killedBy": [
+            "2"
+          ],
+          "coveredBy": [
+            "1",
+            "2"
+          ],
+          "location": {
+            "end": {
+              "column": 17,
+              "line": 6
+            },
+            "start": {
+              "column": 10,
+              "line": 6
+            }
+          }
+        }
+      ],
+      "source": "export function add(x: number): number {\n  return x + 1;\n}\n\nexport function isBig(x: number): boolean {\n  return x > 100;\n}\n"
+    }
+  },
+  "schemaVersion": "1.0",
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": null
+  },
+  "testFiles": {
+    "src/math.test.ts": {
+      "tests": [
+        {
+          "id": "0",
+          "name": "math > adds one",
+          "location": {
+            "start": {
+              "column": 3,
+              "line": 5
+            }
+          }
+        },
+        {
+          "id": "1",
+          "name": "math > flags big values",
+          "location": {
+            "start": {
+              "column": 3,
+              "line": 9
+            }
+          }
+        },
+        {
+          "id": "2",
+          "name": "math > other check",
+          "location": {
+            "start": {
+              "column": 3,
+              "line": 13
+            }
+          }
+        }
+      ]
+    }
+  }
+}

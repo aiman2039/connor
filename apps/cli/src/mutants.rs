@@ -1,5 +1,5 @@
 //! `connor check --mutants [component]` (#691): mutation testing of the `holds` evidence
-//! with `cargo-mutants`, through the agent's sandbox. Exit 0 when every mutant was tested
+//! with `cargo-mutants` and StrykerJS, through the agent's sandbox. Exit 0 when every mutant was tested
 //! (C0038 is a warning), 2 when nothing or not everything was checked.
 
 use std::io::Write;

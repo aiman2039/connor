@@ -1,9 +1,10 @@
 //! `connor check --mutants [component]` (#691): mutation testing of the `holds` evidence
-//! with `cargo-mutants`. It mutates only the non-test functions of the component that the
-//! Rust `by` tests of its `holds` statements reach (SCIP calls), runs only those tests, and
-//! reports each mutant that survives as the warning C0038 (weak evidence) at the `holds`
-//! line. `cargo-mutants` works in its own temp copy of the tree; the user's checkout is
-//! never changed. Opt-in, trusted repos only, through the evidence runner (the sandbox).
+//! with `cargo-mutants` (Rust `by` tests) and StrykerJS (Vitest `by` tests, `stryker.rs`).
+//! It mutates only the non-test functions of the component that the Rust `by` tests of its
+//! `holds` statements reach (SCIP calls), runs only those tests, and reports each mutant
+//! that survives as the warning C0038 (weak evidence) at the `holds` line. `cargo-mutants`
+//! works in its own temp copy of the tree; the user's checkout is never changed. Opt-in,
+//! trusted repos only, through the evidence runner (the sandbox).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use super::super::components::ComponentHelpers;
 use super::super::deps::DependencyHelpers;
 use super::super::diagnostic::{Code, Diagnostic, Stage};
 use super::run::{EvidenceRunner, TestTarget};
+use super::stryker::{StrykerTool, VitestBy, VitestRun};
 use super::{HoldsCheck, HoldsHelpers};
 use crate::error::BackendError;
 use crate::scip::{ScipGraph, ScipIndex, ScipSymbol};
@@ -58,9 +60,11 @@ pub struct MutantsProgress {
 /// The result of `connor check --mutants`.
 #[derive(Clone, Debug, Default)]
 pub struct MutantsReport {
-    /// Why nothing was checked: an untrusted repo, no `cargo-mutants`, no Rust evidence.
+    /// Why nothing was checked: an untrusted repo, no tool for any run, no Rust or Vitest
+    /// evidence.
     pub not_checked: Option<String>,
-    /// Why the run stopped before every mutant was tested (time limit, a failed run).
+    /// Why the run stopped before every mutant was tested (time limit, a failed run, a
+    /// missing tool for some of the runs).
     pub partial: Vec<String>,
     /// C0038, one per `holds` statement and surviving mutant.
     pub findings: Vec<Diagnostic>,
@@ -92,19 +96,16 @@ pub struct MutantsHelpers;
 
 impl MutantsHelpers {
     /// Blocking: loads the components and the index, then runs `cargo-mutants` once per
-    /// test package. `Err` only for a component that does not exist or an index error.
+    /// test package and Stryker once per Vitest folder. `Err` only for a component that
+    /// does not exist or an index error.
     pub fn run(request: &MutantsRequest<'_>) -> Result<MutantsReport, BackendError> {
         let root = request.workspace_root;
-        let found = MutantsTool::find(&MutantsTool::search_dirs());
-        let tool = match MutantsTool::gate(RepoTrust::is_trusted(root), found, root) {
-            Ok(tool) => tool,
-            Err(why) => {
-                return Ok(MutantsReport {
-                    not_checked: Some(why),
-                    ..MutantsReport::default()
-                });
-            }
-        };
+        if let Err(why) = MutantsTool::trusted(RepoTrust::is_trusted(root), root) {
+            return Ok(MutantsReport {
+                not_checked: Some(why),
+                ..MutantsReport::default()
+            });
+        }
         let folders = ComponentHelpers::scan(root)?;
         let components = ComponentHelpers::load(root, &folders)?.components;
         let names: Vec<&str> = components.iter().map(|c| c.folder.as_str()).collect();
@@ -127,24 +128,63 @@ impl MutantsHelpers {
             notes: plan.notes,
             ..MutantsReport::default()
         };
-        if plan.runs.is_empty() {
+        if plan.runs.is_empty() && plan.vitest.is_empty() {
             report.not_checked = Some(
-                "no `holds` statement has a Rust `by` test that reaches a function of the component"
+                "no `holds` statement has a Rust `by` test that reaches a function of the component or a Vitest `by` test that imports a file of it"
                     .to_string(),
             );
             return Ok(report);
         }
+        let mut missing = Vec::new();
+        let cargo_mutants = if plan.runs.is_empty() {
+            None
+        } else {
+            let found = MutantsTool::find(&MutantsTool::search_dirs());
+            MutantsTool::gate(true, found, root)
+                .map_err(|why| missing.push(why))
+                .ok()
+        };
+        let stryker: Vec<Option<PathBuf>> = plan
+            .vitest
+            .iter()
+            .map(|run| {
+                let found = StrykerTool::find(&StrykerTool::search_dirs(root, &run.dir));
+                StrykerTool::gate(found, &run.dir)
+                    .map_err(|why| missing.push(why))
+                    .ok()
+            })
+            .collect();
+        if cargo_mutants.is_none() && stryker.iter().all(Option::is_none) {
+            report.not_checked = Some(missing.join("; "));
+            return Ok(report);
+        }
+        report
+            .partial
+            .extend(missing.into_iter().map(|why| format!("not checked: {why}")));
         let deadline = Instant::now() + request.limit;
-        for run in &plan.runs {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+        let left = || deadline.saturating_duration_since(Instant::now());
+        if let Some(tool) = &cargo_mutants {
+            for run in &plan.runs {
+                if left().is_zero() {
+                    report.partial.push(format!(
+                        "time limit reached: package `{}` not tested",
+                        run.package
+                    ));
+                    continue;
+                }
+                Self::execute(request, tool, run, left(), &mut report);
+            }
+        }
+        for (run, tool) in plan.vitest.iter().zip(&stryker) {
+            let Some(tool) = tool else { continue };
+            if left().is_zero() {
                 report.partial.push(format!(
-                    "time limit reached: package `{}` not tested",
-                    run.package
+                    "time limit reached: vitest `{}` not tested",
+                    run.dir
                 ));
                 continue;
             }
-            Self::execute(request, &tool, run, left, &mut report);
+            run.execute(request, tool, left(), &mut report);
         }
         report.findings.sort();
         Ok(report)
@@ -277,6 +317,15 @@ impl MutantsTool {
         dirs.iter().map(|d| d.join(&name)).find(|p| p.is_file())
     }
 
+    /// Why `--mutants` runs nothing in an untrusted repo (Rust and Vitest alike).
+    pub(super) fn trusted(trusted: bool, root: &Path) -> Result<(), String> {
+        if trusted {
+            Ok(())
+        } else {
+            Err(RepoTrust::refusal(root))
+        }
+    }
+
     /// The program to run, or why `--mutants` checks nothing: an untrusted repo, then a
     /// missing program. Nothing is fetched.
     pub(super) fn gate(
@@ -284,9 +333,7 @@ impl MutantsTool {
         tool: Option<PathBuf>,
         root: &Path,
     ) -> Result<PathBuf, String> {
-        if !trusted {
-            return Err(RepoTrust::refusal(root));
-        }
+        Self::trusted(trusted, root)?;
         tool.ok_or_else(|| {
             format!("`{PROGRAM}` is not installed; install it with `{MUTANTS_INSTALL}`")
         })
@@ -297,6 +344,8 @@ impl MutantsTool {
 #[derive(Debug, Default)]
 pub(super) struct MutantsPlan {
     pub(super) runs: Vec<PackageRun>,
+    /// Stryker runs, one per folder with a `package.json`.
+    pub(super) vitest: Vec<VitestRun>,
     pub(super) notes: Vec<String>,
 }
 
@@ -339,6 +388,7 @@ impl MutantsPlan {
         let calls = Calls::new(input.graph);
         let mut plan = Self::default();
         let mut runs: BTreeMap<String, PackageRun> = BTreeMap::new();
+        let mut vitest: BTreeMap<String, VitestRun> = BTreeMap::new();
         for component in input.components {
             if only.is_some_and(|o| o != component.folder) {
                 continue;
@@ -349,9 +399,20 @@ impl MutantsPlan {
                 let targets = outcome.targets.get(&id).map_or(&[][..], Vec::as_slice);
                 // Per package: the test path and the functions it reaches.
                 let mut by_package: BTreeMap<&str, Vec<(&str, Vec<&ScipSymbol>)>> = BTreeMap::new();
+                let mut by_vitest: Vec<VitestBy<'_>> = Vec::new();
                 for (hop, (_, target)) in hops.iter().zip(targets) {
-                    let TestTarget::Rust { package, path } = target else {
-                        continue;
+                    let (package, path) = match target {
+                        TestTarget::Rust { package, path } => (package, path),
+                        TestTarget::Vitest { dir, file, title } => {
+                            by_vitest.push(VitestBy {
+                                dir,
+                                file,
+                                title,
+                                repo_file: &hop.file,
+                            });
+                            continue;
+                        }
+                        TestTarget::Kani { .. } => continue,
                     };
                     let reached = calls.reached(&hop.to, |s| {
                         DependencyHelpers::owner(input.folders, &s.file)
@@ -362,14 +423,20 @@ impl MutantsPlan {
                         .or_default()
                         .push((path.as_str(), reached));
                 }
-                if by_package.is_empty() {
+                if by_package.is_empty() && by_vitest.is_empty() {
                     plan.notes.push(format!(
-                        "{}: `holds \"{}\"` has no usable Rust `by` test",
+                        "{}: `holds \"{}\"` has no usable Rust or Vitest `by` test",
                         component.folder, holds.text
                     ));
                     continue;
                 }
-                let mut any = false;
+                let mut any = VitestRun::add(
+                    &mut vitest,
+                    input.graph,
+                    input.folders,
+                    (&component.folder, holds),
+                    &by_vitest,
+                );
                 for (package, tests) in by_package {
                     let cover = Self::cover(&component.folder, holds, &tests);
                     if cover.covered.is_empty() {
@@ -388,13 +455,14 @@ impl MutantsPlan {
                 }
                 if !any {
                     plan.notes.push(format!(
-                        "{}: the `by` tests of `holds \"{}\"` call no function of the component",
+                        "{}: the `by` tests of `holds \"{}\"` call no function and import no file of the component",
                         component.folder, holds.text
                     ));
                 }
             }
         }
         plan.runs = runs.into_values().collect();
+        plan.vitest = vitest.into_values().collect();
         plan
     }
 
@@ -647,6 +715,13 @@ checkout is not changed. A mutant that no test catches is C0038 at the `holds` l
 names the statement, the mutation and the tests that still pass. Without `cargo-mutants`
 nothing runs and the run is not checked (install it with
 `cargo install --locked cargo-mutants`; Connor never fetches it).
+
+Vitest `by` tests (`by <file> "<title>"`) go through StrykerJS the same way: it mutates
+only the component's files that the test file imports (the SCIP index), runs only those
+test files in its own sandbox under a temp dir, and a mutant that the `by` tests reach
+but none of them kills is C0038. It needs `@stryker-mutator/core` and
+`@stryker-mutator/vitest-runner` in the project (`npm install --save-dev
+@stryker-mutator/core @stryker-mutator/vitest-runner`).
 
 Why it matters: a `by` test that passes when the code is broken (no assertion, or an
 assertion that does not look at the result) proves nothing, but makes the statement look
