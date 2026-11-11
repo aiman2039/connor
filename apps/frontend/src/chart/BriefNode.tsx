@@ -2,6 +2,7 @@ import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
 import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { META_FILE } from '../files/componentFiles.js';
+import { PathIcon } from '../files/TreeIcon.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
 import type { StatementCount } from './claims.js';
 import { Sparkline } from './Sparkline.js';
@@ -94,9 +95,12 @@ const GLYPHS: Record<string, string> = {
   item: '·',
 };
 
-function glyphFor(kind: string) {
-  if (kind === 'folder' || kind === 'mod') return <Icon name="folder" size={13} />;
-  if (kind === 'file' || kind === OWN_FILES_KIND) return <Icon name="file" size={13} />;
+/** Folders and files take the file tree's icons and folder colours (#820). */
+function glyphFor(kind: string, path: string) {
+  if (kind === 'folder') return <PathIcon path={path} folder size={14} />;
+  if (kind === 'file') return <PathIcon path={path} folder={false} size={14} />;
+  if (kind === 'mod') return <Icon name="folder" size={13} />;
+  if (kind === OWN_FILES_KIND) return <Icon name="file" size={13} />;
   if (kind === EXTERNAL_KIND) return '↗';
   return GLYPHS[kind] ?? '◇';
 }
@@ -160,12 +164,12 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       <Handle type="target" position={targetPos} />
       {face && (
         <span className="face-icon nodrag pin-drag" {...pinHandle}>
-          {glyphFor(d.kind)}
+          {glyphFor(d.kind, d.folder)}
         </span>
       )}
       <div className="brief-head">
         <span className={`node-glyph${isFolder ? ' folder' : ''}${pinHandle ? ' nodrag pin-drag' : ''}`} {...pinHandle}>
-          {glyphFor(d.kind)}
+          {glyphFor(d.kind, d.folder)}
         </span>
         <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
           {d.title}

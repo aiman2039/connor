@@ -27,7 +27,8 @@ import {
   FolderX,
   type LucideIcon,
 } from 'lucide-react';
-import type { FileIcon, LucideName } from './fileIcons.js';
+import { fileIcon, folderIcon, folderRole, type FileIcon, type LucideName } from './fileIcons.js';
+import { folderTint } from './treeColors.js';
 
 const LUCIDE: Record<LucideName, LucideIcon> = {
   Database,
@@ -71,4 +72,16 @@ export function TreeIcon({ icon, size = 16, color }: { icon: FileIcon; size?: nu
   if (url) return <img className="tree-icon" src={url} width={size} height={size} alt="" draggable={false} />;
   const Glyph = LUCIDE[icon.kind === 'lucide' ? icon.name : 'File'];
   return <Glyph className="tree-icon" size={size} strokeWidth={1.75} color={color} aria-hidden="true" />;
+}
+
+/**
+ * The file tree's icon for a path by its last segment, for other views (chart cards, the
+ * inspector): a folder takes its role icon and colour (plain folders: `currentColor`),
+ * a file its type icon. No git status here, so only build-output names count as ignored.
+ */
+export function PathIcon({ path, folder, size = 16 }: { path: string; folder: boolean; size?: number }) {
+  const name = path.slice(path.lastIndexOf('/') + 1) || path;
+  if (!folder) return <TreeIcon icon={fileIcon(name)} size={size} />;
+  const icon = { kind: 'lucide', name: folderIcon(name, false, false) } as const;
+  return <TreeIcon icon={icon} size={size} color={folderTint(folderRole(name, false)).icon} />;
 }

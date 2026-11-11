@@ -18,7 +18,7 @@ describe('inspector blocks', () => {
   it('shows the head with icon, name, layer and the status pill of the component', () => {
     const status = cardStatus({ status: 'approved', freshness: { state: 'unreviewed' } }, true);
     const html = renderToStaticMarkup(
-      <InspectorHead title="Agent" folderIcon layer="L2 · orchestration" path="apps/backend/src/agent/.connor.jsonc" status={status} pill={{ text: 'x', className: '' }} />,
+      <InspectorHead title="Agent" folderIcon iconPath="apps/backend/src/agent" layer="L2 · orchestration" path="apps/backend/src/agent/.connor.jsonc" status={status} pill={{ text: 'x', className: '' }} />,
     );
     expect(html).toContain('<svg');
     expect(html).toContain('Agent');
