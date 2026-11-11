@@ -19153,6 +19153,12 @@
         "signature": "pub status: IndexStatus"
       },
       {
+        "path": "connor_backend::scip::bun",
+        "kind": "Constant",
+        "name": "SCIP_PYTHON_BUN",
+        "signature": "pub const SCIP_PYTHON_BUN: BunPackage"
+      },
+      {
         "path": "connor_backend::scip::cache",
         "kind": "Struct",
         "name": "IndexStatus",
@@ -19419,6 +19425,12 @@
       {
         "path": "connor_backend::scip::tools",
         "kind": "Trait",
+        "name": "PinnedFetch",
+        "signature": "pub trait PinnedFetch"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Trait",
         "name": "ToolInstaller",
         "signature": "pub trait ToolInstaller"
       },
@@ -19561,6 +19573,42 @@
         "signature": "pub reason: Option<String>"
       },
       {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "Method",
+        "name": "as_tool",
+        "signature": "pub fn as_tool(&self) -> PinnedTool"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "available",
+        "signature": "pub fn available(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "fetch",
+        "signature": "pub fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "installed",
+        "signature": "pub fn installed(&self, store: &ToolStore) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "name",
+        "signature": "pub fn name(&self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "version",
+        "signature": "pub fn version(&self) -> &'static str"
+      },
+      {
         "path": "connor_backend::scip::tools::ScipTools",
         "kind": "Method",
         "name": "decline",
@@ -19600,13 +19648,13 @@
         "path": "connor_backend::scip::tools::ScipTools",
         "kind": "Method",
         "name": "offer_pinned",
-        "signature": "pub fn offer_pinned( &self, tool: &PinnedTool, needed: Option<&str>, ask: &mut dyn FnMut(&str) -> bool, downloader: &dyn Downloader ) -> Option<FetchOutcome>"
+        "signature": "pub fn offer_pinned( &self, tool: &dyn PinnedFetch, needed: Option<&str>, ask: &mut dyn FnMut(&str) -> bool, downloader: &dyn Downloader ) -> Option<FetchOutcome>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",
         "kind": "Method",
         "name": "pinned",
-        "signature": "pub fn pinned(&self, tool: &PinnedTool) -> Option<PathBuf>"
+        "signature": "pub fn pinned(&self, tool: &dyn PinnedFetch) -> Option<PathBuf>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",
@@ -19655,6 +19703,12 @@
         "kind": "StaticMethod",
         "name": "projects_needing_fetch",
         "signature": "pub fn projects_needing_fetch(workspace_root: &Path) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "python_projects_needing_fetch",
+        "signature": "pub fn python_projects_needing_fetch(workspace_root: &Path) -> Vec<String>"
       },
       {
         "path": "connor_backend::scip::tools::ToolInstaller",

@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use super::bun::{BunInstall, SCIP_TYPESCRIPT_BUN};
+use super::bun::{BUN, BunInstall, BunPackage, SCIP_TYPESCRIPT_BUN};
 use super::cache::{IndexError, IndexerKind};
 use super::langs::LangIndexers;
 use super::rust_analyzer::RustAnalyzer;
@@ -163,6 +163,98 @@ impl ToolInstaller for BunInstaller {
     }
 }
 
+/// A pinned binary Connor can fetch into `~/.connor/tools/<name>/<version>/`: an
+/// upstream archive ([`PinnedTool`]) or an npm indexer that the pinned Bun installs
+/// ([`BunPackage`]).
+pub trait PinnedFetch {
+    fn name(&self) -> &'static str;
+    fn version(&self) -> &'static str;
+    /// Has a build for this target.
+    fn available(&self) -> bool;
+    /// The fetched program, when it is there.
+    fn installed(&self, store: &ToolStore) -> Option<PathBuf>;
+    /// Fetches it (a no-op when it is there); returns the program.
+    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String>;
+
+    /// Name and version, for the decline file.
+    fn as_tool(&self) -> PinnedTool {
+        PinnedTool {
+            name: self.name(),
+            version: self.version(),
+            assets: &[],
+        }
+    }
+}
+
+impl PinnedFetch for PinnedTool {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn version(&self) -> &'static str {
+        self.version
+    }
+
+    fn available(&self) -> bool {
+        self.asset().is_some()
+    }
+
+    fn installed(&self, store: &ToolStore) -> Option<PathBuf> {
+        store.installed(self)
+    }
+
+    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String> {
+        store.install(self, downloader)
+    }
+}
+
+impl PinnedFetch for BunPackage {
+    fn name(&self) -> &'static str {
+        self.program
+    }
+
+    fn version(&self) -> &'static str {
+        self.version
+    }
+
+    fn available(&self) -> bool {
+        BUN.asset().is_some()
+    }
+
+    fn installed(&self, store: &ToolStore) -> Option<PathBuf> {
+        Some(self.launcher(&store.dir(&self.as_tool()))).filter(|bin| bin.is_file())
+    }
+
+    /// Installs into a temp folder beside the version folder and renames it on success,
+    /// so a failed or interrupted install never leaves a copy that looks usable.
+    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String> {
+        if let Some(bin) = PinnedFetch::installed(self, store) {
+            return Ok(bin);
+        }
+        let dir = store.dir(&self.as_tool());
+        let parent = store.root().join(self.program);
+        std::fs::create_dir_all(&parent)
+            .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+        let tmp = parent.join(format!("{}.{}.tmp", self.version, std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp)
+            .map_err(|err| format!("cannot create {}: {err}", tmp.display()))?;
+        let installed = BunInstall::install(store, &tmp, self, downloader).and_then(|()| {
+            match std::fs::rename(&tmp, &dir) {
+                Ok(()) => Ok(()),
+                // Another process installed it first.
+                Err(_) if self.launcher(&dir).is_file() => Ok(()),
+                Err(err) => Err(format!(
+                    "cannot move the install to {}: {err}",
+                    dir.display()
+                )),
+            }
+        });
+        let _ = std::fs::remove_dir_all(&tmp);
+        installed.map(|()| self.launcher(&dir))
+    }
+}
+
 /// A path under the home folder as `~/…`, for questions and hints.
 struct ToolsHome;
 
@@ -257,17 +349,16 @@ impl ScipTools {
 
     /// A pinned binary: the fetched copy, or a new fetch when the policy says
     /// [`FetchPolicy::Always`]. Never asks.
-    pub fn pinned(&self, tool: &PinnedTool) -> Option<PathBuf> {
+    pub fn pinned(&self, tool: &dyn PinnedFetch) -> Option<PathBuf> {
         let store = self.store();
-        if let Some(bin) = store.installed(tool) {
+        if let Some(bin) = tool.installed(&store) {
             return Some(bin);
         }
-        if self.policy != FetchPolicy::Always {
+        if self.policy != FetchPolicy::Always || !tool.available() {
             return None;
         }
-        store
-            .install(tool, &HttpDownloader)
-            .inspect_err(|err| tracing::warn!("cannot fetch {}: {err}", tool.name))
+        tool.fetch(&store, &HttpDownloader)
+            .inspect_err(|err| tracing::warn!("cannot fetch {}: {err}", tool.name()))
             .ok()
     }
 
@@ -277,33 +368,34 @@ impl ScipTools {
     /// returns the answer. `None` when nothing was asked.
     pub fn offer_pinned(
         &self,
-        tool: &PinnedTool,
+        tool: &dyn PinnedFetch,
         needed: Option<&str>,
         ask: &mut dyn FnMut(&str) -> bool,
         downloader: &dyn Downloader,
     ) -> Option<FetchOutcome> {
         let store = self.store();
         let needed = needed?;
+        let named = tool.as_tool();
         if self.policy != FetchPolicy::Ask
-            || tool.asset().is_none()
-            || store.installed(tool).is_some()
-            || store.declined(tool)
+            || !tool.available()
+            || tool.installed(&store).is_some()
+            || store.declined(&named)
         {
             return None;
         }
         let question = format!(
             "{needed}\nDownload {} {} once into {} (used for every repo; nothing in the repo changes)? [y/N] ",
-            tool.name,
-            tool.version,
-            ToolsHome::display(&store.dir(tool)),
+            named.name,
+            named.version,
+            ToolsHome::display(&store.dir(&named)),
         );
         if !ask(&question) {
-            return Some(match store.decline(tool) {
+            return Some(match store.decline(&named) {
                 Ok(()) => FetchOutcome::Declined,
                 Err(err) => FetchOutcome::Failed(err),
             });
         }
-        Some(match store.install(tool, downloader) {
+        Some(match tool.fetch(&store, downloader) {
             Ok(bin) => FetchOutcome::Fetched(bin),
             Err(err) => FetchOutcome::Failed(err),
         })
@@ -426,6 +518,12 @@ impl ScipTools {
             .collect()
     }
 
+    /// The Python projects of a trusted repo that have no `scip-python` on `PATH` or
+    /// fetched: the ones the fetched copy would index.
+    pub fn python_projects_needing_fetch(workspace_root: &Path) -> Vec<String> {
+        LangIndexers::python_projects_needing_fetch(workspace_root)
+    }
+
     /// The indexers the code of `workspace_root` needs (the ones `connor check` would
     /// run), each with the program found or the fix. Lookups only: no indexer runs,
     /// nothing is fetched or asked, and trust is not needed.
@@ -468,7 +566,7 @@ impl ScipTools {
             let found = if IndexSkip::skips_language(language) {
                 Err(IndexError::skipped(&kind))
             } else {
-                LangIndexers::program(&kind)
+                LangIndexers::lookup(&kind)
             };
             let (IndexerKind::Python { project } | IndexerKind::Go { module: project }) = &kind
             else {

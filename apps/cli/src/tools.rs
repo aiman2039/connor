@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer, ScipTools,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer,
+    SCIP_PYTHON_BUN, ScipTools,
 };
 use connor_backend::tools::HttpDownloader;
 
@@ -75,6 +76,25 @@ impl ToolsGate {
         let projects = ScipTools::projects_needing_fetch(root);
         let outcome = tools.offer(&projects, &mut ask, &BunInstaller);
         Self::report("scip-typescript", outcome, &ScipTools::install_command());
+        let python = ScipTools::python_projects_needing_fetch(root);
+        let needed = (!python.is_empty()).then(|| {
+            let names: Vec<String> = python.iter().map(|p| format!("`{p}`")).collect();
+            format!(
+                "scip-python is not installed for {}, so Connor cannot index that Python code (it runs with the pinned Bun: no Node or Python needed).",
+                names.join(", ")
+            )
+        });
+        let outcome = tools.offer_pinned(
+            &SCIP_PYTHON_BUN,
+            needed.as_deref(),
+            &mut ask,
+            &HttpDownloader,
+        );
+        Self::report(
+            "scip-python",
+            outcome,
+            "npm install -g @sourcegraph/scip-python",
+        );
         Ok(())
     }
 
