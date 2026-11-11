@@ -1,12 +1,16 @@
 #!/bin/sh
-# Install a prebuilt `connor` binary from GitHub Releases.
+# Install a prebuilt `connor` from GitHub Releases. The archive carries connor's own
+# pinned indexers (rust-analyzer, scip-typescript, scip-python, scip-go and the Bun that
+# runs the JavaScript ones) in `tools/` beside the binary: nothing else to install.
 #
 #   curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- v0.1.0-alpha.1    # a given release
 #
 # Environment:
 #   CONNOR_VERSION           release tag (default: the newest release, pre-releases included)
-#   CONNOR_INSTALL_DIR       where to put `connor` (default: ~/.local/bin)
+#   CONNOR_INSTALL_DIR       where to put the `connor` link (default: ~/.local/bin)
+#   CONNOR_HOME_DIR          where releases are unpacked, one folder per version
+#                            (default: ~/.local/share/connor)
 #   CONNOR_RELEASE_BASE_URL  download base; archives are fetched from
 #                            <base>/<tag>/connor-<version>-<target>.tar.gz (for tests and mirrors;
 #                            default https://github.com/aiman2039/connor/releases/download)
@@ -18,6 +22,7 @@ set -eu
 REPO="aiman2039/connor"
 BASE_URL="${CONNOR_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
 INSTALL_DIR="${CONNOR_INSTALL_DIR:-$HOME/.local/bin}"
+SHARE_DIR="${CONNOR_HOME_DIR:-$HOME/.local/share/connor}"
 TAG="${1:-${CONNOR_VERSION:-}}"
 
 say() { printf '%s\n' "$*"; }
@@ -86,11 +91,30 @@ tar -xzf "$tmp/$name.tar.gz" -C "$tmp" || err "could not unpack $name.tar.gz"
 
 mkdir -p "$INSTALL_DIR" || err "cannot create $INSTALL_DIR (set CONNOR_INSTALL_DIR)"
 [ -w "$INSTALL_DIR" ] || err "$INSTALL_DIR is not writable (set CONNOR_INSTALL_DIR)"
-# Copy then rename so a running `connor` is never left half-written.
-cp "$tmp/$name/connor" "$INSTALL_DIR/.connor.new"
-chmod 755 "$INSTALL_DIR/.connor.new"
+mkdir -p "$SHARE_DIR" || err "cannot create $SHARE_DIR (set CONNOR_HOME_DIR)"
+dest="$SHARE_DIR/$version"
+# The whole folder (binary + tools/) moves into place at once; a running `connor` of the
+# same version keeps its open files.
+rm -rf "$SHARE_DIR/.$version.new"
+mv "$tmp/$name" "$SHARE_DIR/.$version.new" || err "cannot write $SHARE_DIR"
+chmod 755 "$SHARE_DIR/.$version.new/connor"
+rm -rf "$dest"
+mv "$SHARE_DIR/.$version.new" "$dest"
+# The link is replaced by a rename, so `connor` on PATH is never missing.
+ln -sf "$dest/connor" "$INSTALL_DIR/.connor.new"
 mv -f "$INSTALL_DIR/.connor.new" "$INSTALL_DIR/connor"
-say "==> installed $INSTALL_DIR/connor"
+# Older versions take ~250 MB each: keep only this one. Only folders this script made
+# (a version name holding a `connor` binary) are removed, whatever CONNOR_HOME_DIR is.
+for old in "$SHARE_DIR"/[0-9]*; do
+  [ -d "$old" ] && [ -f "$old/connor" ] && [ "$old" != "$dest" ] && rm -rf "$old"
+done
+say "==> installed $dest"
+say "    $INSTALL_DIR/connor -> $dest/connor"
+if [ -d "$dest/tools" ]; then
+  tools=""
+  for t in "$dest/tools"/*; do tools="$tools ${t##*/}"; done
+  say "    indexers:$tools"
+fi
 
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
@@ -106,6 +130,6 @@ Next, in any git repo:
   connor check    # check the repo against its component rules
   connor serve    # web UI; open the printed URL (it carries the session token)
   connor chat     # scoped agent in the terminal
-connor check needs rust-analyzer for Rust code: rustup component add rust-analyzer
+connor check indexes Rust, TypeScript, Python and Go with the indexers in this release.
 Set ANTHROPIC_API_KEY (or another provider, see the README) for the agent.
 MSG
