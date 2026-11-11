@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
-import { countRows } from './contextTransfer.js';
+import { countRows } from './context/contextTransfer.js';
 import { partKind } from './panel/ScopePreview.js';
 import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';

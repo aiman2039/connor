@@ -98,7 +98,10 @@ mod tests {
             scope: "apps/a".into(),
             component: "apps/a".into(),
             sections: vec![
-                ("about".into(), "Use `read_file` and `ScopePack` docs".into()),
+                (
+                    "about".into(),
+                    "Use `read_file` and `ScopePack` docs".into(),
+                ),
                 ("spec".into(), "## apps/a/.connor.md\nuses `apps/b`".into()),
                 (
                     "edges".into(),
@@ -131,7 +134,10 @@ mod tests {
         assert_eq!(used.pack.get("edges"), Some(&2), "{used:?}");
         assert_eq!(used.pack.get("public API"), Some(&1));
         assert_eq!(used.pack.get("spec"), Some(&1), "spec lists `apps/b`");
-        assert!(!used.pack.contains_key("about"), "the header is not a section");
+        assert!(
+            !used.pack.contains_key("about"),
+            "the header is not a section"
+        );
         // The scope folder alone counts for no section.
         let mut alone = ContextUse::default();
         alone.record([("list_dir", &scope)], Some(&pack()));

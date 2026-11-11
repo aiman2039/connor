@@ -151,7 +151,10 @@ mod tests {
             "permissions are not copied"
         );
         assert_eq!(fork(None, None).unwrap().messages.len(), 6);
-        assert_eq!(at4.prompt_parts, src.prompt_parts, "switches and pins go along");
+        assert_eq!(
+            at4.prompt_parts, src.prompt_parts,
+            "switches and pins go along"
+        );
         assert!(at4.scope_pack.is_none(), "a new scope builds its own pack");
         let same = fork(None, None).unwrap();
         assert_eq!(same.scope_pack, src.scope_pack);

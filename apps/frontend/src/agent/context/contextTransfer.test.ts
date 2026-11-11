@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { carriesPin, PIN_MIME, pinPathFor, startPinDrag } from '../api/pinDrag.js';
+import { carriesPin, PIN_MIME, pinPathFor, startPinDrag } from '../../api/pinDrag.js';
 import { countRows, lessonsMessage, MAX_PINS, withPin } from './contextTransfer.js';
 
 describe('context transfer (#728)', () => {

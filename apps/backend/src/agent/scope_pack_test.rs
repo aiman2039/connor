@@ -247,7 +247,10 @@ fn edges_carry_evidence_and_mark_what_the_spec_does_not_declare() {
             && boundary.contains("- `b` uses `a`: calls `x()` at b/src/lib.rs:3"),
         "{boundary}"
     );
-    assert!(!boundary.contains("`c`"), "only the two components: {boundary}");
+    assert!(
+        !boundary.contains("`c`"),
+        "only the two components: {boundary}"
+    );
     assert!(ScopePack::boundary_lines("a", "d", &code).contains("none in the code index"));
     let cut = ScopePack::edges(&declared, "a", &code, 20);
     assert!(

@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::attention::AttentionHelpers;
-use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::ContextUse;
+use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::prompt_parts::PromptParts;
 use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};

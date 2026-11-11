@@ -445,8 +445,14 @@ mod tests {
         });
         HandoffHelpers::apply(&mut t, &input("cli:claude", 100_000)).unwrap();
         let seed = t.handoff_seed.clone().unwrap();
-        assert!(seed.contains("PACK_HEADER") && seed.contains("PIN_TEXT"), "{seed}");
-        assert!(!seed.contains("PACK_FINDINGS"), "a section turned off stays out");
+        assert!(
+            seed.contains("PACK_HEADER") && seed.contains("PIN_TEXT"),
+            "{seed}"
+        );
+        assert!(
+            !seed.contains("PACK_FINDINGS"),
+            "a section turned off stays out"
+        );
     }
 
     #[test]

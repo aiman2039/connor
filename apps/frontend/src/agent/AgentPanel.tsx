@@ -24,7 +24,7 @@ import { keyOf, shownFromIndex, type NewDraft, type SelectionDraft } from './pan
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
 import { StatusStrip } from './panel/StatusStrip.js';
 import { ThreadHeader } from './panel/ThreadHeader.js';
-import { lessonsMessage, MAX_PINS, withPin } from './contextTransfer.js';
+import { lessonsMessage, MAX_PINS, withPin } from './context/contextTransfer.js';
 import { Transcript } from './panel/Transcript.js';
 import { MAIN_KEY, useAgentThread } from './panel/useAgentThread.js';
 import { useCenterViews } from './panel/useCenterViews.js';

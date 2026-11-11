@@ -2,6 +2,7 @@
 
 mod cancel;
 mod checks;
+mod context_use;
 mod decisions;
 mod delegate;
 mod display;
@@ -10,7 +11,6 @@ mod grants;
 mod hooks;
 mod inputs;
 mod limits;
-mod context_use;
 mod prompt_parts;
 mod requests;
 mod run_phase;
@@ -41,6 +41,7 @@ pub use attention::{
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};
+pub use context_use::ContextUse;
 pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use evidence::SandboxedEvidence;
@@ -59,7 +60,6 @@ pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
-pub use context_use::ContextUse;
 pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
