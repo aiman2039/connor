@@ -1097,14 +1097,17 @@ impl RouteHelpers {
         })
     }
 
-    /// Turns plan mode on or off for the thread's next calls.
+    /// Turns plan mode on or off for the thread's next calls. A read-only child of a lead
+    /// (#782) stays in plan mode.
     pub(super) async fn set_agent_plan(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentPlanBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let mut open = Self::open_thread(&state, &id).await?;
-        open.thread.plan = body.on;
+        open.thread
+            .set_plan(body.on)
+            .map_err(|reason| BackendError::BadRequest { reason })?;
         open.store.save(&mut open.thread, open.saved)?;
         Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }

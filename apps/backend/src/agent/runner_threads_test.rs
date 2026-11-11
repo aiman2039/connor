@@ -23,6 +23,10 @@ struct FakeHost {
     prompts: Mutex<Vec<String>>,
     /// The estimated cost (micro-USD) each listed thread reports.
     costs: Mutex<HashMap<String, u64>>,
+    /// The `from_branch` of each spawn, in order.
+    froms: Mutex<Vec<Option<String>>>,
+    /// The pool `thread_options` reads (#782).
+    pool: Option<crate::llm::ModelPool>,
 }
 
 impl FakeHost {
@@ -34,7 +38,19 @@ impl FakeHost {
             signal: watch::Sender::new(0),
             prompts: Mutex::default(),
             costs: Mutex::default(),
+            froms: Mutex::default(),
+            pool: None,
         })
+    }
+
+    /// A host whose pool has a key for Anthropic only.
+    fn with_anthropic_key(root: &Path) -> Arc<Self> {
+        let pool = crate::llm::ModelPool::offline();
+        let client = ModelClient::Scripted(ScriptedClient::new(Vec::new()));
+        pool.insert(crate::llm::Provider::Anthropic, Arc::new(client));
+        let mut host = Arc::into_inner(Self::new(root, ThreadRunStatus::Working)).unwrap();
+        host.pool = Some(pool);
+        Arc::new(host)
     }
 
     /// Sets a thread's state and signals the change.
@@ -59,6 +75,7 @@ impl ThreadHost for FakeHost {
                 .unwrap()
                 .insert(spawn.header.id.clone(), self.start);
             self.prompts.lock().unwrap().push(spawn.prompt);
+            self.froms.lock().unwrap().push(spawn.from_branch);
             Ok(SpawnedThread {
                 model: format!("{}/{}", spawn.header.provider, spawn.header.model),
                 id: spawn.header.id,
@@ -104,6 +121,10 @@ impl ThreadHost for FakeHost {
 
     fn changes(&self) -> watch::Receiver<u64> {
         self.signal.subscribe()
+    }
+
+    fn pool(&self) -> Option<&crate::llm::ModelPool> {
+        self.pool.as_ref()
     }
 }
 
@@ -315,6 +336,22 @@ impl Lead {
         }
         ThreadStore::new(&self.root)
             .create(&header(id, spawned("lead"), false), &thread)
+            .unwrap();
+    }
+
+    /// Saves a thread on `scope` with branch `connor/<id>`, started by `parent`.
+    fn child_on_branch(&self, id: &str, scope: &str, parent: &str) {
+        let thread = AgentThread::new(id.to_string(), scope.to_string(), "g".to_string());
+        let header = ThreadHeader {
+            worktree: Some(crate::agent::ThreadWorktree {
+                path: format!(".connor-state/worktrees/{id}"),
+                branch: format!("connor/{id}"),
+                base: "0".repeat(40),
+            }),
+            ..header(id, spawned(parent), false)
+        };
+        ThreadStore::new(&self.root)
+            .create(&header, &thread)
             .unwrap();
     }
 }
@@ -1047,4 +1084,230 @@ async fn spawn_thread_takes_a_model_for_the_child() {
         (child.provider.as_str(), child.model.as_str()),
         ("openai", "gpt-x")
     );
+}
+
+fn spawn_with(id: &str, component: &str, extra: Value) -> (String, &'static str, Value) {
+    let mut input = json!({ "component": component, "goal": "g", "prompt": "p" });
+    for (key, value) in extra.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    (id.to_string(), "spawn_thread", input)
+}
+
+#[tokio::test]
+async fn spawn_thread_from_a_stopped_child_starts_at_its_branch() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            spawn_with("s1", "b", json!({ "from": "done" })),
+            spawn_with("s2", "c1", json!({ "from": "busy" })),
+            spawn_with("s3", "c2", json!({ "from": "stranger" })),
+            spawn_with("s4", "c3", json!({ "from": "nobody" })),
+            spawn_call("s5", "c4"),
+        ]),
+        text("ok"),
+    ]);
+    lead.child_on_branch("done", "a", "lead");
+    lead.child_on_branch("busy", "c5", "lead");
+    lead.child_on_branch("stranger", "c6", "other-lead");
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("done", ThreadRunStatus::Done);
+    host.set("busy", ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(
+        results[0].0.contains("from thread `done`"),
+        "{}",
+        results[0].0
+    );
+    assert!(results[1].1);
+    assert!(
+        results[1].0.contains("`busy` is working"),
+        "{}",
+        results[1].0
+    );
+    for refused in &results[2..4] {
+        assert!(refused.1);
+        assert!(
+            refused.0.contains("not a thread you started"),
+            "{}",
+            refused.0
+        );
+    }
+    assert!(!results[4].1, "{}", results[4].0);
+    // B starts at A's branch tip; without `from`, at the lead's (no worktree here).
+    assert_eq!(
+        *host.froms.lock().unwrap(),
+        [Some("connor/done".to_string()), None]
+    );
+}
+
+#[tokio::test]
+async fn a_plan_lead_spawns_only_read_only_children_and_they_overlap_nothing() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            spawn_with("s1", "a", json!({ "plan": true })),
+            spawn_call("s2", "b"),
+            ("o1".to_string(), "thread_options", json!({})),
+        ]),
+        text("ok"),
+    ]);
+    lead.thread.plan = true;
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(results[0].0.starts_with("started read-only thread"));
+    assert!(results[1].1);
+    assert!(results[1].0.contains("plan mode is on"), "{}", results[1].0);
+    assert!(!results[2].1, "thread_options runs in plan mode");
+    assert!(
+        results[2].0.contains("only `plan: true`"),
+        "{}",
+        results[2].0
+    );
+    let children = lead.children();
+    assert_eq!(children.len(), 1);
+    let (_, kid, _) = ThreadStore::new(&lead.root).load(&children[0].id).unwrap();
+    assert!(kid.plan && kid.plan_locked);
+
+    // Out of plan mode: a writer may start on the read-only child's component.
+    let mut lead2 = Lead::new(vec![
+        calls(vec![
+            spawn_with("s1", "a", json!({ "plan": true })),
+            spawn_call("s2", "a"),
+            ("l1".to_string(), "list_threads", json!({})),
+        ]),
+        text("ok"),
+    ]);
+    let host = FakeHost::new(&lead2.root, ThreadRunStatus::Working);
+    lead2.send(Some(&*host)).await;
+    let results = lead2.results();
+    assert!(results.iter().all(|(_, err)| !err), "{results:?}");
+    assert!(results[2].0.contains(", read-only"), "{}", results[2].0);
+}
+
+#[tokio::test]
+async fn a_read_only_child_cannot_write_or_run_an_unlisted_command() {
+    let mut kid = Lead::with_header(
+        vec![
+            calls(vec![
+                (
+                    "w1".to_string(),
+                    "write_file",
+                    json!({ "path": "a/x", "content": "x" }),
+                ),
+                (
+                    "c1".to_string(),
+                    "run_command",
+                    json!({ "argv": ["touch", "a/y"] }),
+                ),
+                (
+                    "r1".to_string(),
+                    "read_file",
+                    json!({ "path": "a/.connor.jsonc" }),
+                ),
+            ]),
+            text("ok"),
+        ],
+        header("kid", spawned("lead"), false),
+    );
+    // Even with plan mode off on the thread, the lock turns it back on for the run.
+    kid.thread.plan_locked = true;
+    kid.send(None).await;
+    let results = kid.results();
+    for refused in &results[..2] {
+        assert!(refused.1);
+        assert!(refused.0.contains("plan mode is on"), "{}", refused.0);
+    }
+    assert!(!results[2].1, "{}", results[2].0);
+    assert!(!kid.root.join("a/x").exists() && !kid.root.join("a/y").exists());
+    assert!(kid.thread.plan);
+    // The user's `/plan off` is refused too.
+    let err = kid.thread.set_plan(false).unwrap_err();
+    assert!(err.contains("read-only"), "{err}");
+    assert!(kid.thread.plan);
+}
+
+#[tokio::test]
+async fn thread_options_lists_providers_with_a_key_and_why_others_are_refused() {
+    let mut lead = Lead::new(vec![
+        calls(vec![("o1".to_string(), "thread_options", json!({}))]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::with_anthropic_key(&lead.root);
+    host.set("kid", ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let (content, is_error) = &lead.results()[0];
+    assert!(!is_error, "{content}");
+    assert!(content.contains("default (no `provider` / `model`): `anthropic/m`"));
+    assert!(content.contains("providers you may pick"), "{content}");
+    assert!(content.contains("- `anthropic`: `"), "{content}");
+    assert!(content.contains("- `openai`: no key"), "{content}");
+    assert!(content.contains("CLI instances"), "{content}");
+    assert!(
+        content.contains("working threads: 1 of 5 (4 more may start)"),
+        "{content}"
+    );
+    assert!(content.contains("spent by your threads"), "{content}");
+}
+
+#[test]
+fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
+    let home = crate::scope::TestRepo::new("lead-options-home");
+    let root = crate::scope::TestRepo::new("lead-options-repo");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    std::fs::write(
+        home.join(".connor/settings.managed.jsonc"),
+        r#"{ "model": { "provider": "anthropic", "name": "m" } }"#,
+    )
+    .unwrap();
+    let settings = LayeredSettings::load(Some(&home), &root).unwrap();
+    let pool = crate::llm::ModelPool::offline();
+    for provider in [
+        crate::llm::Provider::Anthropic,
+        crate::llm::Provider::OpenAi,
+    ] {
+        let client = ModelClient::Scripted(ScriptedClient::new(Vec::new()));
+        pool.insert(provider, Arc::new(client));
+    }
+    let lead = header("lead", ThreadOrigin::Root, true);
+    let kid = header("kid", spawned("lead"), false);
+    let thread = AgentThread::new("kid".to_string(), "a".to_string(), "g".to_string());
+    ThreadStore::new(&root).create(&kid, &thread).unwrap();
+    let mut rows = ThreadStore::new(&root).summaries().unwrap();
+    rows[0].cost.micro_usd = Some(3_000_000);
+    let children: Vec<&ThreadSummary> = rows.iter().collect();
+    let locks = settings.managed_locks();
+    let options = |cap: Option<u64>| {
+        ThreadTools::options(&OptionsInput {
+            lead: &lead,
+            pool: Some(&pool),
+            settings: Some(&settings),
+            locked_model: locks
+                .iter()
+                .find(|l| l.key == "model.name")
+                .map(|l| l.value.as_str()),
+            children: &children,
+            cap,
+            plan: false,
+        })
+    };
+    let text = options(Some(10_000_000));
+    assert!(
+        text.contains("- `anthropic`: only `m` (managed lock)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("- `openai`: `model.provider` is locked"),
+        "{text}"
+    );
+    assert!(
+        text.contains("about $3.00 of the user's cap of $10.00 ($7.00 left)"),
+        "{text}"
+    );
+    let text = options(Some(2_000_000));
+    assert!(text.contains("cost cap reached"), "{text}");
+    assert!(options(None).contains("(no cost cap)"));
 }

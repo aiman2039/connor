@@ -2853,6 +2853,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "plan_locked",
+        "signature": "pub plan_locked: bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "prompt_parts",
         "signature": "pub prompt_parts: PromptParts"
       },
@@ -2975,6 +2981,12 @@
         "kind": "Method",
         "name": "replace_context",
         "signature": "pub fn replace_context(&mut self, text: &str)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "set_plan",
+        "signature": "pub fn set_plan(&mut self, on: bool) -> Result<(), String>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -3443,6 +3455,12 @@
         "kind": "Field",
         "name": "model",
         "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadHost",
+        "kind": "Method",
+        "name": "pool",
+        "signature": "pub fn pool(&self) -> Option<&ModelPool>"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",

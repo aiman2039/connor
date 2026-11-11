@@ -328,4 +328,7 @@ impl ThreadHost for TuiThreads {
     fn changes(&self) -> watch::Receiver<u64> {
         self.runs.signal.subscribe()
     }
+    fn pool(&self) -> Option<&ModelPool> {
+        Some(&self.input.models)
+    }
 }

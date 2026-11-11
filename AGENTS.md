@@ -428,7 +428,10 @@
   its run starts in the background.
   Limits (constants, `agent/runner_threads.rs`): 5 children working or blocked at once, 10 `spawn_thread` + `prompt_thread` calls per user turn,
   depth 1, no overlap with an active child.
-  Plan mode refuses `spawn_thread` and `prompt_thread`.
+  Plan mode refuses `spawn_thread` (unless `plan: true`) and `prompt_thread`.
+- Lead spawn options (#782): `spawn_thread { from: <child id> }` branches the new worktree from that child's tip (refused while it works or is blocked, or if not this lead's child);
+  `spawn_thread { plan: true }` makes a read-only child (`AgentThread::plan_locked`: plan mode for every run, `/plan off` refused; exempt from no-overlap), the only kind a plan-mode lead may start;
+  `thread_options {}` lists the providers and models `spawn_thread` accepts (key from `ThreadHost::pool`, managed locks via `model_conflict_in`), the refused ones and why, the working budget and the cost-cap state.
 - Lead wait: `wait_threads` waits in the call on the attention signal and a 5 s tick, at most 900 s, with no model call
   (the web Agent panel and `connor tui` show "waiting on N threads" from the display-only `threads_waiting` event);
   a cancel ends it.

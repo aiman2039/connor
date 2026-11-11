@@ -1,5 +1,5 @@
 //! A lead thread's tools (#657): `spawn_thread`, `list_threads`, `read_thread`,
-//! `wait_threads` and `prompt_thread`. The model sees them only on a lead: a root thread whose header has
+//! `wait_threads`, `prompt_thread` and `thread_options` (#782). The model sees them only on a lead: a root thread whose header has
 //! `orchestrate` (set by the user), run by a frontend with a [`ThreadHost`] (`connor
 //! serve`). A child is a saved thread with its own worktree and run; its approvals go to
 //! the user, and no tool here can approve, deny or grant anything.
@@ -46,12 +46,13 @@ pub(super) const COST_CAP_ENV: &str = "CONNOR_THREADS_COST_CAP";
 const COST_CAP_DEFAULT_USD: f64 = 10.0;
 
 /// The lead's tools.
-pub(super) const THREAD_TOOLS: [&str; 5] = [
+pub(super) const THREAD_TOOLS: [&str; 6] = [
     "spawn_thread",
     "list_threads",
     "read_thread",
     "wait_threads",
     "prompt_thread",
+    "thread_options",
 ];
 /// The tools that start a child's run: they share [`SPAWN_MAX_PER_TURN`].
 const STARTS: [&str; 2] = ["spawn_thread", "prompt_thread"];
@@ -60,6 +61,19 @@ const STARTS: [&str; 2] = ["spawn_thread", "prompt_thread"];
 struct Lead<'h> {
     header: ThreadHeader,
     host: &'h dyn ThreadHost,
+}
+
+/// What `thread_options` reads.
+struct OptionsInput<'a> {
+    lead: &'a ThreadHeader,
+    pool: Option<&'a crate::llm::ModelPool>,
+    settings: Option<&'a LayeredSettings>,
+    /// The model the managed settings lock (`model.name`), if any.
+    locked_model: Option<&'a str>,
+    children: &'a [&'a ThreadSummary],
+    cap: Option<u64>,
+    /// The lead is in plan mode.
+    plan: bool,
 }
 
 pub(super) struct ThreadTools;
@@ -78,13 +92,15 @@ impl ThreadTools {
         vec![
             spec(
                 "spawn_thread",
-                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), your model unless you name another `provider` / `model`, and runs in the background: the call returns its id at once. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; active children must not overlap. Refused once your threads spent the user's cost cap.",
+                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), or from the last commit of your thread `from` (dependent work: that thread must not be working, and its uncommitted changes are not carried), your model unless you name another `provider` / `model` (see `thread_options`), and runs in the background: the call returns its id at once. `plan: true` starts a read-only thread (plan mode, for good: no writes, no unlisted commands), for research or review; in plan mode you can start only those. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; active children that write must not overlap. Refused once your threads spent the user's cost cap.",
                 json!({ "type": "object", "properties": {
                     "component": { "type": "string", "description": "Repo-relative component folder" },
                     "goal": { "type": "string", "description": "One line: what the thread must reach" },
                     "prompt": { "type": "string", "description": "The thread's first message: the task, the constraints, and what to report" },
                     "provider": { "type": "string", "description": "Optional provider or API instance (`anthropic`, `openai`, `openrouter`, `<provider>:<id>`); default: yours" },
-                    "model": { "type": "string", "description": "Optional model id; default: yours (or the provider's first model)" } },
+                    "model": { "type": "string", "description": "Optional model id; default: yours (or the provider's first model)" },
+                    "from": { "type": "string", "description": "Optional id of one of your threads that is not working: the new worktree starts from its branch's last commit" },
+                    "plan": { "type": "boolean", "description": "Optional: true = a read-only thread that stays in plan mode" } },
                     "required": ["component", "goal", "prompt"], "additionalProperties": false }),
             ),
             spec(
@@ -116,6 +132,11 @@ impl ThreadTools {
                     "id": { "type": "string" },
                     "prompt": { "type": "string", "description": "The thread's next message" } },
                     "required": ["id", "prompt"], "additionalProperties": false }),
+            ),
+            spec(
+                "thread_options",
+                "List what `spawn_thread` accepts now: the providers and models you may pick for a thread, the ones refused and why (a managed lock, no key, a CLI instance), how many more threads may work at once, and your threads' spend against the user's cost cap.",
+                json!({ "type": "object", "properties": {}, "additionalProperties": false }),
             ),
         ]
     }
@@ -206,14 +227,17 @@ impl ThreadTools {
         Ok(())
     }
 
-    /// No active child other than `except` may overlap `component`.
+    /// No active child that writes (not in `readers`) other than `except` may overlap
+    /// `component`.
     fn no_overlap(
         children: &[&ThreadSummary],
+        readers: &[String],
         component: &str,
         except: Option<&str>,
     ) -> Result<(), String> {
         if let Some(other) = children.iter().find(|r| {
             Some(r.header.id.as_str()) != except
+                && !readers.contains(&r.header.id)
                 && Self::active(r)
                 && r.scope
                     .as_deref()
@@ -314,6 +338,149 @@ impl ThreadTools {
         Ok(Some(choice))
     }
 
+    /// The active children that are read-only (`plan: true`, #782): they write nothing,
+    /// so they overlap nothing.
+    fn readers(store: &ThreadStore, children: &[&ThreadSummary]) -> Vec<String> {
+        children
+            .iter()
+            .filter(|r| Self::active(r))
+            .filter(|r| {
+                store
+                    .load(&r.header.id)
+                    .is_ok_and(|(_, t, _)| t.plan_locked)
+            })
+            .map(|r| r.header.id.clone())
+            .collect()
+    }
+
+    /// The branch a `spawn_thread { from }` starts from (#782): a child of this lead
+    /// that is not working or blocked (its tip would move) and has a worktree.
+    fn from_branch(children: &[&ThreadSummary], from: &str) -> Result<String, String> {
+        let Some(source) = children.iter().find(|r| r.header.id == from) else {
+            return Err(format!(
+                "`from`: `{from}` is not a thread you started; see `list_threads`"
+            ));
+        };
+        if Self::runs(source) {
+            return Err(format!(
+                "`from`: thread `{from}` is {}, so its branch may still move; call `wait_threads` and start this thread when it stops",
+                Self::status(source.status)
+            ));
+        }
+        source
+            .header
+            .worktree
+            .as_ref()
+            .map(|wt| wt.branch.clone())
+            .ok_or_else(|| {
+                format!(
+                    "`from`: thread `{from}` has no branch of its own (it runs in the main tree)"
+                )
+            })
+    }
+
+    /// One provider (or API instance) of `thread_options`: `Ok` = the models it may run,
+    /// `Err` = why `spawn_thread` refuses it.
+    fn provider_option(
+        input: &OptionsInput<'_>,
+        label: &str,
+        provider: crate::llm::Provider,
+    ) -> Result<String, String> {
+        let lock = |model: Option<&str>| {
+            input
+                .settings
+                .and_then(|s| s.model_conflict_in(Some(label), model, None))
+        };
+        if let Some(reason) = lock(None) {
+            return Err(reason);
+        }
+        if let Some(model) = input.locked_model {
+            return Ok(format!("only `{model}` (managed lock)"));
+        }
+        let models: Vec<String> = provider
+            .curated_models()
+            .iter()
+            .filter(|m| lock(Some(m)).is_none())
+            .map(|m| format!("`{m}`"))
+            .collect();
+        Ok(if models.is_empty() {
+            "any model id of the provider".to_string()
+        } else {
+            format!("{} (or another id of the provider)", models.join(", "))
+        })
+    }
+
+    /// The `thread_options` text (#782): what `spawn_thread` accepts now.
+    fn options(input: &OptionsInput<'_>) -> String {
+        let mut lines = vec![format!(
+            "default (no `provider` / `model`): `{}/{}`, yours",
+            input.lead.provider, input.lead.model
+        )];
+        let mut allowed = Vec::new();
+        let mut refused = Vec::new();
+        match input.pool {
+            Some(pool) => {
+                let own = pool.key_states().into_iter().map(|k| {
+                    let var = k.key_var.to_string();
+                    (k.provider.as_str().to_string(), k.provider, k.available, var)
+                });
+                let named = pool.instance_keys().unwrap_or_default().into_iter().map(|k| {
+                    let var = k.key_var.unwrap_or_else(|| "a /login key".to_string());
+                    (k.label, k.provider, k.available, var)
+                });
+                for (label, provider, available, var) in own.chain(named) {
+                    if !available {
+                        refused.push(format!("- `{label}`: no key ({var})"));
+                        continue;
+                    }
+                    match Self::provider_option(input, &label, provider) {
+                        Ok(models) => allowed.push(format!("- `{label}`: {models}")),
+                        Err(reason) => refused.push(format!("- `{label}`: {reason}")),
+                    }
+                }
+            }
+            None => lines.push(
+                "this frontend does not list provider keys; a provider without a key is refused when you spawn".to_string(),
+            ),
+        }
+        if !allowed.is_empty() {
+            lines.push("providers you may pick (`provider`, then `model`):".to_string());
+            lines.extend(allowed);
+        }
+        refused.push(format!(
+            "- CLI instances (`{}<id>`): they report no tokens, so the cost cap cannot hold them",
+            crate::agent::CLI_PROVIDER_PREFIX
+        ));
+        lines.push("refused:".to_string());
+        lines.extend(refused);
+        let running = input.children.iter().filter(|r| Self::runs(r)).count();
+        lines.push(format!(
+            "working threads: {running} of {SPAWN_MAX_WORKING} ({} more may start)",
+            SPAWN_MAX_WORKING.saturating_sub(running)
+        ));
+        let spent = Self::spent(input.children);
+        lines.push(match input.cap {
+            Some(cap) if spent >= cap => format!(
+                "cost cap reached: your threads spent about {} of the user's cap of {}; `spawn_thread` and `prompt_thread` are refused",
+                Self::usd(spent),
+                Self::usd(cap)
+            ),
+            Some(cap) => format!(
+                "spent by your threads: about {} of the user's cap of {} ({} left)",
+                Self::usd(spent),
+                Self::usd(cap),
+                Self::usd(cap - spent)
+            ),
+            None => format!("spent by your threads: about {} (no cost cap)", Self::usd(spent)),
+        });
+        if input.plan {
+            lines.push(
+                "plan mode is on: only `plan: true` (read-only) threads may start".to_string(),
+            );
+        }
+        lines.join("\n")
+    }
+
     /// The text of the `last` newest assistant replies, oldest first, cut to
     /// [`READ_CHARS`] (the newest text is kept).
     fn replies(thread: &AgentThread, last: usize) -> String {
@@ -409,6 +576,9 @@ impl ThreadTools {
             line.push_str(&format!(", about ${:.2}", micro as f64 / 1_000_000.0));
         }
         if let Ok((_, thread, _)) = store.load(&row.header.id) {
+            if thread.plan_locked {
+                line.push_str(", read-only");
+            }
             let calls = thread
                 .messages
                 .iter()
@@ -492,6 +662,7 @@ impl AgentRunner<'_> {
             "read_thread" => self.read_thread(thread, call),
             "wait_threads" => self.wait_threads(thread, call, on_event).await,
             "prompt_thread" => self.prompt_thread(thread, call).await,
+            "thread_options" => self.thread_options(thread),
             other => Err(format!("unknown tool `{other}`")),
         };
         match result {
@@ -506,6 +677,8 @@ impl AgentRunner<'_> {
         let goal = ThreadTools::text_arg(&call.input, "goal")?;
         let prompt = ThreadTools::text_arg(&call.input, "prompt")?;
         let model = ThreadTools::child_model(&call.input, LayeredSettings::global())?;
+        let plan = call.input.get("plan").and_then(Value::as_bool) == Some(true);
+        let from = ThreadTools::text_arg(&call.input, "from").ok();
         let component = ToolHelpers::spawn_target(
             &ToolContext {
                 workspace_root: self.workspace_root,
@@ -528,7 +701,15 @@ impl AgentRunner<'_> {
         ThreadTools::turn_budget(thread, &call.id)?;
         ThreadTools::cost_budget(&children, Self::cost_cap())?;
         ThreadTools::working_budget(&children, None)?;
-        ThreadTools::no_overlap(&children, &component, None)?;
+        if !plan {
+            let store = ThreadStore::for_thread_root(self.workspace_root);
+            let readers = ThreadTools::readers(&store, &children);
+            ThreadTools::no_overlap(&children, &readers, &component, None)?;
+        }
+        let from_branch = match &from {
+            Some(from) => Some(ThreadTools::from_branch(&children, from)?),
+            None => header.worktree.map(|wt| wt.branch),
+        };
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let child = ThreadHeader {
             id: id.clone(),
@@ -547,21 +728,29 @@ impl AgentRunner<'_> {
             orchestrate: false,
             prompted_by_call: None,
         };
+        let mut child_thread = AgentThread::new(id, component.clone(), goal);
+        // Read-only for good (#782): the runner keeps plan mode on, and `/plan off` is refused.
+        child_thread.plan = plan;
+        child_thread.plan_locked = plan;
         let spawned = host
             .spawn(ThreadSpawn {
                 header: child,
                 model,
-                thread: AgentThread::new(id, component.clone(), goal),
+                thread: child_thread,
                 prompt,
-                from_branch: header.worktree.map(|wt| wt.branch),
+                from_branch,
             })
             .await?;
-        let branch = spawned.branch.map_or_else(
+        let mut branch = spawned.branch.map_or_else(
             || " in the main tree".to_string(),
             |b| format!(" on branch `{b}`"),
         );
+        if let Some(from) = &from {
+            branch.push_str(&format!(" (from thread `{from}`'s last commit)"));
+        }
+        let kind = if plan { "read-only thread" } else { "thread" };
         Ok(format!(
-            "started thread `{}` on `{component}`{branch} with model `{}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply. Its permission requests go to the user, not to you.",
+            "started {kind} `{}` on `{component}`{branch} with model `{}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply. Its permission requests go to the user, not to you.",
             spawned.id, spawned.model
         ))
     }
@@ -612,8 +801,12 @@ impl AgentRunner<'_> {
         ThreadTools::turn_budget(thread, &call.id)?;
         ThreadTools::cost_budget(&children, Self::cost_cap())?;
         ThreadTools::working_budget(&children, Some(&id))?;
-        if let Some(scope) = child.scope.as_deref() {
-            ThreadTools::no_overlap(&children, scope, Some(&id))?;
+        let store = ThreadStore::for_thread_root(self.workspace_root);
+        let readers = ThreadTools::readers(&store, &children);
+        if let Some(scope) = child.scope.as_deref()
+            && !store.load(&id).is_ok_and(|(_, t, _)| t.plan_locked)
+        {
+            ThreadTools::no_overlap(&children, &readers, scope, Some(&id))?;
         }
         host.prompt(&id, &call.id, prompt).await?;
         Ok(format!(
@@ -644,6 +837,30 @@ impl AgentRunner<'_> {
             None => format!("spent by your threads: about {spent} (no cost cap)"),
         });
         Ok(lines.join("\n"))
+    }
+
+    /// What `spawn_thread` accepts now (#782): models, refusals, budget and spend.
+    fn thread_options(&self, thread: &AgentThread) -> Result<String, String> {
+        let Lead { header, host } = self.lead(thread)?;
+        let rows = host.rows()?;
+        let children = ThreadTools::children(&rows, &thread.id);
+        let settings = LayeredSettings::global();
+        let locks = settings
+            .map(LayeredSettings::managed_locks)
+            .unwrap_or_default();
+        let locked_model = locks
+            .iter()
+            .find(|l| l.key == "model.name")
+            .map(|l| l.value.as_str());
+        Ok(ThreadTools::options(&OptionsInput {
+            lead: &header,
+            pool: host.pool(),
+            settings,
+            locked_model,
+            children: &children,
+            cap: Self::cost_cap(),
+            plan: thread.plan,
+        }))
     }
 
     fn read_thread(&self, thread: &AgentThread, call: &ToolCall) -> Result<String, String> {
