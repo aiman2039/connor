@@ -286,7 +286,7 @@ impl SpecParser {
                     self.icon = Some(super::Named {
                         name: rest.to_string(),
                         line,
-                    })
+                    });
                 }
                 Some(message) => self.error(line, rest_col, &message),
             },
@@ -989,7 +989,12 @@ flow chat
         let errors = parse("icon database\nicon server").unwrap_err();
         assert_eq!(errors[0].message, "`icon` appears twice");
         let errors = parse("icon spaceship").unwrap_err();
-        assert!(errors[0].message.starts_with("unknown icon `spaceship`; one of:"), "{errors:?}");
+        assert!(
+            errors[0]
+                .message
+                .starts_with("unknown icon `spaceship`; one of:"),
+            "{errors:?}"
+        );
     }
 
     #[test]

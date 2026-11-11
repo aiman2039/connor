@@ -21901,6 +21901,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "icon",
+        "signature": "pub icon: Option<Named>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "layer",
         "signature": "pub layer: Option<Named>"
       },
@@ -26858,7 +26864,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `require holds property|proof` (any component): each of its `holds` claims must * reach at least this evidence tier (else C0040). */ holds_tier?: SpecRequiredTier, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `shared`: its line. Every component may use this one without a `uses` entry * (no C0004); `never` and the layer rules still apply. */ shared?: number, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `require holds property|proof` (any component): each of its `holds` claims must * reach at least this evidence tier (else C0040). */ holds_tier?: SpecRequiredTier, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `shared`: its line. Every component may use this one without a `uses` entry * (no C0004); `never` and the layer rules still apply. */ shared?: number, /** * `icon <name>`: the component's picture on the chart (a Lucide name from `icons::ICONS`). */ icon?: SpecNamed, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -28651,6 +28657,12 @@
       {
         "path": "apps/frontend/src/api/types::SpecView",
         "kind": "Field",
+        "name": "icon",
+        "signature": "icon?: SpecNamed"
+      },
+      {
+        "path": "apps/frontend/src/api/types::SpecView",
+        "kind": "Field",
         "name": "layer",
         "signature": "layer?: SpecNamed"
       },
@@ -28972,7 +28984,7 @@
         "path": "apps/frontend/src/archview/InspectorBlocks",
         "kind": "Function",
         "name": "InspectorHead",
-        "signature": "function InspectorHead({ title, folderIcon, iconPath, layer, path, status, pill, }: { title: string; /** A folder icon for a component, a file icon otherwise. */ folderIcon: boolean; /** The folder or file the icon is picked by (the file tree's icons, #820). */ iconPath: string; /** `L2 · Orchestration`, or `null` when the card has no layer. */ layer: string | null; path: string; /** The status of a component; `null` for a file or a symbol (then `pill` is shown). */ status: CardStatus | null; pill: { text: string; className: string }; })"
+        "signature": "function InspectorHead({ title, folderIcon, iconPath, icon, layer, path, status, pill, }: { title: string; /** A folder icon for a component, a file icon otherwise. */ folderIcon: boolean; /** The folder or file the icon is picked by (the file tree's icons, #820). */ iconPath: string; /** The spec's `icon <name>` (#824), over the folder icon. */ icon?: string; /** `L2 · Orchestration`, or `null` when the card has no layer. */ layer: string | null; path: string; /** The status of a component; `null` for a file or a symbol (then `pill` is shown). */ status: CardStatus | null; pill: { text: string; className: string }; })"
       },
       {
         "path": "apps/frontend/src/archview/InspectorBlocks",
@@ -29469,6 +29481,12 @@
         "kind": "Field",
         "name": "hubIn",
         "signature": "hubIn?: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
+        "kind": "Field",
+        "name": "icon",
+        "signature": "icon?: string"
       },
       {
         "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
@@ -33270,7 +33288,7 @@
         "path": "apps/frontend/src/files/TreeIcon",
         "kind": "Function",
         "name": "PathIcon",
-        "signature": "function PathIcon({ path, folder, size = 16 }: { path: string; folder: boolean; size?: number })"
+        "signature": "function PathIcon({ path, folder, size = 16, icon }: { path: string; folder: boolean; size?: number; icon?: string })"
       },
       {
         "path": "apps/frontend/src/files/TreeIcon",
@@ -33301,6 +33319,12 @@
         "kind": "Function",
         "name": "isJsonFile",
         "signature": "function isJsonFile(name: string): boolean"
+      },
+      {
+        "path": "apps/frontend/src/files/componentIcons",
+        "kind": "Constant",
+        "name": "COMPONENT_ICONS",
+        "signature": "const COMPONENT_ICONS: Readonly<Record<string, LucideIcon>>"
       },
       {
         "path": "apps/frontend/src/files/connorSpec",
@@ -36669,6 +36693,12 @@
         "kind": "Field",
         "name": "hubs",
         "signature": "hubs: ReadonlyMap<string, number>"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartNodes::CardContext",
+        "kind": "Field",
+        "name": "icons",
+        "signature": "icons?: ReadonlyMap<string, string>"
       },
       {
         "path": "apps/frontend/src/workspace/chartNodes::CardContext",

@@ -48,7 +48,10 @@ pub(super) fn check(name: &str) -> Option<String> {
     if ICONS.binary_search(&name).is_ok() {
         return None;
     }
-    Some(format!("unknown icon `{name}`; one of: {}", ICONS.join(", ")))
+    Some(format!(
+        "unknown icon `{name}`; one of: {}",
+        ICONS.join(", ")
+    ))
 }
 
 #[cfg(test)]
