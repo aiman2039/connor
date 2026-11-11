@@ -1736,6 +1736,49 @@
       ],
       "x-direction": "reply"
     },
+    "CatalogModel": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "x-direction": "reply"
+    },
+    "CatalogProvider": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "fetchedMs": {
+          "type": "number"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogModel"
+          }
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "models",
+        "provider"
+      ],
+      "x-direction": "reply"
+    },
     "ChangeRequest": {
       "allOf": [
         {
@@ -4512,6 +4555,21 @@
         "skipped",
         "summary",
         "thread"
+      ],
+      "x-direction": "reply"
+    },
+    "ModelCatalogReply": {
+      "type": "object",
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogProvider"
+          }
+        }
+      },
+      "required": [
+        "providers"
       ],
       "x-direction": "reply"
     },

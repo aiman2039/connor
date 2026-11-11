@@ -1,4 +1,5 @@
 import type { AgentModelChoice, AgentModels, CliQuota, QuotaWindow } from './types.js';
+import type { ModelCatalogReply } from './generated.js';
 
 /** `provider · model`, as the model chip shows it. */
 export function modelLabel(choice: AgentModelChoice): string {
@@ -127,4 +128,56 @@ export function contextChip(pending: string | null | undefined): string | null {
   if (!text) return null;
   const lines = text.split('\n').filter((l) => l.trim()).length;
   return `Context attached · ${lines} line${lines === 1 ? '' : 's'}`;
+}
+
+/** One row of the model picker. */
+export interface CatalogRow {
+  provider: string;
+  model: string;
+  name?: string;
+  context?: number;
+}
+
+/** The catalog's models of the keyed providers (`only`: one provider), matching every word
+ * of `query` in the id or name, the current model first. */
+export function catalogRows(
+  catalog: Pick<ModelCatalogReply, 'providers'> | null,
+  current: AgentModelChoice | null,
+  query: string,
+  only: string | null,
+): CatalogRow[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (row: CatalogRow) => {
+    const text = `${row.provider} ${row.model} ${row.name ?? ''}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
+  const rows: CatalogRow[] = [];
+  for (const p of catalog?.providers ?? []) {
+    if (only && p.provider !== only) continue;
+    for (const m of p.models) {
+      rows.push({ provider: p.provider, model: m.id, ...(m.name ? { name: m.name } : {}), ...(m.context ? { context: m.context } : {}) });
+    }
+  }
+  if (current && !current.provider.startsWith('cli:') && (!only || only === current.provider) && !rows.some((r) => sameModel(r, current))) {
+    rows.unshift({ provider: current.provider, model: current.model });
+  }
+  const shown = rows.filter(matches);
+  const at = current ? shown.findIndex((r) => sameModel(r, current)) : -1;
+  if (at > 0) shown.unshift(...shown.splice(at, 1));
+  return shown;
+}
+
+/** `128k`, `1M`: a context window in tokens. */
+export function contextText(tokens: number): string {
+  if (tokens >= 1_000_000) return `${+(tokens / 1_000_000).toFixed(1)}M`;
+  return `${Math.round(tokens / 1000)}k`;
+}
+
+/** `just now`, `5 min ago`, `3 h ago`, `2 d ago`. */
+export function agoText(ms: number, nowMs: number): string {
+  const min = Math.max(0, Math.round((nowMs - ms) / 60_000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }

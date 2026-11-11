@@ -91,6 +91,18 @@ impl AnthropicClient {
         AnthropicMapping::parse_response(&value, request.model)
     }
 
+    /// `GET <base>/models`: the request, its URL and the provider (for [`super::ModelCatalog`]).
+    pub(crate) fn models_request(&self) -> (reqwest::RequestBuilder, String, super::Provider) {
+        let base = self.url.trim_end_matches("/messages");
+        let url = format!("{base}/models?limit=1000");
+        let request = self
+            .http
+            .get(&url)
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", API_VERSION);
+        (request, url, super::Provider::Anthropic)
+    }
+
     fn builder(&self) -> reqwest::RequestBuilder {
         let builder = self
             .http

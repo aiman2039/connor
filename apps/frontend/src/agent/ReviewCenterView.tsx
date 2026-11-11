@@ -1,5 +1,5 @@
 import { findingLocation } from '../commands/connorCommands.js';
-import { groupFindings, severityCounts, type ReviewFinding, type ReviewState } from '../commands/reviewCommands.js';
+import { groupFindings, nothingToReview, severityCounts, type ReviewFinding, type ReviewState } from '../commands/reviewCommands.js';
 import type { AgentThreadView } from '../api/types.js';
 
 interface Props {
@@ -28,7 +28,7 @@ export function ReviewSection({ review, thread, onOpenFile, onSend, busy }: Prop
     return (
       <section className="agent-center-section">
         <h2>Review</h2>
-        <p className="agent-error">{review.error}</p>
+        {nothingToReview(review.error) ? <p className="muted">{nothingToReview(review.error)}</p> : <p className="agent-error">{review.error}</p>}
       </section>
     );
   }

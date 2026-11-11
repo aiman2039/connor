@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import type { GraphMode } from '../../api/types.js';
 import { Popover } from '../../ui/Popover.js';
 import { Select } from '../../ui/Select.js';
@@ -26,10 +28,12 @@ interface Props {
   toggleDeps: () => void;
   toggleData: () => void;
   toggleTree: () => void;
+  /** Show edges by mark (declared, in code, runtime). */
+  marks?: ReactNode;
 }
 
 /** The graph view (a select on narrow screens, buttons on wide ones) and the edge kinds. */
-export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props) {
+export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks }: Props) {
   return (
     <>
       <Select<GraphView>
@@ -52,7 +56,8 @@ export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleD
           </button>
         ))}
       </div>
-      <Popover label="Edges" title="Edge kinds: dependencies, data flow, folder tree">
+      <Popover label="Edges" title="Edge kinds (dependencies, data flow, folder tree) and marks (declared, in code, runtime)">
+        <div className="popover-label">Kinds</div>
         <div className="seg" role="group" aria-label="Edge kinds">
           <button className={deps ? 'on' : ''} aria-pressed={deps} onClick={toggleDeps}>
             Deps
@@ -64,6 +69,12 @@ export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleD
             Tree
           </button>
         </div>
+        {marks && (
+          <>
+            <div className="popover-label">Show</div>
+            {marks}
+          </>
+        )}
       </Popover>
     </>
   );

@@ -438,7 +438,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             running={running}
             error={error}
             model={{
-              label: modelLabel(threadModel!),
+              label: threadModel!.model,
               title: `This thread: ${thread.provider} ${thread.model}. Server default: ${serverLabel || 'checking…'}. Click to change the model.`,
             }}
             onModel={() => {

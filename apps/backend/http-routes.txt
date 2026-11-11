@@ -5,6 +5,7 @@ PUT /api/agent-settings
 GET /api/agent/attention
 GET /api/agent/attention/events
 GET /api/agent/models
+GET /api/agent/models/catalog
 GET /api/agent/notify
 POST /api/agent/preview
 GET /api/agent/providers

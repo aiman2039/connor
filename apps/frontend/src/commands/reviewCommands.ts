@@ -3,6 +3,15 @@
 import { post } from '../api/http.js';
 import type { CheckDiagnostic, ReviewItem, ReviewItemStatus } from '../api/types.js';
 
+/** The empty-diff refusal of `/review` ("nothing to review: no changes against …") as a
+ * plain sentence; null for any other error. */
+export function nothingToReview(error: string): string | null {
+  const m = /nothing to review: no changes against ([^"}]+)/.exec(error);
+  if (!m) return null;
+  const what = m[1]!.trim().replace(/^branch (\S+) vs its base (\S+)$/, 'branch $1 and its base $2');
+  return `No changes yet: nothing differs between ${what}.`;
+}
+
 export type Severity = 'high' | 'medium' | 'low';
 
 /** One model finding (POST /api/agent/threads/{id}/review). */

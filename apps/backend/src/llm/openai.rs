@@ -137,6 +137,16 @@ impl OpenAiClient {
         OpenAiMapping::parse_response(&value, provider)
     }
 
+    /// `GET <base>/models`: the request, its URL and the provider (for [`super::ModelCatalog`]).
+    pub(crate) fn models_request(&self) -> (reqwest::RequestBuilder, String, Provider) {
+        let url = format!("{}/models", self.config.base_url);
+        let mut request = self.http.get(&url).bearer_auth(&self.config.api_key);
+        for (name, value) in &self.config.headers {
+            request = request.header(*name, value);
+        }
+        (request, url, self.config.provider)
+    }
+
     fn builder(&self) -> reqwest::RequestBuilder {
         let mut builder = self.http.post(&self.url).bearer_auth(&self.config.api_key);
         for (name, value) in &self.config.headers {

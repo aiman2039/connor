@@ -2391,6 +2391,21 @@ button.sm.prompt-warn {
   flex: 0 1 auto;
   display: block;
 }
+/* The composer never grows past the panel: the hint and the model chip shrink. */
+.agent-input,
+.agent-input-bar {
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-input-bar > * {
+  flex-shrink: 0;
+}
+.agent-input-bar .muted {
+  flex: 0 1 auto;
+}
+.prompt-warn {
+  white-space: nowrap;
+}
 .agent-scroll {
   flex: 1;
   min-height: 0;
@@ -3097,10 +3112,6 @@ textarea.agent-selection {
   overflow-x: auto;
   scrollbar-width: none;
 }
-.center-tabs .center-back {
-  align-self: center;
-  margin-right: 8px;
-}
 button.center-tab {
   flex: none;
   min-height: 0;
@@ -3210,25 +3221,6 @@ button.center-tab:disabled {
   padding: 5px 10px 5px 0;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
-}
-.agent-settings-current {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.agent-model-group {
-  display: grid;
-  gap: 6px;
-}
-.agent-model-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.agent-model-other input {
-  flex: 1;
-  min-width: 180px;
-  font-family: var(--mono);
 }
 .key-ok {
   color: var(--ok);
@@ -5882,11 +5874,6 @@ th.dsm-hot {
   gap: 10px;
   flex: none;
 }
-.seg-count {
-  margin-left: 5px;
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
 .show-edges,
 .zoom-group {
   display: inline-flex;
@@ -6420,4 +6407,139 @@ button.topbar-icon {
 }
 .schedule-error {
   color: var(--danger);
+}
+
+/* ---------- Model picker (one searchable list of every provider's models) ---------- */
+.agent-settings-current {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.agent-settings-current h2 {
+  margin: 0;
+}
+.model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+.model-picker-bar {
+  display: flex;
+  gap: 6px;
+}
+.model-search {
+  flex: 1;
+  min-width: 0;
+}
+.model-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: var(--fs-sm);
+}
+.model-filter button {
+  padding: 0 0 2px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.model-filter button:hover {
+  background: transparent;
+  color: var(--ink);
+}
+.model-filter button.active {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.model-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 420px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'id meta provider' 'name name name';
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+}
+.model-row:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+.model-row:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.model-row.on {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.model-row-id {
+  grid-area: id;
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-row-name {
+  grid-area: name;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--muted);
+}
+.model-list.one-provider .model-row-provider {
+  display: none;
+}
+.model-row-meta,
+.model-row-provider {
+  font-size: var(--fs-sm);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.model-row-meta {
+  grid-area: meta;
+}
+.model-row-provider {
+  grid-area: provider;
+}
+.agent-keys {
+  margin: 4px 0 20px;
+}
+.agent-keys > summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+/* Zoom floats on the chart's bottom-left corner; the Edges menu has Kinds and Show. */
+.canvas-zoom {
+  position: absolute;
+  left: 12px;
+  bottom: 76px;
+  z-index: 6;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.popover-label {
+  margin: 8px 0 4px;
+  font-size: var(--fs-sm);
+  color: var(--faint);
+}
+.popover-label:first-child {
+  margin-top: 0;
 }

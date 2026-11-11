@@ -86,7 +86,7 @@ import { CanvasChips } from './workspace/CanvasChips.js';
 import { accountApi } from './commands/accountCommands.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
 import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
-import { ChartHeader } from './workspace/toolbar/ChartHeader.js';
+import { ChartHeader, MarkToggles, ZoomControls } from './workspace/toolbar/ChartHeader.js';
 import { ALL_MARKS, attentionCount, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
@@ -738,7 +738,6 @@ export default function App() {
     graphMode === 'components' && overview
       ? chartSummary({ components: visibleNodes.length, layers: layersKnown ? layers.order.length : 0, ...markedPairs(visibleIds, visibleEdges, declaredPairs, runtimeOnly) })
       : footText;
-  const threadsOn = drawerOpen && drawerTab === 'threads';
   /** Runs a zoom action on the chart, then reads the zoom back for the percent. */
   const zoomBy = (run: (flow: ReactFlowInstance) => Promise<boolean>) => {
     if (flowInstance) void run(flowInstance).then(() => setZoom(flowInstance.getZoom()));
@@ -825,18 +824,6 @@ export default function App() {
             <ChartHeader
               title="Architecture"
               summary={headSummary}
-              threads={{
-                count: visibleAgentThreads.length,
-                on: threadsOn,
-                onThreads: () => {
-                  setDrawerOpen(true);
-                  setDrawerTab('threads');
-                  void refreshAgentThreads();
-                },
-                onChart: () => {
-                  if (threadsOn) setDrawerTab('files');
-                },
-              }}
               search={
                 <ChartSearch
                   levelNodes={visibleNodes}
@@ -846,15 +833,6 @@ export default function App() {
                   onPick={pickSearchResult}
                 />
               }
-              marks={{ shown: shownMarks, enabled: graphMode === 'components' && overview && !matrixOn, onToggle: (m) => setShownMarks((s) => toggleMark(s, m)) }}
-              zoom={{
-                value: zoom,
-                enabled: overview && !agentCenterOpen && !matrixOn && flowInstance !== null,
-                onFit: () => zoomBy((f) => f.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 })),
-                onIn: () => zoomBy((f) => f.zoomIn({ duration: 150 })),
-                onOut: () => zoomBy((f) => f.zoomOut({ duration: 150 })),
-                onReset: () => zoomBy((f) => f.zoomTo(1, { duration: 150 })),
-              }}
             />
             <div className="canvas-toolbar">
               <ToolbarNav
@@ -877,6 +855,7 @@ export default function App() {
                   toggleDeps={() => prefs.setShowDependencyEdges((v) => !v)}
                   toggleData={() => prefs.setShowDataFlowEdges((v) => !v)}
                   toggleTree={() => prefs.setShowHierarchyEdges((v) => !v)}
+                  marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview && !matrixOn} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
                 />
                 <ChartToolbar
                   lens={lens}
@@ -951,6 +930,15 @@ export default function App() {
               </div>
             </div>
 
+            {center === 'chart' && overview && !matrixOn && flowInstance !== null && (
+              <ZoomControls
+                value={zoom}
+                onFit={() => zoomBy((f) => f.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }))}
+                onIn={() => zoomBy((f) => f.zoomIn({ duration: 150 }))}
+                onOut={() => zoomBy((f) => f.zoomOut({ duration: 150 }))}
+                onReset={() => zoomBy((f) => f.zoomTo(1, { duration: 150 }))}
+              />
+            )}
             {center !== 'chart' && <CenterTabBar tabs={centerTabList} active={center} onPick={pickCenter} />}
 
             <CanvasChips
