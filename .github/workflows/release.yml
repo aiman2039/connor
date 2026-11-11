@@ -101,24 +101,69 @@ jobs:
             "$bin" --version
           fi
 
-      - name: Package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/connor
+          if-no-files-found: error
+
+  # Each archive carries connor's own pinned indexers in tools/ (#812). One Linux job
+  # packs all four targets with the Linux connor: archives are sha256-checked upstream
+  # builds for the target; the JavaScript indexers are installed by this runner's Bun
+  # and run by the target's.
+  package:
+    name: Package ${{ matrix.target }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-x86_64-unknown-linux-gnu
+          path: host
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: built
+
+      - name: Bundle indexers and package
         id: package
         shell: bash
         run: |
           set -euo pipefail
+          chmod 755 host/connor built/connor
           name="connor-${{ steps.version.outputs.version }}-${{ matrix.target }}"
           mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/connor" "dist/$name/"
+          HOME="$RUNNER_TEMP/bundle-home" host/connor tools bundle \
+            --target "${{ matrix.target }}" --out "dist/$name/tools"
+          cp built/connor "dist/$name/"
           cp README.md THIRD_PARTY_NOTICES.md "dist/$name/"
           [ -f LICENSE ] && cp LICENSE "dist/$name/"
+          du -sh "dist/$name" "dist/$name/tools"/*
           cd dist
           tar -czf "$name.tar.gz" "$name"
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          else
-            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
-          fi
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cat "$name.tar.gz.sha256"
+          ls -l "$name.tar.gz"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -129,9 +174,49 @@ jobs:
             dist/${{ steps.package.outputs.name }}.tar.gz.sha256
           if-no-files-found: error
 
+  # Install each native archive with scripts/install.sh into an empty HOME and index a
+  # Rust + TypeScript + Python fixture with the bundled indexers only (no Intel macOS
+  # runner).
+  smoke:
+    name: Smoke ${{ matrix.target }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: connor-${{ steps.version.outputs.version }}-${{ matrix.target }}
+          path: release/v${{ steps.version.outputs.version }}
+
+      - name: Toolchain for the Rust fixture
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install and index offline
+        run: scripts/checks/release-smoke.sh release "${{ steps.version.outputs.version }}"
+
   release:
     name: GitHub Release
-    needs: build
+    needs: [package, smoke]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -140,6 +225,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: assets
+          pattern: connor-*
           merge-multiple: true
 
       - name: Create release
