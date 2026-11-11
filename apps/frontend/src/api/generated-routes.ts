@@ -570,6 +570,15 @@ export type AgentQueueBody = { text: string,
 from?: QueueSender, };
 
 /**
+ * `POST /api/agent/threads/{id}/wake`.
+ */
+export type AgentWakeBody = { 
+/**
+ * Wake on child done on (`true`) or off.
+ */
+on: boolean, };
+
+/**
  * One pasted or dropped image: base64 (or a `data:` URL). The type is checked from the
  * bytes; `media_type` is only a hint.
  */

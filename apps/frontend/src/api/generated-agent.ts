@@ -671,7 +671,7 @@ reason: string, };
 /**
  * Who queued a message.
  */
-export type QueuedFrom = "user" | "cli" | "lead";
+export type QueuedFrom = "user" | "cli" | "lead" | "wake";
 
 /**
  * A message that waits for the thread's current run to end.
@@ -764,6 +764,12 @@ archived?: boolean,
  * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
  */
 orchestrate?: boolean, 
+/**
+ * Wake on child done (#780): when one of this lead's spawned children ends (done,
+ * error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by
+ * default; only the user sets it (`POST …/wake`, `/wake`), never a tool.
+ */
+wake_on_child_done?: boolean, 
 /**
  * The lead's last `prompt_thread` call that ran this spawned child (#657): a
  * replayed call (after a restart) does not send the prompt twice.
@@ -858,6 +864,12 @@ archived?: boolean,
  * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
  */
 orchestrate?: boolean, 
+/**
+ * Wake on child done (#780): when one of this lead's spawned children ends (done,
+ * error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by
+ * default; only the user sets it (`POST …/wake`, `/wake`), never a tool.
+ */
+wake_on_child_done?: boolean, 
 /**
  * The lead's last `prompt_thread` call that ran this spawned child (#657): a
  * replayed call (after a restart) does not send the prompt twice.
