@@ -340,7 +340,12 @@ impl RustCrates {
     /// The first run indexes every package whose own inputs have no cached index; a package
     /// that only depends on one of them waits for its surface, and is indexed in a second
     /// run when that surface changed.
-    pub(super) fn build(workspace_root: &Path, plan: &CratePlan, out: &Path) -> Result<(), String> {
+    pub(super) fn build(
+        workspace_root: &Path,
+        program: &Path,
+        plan: &CratePlan,
+        out: &Path,
+    ) -> Result<(), String> {
         let main = WorktreeIndexHelpers::main_root(workspace_root);
         let mut done: BTreeMap<String, Part> = BTreeMap::new();
         // Indexed, not yet named: a package it depends on has no surface yet.
@@ -387,7 +392,7 @@ impl RustCrates {
                 .iter()
                 .map(|c| Self::texts(workspace_root, c))
                 .collect();
-            let index = Self::index_members(workspace_root, &members)?;
+            let index = Self::index_members(workspace_root, program, &members)?;
             for ((krate, index), before) in
                 Self::split(index, plan, &members).into_iter().zip(before)
             {
@@ -638,6 +643,7 @@ impl RustCrates {
     /// One rust-analyzer run that indexes exactly the packages `members`.
     fn index_members(
         workspace_root: &Path,
+        program: &Path,
         members: &[&CrateKey],
     ) -> Result<scip::types::Index, String> {
         let root = workspace_root
@@ -665,7 +671,7 @@ impl RustCrates {
         let config = ConfigFile::create()?;
         let output = folder.base.join("index.scip");
         IndexCacheHelpers::run_rust_analyzer(
-            NoBuild::rust_analyzer_project_argv(&folder.project, config.path())?,
+            NoBuild::rust_analyzer_project_argv(program, &folder.project, config.path())?,
             workspace_root,
             &output,
         )?;

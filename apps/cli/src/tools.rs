@@ -1,12 +1,14 @@
-//! The pinned `scip-typescript` in `~/.connor/tools` (#633): where it lives, whether
-//! Connor may fetch it, and the one question `connor check` / `connor init` ask in a
-//! terminal.
+//! The pinned indexers in `~/.connor/tools` (#633, #792): whether Connor may fetch them,
+//! and the questions `connor check` / `connor init` ask once in a terminal.
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
-use connor_backend::scip::{FetchOutcome, FetchPolicy, IndexSkip, NpmInstaller, ScipTools};
+use connor_backend::scip::{
+    FetchOutcome, FetchPolicy, IndexSkip, NpmInstaller, RUST_ANALYZER, RustAnalyzer, ScipTools,
+};
+use connor_backend::tools::HttpDownloader;
 
 pub struct ToolsGate;
 
@@ -42,45 +44,56 @@ impl ToolsGate {
         IndexSkip::configure(skip);
     }
 
-    /// In a terminal, offers once to fetch `scip-typescript` when a TypeScript project of
-    /// `root` has none. Elsewhere asks nothing: the check reports the code as not indexed,
-    /// with the command that fetches it.
+    /// In a terminal, offers once per tool to fetch `rust-analyzer` and `scip-typescript`
+    /// when the code of `root` needs one that is missing. Elsewhere asks nothing: the
+    /// check reports the code as not indexed, with the command that fetches it.
     pub fn offer(root: &Path) -> Result<(), String> {
         let Some(tools) = ScipTools::global() else {
             return Ok(());
         };
-        let mut err = std::io::stderr();
         if tools.policy() != FetchPolicy::Ask
             || !std::io::stdin().is_terminal()
-            || !err.is_terminal()
+            || !std::io::stderr().is_terminal()
         {
             return Ok(());
         }
-        let projects = ScipTools::projects_needing_fetch(root);
         let mut ask = |question: &str| {
-            let _ = write!(err, "{question}");
+            let _ = write!(std::io::stderr(), "{question}");
             let mut answer = String::new();
             std::io::stdin().read_line(&mut answer).is_ok()
                 && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
         };
+        let needed = RustAnalyzer::needs_fetch(root).then_some(
+            "rust-analyzer is not installed (or not for this repo's toolchain), so Connor cannot index the Rust code.",
+        );
+        let outcome = tools.offer_pinned(&RUST_ANALYZER, needed, &mut ask, &HttpDownloader);
+        Self::report(
+            "rust-analyzer",
+            outcome,
+            "rustup component add rust-analyzer",
+        );
+        let projects = ScipTools::projects_needing_fetch(root);
         let outcome = tools.offer(&projects, &mut ask, &NpmInstaller);
+        Self::report("scip-typescript", outcome, &ScipTools::install_command());
+        Ok(())
+    }
+
+    fn report(name: &str, outcome: Option<FetchOutcome>, by_hand: &str) {
         let mut err = std::io::stderr();
         match outcome {
             None => {}
             Some(FetchOutcome::Fetched(bin)) => {
-                let _ = writeln!(err, "fetched scip-typescript: {}", bin.display());
+                let _ = writeln!(err, "fetched {name}: {}", bin.display());
             }
             Some(FetchOutcome::Declined) => {
                 let _ = writeln!(
                     err,
-                    "not fetched; Connor will not ask again. Later: `connor check --fetch-tools`, or `{}`",
-                    ScipTools::install_command()
+                    "not fetched; Connor will not ask again. Later: `connor check --fetch-tools`, or `{by_hand}`"
                 );
             }
             Some(FetchOutcome::Failed(reason)) => {
-                let _ = writeln!(err, "warning: cannot fetch scip-typescript: {reason}");
+                let _ = writeln!(err, "warning: cannot fetch {name}: {reason}");
             }
         }
-        Ok(())
     }
 }

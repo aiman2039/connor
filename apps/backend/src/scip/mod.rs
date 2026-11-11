@@ -5,6 +5,7 @@ mod descriptor;
 mod langs;
 mod no_build;
 mod routes;
+mod rust_analyzer;
 mod rust_crates;
 #[cfg(test)]
 pub(crate) mod rust_crates_fixture;
@@ -28,6 +29,7 @@ pub use descriptor::SymbolPath;
 use langs::LangIndexers;
 pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};
+pub use rust_analyzer::{RUST_ANALYZER, RustAnalyzer, RustAnalyzerProgram};
 use serde::Serialize;
 use sources::SourceHelpers;
 use test_modules::TestModules;

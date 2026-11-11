@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::langs::{self, LangIndexers};
 use super::no_build::{ConfigFile, NoBuild};
+use super::rust_analyzer::RustAnalyzer;
 use super::rust_crates::{CRATES_DIR, RustCrates};
 use super::sources::{SourceHelpers, SourceMap};
 use super::tools::{IndexLanguage, IndexSkip};
@@ -25,8 +26,6 @@ use crate::scope::{AtomicFile, RepoTrust, ScopeHelpers};
 const STALE_TMP: Duration = Duration::from_hours(1);
 /// Longest indexer run. The build lock is held for the whole run, so a hung indexer must end.
 const INDEXER_TIMEOUT: Duration = Duration::from_mins(30);
-/// `rust-analyzer --version` can wait for rustup; the key falls back to `unknown`.
-const VERSION_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexerKind {
@@ -126,6 +125,7 @@ impl IndexError {
             reason,
             MissingFix {
                 install: vec!["rustup component add rust-analyzer".to_string()],
+                fetchable: super::rust_analyzer::RUST_ANALYZER.asset().is_some(),
                 ..MissingFix::default()
             },
         )
@@ -241,27 +241,10 @@ impl IndexCacheHelpers {
         }
     }
 
-    /// `rust-analyzer --version` in the repo (its toolchain), `unknown` when it does not run.
+    /// The `--version` of the `rust-analyzer` that indexes the repo, `unknown` when none
+    /// runs (or the repo is not trusted: even `--version` runs its toolchain).
     fn rust_analyzer_version(workspace_root: &Path) -> String {
-        // Even `--version` runs a toolchain the repo can name in `rust-toolchain.toml`.
-        if !RepoTrust::is_trusted(workspace_root) {
-            return "unknown".to_string();
-        }
-        let argv = ["rust-analyzer".to_string(), "--version".to_string()];
-        ProcessHelpers::run_blocking(ProcessRequest {
-            argv: &argv,
-            cwd: workspace_root,
-            stdin: None,
-            env: &[],
-            timeout: VERSION_TIMEOUT,
-            max_stream_bytes: MAX_STREAM_BYTES,
-        })
-        .ok()
-        .filter(|o| o.status.success())
-        .map_or_else(
-            || "unknown".to_string(),
-            |o| String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        )
+        RustAnalyzer::program(workspace_root).map_or_else(|_| "unknown".to_string(), |p| p.version)
     }
 
     /// One fingerprint for the whole set of indexes, for the in-memory cache.
@@ -442,14 +425,12 @@ impl IndexCacheHelpers {
         }
         match &plan.kind {
             IndexerKind::Rust => {
-                if which::which("rust-analyzer").is_err() {
-                    return Err(IndexError::no_rust_analyzer(None));
-                }
+                let program = RustAnalyzer::program(workspace_root)?.path;
                 let run = match RustCrates::remembered(&plan.key) {
-                    Some(crates) => RustCrates::build(workspace_root, &crates, target),
+                    Some(crates) => RustCrates::build(workspace_root, &program, &crates, target),
                     None => ConfigFile::create().and_then(|config| {
                         // `config` is kept until the run ends; removed on drop.
-                        let argv = NoBuild::rust_analyzer_argv(config.path())?;
+                        let argv = NoBuild::rust_analyzer_argv(&program, config.path())?;
                         Self::run_rust_analyzer(argv, workspace_root, target)
                     }),
                 };

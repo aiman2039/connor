@@ -574,7 +574,7 @@
   Fetching it (`npm install --prefix` with the user's npm, `--ignore-scripts`, never the repo's `package.json`) needs a yes:
   the one-time terminal prompt of `connor check`/`connor init` (a no is remembered in `declined-<version>`),
   `--fetch-tools`,
-  or `tools.fetch: on`, a user-level key that neither repo file can set (`scip/tools.rs`).
+  or `tools.fetch: on`, a user-level key that neither repo file can set (`scip/tools.rs`). `rust-analyzer` lookup (#794, `scip/rust_analyzer.rs`): the `PATH` copy when its `--version` runs in the repo (a rustup proxy without the component does not), else the pinned standalone release (`RUST_ANALYZER`) in `~/.connor/tools/rust-analyzer/<version>/`, fetched with the same yes (`ScipTools::pinned`, `offer_pinned`) through `tools::ToolStore` (sha256-checked upstream archive, #793).
 - Python and Go indexes (#651): a Python project (outermost folder with `pyproject.toml`, `setup.py`, `setup.cfg` or `requirements.txt`) is indexed by `scip-python`,
   each `go.mod` folder by `scip-go` (labels `python <project>`, `go <module>`; loose `.py`/`.go` files outside them are not indexed).
   Lookup is `PATH` only (`scip-go` also `~/go/bin`; it needs `go`), never fetched; missing ones follow #633 (`--skip-index python|go`).

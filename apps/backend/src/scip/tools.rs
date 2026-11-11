@@ -13,10 +13,12 @@ use std::time::Duration;
 
 use super::cache::{IndexError, IndexerKind};
 use super::langs::LangIndexers;
+use super::rust_analyzer::RustAnalyzer;
 use super::worktree::WorktreeIndexHelpers;
 use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use crate::scope::RepoTrust;
+use crate::tools::{Downloader, HttpDownloader, PinnedTool, ToolStore};
 
 /// The npm package of the TypeScript indexer.
 pub const SCIP_TYPESCRIPT_PACKAGE: &str = "@sourcegraph/scip-typescript";
@@ -194,6 +196,20 @@ impl ToolInstaller for NpmInstaller {
     }
 }
 
+/// A path under the home folder as `~/…`, for questions and hints.
+struct ToolsHome;
+
+impl ToolsHome {
+    fn display(path: &Path) -> String {
+        std::env::var_os("HOME")
+            .and_then(|home| path.strip_prefix(home).ok())
+            .map_or_else(
+                || path.display().to_string(),
+                |rest| format!("~/{}", rest.display()),
+            )
+    }
+}
+
 /// What the terminal offer did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FetchOutcome {
@@ -265,6 +281,65 @@ impl ScipTools {
 
     pub fn policy(&self) -> FetchPolicy {
         self.policy
+    }
+
+    /// The tools folder `~/.connor/tools` of the pinned binaries (#792).
+    pub fn store(&self) -> ToolStore {
+        ToolStore::under_home(&self.home)
+    }
+
+    /// A pinned binary: the fetched copy, or a new fetch when the policy says
+    /// [`FetchPolicy::Always`]. Never asks.
+    pub fn pinned(&self, tool: &PinnedTool) -> Option<PathBuf> {
+        let store = self.store();
+        if let Some(bin) = store.installed(tool) {
+            return Some(bin);
+        }
+        if self.policy != FetchPolicy::Always {
+            return None;
+        }
+        store
+            .install(tool, &HttpDownloader)
+            .inspect_err(|err| tracing::warn!("cannot fetch {}: {err}", tool.name))
+            .ok()
+    }
+
+    /// The terminal offer for a pinned binary, at most once: when the policy is
+    /// [`FetchPolicy::Ask`], it is not fetched, the user has not said no before, and
+    /// `needed` says why it is needed (`None`: not needed). `ask` shows the question and
+    /// returns the answer. `None` when nothing was asked.
+    pub fn offer_pinned(
+        &self,
+        tool: &PinnedTool,
+        needed: Option<&str>,
+        ask: &mut dyn FnMut(&str) -> bool,
+        downloader: &dyn Downloader,
+    ) -> Option<FetchOutcome> {
+        let store = self.store();
+        let needed = needed?;
+        if self.policy != FetchPolicy::Ask
+            || tool.asset().is_none()
+            || store.installed(tool).is_some()
+            || store.declined(tool)
+        {
+            return None;
+        }
+        let question = format!(
+            "{needed}\nDownload {} {} once into {} (used for every repo; nothing in the repo changes)? [y/N] ",
+            tool.name,
+            tool.version,
+            ToolsHome::display(&store.dir(tool)),
+        );
+        if !ask(&question) {
+            return Some(match store.decline(tool) {
+                Ok(()) => FetchOutcome::Declined,
+                Err(err) => FetchOutcome::Failed(err),
+            });
+        }
+        Some(match store.install(tool, downloader) {
+            Ok(bin) => FetchOutcome::Fetched(bin),
+            Err(err) => FetchOutcome::Failed(err),
+        })
     }
 
     /// `npm install --prefix ~/.connor/tools/scip-typescript/<version> …`: the command that
@@ -393,7 +468,7 @@ impl ScipTools {
             let found = if IndexSkip::skips_language(IndexLanguage::Rust) {
                 Err(IndexError::skipped(&IndexerKind::Rust))
             } else {
-                which::which("rust-analyzer").map_err(|_| IndexError::no_rust_analyzer(None))
+                RustAnalyzer::lookup().ok_or_else(|| IndexError::no_rust_analyzer(None))
             };
             out.push(IndexerNeed::of(IndexLanguage::Rust, ".", found));
         }
@@ -649,6 +724,103 @@ mod tests {
         std::fs::write(&bin, "#!/bin/sh\nexit 1\n").unwrap();
         assert_eq!(ScipTools::needs(&repo)[1].program, Some(bin));
         assert!(!repo.join(".connor-cache").exists());
+    }
+
+    /// Serves one gzip program for any URL. No network.
+    struct GzDownloader(Cell<u32>);
+
+    impl Downloader for GzDownloader {
+        fn get(&self, _url: &str) -> Result<Vec<u8>, String> {
+            self.0.set(self.0.get() + 1);
+            Ok(Self::archive())
+        }
+    }
+
+    impl GzDownloader {
+        fn archive() -> Vec<u8> {
+            use std::io::Write;
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gz.write_all(b"#!/bin/sh\n").unwrap();
+            gz.finish().unwrap()
+        }
+
+        fn tool() -> PinnedTool {
+            use sha2::Digest;
+            let sha: String = sha2::Sha256::digest(Self::archive())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .concat();
+            let asset = crate::tools::ToolAsset {
+                target: Box::leak(PinnedTool::current_target().into_boxed_str()),
+                url: "https://example.invalid/demo.gz",
+                sha256: Box::leak(sha.into_boxed_str()),
+                kind: crate::tools::ArchiveKind::Gz,
+                bin: "demo",
+            };
+            PinnedTool {
+                name: "demo",
+                version: "1.0",
+                assets: Box::leak(vec![asset].into_boxed_slice()),
+            }
+        }
+    }
+
+    #[test]
+    fn a_pinned_binary_is_offered_once_and_fetched_only_on_a_yes() {
+        let home = TestRepo::new("tools-pinned");
+        let tool = GzDownloader::tool();
+        let downloader = GzDownloader(Cell::new(0));
+        let ask = ScipTools::new(&home, FetchPolicy::Ask);
+        // Not needed, or not in a terminal policy: nothing is asked or fetched.
+        assert_eq!(
+            ask.offer_pinned(&tool, None, &mut |_| panic!("asked"), &downloader),
+            None
+        );
+        let never = ScipTools::new(&home, FetchPolicy::Never);
+        assert_eq!(
+            never.offer_pinned(&tool, Some("needed"), &mut |_| panic!("asked"), &downloader),
+            None
+        );
+        assert_eq!(ask.pinned(&tool), None, "Ask never fetches without a yes");
+        assert_eq!(downloader.0.get(), 0);
+        // A no is remembered.
+        let mut question = String::new();
+        let outcome = ask.offer_pinned(
+            &tool,
+            Some("demo is missing."),
+            &mut |q| {
+                question = q.to_string();
+                false
+            },
+            &downloader,
+        );
+        assert_eq!(outcome, Some(FetchOutcome::Declined));
+        assert!(
+            question.starts_with("demo is missing.\nDownload demo 1.0 once into "),
+            "{question}"
+        );
+        assert!(question.ends_with("[y/N] "));
+        assert_eq!(
+            ask.offer_pinned(
+                &tool,
+                Some("x"),
+                &mut |_| panic!("asked twice"),
+                &downloader
+            ),
+            None
+        );
+        // A yes in another home fetches it; later runs find it without asking.
+        let fresh = TestRepo::new("tools-pinned-yes");
+        let yes = ScipTools::new(&fresh, FetchPolicy::Ask);
+        let Some(FetchOutcome::Fetched(bin)) =
+            yes.offer_pinned(&tool, Some("x"), &mut |_| true, &downloader)
+        else {
+            panic!("not fetched");
+        };
+        assert_eq!(bin, fresh.join(".connor/tools/demo/1.0/demo"));
+        assert_eq!(yes.pinned(&tool), Some(bin));
+        assert_eq!(downloader.0.get(), 1);
     }
 
     #[test]
