@@ -34372,7 +34372,7 @@
         "path": "apps/frontend/src/lens/marks",
         "kind": "Function",
         "name": "neighborEdges",
-        "signature": "function neighborEdges( edges: readonly Pick<FlowEdge, 'from' | 'to' | 'marks'>[], id: string, runtime: ReadonlySet<string>, folderOf: (id: string) => string | undefined, ): { dependsOn: NeighborEdge[]; usedBy: NeighborEdge[] }"
+        "signature": "function neighborEdges( edges: readonly Pick<FlowEdge, 'from' | 'to' | 'marks'>[], id: string, runtime: ReadonlySet<string>, folderOf: (id: string) => string | undefined, /** The cards on screen: a pair seen only at runtime has no edge, so its other end comes * from here (#825). */ cards: readonly string[] = [], ): { dependsOn: NeighborEdge[]; usedBy: NeighborEdge[] }"
       },
       {
         "path": "apps/frontend/src/lens/marks",
