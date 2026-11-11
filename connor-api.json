@@ -1803,6 +1803,12 @@
       {
         "path": "connor_backend::agent::runner::PromptPreview",
         "kind": "Field",
+        "name": "pack",
+        "signature": "pub pack: String"
+      },
+      {
+        "path": "connor_backend::agent::runner::PromptPreview",
+        "kind": "Field",
         "name": "prompt_hooks",
         "signature": "pub prompt_hooks: Vec<String, Global>"
       },
@@ -1853,6 +1859,96 @@
         "kind": "StaticMethod",
         "name": "parked_wait_of",
         "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack",
+        "kind": "Struct",
+        "name": "PackBudget",
+        "signature": "pub struct PackBudget"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack",
+        "kind": "Struct",
+        "name": "ScopePack",
+        "signature": "pub struct ScopePack"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Constant",
+        "name": "DEFAULT",
+        "signature": "pub const DEFAULT: Self"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "api",
+        "signature": "pub api: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "children",
+        "signature": "pub children: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "sections",
+        "signature": "pub sections: Vec<(String, String), Global>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "parts",
+        "signature": "pub fn parts(&self) -> Vec<(String, String)>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "build",
+        "signature": "pub fn build(workspace_root: &Path, scope: &str, budget: PackBudget) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "current",
+        "signature": "pub fn current(workspace_root: &Path, scope: &str) -> Option<Self>"
       },
       {
         "path": "connor_backend::agent::status",
@@ -2649,6 +2745,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "scope_pack",
+        "signature": "pub scope_pack: Option<ScopePack>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "summary",
         "signature": "pub summary: Option<String>"
       },
@@ -2819,6 +2921,12 @@
         "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::ContextItem",
+        "kind": "Field",
+        "name": "pack",
+        "signature": "pub pack: bool"
       },
       {
         "path": "connor_backend::agent::thread::ContextItem",
@@ -7511,6 +7619,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "run_without_index",
+        "signature": "pub fn run_without_index(workspace_root: &Path) -> Result<CheckReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "snapshot",
         "signature": "pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot"
       },
@@ -8819,6 +8933,12 @@
       {
         "path": "connor_backend::check::scoped",
         "kind": "Struct",
+        "name": "CodeEdge",
+        "signature": "pub struct CodeEdge"
+      },
+      {
+        "path": "connor_backend::check::scoped",
+        "kind": "Struct",
         "name": "ComponentFindings",
         "signature": "pub struct ComponentFindings"
       },
@@ -8831,8 +8951,26 @@
       {
         "path": "connor_backend::check::scoped::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "code_edges",
+        "signature": "pub fn code_edges(graph: &ScipGraph, folders: &[&str]) -> Vec<CodeEdge>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "component_findings",
         "signature": "pub fn component_findings(report: CheckReport, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "findings_without_index",
+        "signature": "pub fn findings_without_index(workspace_root: &Path, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "public_items",
+        "signature": "pub fn public_items(workspace_root: &Path, graph: &ScipGraph, folders: &[&str], component: &str) -> Vec<(String, String, String, String)>"
       },
       {
         "path": "connor_backend::check::scoped::CheckHelpers",
@@ -8857,6 +8995,42 @@
         "kind": "EnumMember",
         "name": "Named",
         "signature": "Named(String)"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "refs",
+        "signature": "pub refs: usize"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::check::scoped::CodeEdge",
+        "kind": "Field",
+        "name": "via",
+        "signature": "pub via: String"
       },
       {
         "path": "connor_backend::check::scoped::ComponentFindings",
@@ -21773,6 +21947,12 @@
       {
         "path": "apps/frontend/src/agent/agentView",
         "kind": "Function",
+        "name": "packTokens",
+        "signature": "function packTokens(preview: Pick<PromptPreview, 'items'>): number"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
         "name": "promptWarning",
         "signature": "function promptWarning(preview: Pick<PromptPreview, 'items' | 'wraps'> | null): { tab: 'wraps' | 'rules'; label: string; title: string } | null"
       },
@@ -21900,7 +22080,7 @@
         "path": "apps/frontend/src/agent/agentView",
         "kind": "TypeAlias",
         "name": "ContextTab",
-        "signature": "type ContextTab = 'message' | 'system' | 'wraps' | 'rules' | 'history'"
+        "signature": "type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'history'"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -23122,7 +23302,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "ContextItem",
-        "signature": "type ContextItem = { /** * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`. */ source: string, /** * Estimated tokens (characters / 4, rounded up). */ tokens: number, /** * True for rule files, which count against the rules budget. */ rule: boolean, }"
+        "signature": "type ContextItem = { /** * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`. */ source: string, /** * Estimated tokens (characters / 4, rounded up). */ tokens: number, /** * True for rule files, which count against the rules budget. */ rule: boolean, /** * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …). */ pack: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -23194,7 +23374,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "PromptPreview",
-        "signature": "type PromptPreview = { /** * The user message as it would be sent (prefix + text + suffix). */ userMessage: string, system: string, items: Array<ContextItem>, totalTokens: number, /** * Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first. */ wraps: Array<WrapSource>, /** * `user_prompt_submit` hooks that run on send and may block or add context. */ promptHooks: Array<string>, }"
+        "signature": "type PromptPreview = { /** * The user message as it would be sent (prefix + text + suffix). */ userMessage: string, system: string, items: Array<ContextItem>, totalTokens: number, /** * Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first. */ wraps: Array<WrapSource>, /** * `user_prompt_submit` hooks that run on send and may block or add context. */ promptHooks: Array<string>, /** * The scope context pack in the system prompt (#724); empty when the repo has no * component. */ pack: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
