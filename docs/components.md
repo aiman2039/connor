@@ -515,7 +515,9 @@ claim that is not proven shows its verdict: `(open)`, `(violated)`, `(excepted)`
 
 - A `violated` arrow in the components diagram (C0003, C0010) is red; an `open` `uses`
   arrow (C0005) is dashed.
-- A component with a `violated` claim (for example C0010, C0012, C0016) has a red border.
+- A component with a `violated` claim (for example C0010, C0012, C0016) has a red border
+  (`classDef finding`); one with an `open` claim and no `violated` one (C0005, C0011) has a
+  dashed border (`classDef open`).
 - In a flow, an `open` step (C0011) ends in a cross (`-x`); a `violated` step (C0012,
   C0018) sits in a red box.
 
@@ -525,8 +527,11 @@ arrows fit. A collapsed parent reads `apps/backend (+26 inside)`, merged arrows 
 and a `%%` comment counts the folders and arrows not drawn. An arrow with a finding, and a
 component with a `violated` claim, never collapse. The root (`.`) is never a parent.
 
-The command runs the same check as `connor check` for the verdicts; without repo trust or
-a usable index it draws the specs without verdicts and warns on stderr:
+A machine transition reads `event [guard] / updates`, as written in the spec.
+
+The command runs the same check as `connor check` for the verdicts; `--plain` skips the
+check and draws the specs only. Without repo trust or a usable index it draws the specs
+without verdicts and warns on stderr:
 
 ````text
 ## Flow `greet` (crates/app)

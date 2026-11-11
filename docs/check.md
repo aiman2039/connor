@@ -206,7 +206,8 @@ under `Weakens:` in the approval; an earlier or new `until` under `Tightens:`.
 ### Transitive `never` (C0010) in an existing repo
 
 `never <folder>` also fails on a chain of real dependencies through other components. The
-finding prints the shortest chain with file and line per hop. A repo can get new C0010
+finding prints the shortest chain, first as a path (`` `apps/cli` → `apps/backend` →
+`apps/frontend` ``) and then with file and line per hop. A repo can get new C0010
 findings after an upgrade. To keep the old behaviour for an entry, write
 `never direct <folder>`. Connor does not follow a package's `Cargo.toml` dependencies
 through a child component that uses its parent package.

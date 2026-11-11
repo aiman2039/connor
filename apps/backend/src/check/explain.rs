@@ -768,7 +768,7 @@ Example:
 
 A chain:
 
-    error[C0010]: forbidden dependency: `a` reaches `c` through other components; the spec says `never c`: `a` -> `b` (calls `f()`, a/lib.rs:2); `b` -> `c` (calls `g()`, b/lib.rs:3)
+    error[C0010]: forbidden dependency: `a` reaches `c` through other components (`a` → `b` → `c`); the spec says `never c`: `a` -> `b` (calls `f()`, a/lib.rs:2); `b` -> `c` (calls `g()`, b/lib.rs:3)
       --> a/lib.rs:2
 
 Fix: remove the dependency from the code, or a link in the chain. When the boundary is

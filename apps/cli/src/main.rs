@@ -190,6 +190,9 @@ enum SpecCommands {
         /// their parent component (arrows with findings stay). 0 draws every arrow.
         #[arg(long, default_value_t = 20)]
         max_arrows: usize,
+        /// Draw the specs only: skip the check, so no verdicts and no finding marks.
+        #[arg(long)]
+        plain: bool,
     },
     /// Write `.connor.md` for components without one, moving `declaredDeps` and
     /// `allow` out of `.connor.jsonc`, and move prose `spec` statements into the block as
@@ -419,9 +422,11 @@ impl Commands {
             Commands::Providers => instance::InstanceCommand::list(),
             Commands::Init(args) => InitCommand::execute(&args),
             Commands::Serve(args) => ServeCommand::execute(&args),
-            Commands::Spec(SpecCommands::Mermaid { root, max_arrows }) => {
-                SpecCommand::mermaid(root.as_deref(), max_arrows)
-            }
+            Commands::Spec(SpecCommands::Mermaid {
+                root,
+                max_arrows,
+                plain,
+            }) => SpecCommand::mermaid(root.as_deref(), max_arrows, plain),
             Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
             Commands::Spec(SpecCommands::Replay { root, thread }) => {
                 SpecCommand::replay(root.as_deref(), thread.as_deref())
@@ -881,7 +886,7 @@ impl SpecCommand {
         })
     }
 
-    fn mermaid(root: Option<&Path>, max_arrows: usize) -> Result<ExitCode, String> {
+    fn mermaid(root: Option<&Path>, max_arrows: usize, plain: bool) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
         let set = CheckHelpers::specs(&root).map_err(|err| err.to_string())?;
         if set.invalid > 0 {
@@ -891,7 +896,7 @@ impl SpecCommand {
                 set.invalid
             );
         }
-        let verdicts = Self::verdicts(&root);
+        let verdicts = if plain { None } else { Self::verdicts(&root) };
         std::io::stdout()
             .write_all(
                 MermaidHelpers::render(
