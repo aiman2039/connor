@@ -25,6 +25,7 @@ export type {
   CommandArgKind,
   ComponentIntent,
   ComponentStatus,
+  ContextUse,
   CostEstimate,
   CoverageGap,
   CoverageRule,
@@ -90,6 +91,7 @@ import type {
   CommandArg,
   ComponentIntent,
   ComponentStatus,
+  ContextUse,
   CostEstimate,
   CustomCommand,
   EdgeMark,
@@ -344,6 +346,8 @@ export interface AgentThreadView {
   interruptedWait?: { threads: number; remainingSecs: number } | null;
   /** Parts of the system prompt turned off for this thread, and files pinned in it (#728). */
   promptParts?: { off: string[]; pins: string[] };
+  /** Tool calls per tool and the pack sections they named (#728). */
+  contextUse?: ContextUse;
 }
 
 /** POST /api/agent/threads/{id}/mentions: what `@path` mentions attached. */

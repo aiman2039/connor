@@ -38,6 +38,8 @@ interface Props {
   onDelete: () => void;
   /** "Inspect prompt…": the context views (message, system, wraps, rules, history). */
   onInspectPrompt: () => void;
+  /** "Save lessons to .connor.md…": puts the lessons message in the composer (#728). */
+  onSaveLessons?: () => void;
 }
 
 /** The open thread's name and state, a compact thread switcher (`/threads`; the Threads
@@ -136,6 +138,19 @@ export function ThreadMenu(p: Props & { thread: AgentThreadView; close: () => vo
       >
         Inspect prompt…
       </button>
+      {p.onSaveLessons && (
+        <button
+          role="menuitem"
+          disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+          title="Put a message in the composer that asks the agent to add what it learned to the component's .connor.md; the write waits for your approval"
+          onClick={() => {
+            close();
+            p.onSaveLessons!();
+          }}
+        >
+          Save lessons to .connor.md…
+        </button>
+      )}
       <button
         role="menuitem"
         disabled={!!busy || !!thread.pending || thread.transcript.length === 0}

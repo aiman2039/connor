@@ -594,6 +594,19 @@ reason: string, };
  */
 export type AgentDecision = "allow_once" | "allow_always" | "deny";
 
+/**
+ * Counts per thread, saved in the thread record.
+ */
+export type ContextUse = { 
+/**
+ * Tool calls per tool name.
+ */
+tools?: { [key in string]: number }, 
+/**
+ * Per pack section: the tool calls that named something the section lists.
+ */
+pack?: { [key in string]: number }, };
+
 export type GrantKind = "path" | "command" | "unsandboxed" | "mcp";
 
 /**

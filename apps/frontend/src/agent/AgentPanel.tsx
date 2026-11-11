@@ -24,6 +24,7 @@ import { keyOf, shownFromIndex, type NewDraft, type SelectionDraft } from './pan
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
 import { StatusStrip } from './panel/StatusStrip.js';
 import { ThreadHeader } from './panel/ThreadHeader.js';
+import { lessonsMessage, MAX_PINS, withPin } from './contextTransfer.js';
 import { Transcript } from './panel/Transcript.js';
 import { MAIN_KEY, useAgentThread } from './panel/useAgentThread.js';
 import { useCenterViews } from './panel/useCenterViews.js';
@@ -357,6 +358,11 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
         archiveThread={archiveThread}
         onDelete={() => commandHandlers.delete!([])}
         onInspectPrompt={() => setCenter(() => 'message')}
+        onSaveLessons={() => {
+          if (!thread) return;
+          setInput(lessonsMessage(thread.scope));
+          composerRef.current?.focus();
+        }}
       />
 
       {!thread && (
@@ -444,6 +450,21 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             stopRun={stopRun}
             submit={submit}
             pickCommand={pickCommand}
+            onPin={(path) => {
+              const parts = thread.promptParts ?? { off: [], pins: [] };
+              const pins = withPin(parts.pins, path);
+              if (!pins) {
+                setNotes([parts.pins.includes(path) ? `${path} is pinned already` : `At most ${MAX_PINS} pinned files`]);
+                return;
+              }
+              api
+                .setPromptParts(thread.id, parts.off, pins)
+                .then((next) => {
+                  setThread(next);
+                  setNotes([`Pinned ${path} into this thread's system prompt`]);
+                })
+                .catch(showError);
+            }}
           />
         </>
       )}

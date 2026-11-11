@@ -473,6 +473,8 @@ pub struct AgentThreadView {
     pub interrupted_wait: Option<InterruptedWaitView>,
     /// Parts of the system prompt turned off and files pinned in it (#728).
     pub prompt_parts: PromptPartsView,
+    /// Tool calls per tool and the pack sections they named (#728).
+    pub context_use: crate::agent::ContextUse,
 }
 
 #[derive(Debug, Serialize)]
@@ -843,7 +845,8 @@ impl RouteHelpers {
             archived: false,
             ..old_header
         };
-        let mut thread = AgentThread::new(new_id, old.scope, old.goal);
+        let mut thread = AgentThread::new(new_id, old.scope.clone(), old.goal.clone());
+        thread.carry_context_from(&old);
         thread.summary = old.summary;
         store.create(&header, &thread)?;
         let mut view = Self::view(&root, &header, &thread);
@@ -1544,6 +1547,7 @@ impl RouteHelpers {
                     .map(|p| p.path.clone())
                     .collect(),
             },
+            context_use: thread.context_use.clone(),
         }
     }
 

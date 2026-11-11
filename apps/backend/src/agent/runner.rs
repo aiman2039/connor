@@ -89,7 +89,7 @@ pub struct AgentRunner<'a> {
 }
 
 /// Instructions for the summary that replaces compacted turns.
-const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engineer can continue the task without it. Keep: the goal, decisions and their reasons, files changed (paths), commands run and their results, open problems, and the next steps. Be specific and brief; use short bullet points.";
+const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engineer can continue the task without it. Keep: the goal, decisions and their reasons, files changed (paths), commands run and their results, open problems, and the next steps. Be specific and brief; use short bullet points. The system prompt (rules, the scope context pack and pinned files) stays as it is: do not repeat it.";
 /// Rule files above this many estimated tokens trigger a warning: rules are re-sent every
 /// turn and must leave room for the conversation.
 const RULES_BUDGET_TOKENS: u64 = 32_000;
@@ -637,6 +637,10 @@ impl AgentRunner<'_> {
             thread.usage.add(u);
             thread.context_tokens = u.all_input() + u.output_tokens;
             let calls = Self::emit_turn(&response.message.content, on_event);
+            thread.context_use.record(
+                calls.iter().map(|c| (c.name.as_str(), &c.input)),
+                thread.scope_pack.as_ref(),
+            );
             thread.messages.push(response.message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
                 Self::close_unanswered(thread, &calls, &response.stop);

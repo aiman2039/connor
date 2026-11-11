@@ -221,6 +221,58 @@ impl ScopePack {
         })
     }
 
+    /// The code edges between the component that holds `from_scope` and the component
+    /// `target`, both ways, one `file:line` evidence each, from the index on disk (no
+    /// indexer runs): the `[context]` note of an accepted change request (#728). `None`
+    /// when the repo has no component.
+    pub fn boundary(workspace_root: &Path, from_scope: &str, target: &str) -> Option<String> {
+        let root = workspace_root.canonicalize().ok()?;
+        let declared = CheckHelpers::declared(&root).ok()?;
+        if declared.is_empty() {
+            return None;
+        }
+        let folders: Vec<&str> = declared.iter().map(|(f, _)| f.as_str()).collect();
+        let from = Self::holder(&folders, &ScopeHelpers::normalize_rel_folder(from_scope));
+        let target = ScopeHelpers::normalize_rel_folder(target);
+        let cached = ScipIndex::cached(&root);
+        if cached.is_empty() {
+            return Some(format!(
+                "Edges between `{from}` and `{target}`: no code index on disk; `scip_query` (`references` with `cross_component`) finds them."
+            ));
+        }
+        let code = CheckHelpers::code_edges(&cached.graph, &folders);
+        Some(Self::boundary_lines(&from, &target, &code))
+    }
+
+    fn boundary_lines(from: &str, target: &str, code: &[CodeEdge]) -> String {
+        let lines: Vec<String> = code
+            .iter()
+            .filter(|e| (e.from == from && e.to == target) || (e.from == target && e.to == from))
+            .map(|e| format!("- `{}` uses `{}`: {}", e.from, e.to, Self::evidence(e)))
+            .collect();
+        if lines.is_empty() {
+            return format!("Edges between `{from}` and `{target}`: none in the code index.");
+        }
+        format!(
+            "Edges between `{from}` (the requester) and `{target}`, from the code index:\n{}",
+            lines.join("\n")
+        )
+    }
+
+    /// `via at file:line (+N more refs)`.
+    fn evidence(e: &CodeEdge) -> String {
+        let at = match e.line {
+            Some(line) => format!("{}:{line}", e.file),
+            None => e.file.clone(),
+        };
+        let more = if e.refs > 1 {
+            format!(" (+{} more refs)", e.refs - 1)
+        } else {
+            String::new()
+        };
+        format!("{} at {at}{more}", e.via)
+    }
+
     /// The pack as one system-prompt part per section: `(source, text)`.
     pub fn parts(&self) -> Vec<(String, String)> {
         self.sections
@@ -457,18 +509,7 @@ impl ScopePack {
         };
         let own = uses_of(component);
         let mut out = Budgeted::new(budget);
-        let evidence = |e: &CodeEdge| {
-            let at = match e.line {
-                Some(line) => format!("{}:{line}", e.file),
-                None => e.file.clone(),
-            };
-            let more = if e.refs > 1 {
-                format!(" (+{} more refs)", e.refs - 1)
-            } else {
-                String::new()
-            };
-            format!("{} at {at}{more}", e.via)
-        };
+        let evidence = Self::evidence;
         let outgoing: Vec<&CodeEdge> = code.iter().filter(|e| e.from == component).collect();
         let incoming: Vec<&CodeEdge> = code.iter().filter(|e| e.to == component).collect();
         for e in &outgoing {

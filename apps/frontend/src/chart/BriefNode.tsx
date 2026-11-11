@@ -1,5 +1,6 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
+import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { META_FILE } from '../files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
 import type { StatementCount } from './claims.js';
@@ -147,7 +148,18 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       <Handle type="target" position={targetPos} />
       {face && <span className="face-icon">{glyphFor(d.kind)}</span>}
       <div className="brief-head">
-        <span className={`node-glyph${isFolder ? ' folder' : ''}`}>{glyphFor(d.kind)}</span>
+        {isFolder || isFile ? (
+          <span
+            className={`node-glyph nodrag pin-drag${isFolder ? ' folder' : ''}`}
+            draggable
+            title={`Drag onto an agent thread to pin ${pinPathFor(d.folder, isFile ? 'file' : 'component')}`}
+            onDragStart={(e) => startPinDrag(e.dataTransfer, pinPathFor(d.folder, isFile ? 'file' : 'component'))}
+          >
+            {glyphFor(d.kind)}
+          </span>
+        ) : (
+          <span className="node-glyph">{glyphFor(d.kind)}</span>
+        )}
         <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
           {d.title}
         </h4>

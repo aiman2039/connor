@@ -68,6 +68,7 @@ impl ForkHelpers {
         thread.summary.clone_from(&source.summary);
         thread.plan = source.plan;
         thread.todos.clone_from(&source.todos);
+        thread.carry_context_from(source);
         Ok(thread)
     }
 }
@@ -91,6 +92,18 @@ mod tests {
         let mut t = AgentThread::new("src".into(), "a".into(), "goal".into());
         t.summary = Some("earlier".into());
         t.allowed_commands.insert(vec!["ls".into()]);
+        t.prompt_parts.off.insert("pack: findings".into());
+        t.prompt_parts.pins.push(crate::agent::PinnedFile {
+            path: "a/n.txt".into(),
+            text: "N".into(),
+        });
+        t.scope_pack = Some(crate::agent::ScopePack {
+            scope: "a".into(),
+            component: "a".into(),
+            sections: vec![("about".into(), "PACK".into())],
+            inputs: "i".into(),
+        });
+        t.pack_digest = Some("d".into());
         t.messages = vec![
             msg(Role::User, vec![text("q1")]),
             msg(
@@ -138,6 +151,11 @@ mod tests {
             "permissions are not copied"
         );
         assert_eq!(fork(None, None).unwrap().messages.len(), 6);
+        assert_eq!(at4.prompt_parts, src.prompt_parts, "switches and pins go along");
+        assert!(at4.scope_pack.is_none(), "a new scope builds its own pack");
+        let same = fork(None, None).unwrap();
+        assert_eq!(same.scope_pack, src.scope_pack);
+        assert_eq!(same.pack_digest, src.pack_digest);
         assert_eq!(fork(Some(0), None).unwrap().messages.len(), 0);
         assert!(
             fork(Some(2), None)

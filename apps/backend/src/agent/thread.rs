@@ -57,6 +57,12 @@ pub struct AgentThread {
         skip_serializing_if = "super::prompt_parts::PromptParts::is_empty"
     )]
     pub prompt_parts: super::prompt_parts::PromptParts,
+    /// Tool calls per tool and the pack sections they named (#728), to tune the budgets.
+    #[serde(
+        default,
+        skip_serializing_if = "super::context_use::ContextUse::is_empty"
+    )]
+    pub context_use: super::context_use::ContextUse,
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
@@ -118,6 +124,17 @@ pub struct AgentThread {
 }
 
 impl AgentThread {
+    /// Takes the user's prompt switches and pins from `source`, and its scope pack when
+    /// the scope is the same (a new scope builds its own): a fork or a fresh thread keeps
+    /// its context without summarising it again (#728).
+    pub fn carry_context_from(&mut self, source: &Self) {
+        self.prompt_parts.clone_from(&source.prompt_parts);
+        if self.scope == source.scope {
+            self.scope_pack.clone_from(&source.scope_pack);
+            self.pack_digest.clone_from(&source.pack_digest);
+        }
+    }
+
     pub fn new(id: String, scope: String, goal: String) -> Self {
         Self {
             id,
@@ -135,6 +152,7 @@ impl AgentThread {
             scope_pack: None,
             pack_digest: None,
             prompt_parts: super::prompt_parts::PromptParts::default(),
+            context_use: super::context_use::ContextUse::default(),
             context_tokens: 0,
             compacted_messages: 0,
             rewritten_messages: BTreeMap::new(),

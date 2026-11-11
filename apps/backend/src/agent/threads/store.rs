@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::attention::AttentionHelpers;
 use crate::agent::checks::NOTE_PREFIXES;
+use crate::agent::ContextUse;
 use crate::agent::prompt_parts::PromptParts;
 use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};
@@ -403,6 +404,9 @@ struct ThreadState {
     /// Parts the user turned off, files pinned (#728).
     #[serde(default, skip_serializing_if = "PromptParts::is_empty")]
     prompt_parts: PromptParts,
+    /// Tool calls and pack sections used (#728).
+    #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
+    context_use: ContextUse,
     #[serde(default)]
     context_tokens: u64,
     /// Leading message records that compaction removed (skipped on load).
@@ -701,6 +705,7 @@ impl ThreadStore {
             summary,
             pack_digest,
             prompt_parts,
+            context_use,
             context_tokens,
             compacted_messages,
             rewritten_messages,
@@ -741,6 +746,7 @@ impl ThreadStore {
         thread.summary = summary;
         thread.pack_digest = pack_digest;
         thread.prompt_parts = prompt_parts;
+        thread.context_use = context_use;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
         thread.plan = plan;
@@ -1009,6 +1015,7 @@ impl ThreadStore {
             summary: thread.summary.clone(),
             pack_digest: thread.pack_digest.clone(),
             prompt_parts: thread.prompt_parts.clone(),
+            context_use: thread.context_use.clone(),
             context_tokens: thread.context_tokens,
             compacted_messages: thread.compacted_messages,
             rewritten_messages: thread

@@ -12,6 +12,7 @@ use super::lifecycle::{DeleteInput, ThreadLifecycle};
 use super::store::{ThreadHeader, ThreadStore};
 use super::thread::AgentThread;
 use super::worktree::{NewWorktree, ThreadWorktree, WorktreeError, WorktreeHelpers};
+use crate::agent::ScopePack;
 use crate::scope::{AtomicFile, META_FILE};
 
 const REQUESTS_DIR: &str = ".connor-state/requests";
@@ -250,7 +251,7 @@ impl RequestStore {
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());
-        thread.add_context(&Self::context_note(&request));
+        thread.add_context(&Self::context_note(&self.root, &request));
         ThreadStore::new(&self.root)
             .create(&header, &thread)
             .map_err(|err| RequestError::Thread {
@@ -330,18 +331,26 @@ impl RequestStore {
         })
     }
 
-    fn context_note(request: &ChangeRequest) -> String {
+    /// The request, where it came from, and what the new thread knows of the boundary
+    /// (#728): the code edges between the two components; the target's spec is in the new
+    /// thread's scope context pack.
+    fn context_note(root: &Path, request: &ChangeRequest) -> String {
         let ChangeRequest {
             id,
             from_thread,
             from_scope,
+            component,
             title,
             details,
             ..
         } = request;
-        format!(
-            "Change request `{id}` from thread `{from_thread}` (scope `{from_scope}`): {title}\n{details}"
-        )
+        let mut note = format!(
+            "Change request `{id}` from thread `{from_thread}` (scope `{from_scope}`): {title}\n{details}\n\nThe spec of `{component}` is in your scope context pack."
+        );
+        if let Some(edges) = ScopePack::boundary(root, from_scope, component) {
+            note.push_str(&format!("\n{edges}"));
+        }
+        note
     }
 
     /// Ids are ours (hex); anything else could leave the folder.
@@ -517,6 +526,25 @@ mod tests {
         let accepted = store.accept(accept_input(&r.id)).unwrap();
         assert_eq!(ThreadStore::new(&root).list().unwrap().len(), 1);
         assert_eq!(accepted.request.status(), RequestStatus::Accepted);
+    }
+
+    #[test]
+    fn an_accepted_request_starts_with_the_target_spec_and_the_boundary_edges() {
+        let root = repo("boundary");
+        let store = RequestStore::new(&root);
+        let r = request("b", 1, RequestState::Open);
+        store.save(&r).unwrap();
+        let accepted = store.accept(accept_input(&r.id)).unwrap();
+        let note = accepted.thread.pending_context().unwrap();
+        assert!(note.contains("Add x\nbecause"), "{note}");
+        assert!(
+            note.contains("The spec of `b` is in your scope context pack"),
+            "{note}"
+        );
+        assert!(
+            note.contains("Edges between `.` and `b`: no code index on disk"),
+            "{note}"
+        );
     }
 
     #[test]
