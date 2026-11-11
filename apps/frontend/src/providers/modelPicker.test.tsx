@@ -39,4 +39,11 @@ describe('model picker', () => {
     expect(html).toMatch(/role="tab"[^>]*>All</);
     expect(html).toContain('updated just now');
   });
+
+  it('browses without picking on the Providers page, marking the default', () => {
+    const html = renderToStaticMarkup(<ModelPicker current={{ provider: 'openrouter', model: 'b/beta' }} models={null} locked initial={catalog} nowMs={0} />);
+    expect(html).not.toContain('<button role="option"');
+    expect(html).toMatch(/class="model-row browse on"><span class="model-row-id">b\/beta<\/span><span class="model-row-meta">default<\/span>/);
+    expect(html).toContain('placeholder="Search 3 models"');
+  });
 });

@@ -23548,7 +23548,7 @@
         "path": "apps/frontend/src/agent/AgentCenterView",
         "kind": "Function",
         "name": "AgentCenterView",
-        "signature": "function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props)"
+        "signature": "function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {}, onOpenProviders }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentCenterView",
@@ -23572,7 +23572,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenProviders, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -24774,7 +24774,7 @@
         "path": "apps/frontend/src/agent/panel/StatusStrip",
         "kind": "Function",
         "name": "ActionsMenu",
-        "signature": "function ActionsMenu({ applying, run, pr, close, onCopyMerge, onApply }: MenuProps)"
+        "signature": "function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopyCd, onTerminal, onCopyMerge, onApply }: MenuProps)"
       },
       {
         "path": "apps/frontend/src/agent/panel/StatusStrip",

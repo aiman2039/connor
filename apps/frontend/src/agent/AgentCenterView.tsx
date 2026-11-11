@@ -47,10 +47,12 @@ interface Props {
   providersFocus?: { provider: string | null; n: number } | null;
   /** A `/login` key was set or forgotten. */
   onProvidersChanged?: () => void;
+  /** Opens the Providers page (the keys). */
+  onOpenProviders?: () => void;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {}, onOpenProviders }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -93,7 +95,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
       </div>
       <div className="agent-center-body" role="tabpanel">
         {tab === 'settings' ? (
-          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} providersFocus={providersFocus} onProvidersChanged={onProvidersChanged} />
+          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} providersFocus={providersFocus} onProvidersChanged={onProvidersChanged} onOpenProviders={onOpenProviders} />
         ) : tab === 'help' ? (
           <HelpView commands={commands} focus={helpFocus} />
         ) : tab === 'status' ? (
@@ -353,6 +355,7 @@ function SettingsView({
   onPickModel,
   providersFocus,
   onProvidersChanged,
+  onOpenProviders,
 }: {
   thread: AgentThreadView;
   models: AgentModels | null;
@@ -360,6 +363,7 @@ function SettingsView({
   onPickModel: (choice: AgentModelChoice) => Promise<void>;
   providersFocus: { provider: string | null; n: number } | null;
   onProvidersChanged: () => void;
+  onOpenProviders?: (() => void) | undefined;
 }) {
   const current = { provider: thread.provider, model: thread.model };
   const keyed = keyedProviders(models);
@@ -383,13 +387,22 @@ function SettingsView({
           : {l.reason}
         </p>
       ))}
-      {models && keyed.length === 0 && <p className="note">No provider has a key. Add one under Provider keys.</p>}
+      {models && keyed.length === 0 && <p className="note">No provider has a key. Add one below.</p>}
       <ModelPicker current={current} models={models} locked={locked} onPick={(choice) => void onPickModel(choice)} />
 
-      <details className="agent-keys" open={!!providersFocus || keyed.length === 0}>
-        <summary>Provider keys</summary>
+      {/* Keys live on the Providers page; /login and /providers still show them here. */}
+      {providersFocus || keyed.length === 0 ? (
         <ProvidersSection focus={providersFocus} onChanged={onProvidersChanged} />
-      </details>
+      ) : (
+        onOpenProviders && (
+          <p className="note">
+            Keys and CLI instances:{' '}
+            <button className="linkish" onClick={onOpenProviders}>
+              Providers
+            </button>
+          </p>
+        )
+      )}
 
       <h3>Thread</h3>
       <table className="agent-center-table">

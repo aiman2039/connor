@@ -6,7 +6,7 @@ import { PrChips, PrDetails, usePrPanel, type PrState } from '../../forge/PrPane
 import { mergeCommand, threadTitle } from '../agentView.js';
 import { RunOutput, useRunActions, type RunActionsState } from '../RunOutput.js';
 import { isLive, runStateLabel } from '../runActions.js';
-import { WorktreeTerminalButtons } from './WorktreeTerminal.js';
+import { copyCd, openInTerminal } from './WorktreeTerminal.js';
 import { ApplyPanel } from './ApplyPanel.js';
 
 interface Props {
@@ -45,17 +45,18 @@ export function StatusStrip(p: Props) {
   return (
     <>
       <div className="agent-strip" aria-label="Thread status">
-        <span className="mono agent-strip-scope" title="Scope">
-          {thread.scope === '.' ? 'repo root' : thread.scope}
-        </span>
+        {wt ? (
+          <span className="agent-branch mono" title={`Branch of this thread's worktree ${wt.path}, from ${wt.base.slice(0, 10)}. Scope: ${thread.scope === '.' ? 'repo root' : thread.scope}`}>
+            {wt.branch}
+          </span>
+        ) : (
+          <span className="mono agent-strip-scope" title="Scope">
+            {thread.scope === '.' ? 'repo root' : thread.scope}
+          </span>
+        )}
         <span className="agent-strip-tokens" title="Tokens the last model call used">
           {Math.round(thread.contextTokens / 1000)}k
         </span>
-        {wt && (
-          <span className="agent-branch mono" title={`Worktree ${wt.path}, from ${wt.base.slice(0, 10)}`}>
-            {wt.branch}
-          </span>
-        )}
         {wt && !wt.exists && (
           <span className="chip muted" title="The folder was removed; the next run restores it from the branch">
             folder removed
@@ -85,10 +86,6 @@ export function StatusStrip(p: Props) {
         <span className="agent-strip-gap" />
         {wt?.exists && (
           <>
-            <button className={`sm ghost${diff ? ' on' : ''}`} title="What the thread changed in its worktree" onClick={() => void toggleDiff()}>
-              Diff
-            </button>
-            <WorktreeTerminalButtons threadId={thread.id} onNote={(note) => setNotes([note])} />
             <ActionsButton>
               {(close) => (
                 <ActionsMenu
@@ -96,6 +93,10 @@ export function StatusStrip(p: Props) {
                   run={run}
                   pr={pr}
                   close={close}
+                  diffOpen={!!diff}
+                  onDiff={() => void toggleDiff()}
+                  onCopyCd={() => void copyCd(thread.id).then((note) => setNotes([note]))}
+                  onTerminal={() => void openInTerminal(thread.id).then((note) => setNotes([note]))}
                   onCopyMerge={() => {
                     const cmd = mergeCommand(wt.branch);
                     void navigator.clipboard?.writeText(cmd).catch(() => {});
@@ -185,19 +186,34 @@ interface MenuProps {
   run: RunActionsState;
   pr: PrState;
   close: () => void;
+  /** The worktree diff is open in the center. */
+  diffOpen: boolean;
+  onDiff: () => void;
+  onCopyCd: () => void;
+  onTerminal: () => void;
   onCopyMerge: () => void;
   onApply: () => void;
 }
 
 /** The worktree's actions: merge and apply, each run action (start or stop, output), and
  *  the pull request (draft or push, checks). */
-export function ActionsMenu({ applying, run, pr, close, onCopyMerge, onApply }: MenuProps) {
+export function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopyCd, onTerminal, onCopyMerge, onApply }: MenuProps) {
   const pick = (action: () => void) => () => {
     close();
     action();
   };
   return (
     <div className="agent-menu" role="menu" aria-label="Worktree actions">
+      <button role="menuitem" className={diffOpen ? 'on' : ''} title="What the thread changed in its worktree" onClick={pick(onDiff)}>
+        {diffOpen ? 'Hide diff' : 'Show diff'}
+      </button>
+      <button role="menuitem" title="Copy `cd <worktree folder>` to paste in your terminal" onClick={pick(onCopyCd)}>
+        Copy cd
+      </button>
+      <button role="menuitem" title="Open your terminal app in this worktree (macOS Terminal; elsewhere the cd command is copied)" onClick={pick(onTerminal)}>
+        Open in terminal
+      </button>
+      <div className="agent-menu-label">Branch</div>
       <button role="menuitem" title="Copy `git merge <branch>`. Connor never merges; run it in your main checkout" onClick={pick(onCopyMerge)}>
         Copy merge command
       </button>
