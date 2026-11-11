@@ -128,6 +128,10 @@ export function queuedLine(item: { text: string; from: string; lead?: string }):
   const first = item.text.split('\n')[0] ?? '';
   if (item.from === 'lead') return item.lead ? `lead ${item.lead}: ${first}` : `lead: ${first}`;
   if (item.from === 'cli') return `cli: ${first}`;
+  if (item.from === 'wake') {
+    const ended = item.text.split('\n').filter((l) => l.startsWith('- ')).length;
+    return `wake: ${ended} thread${ended === 1 ? '' : 's'} ended`;
+  }
   return first;
 }
 

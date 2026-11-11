@@ -1707,6 +1707,7 @@ fn interrupted_lead(root: &std::path::Path) {
         worktree: None,
         archived: false,
         orchestrate,
+        wake_on_child_done: false,
         prompted_by_call: None,
     };
     let kid = AgentThread::new("kid".to_string(), "a".to_string(), "g".to_string());

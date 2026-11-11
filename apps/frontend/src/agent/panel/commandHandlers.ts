@@ -43,6 +43,20 @@ export function commandHandlers(c: CommandInputs): Record<string, (args: string[
     help: (args) => openHelp(args[0]),
     new: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel))),
     orchestrate: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel)), true),
+    wake: (args) => {
+      if (!thread) return;
+      const row = threads.find((t) => t.id === thread.id);
+      const word = args[0]?.trim() ?? '';
+      if (!word) return setNotes([`Wake on child done is ${row?.wake_on_child_done ? 'on' : 'off'}${row?.orchestrate ? '' : ' (only a lead thread has it)'}. /wake on starts a lead run when one of its threads ends.`]);
+      if (word !== 'on' && word !== 'off') return setError(`Unknown \`/wake ${word}\`; use /wake, /wake on or /wake off.`);
+      void api
+        .setAgentWake(thread.id, word === 'on')
+        .then(async (h) => {
+          setNotes([h.wake_on_child_done ? 'Wake on child done on: a thread of this lead that ends starts a lead run with a note.' : 'Wake on child done off.']);
+          await refreshList();
+        })
+        .catch(showError);
+    },
     issue: (args) => void startFromIssue(thread?.scope ?? '.', args[0] ?? '', keyOf(initialModel(models, threadModel))),
     fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
     clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),

@@ -684,6 +684,30 @@ A lead thread starts other threads and follows them. It is the in-app form of
   wait "interrupted" and drops it, like any other open call. In `connor tui`, opening
   such a lead says "Interrupted wait", `/fleet` lists it ("interrupted wait — r resumes
   it"), and `r` there is its Resume (`AgentRunner::resume_wait`).
+- Wake on child done (#780, `agent/threads/wake.rs`, `LeadWake`): a per-lead switch,
+  off by default, saved on the thread (header `wake_on_child_done`, so it survives a
+  restart). Only the user sets it: `/wake on|off` (`/wake` shows it) in the web Agent
+  panel and `connor tui`, the Fleet card of a lead ("Wake on child done: on/off"), or
+  `POST /api/agent/threads/{id}/wake {"on": true}` (refused for a thread that is not a
+  lead; allowed during a run). No tool sets it. When it is on and a spawned child of the
+  lead ends (done, at the step limit, error or stopped; an approval pause or a hook block
+  is not an end), the process that ran the child adds one line to the lead's queue
+  ([Message queue](#message-queue-781)): "- thread `<id>` (<title or goal>): done |
+  stopped | error: <first line>", under a "[wake on child done] …" head. The queue has at
+  most one wake item (`QueuedFrom::Wake`, shown as "wake: N threads ended"); a note that
+  comes while it waits joins it. After 2 s (`LeadWake::SETTLE`, so children that end
+  close together give one run) the wake item starts as a lead run when the lead has no
+  run, no request waits for the user's approval, it has no interrupted wait, the wake
+  item is first in the queue (no kept message waits before it) and the children's cost
+  cap is not reached (`LeadWake::ready`). A lead that runs takes the note when its run
+  ends done, like any queued message; once the cap is reached a wake item does not start
+  there either. So there is one wake run at a time per lead, and the lead holds no run
+  open while it waits. Otherwise the note waits in the lead's queue for the user (Send
+  now, `/queue send`, or drop it). After a restart the switch stays, but nothing fires
+  by itself: a note kept over the restart waits for the user, as an interrupted wait
+  waits for Resume (#746). Turning the switch on starts a note that already waits, when
+  the lead is ready. In `connor tui` the wake run starts when the lead is the open
+  thread; for another lead the note waits in its queue.
 - Later (#657): a wait that holds no run slot while it waits.
 
 ## Scheduled runs (#784)

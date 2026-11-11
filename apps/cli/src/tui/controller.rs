@@ -318,6 +318,7 @@ impl Controller {
                 let rows = std::mem::take(&mut self.app.threads);
                 self.app.set_threads(rows, Some(&id));
             }
+            self.maybe_wake();
         }
     }
 
@@ -821,6 +822,7 @@ impl Controller {
             worktree,
             archived: false,
             orchestrate,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
@@ -1179,6 +1181,7 @@ mod notify_tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                wake_on_child_done: false,
                 prompted_by_call: None,
             },
             preview: None,

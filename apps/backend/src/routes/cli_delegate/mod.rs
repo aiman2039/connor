@@ -622,6 +622,7 @@ mod tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                wake_on_child_done: false,
                 prompted_by_call: None,
             };
             store

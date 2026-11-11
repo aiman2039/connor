@@ -248,6 +248,7 @@ impl RequestStore {
             worktree,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());

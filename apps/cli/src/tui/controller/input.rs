@@ -3,7 +3,7 @@
 
 use super::Controller;
 use crate::tui::history::{HistorySearch, Recall};
-use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
+use connor_backend::agent::{LeadWake, NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
 
 use crate::tui::queue::{QueueLines, RunOutcome};
 
@@ -63,13 +63,32 @@ impl Controller {
             }
             return;
         }
+        if !self.wake_within_cap() {
+            self.app.transcript.notice(
+                "the wake note waits: the cost cap of this lead's threads is reached (/queue send starts it, /queue drop 1 drops it)".to_string(),
+            );
+            return;
+        }
         if let Err(reason) = self.send_first_queued() {
             self.app.transcript.notice(reason);
         }
     }
 
+    /// False when the first queued message is a wake note (#780) and the children of the
+    /// open lead spent the cost cap.
+    fn wake_within_cap(&self) -> bool {
+        let (Some(first), Some(open)) = (self.app.queue.first(), self.open.as_ref()) else {
+            return true;
+        };
+        first.from != QueuedFrom::Wake
+            || self
+                .store
+                .summaries()
+                .is_ok_and(|rows| LeadWake::within_cap(&rows, &open.header.id))
+    }
+
     /// Takes the first queued message off the queue and sends it.
-    fn send_first_queued(&mut self) -> Result<(), String> {
+    pub(in crate::tui::controller) fn send_first_queued(&mut self) -> Result<(), String> {
         let id = self.queue_thread()?;
         let store = ThreadStore::new(&self.root);
         let item = ThreadQueue::open(&store)

@@ -288,6 +288,8 @@ export interface AgentThreadHeader {
   spawned_by_call?: string;
   /** A lead thread (#657): set only by the user when the thread is made. */
   orchestrate?: boolean;
+  /** Wake on child done (#780): a lead run starts when one of its threads ends; only the user sets it. */
+  wake_on_child_done?: boolean;
   /** Hidden from thread lists (`/archive`); absent = shown. */
   archived?: boolean;
   /** The first user message, on one line, cut to 80 characters; absent = none yet. */

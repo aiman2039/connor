@@ -1190,6 +1190,13 @@ impl AgentRunner<'_> {
         ThreadTools::cost_cap_now()
     }
 
+    /// True once the children of `lead` (in the thread list `rows`) spent the user's cost
+    /// cap: `spawn_thread` and `prompt_thread` are refused, and wake on child done (#780)
+    /// does not start a lead run.
+    pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool {
+        ThreadTools::cost_budget(&ThreadTools::children(rows, lead), Self::cost_cap()).is_err()
+    }
+
     /// The lead's tools when this thread is a lead, else none.
     pub(super) fn thread_specs(&self, thread: &AgentThread) -> Vec<ToolSpec> {
         if self.threads.is_some() && LeadCall::lead_header(self.workspace_root, &thread.id).is_ok()

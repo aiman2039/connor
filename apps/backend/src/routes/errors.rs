@@ -18,6 +18,9 @@ impl From<StoreError> for BackendError {
                 reason: err.to_string(),
             },
             StoreError::QueueRefused { reason } => Self::BadRequest { reason },
+            StoreError::NotLead { .. } => Self::BadRequest {
+                reason: err.to_string(),
+            },
             other => Self::Provider {
                 reason: other.to_string(),
             },

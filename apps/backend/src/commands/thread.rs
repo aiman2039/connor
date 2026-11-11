@@ -1,4 +1,5 @@
-//! Thread group (#265): help, new, orchestrate (#657), issue (#526), fork, rewind, clear, threads, quit.
+//! Thread group (#265): help, new, orchestrate (#657), wake (#780), issue (#526), fork, rewind, clear,
+//! threads, quit.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -29,6 +30,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "A lead thread gets spawn_thread, list_threads, read_thread, wait_threads and prompt_thread (in `connor serve` and `connor tui`). Each thread it starts works on a component in its own worktree; its permission requests come to you (Fleet, notifications), never to the lead. Lead is set only when the thread is made: here, the Lead thread switch in New thread, or `connor thread new --orchestrate`. Fleet's Stop children cancels a lead's working threads (terminal: `s` twice on the lead in /fleet). In the terminal the threads run in the terminal's process: quitting stops them. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
     ),
+    CommandSpec::new(
+        "wake",
+        CommandGroup::Thread,
+        "Wake on child done: show it, or turn it on or off for this lead thread",
+    )
+    .args(&[ArgSpec::optional("on|off", ArgKind::Text)])
+    .details(
+        "Off by default; only you set it (here, or the Fleet card of the lead), never the agent. When it is on and a thread this lead started ends (done, error or stopped), Connor starts a lead run with a note that names the thread and how it ended; threads that end close together give one run. The lead holds no run open while it waits. No wake run starts while a request waits for your approval, while the lead has an interrupted wait, while another queued message waits before the note, or once the threads' cost cap is reached: the note then waits in the lead's queue for you. After a restart the switch stays, and a note kept over the restart waits for you. In the terminal the wake run starts when the lead is the open thread.",
+    )
+    .needs_thread(),
     CommandSpec::new(
         "issue",
         CommandGroup::Thread,

@@ -13,8 +13,8 @@ use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 use super::{LiveRun, RunSlot};
 use crate::acp::client::{CliEvent, CliThreadTurn};
 use crate::agent::{
-    AgentError, AgentEvent, AgentThread, Approval, CliStates, Decision, RunEnd, ThreadHeader,
-    ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore,
+    AgentError, AgentEvent, AgentThread, Approval, ChildEnd, CliStates, Decision, RunEnd,
+    ThreadHeader, ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
@@ -158,11 +158,14 @@ impl RouteHelpers {
             .map(|_| ())
             .map_err(BackendError::from);
         let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
+        let ended = ChildEnd::of(&result);
         let response = Self::run_response(&root, &header, &thread, result, saved, &live);
         drop(slot);
         drop(writer);
         // The first queued message starts now with this lock, or the lock is released (#781).
         Self::next_queued(&state, &header.id, drains, guard);
+        // A lead's child that ended wakes the lead when the user turned that on (#780).
+        Self::wake_lead(&state, &header.id, ended);
         let _ = done.send(response);
     }
 

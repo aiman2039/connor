@@ -17,7 +17,8 @@ use tokio::sync::OwnedMutexGuard;
 
 use super::AgentRunStarted;
 use crate::agent::{
-    NewQueued, QueueOutcome, QueuedFrom, QueuedMessage, ThreadHeader, ThreadQueue, ThreadStore,
+    LeadWake, NewQueued, QueueOutcome, QueuedFrom, QueuedMessage, ThreadHeader, ThreadQueue,
+    ThreadStore,
 };
 use crate::error::BackendError;
 use crate::routes::agent::AgentInput;
@@ -191,6 +192,16 @@ impl RouteHelpers {
         } else {
             None
         };
+        // A wake note (#780) waits for the user once the children's cost cap is reached.
+        let next = match next {
+            Some(item) if !Self::wake_within_cap(state, id, item.from) => {
+                if let Err(err) = queue.put_back(id, item) {
+                    tracing::warn!("cannot keep the wake note of thread {id}: {err}");
+                }
+                None
+            }
+            next => next,
+        };
         let Some(item) = next else {
             // Released while the queue is held, so a message queued now starts at once.
             drop(guard);
@@ -207,7 +218,7 @@ impl RouteHelpers {
 
     /// Starts a run of `item` with the thread's run lock. A lead's message first records
     /// its call as the child's `prompted_by_call`, so a replayed call is seen.
-    fn start_queued(
+    pub(super) fn start_queued(
         state: &Arc<SharedState>,
         store: &ThreadStore,
         id: &str,
@@ -226,6 +237,12 @@ impl RouteHelpers {
             images: Vec::new(),
         };
         Ok(Self::launch_run(state, id, input, guard)?.thread)
+    }
+
+    /// False for a wake item of a lead whose children spent the cost cap.
+    fn wake_within_cap(state: &SharedState, id: &str, from: QueuedFrom) -> bool {
+        from != QueuedFrom::Wake
+            || Self::thread_rows(state).is_ok_and(|rows| LeadWake::within_cap(&rows, id))
     }
 
     fn refuse_pending(store: &ThreadStore, id: &str) -> Result<(), BackendError> {
