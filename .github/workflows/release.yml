@@ -158,6 +158,8 @@ jobs:
           cp built/connor "dist/$name/"
           cp README.md THIRD_PARTY_NOTICES.md "dist/$name/"
           [ -f LICENSE ] && cp LICENSE "dist/$name/"
+          # License texts of the bundled tools whose downloads carry none (#813).
+          cp -R licenses "dist/$name/LICENSES"
           du -sh "dist/$name" "dist/$name/tools"/*
           cd dist
           tar -czf "$name.tar.gz" "$name"

@@ -37,7 +37,11 @@ run() {
 run env CONNOR_RELEASE_BASE_URL="file://$base" sh "$root/scripts/install.sh" "v$version" > "$work/install.log" 2>&1 \
   || { cat "$work/install.log"; fail "install.sh"; }
 grep -q "indexers:" "$work/install.log" || { cat "$work/install.log"; fail "archive has no tools/"; }
-pass "install.sh: unpacked with its indexers"
+dest="$home/.local/share/connor/$version"
+for file in THIRD_PARTY_NOTICES.md LICENSES/bun/LICENSE.md LICENSES/rust-analyzer/LICENSE-MIT; do
+  [ -f "$dest/$file" ] || fail "the archive has no $file"
+done
+pass "install.sh: unpacked with its indexers and their licenses"
 
 run connor tools list > "$work/list" || fail "connor tools list"
 cat "$work/list"
