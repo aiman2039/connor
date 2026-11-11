@@ -24,3 +24,10 @@ describe('PathIcon', () => {
     expect(renderToStaticMarkup(<PathIcon path="notes.unknownext" folder={false} />)).toContain('lucide-file');
   });
 });
+
+describe('PathIcon with a spec icon (#824)', () => {
+  it('draws the named icon over the folder icon, and falls back for an unknown name', () => {
+    expect(renderToStaticMarkup(<PathIcon path="apps/backend/src/llm" folder icon="cpu" />)).toContain('lucide-cpu');
+    expect(renderToStaticMarkup(<PathIcon path="apps/backend/src" folder icon="nope" />)).toContain('lucide-folder-code');
+  });
+});

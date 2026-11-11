@@ -77,6 +77,10 @@ guards?: Array<SpecGuard>,
  */
 shared?: number, 
 /**
+ * `icon <name>`: the component's picture on the chart (a Lucide name from `icons::ICONS`).
+ */
+icon?: SpecNamed, 
+/**
  * `holds "<text>"` statements with the tests that prove them.
  */
 holds?: Array<SpecHolds>, 

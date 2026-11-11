@@ -9,6 +9,7 @@ export function InspectorHead({
   title,
   folderIcon,
   iconPath,
+  icon,
   layer,
   path,
   status,
@@ -19,6 +20,8 @@ export function InspectorHead({
   folderIcon: boolean;
   /** The folder or file the icon is picked by (the file tree's icons, #820). */
   iconPath: string;
+  /** The spec's `icon <name>` (#824), over the folder icon. */
+  icon?: string;
   /** `L2 · Orchestration`, or `null` when the card has no layer. */
   layer: string | null;
   path: string;
@@ -29,7 +32,7 @@ export function InspectorHead({
   return (
     <div className="inspector-head arch-head">
       <span className="arch-head-icon">
-        <PathIcon path={iconPath} folder={folderIcon} size={20} />
+        <PathIcon path={iconPath} folder={folderIcon} size={20} icon={icon} />
       </span>
       <div className="arch-head-text">
         <h3>{title}</h3>

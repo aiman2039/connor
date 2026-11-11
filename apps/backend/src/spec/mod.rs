@@ -53,6 +53,7 @@ mod edits;
 mod expiry;
 mod forbid;
 mod holds;
+mod icons;
 mod layers;
 mod machine;
 mod machine_diff;
@@ -211,6 +212,10 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub shared: Option<usize>,
+    /// `icon <name>`: the component's picture on the chart (a Lucide name from `icons::ICONS`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub icon: Option<Named>,
     /// `holds "<text>"` statements with the tests that prove them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Holds>>", optional))]

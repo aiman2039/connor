@@ -43,6 +43,8 @@ pub struct SpecParser {
     guards: Vec<Guard>,
     /// `shared`: its line.
     shared: Option<usize>,
+    /// `icon <name>`.
+    icon: Option<super::Named>,
     /// `holds` and `unverified` lines.
     statements: HoldsDraft,
 }
@@ -127,6 +129,7 @@ impl SpecParser {
             entries: Vec::new(),
             guards: Vec::new(),
             shared: None,
+            icon: None,
             statements: HoldsDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
@@ -277,6 +280,16 @@ impl SpecParser {
                 Err(message) => self.error(line, rest_col, &message),
             },
             "stability" => self.stability(line, rest_col, rest),
+            "icon" if self.icon.is_some() => self.error(line, 1, "`icon` appears twice"),
+            "icon" => match super::icons::check(rest) {
+                None => {
+                    self.icon = Some(super::Named {
+                        name: rest.to_string(),
+                        line,
+                    })
+                }
+                Some(message) => self.error(line, rest_col, &message),
+            },
             "shared" if self.shared.is_some() => self.error(line, 1, "`shared` appears twice"),
             "shared" if rest.is_empty() => self.shared = Some(line),
             "shared" => self.error(line, rest_col, "expected `shared` alone on its line"),
@@ -318,7 +331,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, shared, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, guard, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, shared, icon, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, guard, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -719,6 +732,7 @@ impl SpecParser {
                 entries: self.entries,
                 guards: self.guards,
                 shared: self.shared,
+                icon: self.icon,
                 holds: self.statements.holds,
                 unverified: self.statements.unverified,
             })
@@ -964,6 +978,18 @@ flow chat
         assert_eq!(errors[0].message, "`shared` appears twice");
         let errors = parse("shared yes").unwrap_err();
         assert_eq!(errors[0].message, "expected `shared` alone on its line");
+    }
+
+    #[test]
+    fn icon_is_one_known_name_written_once() {
+        let parse = |body: &str| SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a");
+        assert_eq!(parse("").unwrap().icon, None);
+        let icon = parse("icon database").unwrap().icon.unwrap();
+        assert_eq!((icon.name.as_str(), icon.line), ("database", 2));
+        let errors = parse("icon database\nicon server").unwrap_err();
+        assert_eq!(errors[0].message, "`icon` appears twice");
+        let errors = parse("icon spaceship").unwrap_err();
+        assert!(errors[0].message.starts_with("unknown icon `spaceship`; one of:"), "{errors:?}");
     }
 
     #[test]
