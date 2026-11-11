@@ -408,6 +408,8 @@ export default function App() {
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
   const center = activeCenter({ fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
   const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
+  /** A thread changed outside the Agent panel (its model, on the Providers page): it reloads it. */
+  const [threadReload, setThreadReload] = useState<{ id: string; nonce: number } | null>(null);
   /** A thread deleted from the rail; the Agent panel closes it if open. */
   const [deletedThread, setDeletedThread] = useState<{ id: string; notice: string; nonce: number } | null>(null);
   const deleteThreadFromRail = async (id: string, force: boolean): Promise<'done' | 'dirty'> => {
@@ -1150,6 +1152,7 @@ export default function App() {
                   onRequestDone={agent.done}
                   activeThreadId={activeThreadId}
                   deletedThread={deletedThread}
+                  reloadThread={threadReload}
                   onActiveThread={setActiveThreadId}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
@@ -1162,7 +1165,6 @@ export default function App() {
                   onOpenOnChart={openOnChart}
                   onShowClaims={() => openClaims({})}
                   onShowFleet={openFleet}
-                  onOpenProviders={() => setActiveTab('providers')}
                   onOpenQueue={(q) => void queue.openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />
@@ -1213,7 +1215,28 @@ export default function App() {
       )}
 
       {activeTab === 'providers' && (
-        <ProvidersTab models={queueModels} onChanged={() => void refreshUsage()} />
+        <ProvidersTab
+          models={queueModels}
+          onChanged={() => void refreshUsage()}
+          thread={(() => {
+            const open = agentThreads.find((t) => t.id === activeThreadId);
+            if (!open) return null;
+            return {
+              title: open.title || open.goal || open.id,
+              current: { provider: open.provider, model: open.model },
+              locked: open.status === 'blocked' ? 'Answer the permission request first.' : open.status === 'working' ? 'A run is in progress.' : null,
+              onPick: (choice) =>
+                void api
+                  .setAgentModel(open.id, choice)
+                  .then(() => {
+                    setThreadReload({ id: open.id, nonce: Date.now() });
+                    notify(`${open.title || open.goal || open.id} now runs on ${choice.provider} · ${choice.model}`);
+                    return refreshAgentThreads();
+                  })
+                  .catch((e) => notifyError(e)),
+            };
+          })()}
+        />
       )}
 
       {activeTab === 'usage' && (

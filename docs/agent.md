@@ -1216,7 +1216,7 @@ Without `--model`, OpenAI and OpenRouter fail:
 
 `/providers` lists each provider: where its key comes from (the environment variable, a
 `/login` key, or none), its curated models, and which one has the default model. The
-web model picker (the model chip → Model) asks for the provider first, each named with how
+web model picker (the Providers page, also opened by the model chip; it picks for the open thread) asks for the provider first, each named with how
 it bills (an API key per token, or a CLI instance's own login or subscription), so the same
 model is not run through the wrong account by mistake; then it lists every model that
 provider offers, from the provider's own `GET /models`, cached a day in

@@ -1,26 +1,65 @@
-import type { AgentModels } from '../api/types.js';
-import { initialModel, quotaText } from '../api/agentModels.js';
+import type { AgentModelChoice, AgentModels } from '../api/types.js';
+import { initialModel, modelLabel, quotaText } from '../api/agentModels.js';
 import { ModelPicker } from './ModelPicker.js';
 import { ProvidersSection } from './ProvidersSection.js';
+
+/** The thread the page picks a model for. */
+export interface PickFor {
+  title: string;
+  current: AgentModelChoice;
+  /** No pick now (a run, a pending request); the reason. */
+  locked: string | null;
+  onPick: (choice: AgentModelChoice) => void;
+}
 
 interface Props {
   /** `GET /api/agent/models`; null until it loads. */
   models: AgentModels | null;
   /** A key was set or forgotten: the model list changes. */
   onChanged: () => void;
+  /** The open thread; null = browse only, the server default marked. */
+  thread: PickFor | null;
+  /** `/login` or `/providers <name>`: the provider row to show. */
+  focus?: { provider: string | null; n: number } | null;
 }
 
-/** The Providers page: where each key comes from and the models those keys open. */
-export function ProvidersTab({ models, onChanged }: Props) {
+/** Providers and models: the keys, the CLI instances, and the model of the open thread
+ * (provider first, then a model). The Providers page and the model chip show this same
+ * page. */
+export function ProvidersTab({ models, onChanged, thread, focus = null }: Props) {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Providers</h1>
-        <p>Agent models use a key from the environment or a /login key set here.</p>
+        <h1>Providers and models</h1>
+        {thread ? (
+          <p>
+            Model of <b>{thread.title}</b>: <span className="agent-model-chip">{modelLabel(thread.current)}</span>. Switch between turns; the history goes to the new
+            model as it is.{thread.locked ? ` ${thread.locked}` : ''}
+          </p>
+        ) : (
+          <p>No thread is open: the list shows what your keys and CLI instances open; the server default is marked.</p>
+        )}
       </div>
 
       <div className="card">
-        <ProvidersSection focus={null} onChanged={onChanged} />
+        <h3>Model</h3>
+        {(models?.locks ?? []).map((l) => (
+          <p key={l.key} className="note">
+            <span className="mono">
+              {l.key} = {l.value}
+            </span>
+            : {l.reason}
+          </p>
+        ))}
+        {thread ? (
+          <ModelPicker current={thread.current} models={models} locked={!!thread.locked} onPick={thread.onPick} />
+        ) : (
+          <ModelPicker current={initialModel(models) ?? { provider: '', model: '' }} models={models} locked />
+        )}
+      </div>
+
+      <div className="card">
+        <ProvidersSection focus={focus} onChanged={onChanged} />
       </div>
 
       {models?.defaultError && <p className="note">Default provider: {models.defaultError}</p>}
@@ -48,12 +87,6 @@ export function ProvidersTab({ models, onChanged }: Props) {
           </table>
         </div>
       )}
-
-      <div className="card">
-        <h3>Models</h3>
-        <p className="note">Every model your keys open, from each provider's own list. A thread picks one with its model chip.</p>
-        <ModelPicker current={initialModel(models) ?? { provider: '', model: '' }} models={models} locked />
-      </div>
     </div>
   );
 }
