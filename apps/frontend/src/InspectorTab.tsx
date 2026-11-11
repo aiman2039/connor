@@ -272,6 +272,7 @@ export function InspectorTab({
                 runtimeSeen={runtimeSeen}
                 titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
                 folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
+                cards={nodes.map((n) => n.id)}
                 onSelectEdge={onSelectEdge}
                 declare={(from, to) => <DeclareUsesButton from={from} to={to} />}
                 calls={(from, to) => {

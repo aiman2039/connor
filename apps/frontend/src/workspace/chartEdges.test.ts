@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { EdgeMark, FlowEdge } from '../api/types.js';
 import { bundleEdges } from '../chart/density.js';
 import { countedPairs } from '../counted/counted.js';
-import { MARK_STYLE } from '../lens/marks.js';
-import { codeEdgeMarks } from './chartEdges.js';
+import { MARK_STYLE, RUNTIME_ONLY_STYLE } from '../lens/marks.js';
+import { codeEdgeMarks, runtimeOnlyRfEdges } from './chartEdges.js';
 
 const set = (...marks: EdgeMark[]) => new Set<EdgeMark>(marks);
 const edge = (from: string, to: string, kind: string, marks: EdgeMark[], inferred = false): FlowEdge => ({ from, to, kind, marks, inferred });
@@ -40,3 +40,19 @@ describe('code edges with marks', () => {
   });
 });
 
+
+describe('runtime-only edges', () => {
+  it('draws a dotted amber edge labelled `runtime only` per pair', () => {
+    const [e] = runtimeOnlyRfEdges([{ from: 'n1', to: 'n2' }], 'routed');
+    expect(e).toMatchObject({
+      id: 'runtime-only-n1-n2',
+      source: 'n1',
+      target: 'n2',
+      label: 'runtime only',
+      type: 'routed',
+      className: 'runtime-only-edge',
+      style: { stroke: RUNTIME_ONLY_STYLE.color, strokeDasharray: RUNTIME_ONLY_STYLE.dash },
+    });
+    expect(runtimeOnlyRfEdges([], 'routed')).toEqual([]);
+  });
+});

@@ -15,6 +15,8 @@ interface Props {
   runtimeSeen: readonly { from: string; to: string }[] | null;
   titleOf: (id: string) => string;
   folderOf: (id: string) => string | undefined;
+  /** The cards on screen, so a pair seen only at runtime is listed too. */
+  cards?: readonly string[];
   onSelectEdge: (from: string, to: string) => void;
   /** The action that declares `from uses to` (a reviewed diff); none outside the app. */
   declare?: (from: string, to: string) => ReactNode;
@@ -60,7 +62,7 @@ function EdgeRows({ title, list, out, props }: { title: string; list: NeighborEd
  *  not a finding. Nothing for a card with no marked edges. */
 export function ComponentEdges(props: Props) {
   const [shown, setShown] = useState<string | null>(null);
-  const { dependsOn, usedBy } = neighborEdges(props.edges, props.id, runtimePairs(props.runtimeSeen), props.folderOf);
+  const { dependsOn, usedBy } = neighborEdges(props.edges, props.id, runtimePairs(props.runtimeSeen), props.folderOf, props.cards);
   if (dependsOn.length === 0 && usedBy.length === 0) return null;
   const gaps = [...notInSpec(dependsOn).map((n) => ({ from: props.id, to: n.other, n })), ...notInSpec(usedBy).map((n) => ({ from: n.other, to: props.id, n }))];
   return (

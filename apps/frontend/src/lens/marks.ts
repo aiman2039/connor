@@ -92,6 +92,9 @@ export function neighborEdges(
   id: string,
   runtime: ReadonlySet<string>,
   folderOf: (id: string) => string | undefined,
+  /** The cards on screen: a pair seen only at runtime has no edge, so its other end comes
+   *  from here (#825). */
+  cards: readonly string[] = [],
 ): { dependsOn: NeighborEdge[]; usedBy: NeighborEdge[] } {
   const seen = (from: string, to: string) => runtime.has(`${folderOf(from)}→${folderOf(to)}`);
   const collect = (others: Iterable<string>, out: boolean): NeighborEdge[] =>
@@ -105,11 +108,11 @@ export function neighborEdges(
       .filter((n) => n.marks.size > 0);
   return {
     dependsOn: collect(
-      edges.filter((e) => e.from === id).map((e) => e.to),
+      [...edges.filter((e) => e.from === id).map((e) => e.to), ...cards.filter((c) => seen(id, c))],
       true,
     ),
     usedBy: collect(
-      edges.filter((e) => e.to === id).map((e) => e.from),
+      [...edges.filter((e) => e.to === id).map((e) => e.from), ...cards.filter((c) => seen(c, id))],
       false,
     ),
   };

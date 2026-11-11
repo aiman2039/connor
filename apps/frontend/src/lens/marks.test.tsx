@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { EdgeMark, FlowEdge } from '../api/types.js';
 import { EdgeMarks } from './EdgeMarks.js';
 import { ComponentEdges } from './ComponentEdges.js';
-import { MARK_STYLE, edgeShown, markGap, markKeys, neighborEdges, notInSpec, overlayMarks, pairMarks, runtimePairs } from './marks.js';
+import { MARK_STYLE, edgeShown, markGap, markKeys, neighborEdges, notInSpec, overlayMarks, pairMarks, runtimeOnlyPairs, runtimePairs } from './marks.js';
 import { chartLegend, type LegendInputs } from './legend.js';
 
 const set = (...marks: EdgeMark[]) => new Set<EdgeMark>(marks);
@@ -103,6 +103,16 @@ describe('component dependencies', () => {
     expect(usedBy.map((n) => n.other)).toEqual(['e']);
   });
 
+  it('lists a pair seen only at runtime, with no edge, as not in the spec (#825)', () => {
+    const runtime = runtimePairs([{ from: 'f/a', to: 'f/g' }, { from: 'f/h', to: 'f/a' }]);
+    const { dependsOn, usedBy } = neighborEdges(edges, 'a', runtime, folderOf, ['a', 'b', 'g', 'h']);
+    expect(dependsOn.find((n) => n.other === 'g')?.marks).toEqual(set('runtime'));
+    expect(usedBy.find((n) => n.other === 'h')?.marks).toEqual(set('runtime'));
+    expect(notInSpec(dependsOn).map((n) => n.other)).toEqual(['c', 'g']);
+    // Without the cards on screen there is no other end to list.
+    expect(neighborEdges(edges, 'a', runtime, folderOf).dependsOn.some((n) => n.other === 'g')).toBe(false);
+  });
+
   it('flags only edges in code or seen at runtime that are not declared', () => {
     const { dependsOn, usedBy } = neighborEdges(edges, 'a', new Set(), folderOf);
     expect(notInSpec(dependsOn).map((n) => n.other)).toEqual(['c']);
@@ -167,5 +177,24 @@ describe('Show edges', () => {
     expect(edgeShown(set(), set())).toBe(true);
     expect(edgeShown(overlayMarks('undeclared'), set())).toBe(true);
     expect(edgeShown(overlayMarks('unused'), set('code'))).toBe(false);
+  });
+});
+
+describe('runtime-only pairs', () => {
+  it('keeps pairs seen at runtime with no declared, code or overlay edge behind them, once each', () => {
+    const seen = [
+      { from: 'a', to: 'b' },
+      { from: 'a', to: 'c' },
+      { from: 'a', to: 'c' },
+      { from: 'c', to: 'c' },
+      { from: 'b', to: 'a' },
+    ];
+    const known = [{ from: 'a', to: 'b' }];
+    // a→b is known; a→c twice is one pair; a self-call is no edge; direction counts (b→a stays).
+    expect(runtimeOnlyPairs(seen, known)).toEqual([
+      { from: 'a', to: 'c' },
+      { from: 'b', to: 'a' },
+    ]);
+    expect(runtimeOnlyPairs([], known)).toEqual([]);
   });
 });
