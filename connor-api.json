@@ -28972,7 +28972,7 @@
         "path": "apps/frontend/src/archview/InspectorBlocks",
         "kind": "Function",
         "name": "InspectorHead",
-        "signature": "function InspectorHead({ title, folderIcon, layer, path, status, pill, }: { title: string; /** A folder icon for a component, a file icon otherwise. */ folderIcon: boolean; /** `L2 · Orchestration`, or `null` when the card has no layer. */ layer: string | null; path: string; /** The status of a component; `null` for a file or a symbol (then `pill` is shown). */ status: CardStatus | null; pill: { text: string; className: string }; })"
+        "signature": "function InspectorHead({ title, folderIcon, iconPath, layer, path, status, pill, }: { title: string; /** A folder icon for a component, a file icon otherwise. */ folderIcon: boolean; /** The folder or file the icon is picked by (the file tree's icons, #820). */ iconPath: string; /** `L2 · Orchestration`, or `null` when the card has no layer. */ layer: string | null; path: string; /** The status of a component; `null` for a file or a symbol (then `pill` is shown). */ status: CardStatus | null; pill: { text: string; className: string }; })"
       },
       {
         "path": "apps/frontend/src/archview/InspectorBlocks",
@@ -33265,6 +33265,12 @@
         "kind": "Field",
         "name": "onOpen",
         "signature": "onOpen: (node: FlowNode) => void"
+      },
+      {
+        "path": "apps/frontend/src/files/TreeIcon",
+        "kind": "Function",
+        "name": "PathIcon",
+        "signature": "function PathIcon({ path, folder, size = 16 }: { path: string; folder: boolean; size?: number })"
       },
       {
         "path": "apps/frontend/src/files/TreeIcon",

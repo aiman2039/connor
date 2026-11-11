@@ -1240,7 +1240,10 @@ button.scope-switch {
 
 .node-glyph {
   flex: none;
-  width: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 12px;
   text-align: center;
   font-size: var(--fs-sm);
   color: var(--faint);
@@ -5616,7 +5619,8 @@ th.dsm-hot {
   display: flex;
   color: var(--muted);
 }
-.brief-node.face .face-icon svg {
+.brief-node.face .face-icon svg,
+.brief-node.face .face-icon img {
   width: 20px;
   height: 20px;
 }

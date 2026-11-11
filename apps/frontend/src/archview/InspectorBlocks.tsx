@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { Icon } from '../ui/Icon.js';
+import { PathIcon } from '../files/TreeIcon.js';
 import type { CardStatus } from './cardStatus.js';
 import { coveredLine } from './inspector.js';
 
@@ -8,6 +8,7 @@ import { coveredLine } from './inspector.js';
 export function InspectorHead({
   title,
   folderIcon,
+  iconPath,
   layer,
   path,
   status,
@@ -16,6 +17,8 @@ export function InspectorHead({
   title: string;
   /** A folder icon for a component, a file icon otherwise. */
   folderIcon: boolean;
+  /** The folder or file the icon is picked by (the file tree's icons, #820). */
+  iconPath: string;
   /** `L2 · Orchestration`, or `null` when the card has no layer. */
   layer: string | null;
   path: string;
@@ -26,7 +29,7 @@ export function InspectorHead({
   return (
     <div className="inspector-head arch-head">
       <span className="arch-head-icon">
-        <Icon name={folderIcon ? 'folder' : 'file'} size={18} />
+        <PathIcon path={iconPath} folder={folderIcon} size={20} />
       </span>
       <div className="arch-head-text">
         <h3>{title}</h3>
