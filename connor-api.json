@@ -13621,6 +13621,12 @@
       {
         "path": "connor_backend::llm::accounts::InstanceKeyState",
         "kind": "Field",
+        "name": "base_url",
+        "signature": "pub base_url: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
         "name": "display_name",
         "signature": "pub display_name: String"
       },
@@ -13825,6 +13831,12 @@
       {
         "path": "connor_backend::llm::instances::ApiInstance",
         "kind": "Field",
+        "name": "base_url",
+        "signature": "pub base_url: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Field",
         "name": "display_name",
         "signature": "pub display_name: String"
       },
@@ -13893,6 +13905,12 @@
         "kind": "Field",
         "name": "preferred_models",
         "signature": "pub preferred_models: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "base_url",
+        "signature": "pub base_url: Option<String>"
       },
       {
         "path": "connor_backend::llm::instances::InstanceConfig",
@@ -14133,6 +14151,12 @@
         "kind": "Method",
         "name": "api_instances",
         "signature": "pub fn api_instances(&self) -> Vec<ApiInstance>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "base_url_report",
+        "signature": "pub fn base_url_report(&self, file: &str, env: &dyn Fn(&str) -> Option<String>) -> String"
       },
       {
         "path": "connor_backend::llm::instances::ProviderInstances",
@@ -15151,8 +15175,20 @@
       {
         "path": "connor_backend::llm::settings::ModelSettings",
         "kind": "StaticMethod",
+        "name": "overridden_var",
+        "signature": "pub fn overridden_var( provider: Provider, key: Option<&str>, base: Option<&str>, name: &str, env: &dyn Fn(&str) -> Option<String> ) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
         "name": "provider_client",
         "signature": "pub fn provider_client(provider: Provider, effort: &str) -> Result<ModelClient, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "provider_client_with",
+        "signature": "pub fn provider_client_with(provider: Provider, effort: &str, key: Option<&str>, base: Option<&str>) -> Result<ModelClient, LlmError>"
       },
       {
         "path": "connor_backend::llm::settings::ModelSettings",
@@ -15171,6 +15207,12 @@
         "kind": "Method",
         "name": "as_str",
         "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::llm::settings::Provider",
+        "kind": "Method",
+        "name": "base_var",
+        "signature": "pub fn base_var(self) -> &'static str"
       },
       {
         "path": "connor_backend::llm::settings::Provider",
@@ -16343,6 +16385,12 @@
         "kind": "Field",
         "name": "available",
         "signature": "pub available: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "base_url",
+        "signature": "pub base_url: Option<String>"
       },
       {
         "path": "connor_backend::routes::account::ProviderView",
@@ -29925,6 +29973,12 @@
         "kind": "Field",
         "name": "available",
         "signature": "available: boolean"
+      },
+      {
+        "path": "apps/frontend/src/commands/accountCommands::ProviderView",
+        "kind": "Field",
+        "name": "baseUrl",
+        "signature": "baseUrl?: string"
       },
       {
         "path": "apps/frontend/src/commands/accountCommands::ProviderView",
