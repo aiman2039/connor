@@ -66,7 +66,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
 
   const all: { id: AgentCenterTab; label: string; title: string }[] = [
     ...tabs,
-    { id: 'settings', label: 'Settings', title: 'Provider and model for this thread' },
+    { id: 'settings', label: 'Model', title: 'The model of this thread, and the provider keys' },
     { id: 'help', label: 'Commands', title: 'Slash commands (/help, ⌘K)' },
     { id: 'status', label: 'Status', title: 'Model, effort, tokens, sandbox and MCP servers (/status)' },
   ];

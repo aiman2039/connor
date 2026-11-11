@@ -1009,7 +1009,7 @@ Before you send, see exactly what the model gets:
 - Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
   Pack (the scope context pack: its sections, their sizes, and its full text),
-  Prefix/suffix, Rules, History, and Settings.
+  Prefix/suffix, Rules, History, and Model (the model picker and provider keys).
 - TUI: `c` opens the context view; pack sections are marked `(scope pack)` and the pack
   text follows the parts.
 - API: `POST /api/agent/threads/{id}/preview` with `{"text":"…"}`.

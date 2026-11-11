@@ -150,7 +150,7 @@ describe('agent panel chrome', () => {
   it('puts the model chip beside Plan in the composer footer, without the context pills', () => {
     const html = composer({});
     const bar = html.slice(html.indexOf('agent-input-bar'));
-    expect(bar).toContain('aria-label="Model claude-x; open agent settings"');
+    expect(bar).toContain('aria-label="Model claude-x; change the model"');
     expect(bar.indexOf('agent-model-chip')).toBeLessThan(bar.indexOf('plan-toggle'));
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('prompt-warn');
