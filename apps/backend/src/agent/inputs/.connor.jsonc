@@ -1,0 +1,6 @@
+// inputs component metadata (JSONC)
+{
+  "title": "inputs",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "agent::inputs"]}]
+}

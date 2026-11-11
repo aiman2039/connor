@@ -1,17 +1,15 @@
 //! Connor's native agent loop and its scoped tools.
 
-mod attachments;
 mod cancel;
 mod checks;
 mod decisions;
 mod delegate;
 mod display;
-mod files;
 mod forge;
 mod grants;
 mod hooks;
+mod inputs;
 mod limits;
-mod mentions;
 mod requests;
 mod run_phase;
 mod runner;
@@ -21,14 +19,14 @@ mod thread_host;
 mod threads;
 mod toolbox;
 mod turn_gate;
-mod worktree;
-mod worktree_apply;
 mod worktrees;
 
+use inputs::{attachments, files, mentions};
 use threads::{
     attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, store, usage_report,
 };
 use toolbox::{evidence, mcp, sandbox, todo, tools};
+use worktrees::worktree;
 
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
@@ -85,8 +83,8 @@ pub use turn_gate::{
 };
 pub use usage_report::{InstanceUsage, UsageReport};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};
-pub use worktree_apply::{
+pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
+pub use worktrees::apply::{
     ApplyAsk, ApplyCommit, ApplyConfirm, ApplyMethod, ApplyOutcome, ApplyPreview,
 };
-pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
 pub use worktrees::scripts::WorktreeScriptHelpers;

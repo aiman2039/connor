@@ -12,8 +12,8 @@ use std::sync::Arc;
 use base64::Engine;
 use sha2::{Digest, Sha256};
 
-use super::thread::AgentThread;
-use super::worktree::WorktreeHelpers;
+use crate::agent::thread::AgentThread;
+use crate::agent::worktree::WorktreeHelpers;
 use crate::llm::{ContentBlock, ImageRef, Message, Role};
 use crate::scope::AtomicFile;
 

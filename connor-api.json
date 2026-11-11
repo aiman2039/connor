@@ -397,186 +397,6 @@
         "signature": "pub mod agent"
       },
       {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Constant",
-        "name": "ATTACHMENTS_DIR",
-        "signature": "pub const ATTACHMENTS_DIR: &str"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Constant",
-        "name": "MAX_IMAGES_PER_MESSAGE",
-        "signature": "pub const MAX_IMAGES_PER_MESSAGE: usize"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Constant",
-        "name": "MAX_IMAGE_BYTES",
-        "signature": "pub const MAX_IMAGE_BYTES: usize"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Enum",
-        "name": "AttachmentError",
-        "signature": "pub enum AttachmentError"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Struct",
-        "name": "AttachmentHelpers",
-        "signature": "pub struct AttachmentHelpers"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Struct",
-        "name": "AttachmentStore",
-        "signature": "pub struct AttachmentStore"
-      },
-      {
-        "path": "connor_backend::agent::attachments",
-        "kind": "Struct",
-        "name": "NewImage",
-        "signature": "pub struct NewImage<'a>"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError",
-        "kind": "EnumMember",
-        "name": "Base64",
-        "signature": "Base64"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError",
-        "kind": "EnumMember",
-        "name": "Io",
-        "signature": "Io"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError",
-        "kind": "EnumMember",
-        "name": "TooLarge",
-        "signature": "TooLarge"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError",
-        "kind": "EnumMember",
-        "name": "TooMany",
-        "signature": "TooMany"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError",
-        "kind": "EnumMember",
-        "name": "Unsupported",
-        "signature": "Unsupported"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
-        "kind": "Field",
-        "name": "name",
-        "signature": "pub name: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Io",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Io",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: Error"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
-        "kind": "Field",
-        "name": "bytes",
-        "signature": "pub bytes: usize"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
-        "kind": "Field",
-        "name": "name",
-        "signature": "pub name: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::TooMany",
-        "kind": "Field",
-        "name": "count",
-        "signature": "pub count: usize"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
-        "kind": "Field",
-        "name": "detail",
-        "signature": "pub detail: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
-        "kind": "Field",
-        "name": "name",
-        "signature": "pub name: String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentHelpers",
-        "kind": "StaticMethod",
-        "name": "decode",
-        "signature": "pub fn decode(name: &str, data: &str) -> Result<Vec<u8>, AttachmentError>"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentHelpers",
-        "kind": "StaticMethod",
-        "name": "human_size",
-        "signature": "pub fn human_size(bytes: u64) -> String"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentHelpers",
-        "kind": "StaticMethod",
-        "name": "is_image_path",
-        "signature": "pub fn is_image_path(path: &str) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentStore",
-        "kind": "Method",
-        "name": "attach",
-        "signature": "pub fn attach(&self, thread: &mut AgentThread, images: &[NewImage<'_>]) -> Result<Vec<ImageRef>, AttachmentError>"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentStore",
-        "kind": "Method",
-        "name": "file",
-        "signature": "pub fn file(&self, thread: &AgentThread, sha256: &str) -> Option<(Vec<u8>, String)>"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentStore",
-        "kind": "Method",
-        "name": "hydrate",
-        "signature": "pub fn hydrate(&self, messages: &mut [Message])"
-      },
-      {
-        "path": "connor_backend::agent::attachments::AttachmentStore",
-        "kind": "StaticMethod",
-        "name": "new",
-        "signature": "pub fn new(root: &Path) -> Self"
-      },
-      {
-        "path": "connor_backend::agent::attachments::NewImage",
-        "kind": "Field",
-        "name": "bytes",
-        "signature": "pub bytes: &'a [u8]"
-      },
-      {
-        "path": "connor_backend::agent::attachments::NewImage",
-        "kind": "Field",
-        "name": "name",
-        "signature": "pub name: Option<&'a str>"
-      },
-      {
         "path": "connor_backend::agent::cancel",
         "kind": "Struct",
         "name": "RunCancel",
@@ -815,66 +635,6 @@
         "kind": "Field",
         "name": "role",
         "signature": "pub role: Role"
-      },
-      {
-        "path": "connor_backend::agent::files",
-        "kind": "Constant",
-        "name": "FILE_SEARCH_LIMIT",
-        "signature": "pub const FILE_SEARCH_LIMIT: usize"
-      },
-      {
-        "path": "connor_backend::agent::files",
-        "kind": "Struct",
-        "name": "FileQuery",
-        "signature": "pub struct FileQuery<'a>"
-      },
-      {
-        "path": "connor_backend::agent::files",
-        "kind": "Struct",
-        "name": "FileSearch",
-        "signature": "pub struct FileSearch"
-      },
-      {
-        "path": "connor_backend::agent::files::FileQuery",
-        "kind": "Field",
-        "name": "limit",
-        "signature": "pub limit: usize"
-      },
-      {
-        "path": "connor_backend::agent::files::FileQuery",
-        "kind": "Field",
-        "name": "query",
-        "signature": "pub query: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::files::FileQuery",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::files::FileSearch",
-        "kind": "StaticMethod",
-        "name": "list",
-        "signature": "pub fn list(root: &Path) -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::agent::files::FileSearch",
-        "kind": "StaticMethod",
-        "name": "rank",
-        "signature": "pub fn rank(files: &[String], query: &FileQuery<'_>) -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::agent::files::FileSearch",
-        "kind": "StaticMethod",
-        "name": "score",
-        "signature": "pub fn score(path: &str, needle: &str) -> Option<i64>"
-      },
-      {
-        "path": "connor_backend::agent::files::FileSearch",
-        "kind": "StaticMethod",
-        "name": "search",
-        "signature": "pub fn search(root: &Path, query: &FileQuery<'_>) -> Vec<String>"
       },
       {
         "path": "connor_backend::agent::grants",
@@ -1211,120 +971,6 @@
         "kind": "Field",
         "name": "max_tokens",
         "signature": "pub max_tokens: u32"
-      },
-      {
-        "path": "connor_backend::agent::mentions",
-        "kind": "Struct",
-        "name": "MentionHelpers",
-        "signature": "pub struct MentionHelpers"
-      },
-      {
-        "path": "connor_backend::agent::mentions",
-        "kind": "Struct",
-        "name": "MentionInput",
-        "signature": "pub struct MentionInput<'a>"
-      },
-      {
-        "path": "connor_backend::agent::mentions",
-        "kind": "Struct",
-        "name": "MentionReport",
-        "signature": "pub struct MentionReport"
-      },
-      {
-        "path": "connor_backend::agent::mentions",
-        "kind": "Struct",
-        "name": "MentionSkip",
-        "signature": "pub struct MentionSkip"
-      },
-      {
-        "path": "connor_backend::agent::mentions",
-        "kind": "Struct",
-        "name": "MentionText",
-        "signature": "pub struct MentionText"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionHelpers",
-        "kind": "StaticMethod",
-        "name": "attach",
-        "signature": "pub fn attach(input: MentionInput<'_>) -> MentionReport"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionHelpers",
-        "kind": "StaticMethod",
-        "name": "parse",
-        "signature": "pub fn parse(text: &str) -> MentionText"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionInput",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionInput",
-        "kind": "Field",
-        "name": "thread",
-        "signature": "pub thread: &'a mut AgentThread"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionInput",
-        "kind": "Field",
-        "name": "thread_root",
-        "signature": "pub thread_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionReport",
-        "kind": "Field",
-        "name": "attached",
-        "signature": "pub attached: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionReport",
-        "kind": "Field",
-        "name": "images",
-        "signature": "pub images: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionReport",
-        "kind": "Field",
-        "name": "message",
-        "signature": "pub message: String"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionReport",
-        "kind": "Field",
-        "name": "skipped",
-        "signature": "pub skipped: Vec<MentionSkip, Global>"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionReport",
-        "kind": "Method",
-        "name": "summary",
-        "signature": "pub fn summary(&self) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionSkip",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionSkip",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionText",
-        "kind": "Field",
-        "name": "message",
-        "signature": "pub message: String"
-      },
-      {
-        "path": "connor_backend::agent::mentions::MentionText",
-        "kind": "Field",
-        "name": "paths",
-        "signature": "pub paths: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::requests",
@@ -3773,588 +3419,6 @@
         "kind": "Field",
         "name": "reason",
         "signature": "pub reason: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::worktree",
-        "kind": "Enum",
-        "name": "WorktreeError",
-        "signature": "pub enum WorktreeError"
-      },
-      {
-        "path": "connor_backend::agent::worktree",
-        "kind": "Struct",
-        "name": "NewWorktree",
-        "signature": "pub struct NewWorktree<'a>"
-      },
-      {
-        "path": "connor_backend::agent::worktree",
-        "kind": "Struct",
-        "name": "ThreadWorktree",
-        "signature": "pub struct ThreadWorktree"
-      },
-      {
-        "path": "connor_backend::agent::worktree",
-        "kind": "Struct",
-        "name": "WorktreeDiff",
-        "signature": "pub struct WorktreeDiff"
-      },
-      {
-        "path": "connor_backend::agent::worktree",
-        "kind": "Struct",
-        "name": "WorktreeHelpers",
-        "signature": "pub struct WorktreeHelpers"
-      },
-      {
-        "path": "connor_backend::agent::worktree::NewWorktree",
-        "kind": "Field",
-        "name": "from",
-        "signature": "pub from: Option<&'a str>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::NewWorktree",
-        "kind": "Field",
-        "name": "root",
-        "signature": "pub root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::worktree::NewWorktree",
-        "kind": "Field",
-        "name": "thread_id",
-        "signature": "pub thread_id: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::worktree::ThreadWorktree",
-        "kind": "Field",
-        "name": "base",
-        "signature": "pub base: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::ThreadWorktree",
-        "kind": "Field",
-        "name": "branch",
-        "signature": "pub branch: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::ThreadWorktree",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "base",
-        "signature": "pub base: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "branch",
-        "signature": "pub branch: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "diff",
-        "signature": "pub diff: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "files",
-        "signature": "pub files: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "truncated",
-        "signature": "pub truncated: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeDiff",
-        "kind": "Field",
-        "name": "uncommitted",
-        "signature": "pub uncommitted: usize"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "ApplyFailed",
-        "signature": "ApplyFailed"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "ApplyRefused",
-        "signature": "ApplyRefused"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "BranchGone",
-        "signature": "BranchGone"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "Dirty",
-        "signature": "Dirty"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "Git",
-        "signature": "Git"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "Io",
-        "signature": "Io"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError",
-        "kind": "EnumMember",
-        "name": "Timeout",
-        "signature": "Timeout"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::ApplyFailed",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::ApplyRefused",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::BranchGone",
-        "kind": "Field",
-        "name": "branch",
-        "signature": "pub branch: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Dirty",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Git",
-        "kind": "Field",
-        "name": "args",
-        "signature": "pub args: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Git",
-        "kind": "Field",
-        "name": "dir",
-        "signature": "pub dir: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Git",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Io",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Io",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: Error"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
-        "kind": "Field",
-        "name": "args",
-        "signature": "pub args: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
-        "kind": "Field",
-        "name": "dir",
-        "signature": "pub dir: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
-        "kind": "Field",
-        "name": "secs",
-        "signature": "pub secs: u64"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "changed_paths",
-        "signature": "pub fn changed_paths(dir: &Path) -> Result<Vec<String>, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "create",
-        "signature": "pub fn create(input: NewWorktree<'_>) -> Result<Option<ThreadWorktree>, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "create_named",
-        "signature": "pub fn create_named(input: NewWorktree<'_>, branch: &str) -> Result<Option<ThreadWorktree>, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "diff",
-        "signature": "pub fn diff(root: &Path, worktree: &ThreadWorktree) -> Result<WorktreeDiff, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "diff_against",
-        "signature": "pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "discard",
-        "signature": "pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "enabled",
-        "signature": "pub fn enabled() -> bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "exists",
-        "signature": "pub fn exists(root: &Path, worktree: &ThreadWorktree) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "is_dirty",
-        "signature": "pub fn is_dirty(root: &Path, worktree: &ThreadWorktree) -> Result<bool, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "main_root",
-        "signature": "pub fn main_root(thread_root: &Path) -> PathBuf"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "remove",
-        "signature": "pub fn remove(root: &Path, worktree: &ThreadWorktree, force: bool) -> Result<(), WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "resolve_commit",
-        "signature": "pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "take_spec_notice",
-        "signature": "pub fn take_spec_notice(thread_root: &Path) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "thread_root",
-        "signature": "pub fn thread_root(root: &Path, worktree: Option<&ThreadWorktree>) -> Result<PathBuf, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "uncommitted",
-        "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "uncommitted_specs",
-        "signature": "pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Enum",
-        "name": "ApplyMethod",
-        "signature": "pub enum ApplyMethod"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Struct",
-        "name": "ApplyAsk",
-        "signature": "pub struct ApplyAsk<'a>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Struct",
-        "name": "ApplyCommit",
-        "signature": "pub struct ApplyCommit"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Struct",
-        "name": "ApplyConfirm",
-        "signature": "pub struct ApplyConfirm<'a>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Struct",
-        "name": "ApplyOutcome",
-        "signature": "pub struct ApplyOutcome"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply",
-        "kind": "Struct",
-        "name": "ApplyPreview",
-        "signature": "pub struct ApplyPreview"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
-        "kind": "Field",
-        "name": "method",
-        "signature": "pub method: Option<ApplyMethod>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
-        "kind": "Field",
-        "name": "root",
-        "signature": "pub root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
-        "kind": "Field",
-        "name": "running",
-        "signature": "pub running: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
-        "kind": "Field",
-        "name": "worktree",
-        "signature": "pub worktree: &'a ThreadWorktree"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyCommit",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyCommit",
-        "kind": "Field",
-        "name": "summary",
-        "signature": "pub summary: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "method",
-        "signature": "pub method: ApplyMethod"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "remove_worktree",
-        "signature": "pub remove_worktree: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "root",
-        "signature": "pub root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "running",
-        "signature": "pub running: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "target",
-        "signature": "pub target: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "tip",
-        "signature": "pub tip: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
-        "kind": "Field",
-        "name": "worktree",
-        "signature": "pub worktree: &'a ThreadWorktree"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
-        "kind": "EnumMember",
-        "name": "CherryPick",
-        "signature": "CherryPick"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
-        "kind": "EnumMember",
-        "name": "FastForward",
-        "signature": "FastForward"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
-        "kind": "EnumMember",
-        "name": "Merge",
-        "signature": "Merge"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
-        "kind": "Method",
-        "name": "label",
-        "signature": "pub fn label(self) -> &'static str"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
-        "kind": "StaticMethod",
-        "name": "parse",
-        "signature": "pub fn parse(text: &str) -> Option<Self>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "commits",
-        "signature": "pub commits: usize"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "head",
-        "signature": "pub head: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "method",
-        "signature": "pub method: ApplyMethod"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "notice",
-        "signature": "pub notice: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "removed",
-        "signature": "pub removed: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
-        "kind": "Field",
-        "name": "target_branch",
-        "signature": "pub target_branch: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "blockers",
-        "signature": "pub blockers: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "branch",
-        "signature": "pub branch: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "commits",
-        "signature": "pub commits: Vec<ApplyCommit, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "conflicts",
-        "signature": "pub conflicts: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "conflicts_known",
-        "signature": "pub conflicts_known: bool"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "files",
-        "signature": "pub files: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "method",
-        "signature": "pub method: ApplyMethod"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "methods",
-        "signature": "pub methods: Vec<ApplyMethod, Global>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "summary",
-        "signature": "pub summary: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "target",
-        "signature": "pub target: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "target_branch",
-        "signature": "pub target_branch: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "tip",
-        "signature": "pub tip: String"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
-        "kind": "Field",
-        "name": "uncommitted",
-        "signature": "pub uncommitted: usize"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "apply",
-        "signature": "pub fn apply(confirm: ApplyConfirm<'_>) -> Result<ApplyOutcome, WorktreeError>"
-      },
-      {
-        "path": "connor_backend::agent::worktree_apply::WorktreeHelpers",
-        "kind": "StaticMethod",
-        "name": "apply_preview",
-        "signature": "pub fn apply_preview(ask: ApplyAsk<'_>) -> Result<ApplyPreview, WorktreeError>"
       }
     ],
     "apps/backend/src/agent/forge": [
@@ -4879,6 +3943,362 @@
         "kind": "StaticMethod",
         "name": "worktree",
         "signature": "pub fn worktree(root: &Path, thread_id: &str, item: &ForgeItem) -> Result<Option<ThreadWorktree>, ForgeError>"
+      }
+    ],
+    "apps/backend/src/agent/inputs": [
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Constant",
+        "name": "ATTACHMENTS_DIR",
+        "signature": "pub const ATTACHMENTS_DIR: &str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGES_PER_MESSAGE",
+        "signature": "pub const MAX_IMAGES_PER_MESSAGE: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGE_BYTES",
+        "signature": "pub const MAX_IMAGE_BYTES: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Enum",
+        "name": "AttachmentError",
+        "signature": "pub enum AttachmentError"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Struct",
+        "name": "AttachmentHelpers",
+        "signature": "pub struct AttachmentHelpers"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Struct",
+        "name": "AttachmentStore",
+        "signature": "pub struct AttachmentStore"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments",
+        "kind": "Struct",
+        "name": "NewImage",
+        "signature": "pub struct NewImage<'a>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Base64",
+        "signature": "Base64"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooLarge",
+        "signature": "TooLarge"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooMany",
+        "signature": "TooMany"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Unsupported",
+        "signature": "Unsupported"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::TooMany",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "decode",
+        "signature": "pub fn decode(name: &str, data: &str) -> Result<Vec<u8>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "human_size",
+        "signature": "pub fn human_size(bytes: u64) -> String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "is_image_path",
+        "signature": "pub fn is_image_path(path: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "attach",
+        "signature": "pub fn attach(&self, thread: &mut AgentThread, images: &[NewImage<'_>]) -> Result<Vec<ImageRef>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "file",
+        "signature": "pub fn file(&self, thread: &AgentThread, sha256: &str) -> Option<(Vec<u8>, String)>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "hydrate",
+        "signature": "pub fn hydrate(&self, messages: &mut [Message])"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::NewImage",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: &'a [u8]"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::NewImage",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files",
+        "kind": "Constant",
+        "name": "FILE_SEARCH_LIMIT",
+        "signature": "pub const FILE_SEARCH_LIMIT: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files",
+        "kind": "Struct",
+        "name": "FileQuery",
+        "signature": "pub struct FileQuery<'a>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files",
+        "kind": "Struct",
+        "name": "FileSearch",
+        "signature": "pub struct FileSearch"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileQuery",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileQuery",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileQuery",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(root: &Path) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "rank",
+        "signature": "pub fn rank(files: &[String], query: &FileQuery<'_>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "score",
+        "signature": "pub fn score(path: &str, needle: &str) -> Option<i64>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "search",
+        "signature": "pub fn search(root: &Path, query: &FileQuery<'_>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions",
+        "kind": "Struct",
+        "name": "MentionHelpers",
+        "signature": "pub struct MentionHelpers"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions",
+        "kind": "Struct",
+        "name": "MentionInput",
+        "signature": "pub struct MentionInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions",
+        "kind": "Struct",
+        "name": "MentionReport",
+        "signature": "pub struct MentionReport"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions",
+        "kind": "Struct",
+        "name": "MentionSkip",
+        "signature": "pub struct MentionSkip"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions",
+        "kind": "Struct",
+        "name": "MentionText",
+        "signature": "pub struct MentionText"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionHelpers",
+        "kind": "StaticMethod",
+        "name": "attach",
+        "signature": "pub fn attach(input: MentionInput<'_>) -> MentionReport"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> MentionText"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionInput",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a mut AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionReport",
+        "kind": "Field",
+        "name": "attached",
+        "signature": "pub attached: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionReport",
+        "kind": "Field",
+        "name": "images",
+        "signature": "pub images: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionReport",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<MentionSkip, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionReport",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionSkip",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionSkip",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionText",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::mentions::MentionText",
+        "kind": "Field",
+        "name": "paths",
+        "signature": "pub paths: Vec<String, Global>"
       }
     ],
     "apps/backend/src/agent/threads": [
@@ -6693,6 +6113,276 @@
         "signature": "pub fn stop_all_in(dir: &Path)"
       },
       {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Enum",
+        "name": "ApplyMethod",
+        "signature": "pub enum ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Struct",
+        "name": "ApplyAsk",
+        "signature": "pub struct ApplyAsk<'a>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Struct",
+        "name": "ApplyCommit",
+        "signature": "pub struct ApplyCommit"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Struct",
+        "name": "ApplyConfirm",
+        "signature": "pub struct ApplyConfirm<'a>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Struct",
+        "name": "ApplyOutcome",
+        "signature": "pub struct ApplyOutcome"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply",
+        "kind": "Struct",
+        "name": "ApplyPreview",
+        "signature": "pub struct ApplyPreview"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyAsk",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: Option<ApplyMethod>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyAsk",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyAsk",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyAsk",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: &'a ThreadWorktree"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyCommit",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyCommit",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "remove_worktree",
+        "signature": "pub remove_worktree: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "tip",
+        "signature": "pub tip: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: &'a ThreadWorktree"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "CherryPick",
+        "signature": "CherryPick"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "FastForward",
+        "signature": "FastForward"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "Merge",
+        "signature": "Merge"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyMethod",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyMethod",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: usize"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "head",
+        "signature": "pub head: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "notice",
+        "signature": "pub notice: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "removed",
+        "signature": "pub removed: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "target_branch",
+        "signature": "pub target_branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "blockers",
+        "signature": "pub blockers: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: Vec<ApplyCommit, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "conflicts",
+        "signature": "pub conflicts: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "conflicts_known",
+        "signature": "pub conflicts_known: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "methods",
+        "signature": "pub methods: Vec<ApplyMethod, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "target_branch",
+        "signature": "pub target_branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "tip",
+        "signature": "pub tip: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::ApplyPreview",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "apply",
+        "signature": "pub fn apply(confirm: ApplyConfirm<'_>) -> Result<ApplyOutcome, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::apply::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "apply_preview",
+        "signature": "pub fn apply_preview(ask: ApplyAsk<'_>) -> Result<ApplyPreview, WorktreeError>"
+      },
+      {
         "path": "connor_backend::agent::worktrees::scripts",
         "kind": "Struct",
         "name": "WorktreeScriptHelpers",
@@ -6703,6 +6393,318 @@
         "kind": "StaticMethod",
         "name": "setup_failed",
         "signature": "pub fn setup_failed(main_root: &Path, worktree_path: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Enum",
+        "name": "WorktreeError",
+        "signature": "pub enum WorktreeError"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Struct",
+        "name": "NewWorktree",
+        "signature": "pub struct NewWorktree<'a>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Struct",
+        "name": "ThreadWorktree",
+        "signature": "pub struct ThreadWorktree"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Struct",
+        "name": "WorktreeDiff",
+        "signature": "pub struct WorktreeDiff"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Struct",
+        "name": "WorktreeHelpers",
+        "signature": "pub struct WorktreeHelpers"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::NewWorktree",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::NewWorktree",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::NewWorktree",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::ThreadWorktree",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::ThreadWorktree",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::ThreadWorktree",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "truncated",
+        "signature": "pub truncated: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "ApplyFailed",
+        "signature": "ApplyFailed"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "ApplyRefused",
+        "signature": "ApplyRefused"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "BranchGone",
+        "signature": "BranchGone"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "Dirty",
+        "signature": "Dirty"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "Git",
+        "signature": "Git"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "Timeout",
+        "signature": "Timeout"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::ApplyFailed",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::ApplyRefused",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::BranchGone",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Dirty",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Git",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Git",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Git",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "secs",
+        "signature": "pub secs: u64"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "changed_paths",
+        "signature": "pub fn changed_paths(dir: &Path) -> Result<Vec<String>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "create",
+        "signature": "pub fn create(input: NewWorktree<'_>) -> Result<Option<ThreadWorktree>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "create_named",
+        "signature": "pub fn create_named(input: NewWorktree<'_>, branch: &str) -> Result<Option<ThreadWorktree>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "diff",
+        "signature": "pub fn diff(root: &Path, worktree: &ThreadWorktree) -> Result<WorktreeDiff, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "diff_against",
+        "signature": "pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "discard",
+        "signature": "pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "enabled",
+        "signature": "pub fn enabled() -> bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "exists",
+        "signature": "pub fn exists(root: &Path, worktree: &ThreadWorktree) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "is_dirty",
+        "signature": "pub fn is_dirty(root: &Path, worktree: &ThreadWorktree) -> Result<bool, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "main_root",
+        "signature": "pub fn main_root(thread_root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "remove",
+        "signature": "pub fn remove(root: &Path, worktree: &ThreadWorktree, force: bool) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "resolve_commit",
+        "signature": "pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "take_spec_notice",
+        "signature": "pub fn take_spec_notice(thread_root: &Path) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "thread_root",
+        "signature": "pub fn thread_root(root: &Path, worktree: Option<&ThreadWorktree>) -> Result<PathBuf, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "uncommitted",
+        "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "uncommitted_specs",
+        "signature": "pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError>"
       }
     ],
     "apps/backend/src/api": [

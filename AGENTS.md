@@ -294,7 +294,7 @@
   (uncommitted changes need `force`).
   Opt out per thread with `worktree: false` / `--no-worktree`, or for all new threads with `CONNOR_WORKTREES=off`.
 - Apply to main checkout (#648): Connor never merges by itself: use `git merge connor/<id>`, a pull request,
-  or "Apply to main checkout" (`WorktreeHelpers::apply_preview` / `apply` in `agent/worktree_apply.rs`):
+  or "Apply to main checkout" (`WorktreeHelpers::apply_preview` / `apply` in `agent/worktrees/apply.rs`):
   the web UI Agent status strip's Actions ▾ → Apply to main checkout…,
   `/worktree apply [ff|merge|cherry-pick]` then `/worktree apply confirm [--remove]` in the TUI,
   `GET`/`POST /api/agent/threads/{id}/apply`.
