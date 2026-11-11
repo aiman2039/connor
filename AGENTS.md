@@ -244,7 +244,7 @@
 
 ## Models and settings
 
-- Model catalog (`llm/catalog.rs`, `routes/model_catalog/`): `GET /api/agent/models/catalog[?refresh=true]` lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `.connor-state/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. Web: `providers/ModelPicker` (one searchable list; a typed id not in the list can be used).
+- Model catalog (`llm/catalog.rs`, `routes/model_catalog/`): `GET /api/agent/models/catalog[?refresh=true]` lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `.connor-state/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. Web: `providers/ModelPicker`: provider first (each with how it bills: API key per token, or a CLI instance's login/subscription), then that provider's models (searchable; a typed id not in the list can be used); a CLI instance has one Use button.
 - Agent settings editor (`routes/agent_settings.rs`, `agentSettings/`): `GET`/`PUT /api/agent-settings` read and write only `rules`, `prompt`, `hooks`, `checks`, `mcp` of a component's `.connor.jsonc` (through `ConnorMetaLock`; comments and other keys kept; no file = not a component, refused);
   the reply lists what the folders above set (`inherited`). Web: Settings = root, Inspector = the picked component. The old rule/skill/hook toggles (`ToggleDef`) are gone; `HarnessConfig` is `source` + `model`.
 - Rate limits (#543, docs/agent.md "Rate limits and fallback"):

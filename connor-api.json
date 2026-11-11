@@ -35047,6 +35047,48 @@
         "signature": "function ModelPicker({ current, models, locked, onPick, initial, nowMs = Date.now() }: Props)"
       },
       {
+        "path": "apps/frontend/src/providers/ModelPicker",
+        "kind": "Function",
+        "name": "pickerProviders",
+        "signature": "function pickerProviders(catalog: Pick<ModelCatalogReply, 'providers'> | null, models: Pick<AgentModels, 'instances'> | null): PickerProvider[]"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker",
+        "kind": "Interface",
+        "name": "PickerProvider",
+        "signature": "interface PickerProvider"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",
+        "kind": "Field",
+        "name": "billing",
+        "signature": "billing: string"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",
+        "kind": "Field",
+        "name": "cli",
+        "signature": "cli: boolean"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",
+        "kind": "Field",
+        "name": "id",
+        "signature": "id: string"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",
+        "kind": "Field",
+        "name": "label",
+        "signature": "label: string"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",
+        "kind": "Field",
+        "name": "off",
+        "signature": "off: string | null"
+      },
+      {
         "path": "apps/frontend/src/providers/ProvidersSection",
         "kind": "Function",
         "name": "ProvidersSection",

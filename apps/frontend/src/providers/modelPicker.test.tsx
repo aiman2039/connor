@@ -29,21 +29,37 @@ describe('model picker', () => {
     expect(agoText(0, 10_000)).toBe('just now');
   });
 
-  it('renders one list with context, provider filter and the current model marked', () => {
+  it('asks for the provider first, naming how each one bills, then lists only its models', () => {
+    const models = { instances: [{ id: 'claude-max', driver: 'claude', displayName: 'Claude Code', available: true, reason: null, adapter: null, configDir: '' }] } as never;
     const html = renderToStaticMarkup(
-      <ModelPicker current={{ provider: 'openrouter', model: 'a/alpha' }} models={null} locked={false} onPick={() => undefined} initial={catalog} nowMs={0} />,
+      <ModelPicker current={{ provider: 'openrouter', model: 'a/alpha' }} models={models} locked={false} onPick={() => undefined} initial={catalog} nowMs={0} />,
     );
-    expect(html).toContain('role="listbox"');
+    const providers = [...html.matchAll(/class="model-provider-name">([^<]+)<\/span><span class="model-provider-billing">([^<]+)</g)].map((m) => `${m[1]}: ${m[2]}`);
+    expect(providers).toEqual([
+      'openrouter: OpenRouter API key, billed per token by OpenRouter',
+      'anthropic: anthropic API key, billed per token',
+      'Claude Code: Your Claude Code CLI login (its plan or subscription)',
+    ]);
+    expect(html).toMatch(/role="radio" aria-checked="true" class="model-provider on"[^>]*><span class="model-provider-name">openrouter</);
+    expect(html).toContain('2 · Model on openrouter');
     expect(html).toMatch(/aria-selected="true"[^>]*><span class="model-row-id">a\/alpha</);
     expect(html).toContain('128k');
-    expect(html).toMatch(/role="tab"[^>]*>All</);
-    expect(html).toContain('updated just now');
+    // Only the chosen provider's models: anthropic's are not listed.
+    expect(html).not.toContain('claude-x');
+  });
+
+  it('a CLI instance has no model list: one Use button', () => {
+    const models = { instances: [{ id: 'claude-max', driver: 'claude', displayName: 'Claude Code', available: true, reason: null, adapter: null, configDir: '' }] } as never;
+    const html = renderToStaticMarkup(<ModelPicker current={{ provider: 'cli:claude-max', model: 'claude' }} models={models} locked={false} onPick={() => undefined} initial={catalog} nowMs={0} />);
+    expect(html).toContain('2 · Use it');
+    expect(html).toContain('>Using Claude Code<');
+    expect(html).not.toContain('role="listbox"');
   });
 
   it('browses without picking on the Providers page, marking the default', () => {
     const html = renderToStaticMarkup(<ModelPicker current={{ provider: 'openrouter', model: 'b/beta' }} models={null} locked initial={catalog} nowMs={0} />);
     expect(html).not.toContain('<button role="option"');
     expect(html).toMatch(/class="model-row browse on"><span class="model-row-id">b\/beta<\/span><span class="model-row-meta">default<\/span>/);
-    expect(html).toContain('placeholder="Search 3 models"');
+    expect(html).toContain('placeholder="Search 2 openrouter models"');
   });
 });
