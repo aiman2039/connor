@@ -283,6 +283,12 @@ See what a thread changed:
     diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
     ...
 
+To work in the worktree yourself, use **Copy cd** (copies `cd <worktree folder>`) or
+**Open in terminal** (macOS: opens the Terminal app there; elsewhere it copies the `cd`
+command) on the web status strip or on the thread's Fleet card. The server takes the
+folder from the saved thread only (`GET`/`POST /api/agent/threads/{id}/terminal`); the
+browser never runs a shell.
+
 Take the work, then remove the worktree (the branch stays):
 
     git merge connor/fae9095922ca

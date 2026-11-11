@@ -303,6 +303,10 @@
   and when the main checkout is dirty (`.connor-state/` excluded), mid-merge/rebase or detached;
   a conflict aborts and leaves the main checkout unchanged;
   optional worktree removal after success (branch kept).
+- Worktree terminal buttons (#667, buttons only; no shell in the browser): **Copy cd** and **Open in terminal** on the web Agent status strip and on each Fleet card of a worktree thread.
+  `GET /api/agent/threads/{id}/terminal` gives the worktree's absolute `path`, its quoted `cd` and `canOpen`;
+  `POST` opens the OS terminal app there (`open -a Terminal <path>`, macOS only; elsewhere 400 and the UI copies the `cd` instead) (`routes/terminal.rs`).
+  The folder comes only from the saved thread, never from the request, and must be under `.connor-state/worktrees/`; both go through the token and Origin gate.
 - Worktree scripts: the main checkout's root `.connor.jsonc` (or its `.connor/settings.local.jsonc`) may set
   `copy` (git-ignored paths copied into a new worktree)
   `scripts.setup` / `scripts.archive` (string = `sh -c`, array = argv; `timeoutSecs`, default 900)

@@ -267,6 +267,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::agent::ApplyPreview,
         crate::agent::ApplyOutcome,
         super::worktree_apply::ApplyReply,
+        super::terminal::WorktreeTerminal,
         crate::agent::ForgeLink,
         crate::agent::ThreadForge,
         crate::agent::PrDraft,

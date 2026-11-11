@@ -1301,6 +1301,67 @@ async fn agent_threads_work_in_their_own_worktree() {
     assert_eq!(status, 400);
 }
 
+/// `…/terminal` (#667): the folder and `cd` come from the saved thread; a thread in the
+/// main tree or with a removed folder is refused. `POST` (open the terminal) is not sent
+/// for a live worktree here, so the test opens no window.
+#[tokio::test]
+async fn the_terminal_route_names_only_a_thread_worktree() {
+    let root = git_repo();
+    let state = SharedState::new(root.to_path_buf(), scripted_turns(Vec::new()));
+    let create = |body: Value| call(Arc::clone(&state), "POST", "/api/agent/threads", Some(body));
+    let (status, created) = create(json!({ "scope": "a", "goal": "g" })).await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let uri = format!("/api/agent/threads/{id}/terminal");
+    let (status, view) = call(Arc::clone(&state), "GET", &uri, None).await;
+    assert_eq!(status, 200, "{view}");
+    let dir = root
+        .join(created["worktree"]["path"].as_str().unwrap())
+        .canonicalize()
+        .unwrap();
+    assert_eq!(view["path"], json!(dir.display().to_string()));
+    let cd = view["cd"].as_str().unwrap();
+    assert!(cd.starts_with("cd ") && cd.ends_with(&id), "{view}");
+    assert_eq!(view["canOpen"], json!(cfg!(target_os = "macos")));
+
+    // A path in the request is not read: the folder is the thread's.
+    let (status, other) = call(Arc::clone(&state), "GET", &format!("{uri}?path=/etc"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(other["path"], view["path"]);
+
+    let (status, plain) = create(json!({ "scope": "a", "worktree": false })).await;
+    assert_eq!(status, 200, "{plain}");
+    let plain_uri = format!(
+        "/api/agent/threads/{}/terminal",
+        plain["id"].as_str().unwrap()
+    );
+    for method in ["GET", "POST"] {
+        let (status, refused) = call(Arc::clone(&state), method, &plain_uri, None).await;
+        assert_eq!(status, 400, "{method} {refused}");
+    }
+    let (status, _) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads/nope/terminal",
+        None,
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+
+    let (status, _) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/worktree"),
+        Some(json!({ "action": "remove", "force": true })),
+    )
+    .await;
+    assert_eq!(status, 200);
+    for method in ["GET", "POST"] {
+        let (status, refused) = call(Arc::clone(&state), method, &uri, None).await;
+        assert_eq!(status, 409, "{method} {refused}");
+    }
+}
+
 #[tokio::test]
 async fn thread_compare_gives_the_uses_its_worktree_changed() {
     let root = repo().canonical();

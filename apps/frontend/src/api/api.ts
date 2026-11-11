@@ -22,6 +22,7 @@ import type {
   ChangeRequest,
   MentionsResponse,
   WorktreeDiff,
+  WorktreeTerminal,
   ApplyMethod,
   ApplyPreview,
   ApplyReply,
@@ -182,6 +183,10 @@ export const api = {
   /** Starts an action, or stops it (SIGTERM, then SIGKILL after 5 s). */
   runAction: (id: string, name: string, action: 'start' | 'stop') =>
     post<RunActionView>(`/api/agent/threads/${id}/run/${encodeURIComponent(name)}`, { action }),
+  /** The thread worktree's absolute folder, its `cd` command, and whether the server can open a terminal there (#667). */
+  worktreeTerminal: (id: string) => get<WorktreeTerminal>(`/api/agent/threads/${id}/terminal`),
+  /** Opens the OS terminal app in the thread's worktree (macOS); the server picks the folder. */
+  openTerminal: (id: string) => post<WorktreeTerminal>(`/api/agent/threads/${id}/terminal`),
   /** What "Apply to main checkout" will do; writes nothing. */
   applyPreview: (id: string, method?: ApplyMethod) =>
     get<ApplyPreview>(`/api/agent/threads/${id}/apply${method ? `?method=${method}` : ''}`),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { describeApproval, interruptedWait, threadTitle, timeAgo, lastActive } from '../agent/agentView.js';
+import { WorktreeTerminalButtons } from '../agent/panel/WorktreeTerminal.js';
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';
@@ -63,6 +64,8 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
   const [diffOpen, setDiffOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  /** The last Copy cd / Open in terminal result, under its card. */
+  const [note, setNote] = useState<{ id: string; text: string } | null>(null);
   /** The lead whose "Stop children" waits for the user's confirm. */
   const [stopping, setStopping] = useState<string | null>(confirmStop ?? null);
 
@@ -179,9 +182,11 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           <button className="sm" onClick={() => onOpen(t.id)}>
             Open
           </button>
+          {t.worktree && <WorktreeTerminalButtons threadId={t.id} className="sm" onNote={(text) => setNote({ id: t.id, text })} />}
           {stopButton(t.id, kids)}
         </div>
         {stopConfirm(t.id, kids)}
+        {note?.id === t.id && <p className="note mono">{note.text}</p>}
         {diffOpen === t.id && d?.diff && (
           <div className="fleet-diff">
             <div className="note mono">

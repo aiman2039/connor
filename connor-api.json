@@ -6624,6 +6624,12 @@
       },
       {
         "path": "connor_backend::agent::worktrees::worktree",
+        "kind": "Constant",
+        "name": "WORKTREES_DIR",
+        "signature": "pub const WORKTREES_DIR: &str"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree",
         "kind": "Enum",
         "name": "WorktreeError",
         "signature": "pub enum WorktreeError"
@@ -23165,6 +23171,48 @@
         "signature": "function Transcript(p: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "WorktreeTerminalButtons",
+        "signature": "function WorktreeTerminalButtons({ threadId, onNote, className = 'sm ghost' }: { threadId: string; onNote: (note: string) => void; className?: string })"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "copyCd",
+        "signature": "async function copyCd(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "openInTerminal",
+        "signature": "async function openInTerminal(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Interface",
+        "name": "TerminalDeps",
+        "signature": "interface TerminalDeps"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "copy",
+        "signature": "copy: (text: string) => Promise<void>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "open",
+        "signature": "open: (id: string) => Promise<WorktreeTerminal>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "read",
+        "signature": "read: (id: string) => Promise<WorktreeTerminal>"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/browserFiles",
         "kind": "Function",
         "name": "downloadText",
@@ -24731,6 +24779,12 @@
         "kind": "TypeAlias",
         "name": "WorktreeAction",
         "signature": "type WorktreeAction = \"remove\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "WorktreeTerminal",
+        "signature": "type WorktreeTerminal = { /** * The worktree folder, absolute. */ path: string, /** * `cd '<path>'`, quoted for a POSIX shell. */ cd: string, /** * This server can open a terminal app there (macOS only); else offer Copy cd only. */ canOpen: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-runtime",
