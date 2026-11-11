@@ -30,8 +30,9 @@ pub struct ChildModel {
 /// A child thread to make and start.
 pub struct ThreadSpawn {
     /// The child's header: origin `Spawned`, the lead's provider, model and effort,
-    /// `orchestrate` off. The host sets `worktree`, and `provider` and `model` from
-    /// `model` when it is set.
+    /// `orchestrate` off. The host sets `worktree` (a `Delegated` child of a CLI thread's
+    /// `delegate`, #670, keeps its caller's), and `provider` and `model` from `model` when
+    /// it is set.
     pub header: ThreadHeader,
     /// The model the call asked for; `None` = the lead's.
     pub model: Option<ChildModel>,

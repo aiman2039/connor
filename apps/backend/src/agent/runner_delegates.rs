@@ -57,13 +57,7 @@ impl DelegateBatch {
 
     /// True when one folder is the other or inside it.
     pub(super) fn overlap(a: &str, b: &str) -> bool {
-        let inside = |inner: &str, outer: &str| {
-            inner == outer
-                || inner
-                    .strip_prefix(outer)
-                    .is_some_and(|tail| tail.starts_with('/'))
-        };
-        inside(a, b) || inside(b, a)
+        crate::agent::DelegateRules::overlap(a, b)
     }
 
     /// Puts the ends of a batch in place: results before the first paused call go to

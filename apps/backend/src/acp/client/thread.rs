@@ -9,14 +9,15 @@
 //! - The gate sends the agent back once with the `[gate]` note. If the findings remain,
 //!   they are a notice: a CLI turn does not pause on the gate, because the agent session
 //!   cannot wait for a decision once its turn has ended.
-//! - `pre_tool` / `post_tool` hooks, component checks, `!cmd`, `/compact`, plan mode and
-//!   `delegate` do not apply: the agent's own tools run inside the CLI.
+//! - `pre_tool` / `post_tool` hooks, component checks, `!cmd`, `/compact` and plan mode do
+//!   not apply: the agent's own tools run inside the CLI. `delegate` comes over MCP when
+//!   the frontend passes [`CliThreadTurn::mcp`] (#670, `connor serve`).
 
 use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
-use super::{CliError, CliEvent, CliScope, CliTurn, CliTurnEnd};
+use super::{CliError, CliEvent, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
     AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, RunCancel, RunEvent, ThreadHeader,
     TurnGateHelpers, WorktreeHelpers,
@@ -36,6 +37,9 @@ pub struct CliThreadTurn<'a> {
     pub text: &'a str,
     pub cancel: Option<&'a RunCancel>,
     pub host: &'a (dyn InstanceHost + Sync),
+    /// Connor's MCP server with the `delegate` tool for this turn (#670); `None` = no
+    /// `delegate`.
+    pub mcp: Option<&'a CliMcp>,
 }
 
 impl CliThreadTurn<'_> {
@@ -90,6 +94,7 @@ impl CliThreadTurn<'_> {
             quota_root: self.workspace_root,
             cancel: self.cancel,
             events: &events,
+            mcp: self.mcp,
         };
         // A thread that moved here with history (#544): the new session's first prompt
         // starts with the handoff. It stays for the next turn when no session started.
@@ -173,6 +178,7 @@ struct Pass<'p> {
     quota_root: &'p std::path::Path,
     cancel: Option<&'p RunCancel>,
     events: &'p mpsc::UnboundedSender<CliEvent>,
+    mcp: Option<&'p CliMcp>,
 }
 
 impl Pass<'_> {
@@ -187,6 +193,7 @@ impl Pass<'_> {
             prompt,
             cancel: self.cancel,
             quota_root: Some(self.quota_root),
+            mcp: self.mcp,
         }
         .run(tx);
         let forward = async {

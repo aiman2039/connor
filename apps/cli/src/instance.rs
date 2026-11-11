@@ -124,6 +124,7 @@ impl InstanceCommand {
                 text: input.message,
                 cancel: None,
                 host: &SystemHost,
+                mcp: None,
             }
             .run(tx);
             let show = async {

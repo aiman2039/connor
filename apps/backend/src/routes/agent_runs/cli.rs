@@ -19,6 +19,8 @@ use crate::agent::{
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
 use crate::routes::agent::AgentRunResponse;
+use crate::routes::cli_delegate::{DELEGATE_WAIT, DelegateServer, TurnDelegates};
+use crate::routes::thread_host::ServeThreads;
 use crate::routes::{RouteHelpers, SharedState};
 
 /// Permission requests of CLI runs that wait for the user, by thread.
@@ -95,6 +97,31 @@ impl RouteHelpers {
             writer,
             done,
         } = task;
+        // A restart cut `delegate` calls of the last turn short: the agent hears it first.
+        if let Some(note) = TurnDelegates::interrupted_note(&root, &header.id) {
+            thread.handoff_seed = Some(match thread.handoff_seed.take() {
+                Some(seed) => format!("{seed}\n\n{note}"),
+                None => note,
+            });
+        }
+        let delegates = TurnDelegates {
+            host: Arc::new(ServeThreads::new(Arc::clone(&state))),
+            main_root: root.clone(),
+            thread_root: thread_root.clone(),
+            parent_id: header.id.clone(),
+            parent_scope: thread.scope.clone(),
+            cancel: live.cancel.clone(),
+            wait_limit: DELEGATE_WAIT,
+            calls: Mutex::default(),
+            ended: tokio::sync::Notify::new(),
+        };
+        let server = match DelegateServer::start(delegates).await {
+            Ok(server) => Some(server),
+            Err(err) => {
+                tracing::warn!("no delegate MCP server for {}: {err}", header.id);
+                None
+            }
+        };
         let (tx, rx) = mpsc::unbounded_channel();
         let turn = CliThreadTurn {
             workspace_root: &root,
@@ -104,10 +131,12 @@ impl RouteHelpers {
             text: &text,
             cancel: Some(&live.cancel),
             host: &SystemHost,
+            mcp: server.as_ref().map(|s| &s.mcp),
         }
         .run(tx);
         let follow = Self::follow_cli(&state, &header.id, &live, rx);
         let (end, ()) = tokio::join!(turn, follow);
+        drop(server);
         state.agent_runs.cli_asks.drop_ask(&header.id);
         let result = end
             .map(|end| {

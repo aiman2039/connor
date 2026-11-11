@@ -5,6 +5,7 @@ mod checks;
 mod context_use;
 mod decisions;
 mod delegate;
+pub use delegate::{DelegateInput, DelegateRules};
 mod display;
 mod forge;
 mod grants;

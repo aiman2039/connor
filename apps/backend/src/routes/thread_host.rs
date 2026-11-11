@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    HostFuture, SpawnedThread, ThreadHost, ThreadSpawn, ThreadStore, ThreadSummary,
+    HostFuture, SpawnedThread, ThreadHost, ThreadOrigin, ThreadSpawn, ThreadStore, ThreadSummary,
 };
 use crate::error::BackendError;
 
@@ -43,8 +43,11 @@ impl ServeThreads {
             header.model = choice.model;
         }
         let root = RouteHelpers::canonical_root(&self.state)?;
-        header.worktree =
-            RouteHelpers::new_worktree(&root, &header.id, from_branch.as_deref()).await?;
+        // A delegated child (#670) works in its caller's checkout; a spawned one gets its own.
+        if !matches!(header.origin, ThreadOrigin::Delegated { .. }) {
+            header.worktree =
+                RouteHelpers::new_worktree(&root, &header.id, from_branch.as_deref()).await?;
+        }
         ThreadStore::new(&root).create(&header, &thread)?;
         let guard = self.state.agent_lock(&header.id).await.lock_owned().await;
         let input = AgentInput::Message {

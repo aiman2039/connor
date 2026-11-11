@@ -8,6 +8,7 @@ mod assets;
 mod attention;
 mod chart_api;
 mod check_reply;
+mod cli_delegate;
 mod commands;
 #[cfg(test)]
 #[path = "contract_test.rs"]

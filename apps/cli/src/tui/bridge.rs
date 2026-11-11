@@ -190,6 +190,7 @@ impl Bridge {
                 text: &text,
                 cancel: Some(&cancel),
                 host: &SystemHost,
+                mcp: None,
             }
             .run(events);
             let ui = tx.clone();

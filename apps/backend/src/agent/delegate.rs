@@ -309,45 +309,18 @@ impl AgentRunner<'_> {
                 .ok_or_else(|| format!("missing string argument `{key}`"))
         };
         let (raw, task) = (arg("component")?, arg("task")?);
-        let component = ToolHelpers::delegate_target(
-            &ToolContext {
-                workspace_root: self.workspace_root,
-                scope: &parent.scope,
-                thread_id: &parent.id,
+        let (header, thread) = DelegateRules::child(
+            store,
+            &DelegateInput {
+                thread_root: self.workspace_root,
+                parent_id: &parent.id,
+                parent_scope: &parent.scope,
+                call_id: &call.id,
+                component: &raw,
+                task: &task,
             },
-            &raw,
         )?;
-        let parent_header = store.header(&parent.id).map_err(|err| match err {
-            StoreError::NotFound { .. } => {
-                "delegate needs a saved thread; this thread is not in the thread store".to_string()
-            }
-            other => other.to_string(),
-        })?;
-        Self::check_depth(store, &parent_header)?;
         Self::check_turn_budget(parent, &call.id)?;
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        // The parent's model, effort and worktree, and nothing else: its title and archived
-        // flag are about the parent.
-        let header = ThreadHeader {
-            id: id.clone(),
-            goal: task.clone(),
-            title: None,
-            provider: parent_header.provider,
-            model: parent_header.model,
-            effort: parent_header.effort,
-            created_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
-            origin: ThreadOrigin::Delegated {
-                parent: parent.id.clone(),
-                call: call.id.clone(),
-            },
-            worktree: parent_header.worktree,
-            archived: false,
-            orchestrate: false,
-            prompted_by_call: None,
-        };
-        let thread = AgentThread::new(id, component, task.clone());
         Ok(Plan {
             header,
             thread,
@@ -356,7 +329,7 @@ impl AgentRunner<'_> {
     }
 
     /// The caller's depth (`0` = not delegated) must leave room for one more level.
-    fn check_depth(store: &ThreadStore, header: &ThreadHeader) -> Result<(), String> {
+    pub(super) fn check_depth(store: &ThreadStore, header: &ThreadHeader) -> Result<(), String> {
         let mut depth = 0;
         let mut current = header.clone();
         while let ThreadOrigin::Delegated { parent, .. } = &current.origin
@@ -477,7 +450,7 @@ impl AgentRunner<'_> {
     }
 
     /// The child's last assistant text plus one summary line.
-    fn summary(thread: &AgentThread, outcome: &str) -> String {
+    pub(super) fn summary(thread: &AgentThread, outcome: &str) -> String {
         let last = thread
             .messages
             .iter()
@@ -528,5 +501,102 @@ impl AgentRunner<'_> {
             component: thread.scope.clone(),
             status,
         });
+    }
+}
+
+/// One `delegate` call of a thread on a CLI instance (#670), for [`DelegateRules::child`].
+pub struct DelegateInput<'a> {
+    /// The caller's worktree, or the main tree.
+    pub thread_root: &'a std::path::Path,
+    pub parent_id: &'a str,
+    /// The caller's scope.
+    pub parent_scope: &'a str,
+    /// The call id, saved as the child's `delegated_by_call`.
+    pub call_id: &'a str,
+    /// The component as the agent named it.
+    pub component: &'a str,
+    pub task: &'a str,
+}
+
+/// The rules `delegate` has on every thread: Connor's own loop and the `delegate` tool a
+/// CLI thread gets over MCP (#670) share them.
+pub struct DelegateRules;
+
+impl DelegateRules {
+    /// `delegate` calls per turn, and so the most children at once.
+    pub const MAX_PER_TURN: usize = DELEGATE_MAX_PER_TURN;
+
+    /// Checks the target (a component inside the caller's scope, not the scope itself) and
+    /// the depth limit, and builds the child (not saved): a saved thread with `parent` =
+    /// the caller and `delegated_by_call` = the call, on the caller's provider, model and
+    /// worktree, scoped to the component.
+    pub fn child(
+        store: &ThreadStore,
+        input: &DelegateInput<'_>,
+    ) -> Result<(ThreadHeader, AgentThread), String> {
+        let DelegateInput {
+            thread_root,
+            parent_id,
+            parent_scope,
+            call_id,
+            component,
+            task,
+        } = *input;
+        let component = ToolHelpers::delegate_target(
+            &ToolContext {
+                workspace_root: thread_root,
+                scope: parent_scope,
+                thread_id: parent_id,
+            },
+            component,
+        )?;
+        let parent_header = store.header(parent_id).map_err(|err| match err {
+            StoreError::NotFound { .. } => {
+                "delegate needs a saved thread; this thread is not in the thread store".to_string()
+            }
+            other => other.to_string(),
+        })?;
+        AgentRunner::check_depth(store, &parent_header)?;
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        // The parent's model, effort and worktree, and nothing else: its title and archived
+        // flag are about the parent.
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: task.to_string(),
+            title: None,
+            provider: parent_header.provider,
+            model: parent_header.model,
+            effort: parent_header.effort,
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            origin: ThreadOrigin::Delegated {
+                parent: parent_id.to_string(),
+                call: call_id.to_string(),
+            },
+            worktree: parent_header.worktree,
+            archived: false,
+            orchestrate: false,
+            prompted_by_call: None,
+        };
+        let thread = AgentThread::new(id, component, task.to_string());
+        Ok((header, thread))
+    }
+
+    /// True when one component folder is the other or inside it: such delegations run
+    /// one after the other.
+    pub fn overlap(a: &str, b: &str) -> bool {
+        let inside = |inner: &str, outer: &str| {
+            inner == outer
+                || inner
+                    .strip_prefix(outer)
+                    .is_some_and(|tail| tail.starts_with('/'))
+        };
+        inside(a, b) || inside(b, a)
+    }
+
+    /// What the caller gets: the child's last message and one summary line.
+    pub fn result(thread: &AgentThread, outcome: &str) -> String {
+        AgentRunner::summary(thread, outcome)
     }
 }
