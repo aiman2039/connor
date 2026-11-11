@@ -50,7 +50,15 @@ impl TreeStatusHelpers {
         };
         let porcelain = Self::git(
             root,
-            &["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=normal", "--", "."],
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--ignored",
+                "--untracked-files=normal",
+                "--",
+                ".",
+            ],
         )?
         .unwrap_or_default();
         let prefix = prefix.trim_end_matches(['\n', '\r']);
@@ -121,7 +129,8 @@ mod tests {
 
     #[test]
     fn parses_porcelain_codes_renames_and_folders() {
-        let porcelain = " M a.rs\0A  b.rs\0R  new.rs\0old.rs\0 D gone.rs\0?? tmp/\0!! target/\0UU c.rs\0";
+        let porcelain =
+            " M a.rs\0A  b.rs\0R  new.rs\0old.rs\0 D gone.rs\0?? tmp/\0!! target/\0UU c.rs\0";
         let entries = TreeStatusHelpers::parse(porcelain);
         let pairs: Vec<(&str, bool, TreeGitStatus)> = entries
             .iter()
@@ -167,7 +176,13 @@ mod tests {
         std::fs::write(dir.join("out/x"), "x").unwrap();
         let status = TreeStatusHelpers::status(&dir).unwrap();
         assert!(status.git);
-        let find = |path: &str| status.entries.iter().find(|e| e.path == path).map(|e| e.status);
+        let find = |path: &str| {
+            status
+                .entries
+                .iter()
+                .find(|e| e.path == path)
+                .map(|e| e.status)
+        };
         assert_eq!(find("kept.rs"), Some(TreeGitStatus::Modified));
         assert_eq!(find("new.rs"), Some(TreeGitStatus::Untracked));
         assert_eq!(find("out"), Some(TreeGitStatus::Ignored));
