@@ -31,7 +31,7 @@ const SOURCE_EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "m
 /// The vitest config Stryker runs: the project's own (`vitest.config.*`, else
 /// `vite.config.*`, from the sandbox folder), with the vite cache and the vitest module
 /// cache moved out of `node_modules`, which the sandbox keeps read-only.
-const VITEST_CONFIG: &str = r#"// Written by `connor check --mutants`.
+const VITEST_CONFIG: &str = r"// Written by `connor check --mutants`.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,7 +49,7 @@ export default {
   cacheDir: __CACHE_DIR__,
   test: { ...test, experimental: { ...(test.experimental ?? {}), fsModuleCache: false } },
 };
-"#;
+";
 
 /// Finds `stryker`.
 pub(super) struct StrykerTool;
