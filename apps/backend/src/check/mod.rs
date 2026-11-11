@@ -9,6 +9,7 @@ mod callgraph;
 mod claims;
 mod components;
 mod compose;
+mod consistency;
 mod coverage;
 mod cycles;
 mod deps;
@@ -42,6 +43,7 @@ use components::ComponentHelpers;
 pub use compose::{
     TraceBreak, TraceFields, TraceStream, TraceVerifier, TraceVerifyInput, TraceVerifyReport,
 };
+use consistency::ConsistencyHelpers;
 pub use coverage::{COVERAGE_FILE, Coverage, CoverageGap, RuleCoverage};
 use coverage::{CoverageHelpers, EntryInput};
 use cycles::CycleHelpers;
@@ -584,6 +586,7 @@ impl CheckHelpers {
                 let mut out = DependencyHelpers::targets(input.components);
                 out.extend(PackageHelpers::targets(input.components));
                 out.extend(HoldsHelpers::without_evidence(input.components));
+                out.extend(ConsistencyHelpers::check(input.components));
                 let mut rules = CoverageHelpers::components(input.components);
                 out.extend(CoverageHelpers::findings(
                     &mut rules,
@@ -1304,6 +1307,8 @@ mod tests {
             codes(&report),
             [
                 (Code::C0011, "a/.connor.md", Some(8)),
+                // `b` does not list `a` in `uses`: the spec contradicts itself (stage 2).
+                (Code::C0037, "a/.connor.md", Some(8)),
                 (Code::C0012, "a/.connor.md", Some(9)),
                 (Code::C0012, "a/.connor.md", Some(10)),
             ],
@@ -1315,12 +1320,12 @@ mod tests {
             "flow `greet` step `b.hello -> a.run` has no code behind it"
         );
         assert!(
-            report.diagnostics[1]
+            report.diagnostics[2]
                 .message
                 .ends_with("unknown symbol `missing` in `b`")
         );
         assert!(
-            report.diagnostics[2]
+            report.diagnostics[3]
                 .message
                 .ends_with("`nope` is not a component")
         );

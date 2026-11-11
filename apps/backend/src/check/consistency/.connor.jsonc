@@ -1,0 +1,7 @@
+// Spec consistency (JSONC)
+{
+  "title": "consistency",
+  "paragraph": "Part of `connor check`, stage 2 (intent). Encodes the specs (`uses`, `layers`/`layer`, `tag` rules, `never`/`never direct`, flow steps, effect rules against `uses crate:x`, `guard` against a direct-call step) as clauses for the pure-Rust SAT solver `varisat`. No model is C0037 with a minimal unsatisfiable core of `.connor.md` lines; a `never` line the `layers`/`tag` rules already imply is the warning C0039. Holds the C0037 and C0039 `--explain` pages.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::consistency"]}]
+}

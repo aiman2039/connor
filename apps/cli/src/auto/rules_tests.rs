@@ -91,9 +91,10 @@ fn a_never_the_code_breaks_is_dropped_and_a_good_one_is_kept() {
         outcome.rules.dropped
     );
     let dropped = outcome.rules.dropped.join("\n");
-    // `src/a` uses `src/c` through `src/b`: the check fails with the line.
+    // `src/a` uses `src/c` through `src/b`: the check fails with the line. The declared
+    // `uses` chain already contradicts it, so stage 2 says so (C0037) before stage 3 (C0010).
     assert!(
-        dropped.contains("src/a: never src/c: `connor check` fails with it: [C0010]"),
+        dropped.contains("src/a: never src/c: `connor check` fails with it: [C0037]"),
         "{dropped}"
     );
     // A real `uses` is never turned into a `never`.

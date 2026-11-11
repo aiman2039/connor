@@ -12,14 +12,22 @@ use crate::spec::{SPEC_FILE, Spec, TagRule};
 pub(super) struct LayerHelpers;
 
 /// The root rules and each component's layer and tags (inherited).
-struct Layering<'a> {
-    order: Vec<&'a str>,
-    tag_rules: &'a [TagRule],
+pub(super) struct Layering<'a> {
+    pub(super) order: Vec<&'a str>,
+    pub(super) tag_rules: &'a [TagRule],
     components: &'a [Component],
 }
 
+/// A `layer` or `tag` line a component has, itself or from a component above it.
+pub(super) struct Membership<'a> {
+    pub(super) name: &'a str,
+    /// The component whose `.connor.md` has the line.
+    pub(super) folder: &'a str,
+    pub(super) line: usize,
+}
+
 impl<'a> Layering<'a> {
-    fn new(components: &'a [Component]) -> Self {
+    pub(super) fn new(components: &'a [Component]) -> Self {
         let root = components
             .iter()
             .find(|c| c.folder == ".")
@@ -35,7 +43,15 @@ impl<'a> Layering<'a> {
 
     /// Specs of `folder` and the components above it, deepest first.
     fn chain(&self, folder: &str) -> Vec<&'a Spec> {
-        let mut specs: Vec<(&str, &Spec)> = self
+        self.owned_chain(folder)
+            .into_iter()
+            .map(|(_, s)| s)
+            .collect()
+    }
+
+    /// [`Self::chain`] with the folder of each spec.
+    fn owned_chain(&self, folder: &str) -> Vec<(&'a str, &'a Spec)> {
+        let mut specs: Vec<(&'a str, &'a Spec)> = self
             .components
             .iter()
             .filter(|c| {
@@ -46,7 +62,38 @@ impl<'a> Layering<'a> {
             .filter_map(|c| c.spec.as_ref().map(|s| (c.folder.as_str(), s)))
             .collect();
         specs.sort_by_key(|(f, _)| std::cmp::Reverse(if *f == "." { 0 } else { f.len() }));
-        specs.into_iter().map(|(_, s)| s).collect()
+        specs
+    }
+
+    /// The `layer` line that gives `folder` its layer, and the layer's position (0 = top).
+    pub(super) fn layer_line(&self, folder: &str) -> Option<(Membership<'a>, usize)> {
+        let (owner, named) = self
+            .owned_chain(folder)
+            .into_iter()
+            .find_map(|(f, s)| s.layer.as_ref().map(|l| (f, l)))?;
+        let at = self.order.iter().position(|l| *l == named.name)?;
+        Some((
+            Membership {
+                name: &named.name,
+                folder: owner,
+                line: named.line,
+            },
+            at,
+        ))
+    }
+
+    /// The `tag` lines of `folder` and the components above it.
+    pub(super) fn tag_lines(&self, folder: &str) -> Vec<Membership<'a>> {
+        self.owned_chain(folder)
+            .into_iter()
+            .flat_map(|(f, s)| {
+                s.tags.iter().map(move |t| Membership {
+                    name: &t.name,
+                    folder: f,
+                    line: t.line,
+                })
+            })
+            .collect()
     }
 
     /// The layer of `folder` and its position in `layers` (0 = top).

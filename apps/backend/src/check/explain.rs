@@ -41,7 +41,9 @@ impl Code {
             Self::C0034 => super::coverage::explain::C0034,
             Self::C0035 => super::forbid::C0035,
             Self::C0036 => super::callgraph::C0036_PAGE,
+            Self::C0037 => super::consistency::C0037,
             Self::C0038 => super::evidence::C0038,
+            Self::C0039 => super::consistency::C0039,
             code => super::evidence::explain::page(code),
         }
     }
