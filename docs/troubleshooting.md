@@ -68,7 +68,13 @@ check` then exits 2 when it has no error findings (1 when it has), and prints
 `unverified: …` instead of `ok: …`. The turn gate pauses as unverified. `connor approve`
 and `connor api` still fail: they would save facts from a partial index.
 
-Pinned downloads: for each indexer Connor can fetch a pinned build into
+Bundled indexers: a release archive carries every indexer in `tools/` beside the
+`connor` binary (`connor tools list` shows them as `(bundled)`, `connor doctor` as
+`(bundled with connor)`), and Connor uses those before any other copy. If a bundled one
+is missing or fails, reinstall the release (`scripts/install.sh`); the lines below are
+then the fallback.
+
+Pinned downloads (source builds, or a tool missing from the bundle): for each indexer Connor can fetch a pinned build into
 `~/.connor/tools/<tool>/<version>/`: `rust-analyzer` (upstream release), `scip-typescript`
 and `scip-python` (installed and run by a pinned Bun from lockfiles in the Connor repo, with
 install scripts off: no Node, npm or Python), and `scip-go` (upstream release; none for
@@ -80,11 +86,12 @@ terminal (CI, `connor acp`, `connor serve`, the turn gate) Connor never download
 you said so: `--fetch-tools`, `{ "tools": { "fetch": "on" } }` in
 `~/.connor/settings.jsonc` (`"off"`: never ask), or `connor tools install`. Only the user
 file counts: no repo file can make Connor download. `connor tools list` shows what is
-fetched; delete a tool's folder to fetch it again. The GitHub Action fetches what the repo
-needs and caches `~/.connor/tools` (`fetch-tools: true`, the default).
+fetched; delete a tool's folder to fetch it again. The GitHub Action uses the indexers in
+the release; `fetch-tools: true` also fetches into `~/.connor/tools` and caches it.
 
 TypeScript: Connor looks for `scip-typescript` in `node_modules/.bin` of the project folder
-or a parent folder in the repo, then on `PATH`, then the fetched copy. The repo's
+or a parent folder in the repo, then on `PATH`, then the fetched copy (after the bundled
+one, when the project has its `node_modules`). The repo's
 `package.json` and `node_modules` are never changed. The fetched copy is used only when
 the project has a `node_modules` (without it imports do not resolve; the warning then says
 to run `npm ci`). Or add `@sourcegraph/scip-typescript` as a dev dependency. In this repo:

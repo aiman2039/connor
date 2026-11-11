@@ -746,7 +746,7 @@ jobs:
 | `args` | empty | More arguments for `connor check`: `--all`, `--new-since origin/main`, `--baseline connor-baseline.json`, `--fetch-tools`, `--skip-index typescript`. |
 | `working-directory` | `.` | The repo root to check. |
 | `cache` | `true` | Cache `<working-directory>/.connor-cache` with `actions/cache`. |
-| `fetch-tools` | `true` | Run `connor tools install` before the check: fetch the pinned indexers the repo needs and the runner lacks, and cache `~/.connor/tools` per OS, architecture and Connor version. `false`: use only the runner's own indexers. |
+| `fetch-tools` | `false` | The release carries its indexers, so nothing is fetched. `true`: also run `connor tools install` and cache `~/.connor/tools` (only useful for a release without them, or scip-go on an Intel macOS runner). |
 | `sarif` | `false` | `true`: also run `connor check --format sarif` and upload it with `github/codeql-action/upload-sarif` (code scanning). The job needs `security-events: write`. |
 | `sarif-category` | `connor` | The code scanning category. |
 | `repository` | `aiman2039/connor` | Where the releases are. |
@@ -761,11 +761,10 @@ the upload happens first, so the findings reach code scanning also when the job 
   digest stops the job before anything is unpacked or run.
 - `--trust` is always passed: CI has no terminal for the trust prompt (see
   [Trust](#trust)). Run the action only on code you would run CI on.
-- With `fetch-tools: true` (the default) the action fetches the pinned `rust-analyzer`,
-  `scip-typescript`, `scip-python` or `scip-go` the repo needs (sha256-checked upstream
-  builds; `scip-go` only when the runner has `go`). A TypeScript project still needs its
-  `node_modules` (run `npm ci` before the action); without it the check exits 2 and the
-  log names the fix (see
+- The release archive carries `rust-analyzer`, `scip-typescript`, `scip-python` and
+  `scip-go` (none for Intel macOS); the action links `connor` so it finds them. Go code
+  needs `go` on the runner. A TypeScript project still needs its `node_modules` (run
+  `npm ci` before the action); without it the check exits 2 and the log names the fix (see
   [troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed)).
 - The cache key holds the commit, with a restore key per OS, architecture and Connor
   version. An older cache is safe: index files are named by a hash of their sources, so

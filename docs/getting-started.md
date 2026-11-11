@@ -4,34 +4,30 @@ Connor is alpha. Commands and file formats can change.
 
 ## Requirements
 
-The prebuilt `connor` (see [Install](#install)) needs nothing else to run. To index code,
-`connor check` needs an indexer per language. Connor looks for one you already have, and
-otherwise can download a pinned, checksummed build into `~/.connor/tools` (shared by every
-repo; nothing in the repo changes). No `rustup` component, Node, npm or Python is needed:
+The release archive is standalone (see [Install](#install)). `connor check` needs an
+indexer per language, and the archive carries a pinned, unmodified upstream build of each
+in `tools/` beside the binary. Connor uses those first, so every machine indexes with the
+versions this release was tested with. No `rustup` component, Node, npm, Python or extra
+download is needed:
 
-| Language | Indexer | Connor looks in | Pinned build Connor can fetch |
-|---|---|---|---|
-| Rust (a root `Cargo.toml`) | `rust-analyzer` | `PATH` (when it runs for the repo's toolchain) | rust-analyzer 2026-10-26, upstream release |
-| TypeScript (`tsconfig.json` + `package.json`) | `scip-typescript` | the project's or a parent's `node_modules/.bin`, `PATH` | 0.4.0, run with a pinned Bun 1.4.4 |
-| Python (`pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`) | `scip-python` | `PATH` | 0.6.8, run with the same Bun |
-| Go (`go.mod`) | `scip-go` | `PATH`, `~/go/bin` | 0.2.9 (not for Intel macOS); needs `go` on `PATH` |
+| Language | Indexer shipped in the release |
+|---|---|
+| Rust (a root `Cargo.toml`) | rust-analyzer 2026-10-26 |
+| TypeScript (`tsconfig.json` + `package.json`) | scip-typescript 0.4.0, run with Bun 1.4.4 |
+| Python (`pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`) | scip-python 0.6.8, run with the same Bun |
+| Go (`go.mod`) | scip-go 0.2.9 (none for Intel macOS: no upstream build); needs `go` on `PATH` |
 
-Downloading needs a yes: in a terminal, `connor check` and `connor init` ask once per tool
-(a no is remembered). Elsewhere (CI, `connor serve`, the turn gate) pass `--fetch-tools`,
-set `{ "tools": { "fetch": "on" } }` in `~/.connor/settings.jsonc`, or fetch ahead of
-time:
-
-    connor tools install           # what this repo needs and this machine lacks
-    connor tools install rust go   # these, now
-    connor tools list              # pinned versions and what is fetched
+    connor tools list   # each indexer, its version, and where it is (bundled)
 
 Rust indexing still uses the repo's own toolchain (`rustc`, `cargo`) for the standard
-library and dependencies. A TypeScript project needs its `node_modules` (`npm ci`) for
-imports to resolve. To use your own indexers instead:
+library and dependencies, and a TypeScript project needs its `node_modules` (`npm ci`) for
+imports to resolve.
 
-    rustup component add rust-analyzer
-    npm install -g @sourcegraph/scip-typescript @sourcegraph/scip-python
-    go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
+Built from source, connor has no bundled indexers. It then looks in the repo
+(`node_modules/.bin`), on `PATH` (`~/go/bin` for scip-go), then in `~/.connor/tools`, and
+can download the same pinned builds there: in a terminal `connor check` and `connor init`
+ask once per tool; elsewhere pass `--fetch-tools`, set `{ "tools": { "fetch": "on" } }` in
+`~/.connor/settings.jsonc`, or run `connor tools install`.
 
 A missing indexer never stops `connor init` or `connor check`: the code it covers is
 reported as not indexed and the rules of those components as unverified (`connor check`
@@ -60,6 +56,12 @@ with npm for the web UI):
     cd connor
     scripts/release.sh            # builds the web UI, then target/release/connor
     scripts/release.sh --install  # also copies it to ~/.local/bin/connor
+
+To make a source build standalone too, bundle the indexers beside it (what the release
+does):
+
+    target/release/connor tools bundle --target "$(rustc -vV | sed -n 's/^host: //p')" \
+      --out target/release/tools
 
 The web UI is embedded in the binary. A plain `cargo build -p connor-cli` skips the UI
 build; `connor serve` then shows "The Connor web UI is not built".
