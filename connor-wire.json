@@ -7628,6 +7628,55 @@
       ],
       "x-direction": "reply"
     },
+    "TreeGitStatus": {
+      "enum": [
+        "added",
+        "modified",
+        "deleted",
+        "untracked",
+        "ignored"
+      ],
+      "x-direction": "reply"
+    },
+    "TreeStatus": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeStatusEntry"
+          }
+        },
+        "git": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entries",
+        "git"
+      ],
+      "x-direction": "reply"
+    },
+    "TreeStatusEntry": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TreeGitStatus"
+        }
+      },
+      "required": [
+        "dir",
+        "path",
+        "status"
+      ],
+      "x-direction": "reply"
+    },
     "TrendCommit": {
       "type": "object",
       "properties": {
