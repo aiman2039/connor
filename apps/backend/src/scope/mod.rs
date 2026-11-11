@@ -760,9 +760,14 @@ impl ScopeHelpers {
                     reason: err.to_string(),
                 }
             })?;
-        let Some(value) = value else {
+        let Some(mut value) = value else {
             return Ok(Some(ConnorFolderMeta::default()));
         };
+        // `mcp.passKeys` is a user-level setting, not a server; a repo file's is ignored
+        // (`LayeredSettings::mcp_pass_keys` warns about it).
+        if let Some(mcp) = value.get_mut("mcp").and_then(|m| m.as_object_mut()) {
+            mcp.remove("passKeys");
+        }
         let parsed: ConnorFolderMeta =
             serde_json::from_value(value).map_err(|err| BackendError::Jsonc {
                 path: path.display().to_string(),

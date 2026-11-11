@@ -5,8 +5,9 @@ mod layers;
 mod notify;
 pub use env::EnvFlag;
 pub use layers::{
-    IgnoredSetting, LOCAL_FILE, LayeredSettings, MANAGED_FILE, ResolvedSetting, SETTING_KEYS,
-    SHARED_FILE, SettingKey, SettingLock, SettingOrigin, SettingsLayer, USER_FILE,
+    IgnoredSetting, LOCAL_FILE, LayeredSettings, MANAGED_FILE, MCP_PASS_KEYS, McpPassKeys,
+    ResolvedSetting, SETTING_KEYS, SHARED_FILE, SettingKey, SettingLock, SettingOrigin,
+    SettingsLayer, USER_FILE,
 };
 pub use notify::NotifySettings;
 

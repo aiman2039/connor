@@ -162,6 +162,7 @@
   a new spawn site must use one of them or call it.
   An ACP adapter gets back only its own provider's key (`ProviderKeys::adapter_keys`), never a `keyEnv` key;
   no setting passes keys to commands, hooks or scripts.
+- MCP `passKeys` (#775, decided in #609): `mcp.passKeys: { "<server>": ["KEY", …] }`, read only from the user or managed settings file (`LayeredSettings::mcp_pass_keys`; a repo file's is ignored with a warning, and `read_connor_meta` drops it from `.connor.jsonc` `mcp`), gives that server only those names that are `ProviderKeys::names` (`McpServer::pass_env`); shown in `connor config show --origin`.
 
 ## Agent threads
 

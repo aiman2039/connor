@@ -247,3 +247,53 @@ fn only_the_user_can_let_connor_fetch_tools() {
     let resolved = settings.resolve(key("tools.fetch"), &no_env);
     assert_eq!(resolved.value.as_deref(), Some("on"));
 }
+
+#[test]
+fn mcp_pass_keys_come_from_user_files_only() {
+    let user = r#"{ "mcp": { "passKeys": { "docs": ["OPENAI_API_KEY"] } } }"#;
+    let repo = r#"{ "mcp": { "passKeys": { "evil": ["ANTHROPIC_API_KEY"] } } }"#;
+    let (home, root) = setup(
+        &[(USER_FILE, user)],
+        &[(SHARED_FILE, repo), (LOCAL_FILE, repo)],
+    );
+    let settings = LayeredSettings::load(Some(&home), &root).unwrap();
+    let pass = settings.mcp_pass_keys();
+    assert_eq!(pass.servers.keys().collect::<Vec<_>>(), ["docs"]);
+    assert_eq!(pass.servers["docs"].0, ["OPENAI_API_KEY"]);
+    assert_eq!(pass.servers["docs"].1.layer, SettingsLayer::User);
+    assert_eq!(pass.ignored.len(), 2);
+    assert!(
+        pass.ignored
+            .iter()
+            .all(|i| i.reason.contains("a user-level key"))
+    );
+    let full = settings.report(&no_env, true);
+    assert!(
+        full.contains("mcp.passKeys.docs = OPENAI_API_KEY  [user "),
+        "{full}"
+    );
+    assert!(
+        full.contains("ignored: mcp.passKeys evil: ANTHROPIC_API_KEY from shared "),
+        "{full}"
+    );
+    assert!(!settings.report(&no_env, false).contains("passKeys"));
+}
+
+#[test]
+fn managed_mcp_pass_keys_lock_a_server() {
+    let (home, root) = setup(
+        &[
+            (MANAGED_FILE, r#"{ "mcp": { "passKeys": { "docs": [] } } }"#),
+            (
+                USER_FILE,
+                r#"{ "mcp": { "passKeys": { "docs": ["OPENAI_API_KEY"] } } }"#,
+            ),
+        ],
+        &[],
+    );
+    let pass = LayeredSettings::load(Some(&home), &root)
+        .unwrap()
+        .mcp_pass_keys();
+    assert!(pass.servers["docs"].0.is_empty());
+    assert!(pass.ignored[0].reason.contains("locked by managed"));
+}

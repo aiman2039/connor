@@ -22,7 +22,11 @@
 //! `CONNOR_TRUST_REPO` stay environment only), so a committed file cannot get past the
 //! trust gate through a setting. Agent commands cannot write the local file (sandbox), and
 //! an agent write to it needs approval.
+//!
+//! `mcp.passKeys` ([`LayeredSettings::mcp_pass_keys`]) names, per MCP server, provider key
+//! variables that server may receive. Only the managed and user files can set it (#609).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -138,6 +142,17 @@ pub const SETTING_KEYS: [SettingKey; 12] = [
 /// Other paths of a key in the files: `notify` may also be written as `notify.kinds`, so
 /// that `{ "notify": { "kinds": "blocked", "os": true } }` sets both notify keys.
 const ALIASES: [(&str, &str); 1] = [("notify", "notify.kinds")];
+
+/// `mcp.passKeys`: per MCP server, the provider key variables it may receive. Read only
+/// from the managed and user files (#609); a repo file that sets it is ignored.
+pub const MCP_PASS_KEYS: &str = "mcp.passKeys";
+
+/// The resolved `mcp.passKeys`: per server, its key names and where they come from.
+#[derive(Clone, Debug, Default)]
+pub struct McpPassKeys {
+    pub servers: BTreeMap<String, (Vec<String>, SettingOrigin)>,
+    pub ignored: Vec<IgnoredSetting>,
+}
 
 /// A key that the managed file locks, for a UI that offers other values.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -477,7 +492,86 @@ impl LayeredSettings {
             }
             out.push('\n');
         }
+        if origins {
+            self.report_pass_keys(&mut out);
+        }
         out
+    }
+
+    /// `mcp.passKeys` from the managed file, then the user file (a server the managed file
+    /// names is locked). The repo files cannot set it: theirs is listed as ignored.
+    pub fn mcp_pass_keys(&self) -> McpPassKeys {
+        let mut out = McpPassKeys::default();
+        for file in &self.files {
+            let Some(map) = file
+                .value
+                .as_ref()
+                .and_then(|v| v.get("mcp")?.get("passKeys")?.as_object())
+            else {
+                continue;
+            };
+            let origin = SettingOrigin {
+                layer: file.layer,
+                source: file.path.display().to_string(),
+            };
+            for (server, names) in map {
+                let names: Vec<String> = names
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|n| n.as_str().map(|n| n.trim().to_string()))
+                            .filter(|n| !n.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let reason = match (file.layer, out.servers.get(server)) {
+                    (SettingsLayer::Local | SettingsLayer::Shared, _) => Some(format!(
+                        "a user-level key: set it in {USER_FILE}; a repo file cannot set it"
+                    )),
+                    (_, Some((_, w))) => Some(format!("locked by managed settings ({})", w.source)),
+                    _ => None,
+                };
+                match reason {
+                    Some(reason) => out.ignored.push(IgnoredSetting {
+                        origin: origin.clone(),
+                        value: format!("{server}: {}", names.join(", ")),
+                        reason,
+                    }),
+                    None => {
+                        out.servers.insert(server.clone(), (names, origin.clone()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The `connor config show --origin` lines of `mcp.passKeys`.
+    fn report_pass_keys(&self, out: &mut String) {
+        let pass = self.mcp_pass_keys();
+        if pass.servers.is_empty() {
+            out.push_str(&format!("{MCP_PASS_KEYS} = (none)  [default built-in]"));
+        }
+        for (server, (names, origin)) in &pass.servers {
+            out.push_str(&format!(
+                "{MCP_PASS_KEYS}.{server} = {}  [{} {}]\n",
+                names.join(", "),
+                origin.layer.as_str(),
+                origin.source
+            ));
+        }
+        if pass.servers.is_empty() {
+            out.push('\n');
+        }
+        for ignored in &pass.ignored {
+            out.push_str(&format!(
+                "  ignored: {MCP_PASS_KEYS} {} from {} {}: {}\n",
+                ignored.value,
+                ignored.origin.layer.as_str(),
+                ignored.origin.source,
+                ignored.reason
+            ));
+        }
     }
 
     /// The object at `key` (e.g. `prices`) in each file that sets one, highest first, with

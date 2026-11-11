@@ -234,6 +234,12 @@ to allowed folders.
   back only its own provider's key: Claude the Anthropic key, Codex the OpenAI key,
   OpenCode the key of the provider its model (or, without one, its recent models) names;
   no adapter gets a `keyEnv` key. There is no setting to pass a key to a command.
+- One opt-in, for MCP servers only: `mcp.passKeys` in `~/.connor/settings.jsonc` (or the
+  managed `~/.connor/settings.managed.jsonc`, which locks a server it names) gives a named
+  server named provider keys, e.g. `{ "mcp": { "passKeys": { "docs": ["OPENAI_API_KEY"] } } }`.
+  Only names that are provider key variables (above) are passed, and only to that server;
+  other names get a warning. A repo file (`.connor.jsonc`, `.connor/settings.local.jsonc`)
+  that sets it is ignored with a warning (`/mcp`, `connor config show --origin`).
 - In the home folder, commands can write Cargo's download caches (`~/.cargo/registry`,
   `~/.cargo/git` and its lock files), `~/.npm`, `~/.cache` and `Library/Caches`. They
   cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there
