@@ -1,4 +1,6 @@
+import { adoptUserNodes, type InternalNodeBase, type NodeBase } from '@xyflow/system';
 import { describe, expect, it, vi } from 'vitest';
+import { backdropNode } from './FrameNode.js';
 import { clearOverviewPins, columnsFor, frameBoxes, gridCard, groupOf, loadOverviewPins, roundedPath, routeMidpoint, saveOverviewPin } from './overviewLayout.js';
 
 describe('frameBoxes', () => {
@@ -71,5 +73,30 @@ describe('moved cards', () => {
     clearOverviewPins();
     expect(loadOverviewPins('components:').size).toBe(0);
     vi.unstubAllGlobals();
+  });
+});
+
+const lane = (id: string, y: number) => backdropNode({ id, type: 'lane', x: 0, y, width: 1039, height: 280, data: {}, zIndex: -2 });
+const card = (id: string) => ({ id, position: { x: 0, y: 0 }, data: {}, measured: { width: 220, height: 92 } });
+
+/** React Flow's own check: a queued `fitView` runs only when this is true. */
+function fitCanRun(nodes: NodeBase[]) {
+  return adoptUserNodes(nodes, new Map<string, InternalNodeBase>(), new Map()).nodesInitialized;
+}
+
+describe('backdropNode', () => {
+  it('lets a queued fit run while a backdrop was never on screen, also after a re-render (#763)', () => {
+    // The chart renders only the nodes on screen, so a lane below the view is never
+    // measured by the DOM; each render also builds new node objects.
+    expect(fitCanRun([lane('lane:0', 0), lane('lane:3', 4000), card('a')])).toBe(true);
+    expect(fitCanRun([lane('lane:0', 0), lane('lane:3', 4000), card('a')])).toBe(true);
+    // Without its size given, the same lane holds every fit until a reload.
+    const { measured: _, ...unmeasured } = lane('lane:3', 4000);
+    expect(fitCanRun([unmeasured, card('a')])).toBe(false);
+  });
+
+  it('is drawn behind the cards and cannot be picked or moved', () => {
+    const n = backdropNode({ id: 'f', type: 'frame', x: 1, y: 2, width: 30, height: 40, data: { label: 'apps/' }, zIndex: -1, className: 'cycle-hull' });
+    expect(n).toMatchObject({ position: { x: 1, y: 2 }, width: 30, height: 40, measured: { width: 30, height: 40 }, selectable: false, draggable: false, focusable: false, zIndex: -1, className: 'cycle-hull' });
   });
 });
