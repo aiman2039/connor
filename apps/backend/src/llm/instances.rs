@@ -199,6 +199,10 @@ pub struct InstanceConfig {
     /// Never the key itself. Without it, only a `/login` key serves the instance.
     #[serde(default)]
     pub key_env: Option<String>,
+    /// API drivers: this account's base URL (http or https, no credentials). It replaces
+    /// the provider's `*_BASE_URL` variable for this instance only.
+    #[serde(default)]
+    pub base_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -241,6 +245,8 @@ pub struct ApiInstance {
     pub provider: Provider,
     pub display_name: String,
     pub key_env: Option<String>,
+    /// The instance's `baseUrl`, trailing `/` removed.
+    pub base_url: Option<String>,
 }
 
 impl ApiInstance {
@@ -392,6 +398,7 @@ impl ProviderInstances {
                     model: None,
                     fallback: false,
                     key_env: None,
+                    base_url: None,
                 },
             });
         }
@@ -454,6 +461,22 @@ impl ProviderInstances {
             .filter(|instance| instance.config.driver.api_provider().is_none())
             .map(|instance| instance.status(host))
             .collect()
+    }
+
+    /// `connor config show --origin`: each API instance's base URL and where it comes from
+    /// (`file`: its `baseUrl` in the providers file; else the provider's variable or default).
+    pub fn base_url_report(&self, file: &str, env: &dyn Fn(&str) -> Option<String>) -> String {
+        let mut out = String::new();
+        for api in self.api_instances() {
+            let var = api.provider.base_var();
+            let (value, origin) = match (&api.base_url, env(var).filter(|v| !v.trim().is_empty())) {
+                (Some(url), _) => (url.clone(), format!("baseUrl in {file}")),
+                (None, Some(url)) => (url, format!("env {var}")),
+                (None, None) => ("(provider default)".to_string(), "built-in".to_string()),
+            };
+            out.push_str(&format!("{} baseUrl = {value}  [{origin}]\n", api.label()));
+        }
+        out
     }
 
     /// The API instances, in id order.
@@ -529,6 +552,11 @@ impl ProviderInstance {
             provider,
             display_name: self.display_name(),
             key_env: self.config.key_env.clone(),
+            base_url: self
+                .config
+                .base_url
+                .as_deref()
+                .map(|u| u.trim().trim_end_matches('/').to_string()),
         })
     }
 
@@ -750,6 +778,12 @@ impl ProviderInstance {
         if self.config.driver.api_provider().is_some() {
             return self.validate_api().map_or(Ok(()), fail);
         }
+        if self.config.base_url.is_some() {
+            return fail(
+                "`baseUrl` is for API drivers: a CLI instance uses its CLI's own settings"
+                    .to_string(),
+            );
+        }
         if self.config.key_env.is_some() {
             return fail(
                 "`keyEnv` is for API drivers: a CLI instance signs in with the CLI's own flow"
@@ -786,6 +820,9 @@ impl ProviderInstance {
                     .to_string(),
             );
         }
+        if let Some(reason) = config.base_url.as_deref().and_then(Self::refused_base_url) {
+            return Some(reason);
+        }
         let name = config.key_env.as_deref()?;
         let name_ok = !name.is_empty()
             && name.len() <= MAX_KEY_ENV_LEN
@@ -798,6 +835,24 @@ impl ProviderInstance {
                 "`keyEnv` must name an environment variable (1 to {MAX_KEY_ENV_LEN} characters of A-Z, 0-9 and `_`), never hold the key: put the key in that variable or use `/login`"
             )
         })
+    }
+
+    /// Why a `baseUrl` is refused: not an http(s) URL, or one with a user or password. The
+    /// reason never shows the value (it may hold a credential).
+    fn refused_base_url(raw: &str) -> Option<String> {
+        let parsed = reqwest::Url::parse(raw.trim()).ok();
+        let Some(url) =
+            parsed.filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+        else {
+            return Some("`baseUrl` must be an http or https URL".to_string());
+        };
+        if !url.username().is_empty() || url.password().is_some() {
+            return Some(
+                "`baseUrl` must not hold credentials: put the key in the `keyEnv` variable"
+                    .to_string(),
+            );
+        }
+        None
     }
 
     /// Why `key` may not be set in an instance's `env`.
@@ -1222,6 +1277,93 @@ mod tests {
             (
                 r#""driver": "anthropic-api", "key": "x""#.to_string(),
                 "unknown field",
+            ),
+        ] {
+            let text = format!(r#"{{ "instances": {{ "a": {{ {fields} }} }} }}"#);
+            let err = ProviderInstances::parse(&text).unwrap_err().to_string();
+            assert!(err.contains(needle), "{fields}: {err}");
+            assert!(!err.contains(secret), "{err}");
+        }
+    }
+
+    #[test]
+    fn api_instance_base_url_wins_over_the_provider_variable_and_is_checked() {
+        let text = r#"{ "instances": {
+            "work": { "driver": "openrouter-api", "keyEnv": "K", "baseUrl": "https://proxy.example/v1/" },
+            "home": { "driver": "openrouter-api" } } }"#;
+        let instances = ProviderInstances::parse(text).unwrap();
+        let work = instances
+            .api_instance(Provider::OpenRouter, "work")
+            .unwrap();
+        assert_eq!(work.base_url.as_deref(), Some("https://proxy.example/v1"));
+        let home = instances
+            .api_instance(Provider::OpenRouter, "home")
+            .unwrap();
+        assert_eq!(home.base_url, None);
+
+        // Precedence: the instance's baseUrl, else the provider's variable, else default.
+        let env = |n: &str| (n == "OPENROUTER_BASE_URL").then(|| "http://env/v1".to_string());
+        let var = |api: &ApiInstance, name: &str| {
+            crate::llm::ModelSettings::overridden_var(
+                api.provider,
+                Some("k"),
+                api.base_url.as_deref(),
+                name,
+                &env,
+            )
+        };
+        assert_eq!(
+            var(&work, "OPENROUTER_BASE_URL").as_deref(),
+            Some("https://proxy.example/v1")
+        );
+        assert_eq!(
+            var(&home, "OPENROUTER_BASE_URL").as_deref(),
+            Some("http://env/v1")
+        );
+        assert_eq!(var(&work, "OPENROUTER_API_KEY").as_deref(), Some("k"));
+        let report = instances.base_url_report("p.jsonc", &env);
+        assert!(
+            report.contains(
+                "openrouter:work baseUrl = https://proxy.example/v1  [baseUrl in p.jsonc]"
+            ),
+            "{report}"
+        );
+        assert!(
+            report.contains("openrouter:home baseUrl = http://env/v1  [env OPENROUTER_BASE_URL]"),
+            "{report}"
+        );
+        let report = instances.base_url_report("p.jsonc", &|_| None);
+        assert!(
+            report.contains("openrouter:home baseUrl = (provider default)  [built-in]"),
+            "{report}"
+        );
+
+        // Only http(s), no credentials, API drivers only; errors never show the value.
+        let secret = "sk-secret-123";
+        for (fields, needle) in [
+            (
+                format!(r#""driver": "openai-api", "baseUrl": "https://u:{secret}@h/v1""#),
+                "credentials",
+            ),
+            (
+                format!(r#""driver": "openai-api", "baseUrl": "https://{secret}@h/v1""#),
+                "credentials",
+            ),
+            (
+                r#""driver": "openai-api", "baseUrl": "ftp://h/v1""#.to_string(),
+                "http or https",
+            ),
+            (
+                r#""driver": "openai-api", "baseUrl": "not a url""#.to_string(),
+                "http or https",
+            ),
+            (
+                r#""driver": "openai-api", "baseUrl": "file:///etc""#.to_string(),
+                "http or https",
+            ),
+            (
+                r#""driver": "claude-cli", "baseUrl": "https://h""#.to_string(),
+                "for API drivers",
             ),
         ] {
             let text = format!(r#"{{ "instances": {{ "a": {{ {fields} }} }} }}"#);

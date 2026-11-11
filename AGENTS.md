@@ -559,3 +559,4 @@
   Every declared `uses` is drawn, also where code links the pair (`bundleEdges` keeps `uses` over an uncounted import) and to an outside stub (`declaredStubs`, kept while Outside is `auto`).
   A widely used card (`hubFanIn`: edges in from at least 6 cards and 30% of the level) shows `⇢N`; its undeclared edges in are drawn on focus only and not routed.
   The automatic fit may go down to 8 px titles; the footer counts the cards off-screen after each pan or zoom and offers "Fit all", which holds for the level.
+- API instance base URL (#609 §1, docs/agent.md "API instances"): an API instance in the user-level providers file may set `baseUrl` (http/https, no credentials; `ProviderInstance::refused_base_url`), which wins over the provider's `*_BASE_URL` for that instance only (`ModelSettings::overridden_var`); shown by `connor config show --origin` and as `baseUrl` in `GET /api/agent/providers`.
