@@ -4,9 +4,8 @@ import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
 import { countRows } from './panel/contextTransfer.js';
 import { partKind } from './panel/ScopePreview.js';
 import { keyedProviders, modelLabel } from '../api/agentModels.js';
-import { ModelPicker } from '../providers/ModelPicker.js';
 import { AgentStatusView } from './AgentStatusView.js';
-import { ProvidersSection } from '../providers/ProvidersSection.js';
+import { ProvidersTab } from '../providers/ProvidersTab.js';
 import { commandUsage, findCommand, groupCommands } from '../commands/commands.js';
 import { Select } from '../ui/Select.js';
 import type { ContextTab } from './agentView.js';
@@ -47,12 +46,10 @@ interface Props {
   providersFocus?: { provider: string | null; n: number } | null;
   /** A `/login` key was set or forgotten. */
   onProvidersChanged?: () => void;
-  /** Opens the Providers page (the keys). */
-  onOpenProviders?: () => void;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {}, onOpenProviders }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -95,7 +92,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
       </div>
       <div className="agent-center-body" role="tabpanel">
         {tab === 'settings' ? (
-          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} providersFocus={providersFocus} onProvidersChanged={onProvidersChanged} onOpenProviders={onOpenProviders} />
+          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} providersFocus={providersFocus} onProvidersChanged={onProvidersChanged} />
         ) : tab === 'help' ? (
           <HelpView commands={commands} focus={helpFocus} />
         ) : tab === 'status' ? (
@@ -348,6 +345,7 @@ function PinnedFiles({ pins, busy, onPins }: { pins: string[]; busy: boolean; on
   );
 }
 
+/** The model chip's view: the same page as the top bar's Providers, for this thread. */
 function SettingsView({
   thread,
   models,
@@ -355,7 +353,6 @@ function SettingsView({
   onPickModel,
   providersFocus,
   onProvidersChanged,
-  onOpenProviders,
 }: {
   thread: AgentThreadView;
   models: AgentModels | null;
@@ -363,75 +360,15 @@ function SettingsView({
   onPickModel: (choice: AgentModelChoice) => Promise<void>;
   providersFocus: { provider: string | null; n: number } | null;
   onProvidersChanged: () => void;
-  onOpenProviders?: (() => void) | undefined;
 }) {
-  const current = { provider: thread.provider, model: thread.model };
-  const keyed = keyedProviders(models);
-  const locked = !!busy || !!thread.pending;
-
+  const locked = thread.pending ? 'Answer the permission request first.' : busy ? 'A run is in progress.' : null;
   return (
-    <section className="agent-center-section">
-      <div className="agent-settings-current">
-        <h2>Model</h2>
-        <span className="agent-model-chip big">{modelLabel(current)}</span>
-      </div>
-      <p className="note">
-        Switch between turns; the history goes to the new model as it is.
-        {thread.pending ? ' Answer the permission request first.' : ''}
-      </p>
-      {(models?.locks ?? []).map((l) => (
-        <p key={l.key} className="note">
-          <span className="mono">
-            {l.key} = {l.value}
-          </span>
-          : {l.reason}
-        </p>
-      ))}
-      {models && keyed.length === 0 && <p className="note">No provider has a key. Add one below.</p>}
-      <ModelPicker current={current} models={models} locked={locked} onPick={(choice) => void onPickModel(choice)} />
-
-      {/* Keys live on the Providers page; /login and /providers still show them here. */}
-      {providersFocus || keyed.length === 0 ? (
-        <ProvidersSection focus={providersFocus} onChanged={onProvidersChanged} />
-      ) : (
-        onOpenProviders && (
-          <p className="note">
-            Keys and CLI instances:{' '}
-            <button className="linkish" onClick={onOpenProviders}>
-              Providers
-            </button>
-          </p>
-        )
-      )}
-
-      <h3>Thread</h3>
-      <table className="agent-center-table">
-        <tbody>
-          <tr>
-            <td>Thread</td>
-            <td className="mono">{thread.id}</td>
-          </tr>
-          <tr>
-            <td>Scope</td>
-            <td className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</td>
-          </tr>
-          <tr>
-            <td>Worktree</td>
-            <td className="mono">{thread.worktree ? `${thread.worktree.branch}${thread.worktree.exists ? '' : ' (folder removed)'}` : 'main tree'}</td>
-          </tr>
-          <tr>
-            <td>Token use</td>
-            <td>~{Math.round(thread.contextTokens / 1000)}k tokens on the last call</td>
-          </tr>
-          {thread.parent && (
-            <tr>
-              <td>Forked from</td>
-              <td className="mono">{thread.parent}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </section>
+    <ProvidersTab
+      models={models}
+      onChanged={onProvidersChanged}
+      focus={providersFocus}
+      thread={{ title: thread.title || thread.goal || thread.id, current: { provider: thread.provider, model: thread.model }, locked, onPick: (choice) => void onPickModel(choice) }}
+    />
   );
 }
 

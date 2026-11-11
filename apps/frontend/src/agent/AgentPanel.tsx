@@ -64,6 +64,8 @@ interface Props {
   /** The app's active thread (the Threads drawer, the Queue tab, the Thread lens); the
    * panel opens it, and reports each thread it opens with `onActiveThread`. */
   activeThreadId?: string | null;
+  /** A thread changed elsewhere (its model on the Providers page); the panel reloads it if open. */
+  reloadThread?: { id: string; nonce: number } | null;
   /** A thread deleted elsewhere (the rail); the panel closes it if open. */
   deletedThread?: { id: string; notice: string; nonce: number } | null;
   onActiveThread?: (id: string) => void;
@@ -89,8 +91,6 @@ interface Props {
   onShowClaims?: () => void;
   /** `/fleet`: the Fleet / Needs-You board in the center pane. */
   onShowFleet?: () => void;
-  /** Opens the Providers page (the keys). */
-  onOpenProviders?: () => void;
   /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
   onOpenQueue?: (request: QueueRequest) => void;
   /** A model call ended, so the status in the top bar may have changed. */
@@ -98,7 +98,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenProviders, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -168,6 +168,11 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, previewOpen, previewOpen ? input : '', JSON.stringify(thread?.promptParts ?? null)]);
 
+  useEffect(() => {
+    if (reloadThread && reloadThread.id === core.threadRef.current?.id) void open(reloadThread.id);
+    // Only a new reload runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadThread?.nonce]);
   useEffect(() => {
     if (deletedThread) void forgetThread(deletedThread.id, deletedThread.notice);
     // Only a new deletion runs.
@@ -530,7 +535,6 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             }
             commands={commands}
             helpFocus={helpFocus}
-            onOpenProviders={onOpenProviders}
             summaryEdit={summaryEdit}
             providersFocus={providersFocus}
             onProvidersChanged={() => void refreshModels()}
