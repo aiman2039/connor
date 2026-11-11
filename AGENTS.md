@@ -493,7 +493,7 @@
   one rust-analyzer run over a generated `rust-project.json`
   (temp folder, symlinks to the repo, `cargo metadata --filter-platform <host>` with `NoBuild` env)
   indexes only the packages whose key changed,
-  each is cached in `.connor-cache/scip/rust-crates/<package>/<key>.scip` (a worktree also reads the main checkout's, read only),
+  each is cached in `.connor-cache/scip/rust-crates/<package>/` (a worktree also reads the main checkout's, read only),
   and the merge is the `rust` index.
   Same symbols and references as `rust-analyzer scip .` (only the hover text of bin/test crate roots differs);
   untrusted, non-Unix or a failed `cargo metadata` falls back to the whole-workspace run.

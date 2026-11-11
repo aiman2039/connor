@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use super::cache::IndexCacheHelpers;
 use super::no_build::{ConfigFile, NoBuild};
+use super::rust_surface::RustSurface;
 use super::sources::{SourceHelpers, SourceMap};
 use super::worktree::WorktreeIndexHelpers;
 use crate::process::{ProcessHelpers, ProcessRequest};
@@ -62,7 +63,14 @@ pub(super) struct CrateKey {
     pub name: String,
     /// Repo-relative folder of its `Cargo.toml`, `.` for the root.
     pub folder: String,
+    /// Changes with any of its inputs: names the merged Rust index.
     pub key: String,
+    /// Changes with its own `.rs` files and the shared inputs only.
+    pub local: String,
+    /// The local packages it depends on (any kind, transitively), by name.
+    pub deps: Vec<String>,
+    /// Its own `.rs` files.
+    pub files: Vec<String>,
 }
 
 /// The Rust index as per-package indexes. `key` is the Rust plan's key.
@@ -70,6 +78,12 @@ pub(super) struct CrateKey {
 pub(super) struct CratePlan {
     pub key: String,
     pub crates: Vec<CrateKey>,
+}
+
+/// A package's index and its public surface ([`RustSurface`]).
+struct Part {
+    index: scip::types::Index,
+    surface: String,
 }
 
 /// A workspace package from `cargo metadata --no-deps`.
@@ -229,6 +243,7 @@ impl RustCrates {
     fn keys(packages: &[LocalPackage], sources: &SourceMap, tag: &str) -> CratePlan {
         let mut shared = String::new();
         let mut owned: BTreeMap<&str, String> = BTreeMap::new();
+        let mut files: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (path, id) in sources
             .iter()
             .filter(|(p, _)| SourceHelpers::is_rust_input(p))
@@ -239,7 +254,10 @@ impl RustCrates {
                 .then(|| Self::owner(packages.iter().map(|p| p.folder.as_str()), path))
                 .flatten();
             match owner {
-                Some(folder) => owned.entry(folder).or_default().push_str(&line),
+                Some(folder) => {
+                    owned.entry(folder).or_default().push_str(&line);
+                    files.entry(folder).or_default().push(path.clone());
+                }
                 None => shared.push_str(&line),
             }
         }
@@ -259,18 +277,32 @@ impl RustCrates {
                         }
                     }
                 }
-                let mut material = format!(
+                let own = |folder: &str| owned.get(folder).map_or("", String::as_str);
+                let base = format!(
                     "rust-crate {}\n{tag}\n{PROJECT_TAG}\n{shared}",
                     package.name
                 );
-                for folder in closure {
-                    material.push_str(&format!("== {folder}\n"));
-                    material.push_str(owned.get(folder).map_or("", String::as_str));
+                let local = format!("{base}== own\n{}", own(&package.folder));
+                let mut material = base;
+                for folder in &closure {
+                    material.push_str(&format!("== {folder}\n{}", own(folder)));
                 }
+                let mut deps: Vec<String> = closure
+                    .iter()
+                    .filter(|folder| **folder != package.folder)
+                    .filter_map(|folder| by_folder.get(folder).map(|p| p.name.clone()))
+                    .collect();
+                deps.sort();
                 CrateKey {
                     name: package.name.clone(),
                     folder: package.folder.clone(),
                     key: ScopeHelpers::sha256_hex(&material)[..16].to_string(),
+                    local: ScopeHelpers::sha256_hex(&local)[..16].to_string(),
+                    deps,
+                    files: files
+                        .get(package.folder.as_str())
+                        .cloned()
+                        .unwrap_or_default(),
                 }
             })
             .collect();
@@ -285,77 +317,230 @@ impl RustCrates {
         }
     }
 
-    /// The cache file of one package's index.
-    pub(super) fn file(workspace_root: &Path, krate: &CrateKey) -> PathBuf {
+    /// The cache folder of one package's indexes.
+    fn dir(workspace_root: &Path, krate: &CrateKey) -> PathBuf {
         IndexCacheHelpers::cache_root(workspace_root)
             .join(CRATES_DIR)
             .join(&krate.name)
-            .join(format!("{}.scip", krate.key))
+    }
+
+    /// The cache file of one package's index, named by its own inputs and the surfaces of
+    /// the packages it depends on (`deps`, from [`Self::dep_surfaces`]). Its own surface is
+    /// beside it, in the `.surface` file of the same name.
+    pub(super) fn file(workspace_root: &Path, krate: &CrateKey, deps: &str) -> PathBuf {
+        Self::dir(workspace_root, krate).join(format!("{}-{deps}.scip", krate.local))
     }
 
     /// Writes the merged Rust index for `plan` to `out`: cached package indexes (this
-    /// checkout's, else the main checkout's for the same key, read only), and one
-    /// rust-analyzer run for the packages that have none. Errors are rust-analyzer's.
+    /// checkout's, else the main checkout's, read only), and rust-analyzer runs for the
+    /// packages that have none. Errors are rust-analyzer's.
+    ///
+    /// A package's index is reused while its own inputs and the surfaces of the packages it
+    /// depends on are unchanged, so a body-only edit re-indexes the edited package only.
+    /// The first run indexes every package whose own inputs have no cached index; a package
+    /// that only depends on one of them waits for its surface, and is indexed in a second
+    /// run when that surface changed.
     pub(super) fn build(workspace_root: &Path, plan: &CratePlan, out: &Path) -> Result<(), String> {
         let main = WorktreeIndexHelpers::main_root(workspace_root);
-        let mut parts: BTreeMap<String, scip::types::Index> = BTreeMap::new();
-        for krate in &plan.crates {
-            if let Some(index) = Self::cached(workspace_root, main.as_deref(), krate) {
-                parts.insert(krate.name.clone(), index);
+        let mut done: BTreeMap<String, Part> = BTreeMap::new();
+        // Indexed, not yet named: a package it depends on has no surface yet.
+        let mut fresh: BTreeMap<String, Part> = BTreeMap::new();
+        let mut writable = None;
+        #[cfg(test)]
+        let mut ran: Vec<String> = Vec::new();
+        loop {
+            while Self::name_parts(
+                workspace_root,
+                main.as_deref(),
+                plan,
+                &mut done,
+                &mut fresh,
+                &mut writable,
+            )? {}
+            if done.len() == plan.crates.len() {
+                break;
             }
-        }
-        let dirty: Vec<&CrateKey> = plan
-            .crates
-            .iter()
-            .filter(|c| !parts.contains_key(&c.name))
-            .collect();
-        if !dirty.is_empty() {
+            let pending: Vec<&CrateKey> = plan
+                .crates
+                .iter()
+                .filter(|c| !done.contains_key(&c.name) && !fresh.contains_key(&c.name))
+                .collect();
+            let mut members: Vec<&CrateKey> = pending
+                .iter()
+                .copied()
+                .filter(|c| {
+                    Self::dep_surfaces(c, &done, &fresh).is_some()
+                        || !Self::has_local(workspace_root, main.as_deref(), c)
+                })
+                .collect();
+            if members.is_empty() {
+                // A dependency cycle (dev-dependencies) of packages that each wait for another.
+                members = pending;
+            }
+            if members.is_empty() {
+                return Err("rust: no package left to index".to_string());
+            }
             #[cfg(test)]
-            LAST_MEMBERS.set(dirty.iter().map(|c| c.name.clone()).collect());
-            let index = Self::index_members(workspace_root, &dirty)?;
-            let cache = IndexCacheHelpers::cache_root(workspace_root).join(CRATES_DIR);
-            let writable = IndexCacheHelpers::writable(&cache);
-            for (krate, part) in Self::split(index, plan, &dirty) {
-                if writable {
-                    let file = Self::file(workspace_root, krate);
-                    let bytes = part.write_to_bytes().map_err(|err| err.to_string())?;
-                    if let Err(err) = AtomicFile::write(&file, &bytes) {
-                        tracing::warn!("cannot cache {}: {err}", file.display());
-                    }
-                }
-                parts.insert(krate.name.clone(), part);
+            ran.extend(members.iter().map(|c| c.name.clone()));
+            let before: Vec<Option<BTreeMap<String, String>>> = members
+                .iter()
+                .map(|c| Self::texts(workspace_root, c))
+                .collect();
+            let index = Self::index_members(workspace_root, &members)?;
+            for ((krate, index), before) in
+                Self::split(index, plan, &members).into_iter().zip(before)
+            {
+                // A file changed during the run: the index may not match the text read.
+                let texts =
+                    before.filter(|t| Self::texts(workspace_root, krate).as_ref() == Some(t));
+                let surface = match texts {
+                    Some(texts) => RustSurface::hash(&index, &texts)[..16].to_string(),
+                    None => format!("o{}", krate.key),
+                };
+                fresh.insert(krate.name.clone(), Part { index, surface });
             }
         }
-        let merged = Self::merge(parts.into_values());
+        #[cfg(test)]
+        if !ran.is_empty() {
+            LAST_MEMBERS.set(ran);
+        }
+        let merged = Self::merge(done.into_values().map(|p| p.index));
         let bytes = merged.write_to_bytes().map_err(|err| err.to_string())?;
         AtomicFile::write(out, &bytes)
             .map_err(|err| format!("cannot write {}: {err}", out.display()))
     }
 
-    /// A package's cached index: this checkout's (a corrupt one is removed), else the main
-    /// checkout's of a linked worktree (never changed).
+    /// Moves to `done` each package whose dependencies all have a surface: its fresh index
+    /// (now cached under its name), else its cached one. `true` when one moved.
+    fn name_parts(
+        workspace_root: &Path,
+        main: Option<&Path>,
+        plan: &CratePlan,
+        done: &mut BTreeMap<String, Part>,
+        fresh: &mut BTreeMap<String, Part>,
+        writable: &mut Option<bool>,
+    ) -> Result<bool, String> {
+        let mut progress = false;
+        for krate in &plan.crates {
+            if done.contains_key(&krate.name) {
+                continue;
+            }
+            let Some(deps) = Self::dep_surfaces(krate, done, fresh) else {
+                continue;
+            };
+            let part = match fresh.remove(&krate.name) {
+                Some(part) => {
+                    let cache = IndexCacheHelpers::cache_root(workspace_root).join(CRATES_DIR);
+                    if *writable.get_or_insert_with(|| IndexCacheHelpers::writable(&cache)) {
+                        Self::store(workspace_root, krate, &deps, &part)?;
+                    }
+                    part
+                }
+                None => match Self::cached(workspace_root, main, krate, &deps) {
+                    Some(part) => part,
+                    None => continue,
+                },
+            };
+            done.insert(krate.name.clone(), part);
+            progress = true;
+        }
+        Ok(progress)
+    }
+
+    /// The hash of the surfaces of every package `krate` depends on, `None` while one of
+    /// them has none yet.
+    fn dep_surfaces(
+        krate: &CrateKey,
+        done: &BTreeMap<String, Part>,
+        fresh: &BTreeMap<String, Part>,
+    ) -> Option<String> {
+        let mut material = "rust-deps\n".to_string();
+        for dep in &krate.deps {
+            let part = done.get(dep).or_else(|| fresh.get(dep))?;
+            material.push_str(&format!("{dep} {}\n", part.surface));
+        }
+        Some(ScopeHelpers::sha256_hex(&material)[..16].to_string())
+    }
+
+    /// The package's own `.rs` files, `None` when one cannot be read.
+    fn texts(workspace_root: &Path, krate: &CrateKey) -> Option<BTreeMap<String, String>> {
+        krate
+            .files
+            .iter()
+            .map(|path| {
+                let text = std::fs::read_to_string(workspace_root.join(path)).ok()?;
+                Some((path.clone(), text))
+            })
+            .collect()
+    }
+
+    /// Whether some cached index of `krate` has its current own inputs (whatever the
+    /// surfaces of its dependencies were).
+    fn has_local(workspace_root: &Path, main: Option<&Path>, krate: &CrateKey) -> bool {
+        let prefix = format!("{}-", krate.local);
+        [Some(workspace_root), main]
+            .into_iter()
+            .flatten()
+            .any(|root| {
+                std::fs::read_dir(Self::dir(root, krate))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|entry| {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        name.starts_with(&prefix) && name.ends_with(".scip")
+                    })
+            })
+    }
+
+    /// Caches a package's index and, beside it, its surface.
+    fn store(
+        workspace_root: &Path,
+        krate: &CrateKey,
+        deps: &str,
+        part: &Part,
+    ) -> Result<(), String> {
+        let file = Self::file(workspace_root, krate, deps);
+        let bytes = part.index.write_to_bytes().map_err(|err| err.to_string())?;
+        let written = AtomicFile::write(&file, &bytes).and_then(|()| {
+            AtomicFile::write(&file.with_extension("surface"), part.surface.as_bytes())
+        });
+        if let Err(err) = written {
+            tracing::warn!("cannot cache {}: {err}", file.display());
+        }
+        Ok(())
+    }
+
+    /// A package's cached index and surface: this checkout's (a corrupt one is removed),
+    /// else the main checkout's of a linked worktree (never changed).
     fn cached(
         workspace_root: &Path,
         main: Option<&Path>,
         krate: &CrateKey,
-    ) -> Option<scip::types::Index> {
-        let file = Self::file(workspace_root, krate);
-        if file.is_file() {
-            match IndexCacheHelpers::decode(&file) {
-                Ok(index) => {
-                    IndexCacheHelpers::touch(&file);
-                    return Some(index);
-                }
-                Err(reason) => {
-                    tracing::warn!("rust {}: cached index is unreadable ({reason})", krate.name);
-                    let _ = std::fs::remove_file(&file);
-                }
+        deps: &str,
+    ) -> Option<Part> {
+        let read = |file: &Path| -> Option<Result<Part, String>> {
+            let surface = std::fs::read_to_string(file.with_extension("surface")).ok()?;
+            if !file.is_file() {
+                return None;
             }
+            Some(IndexCacheHelpers::decode(file).map(|index| Part { index, surface }))
+        };
+        let file = Self::file(workspace_root, krate, deps);
+        match read(&file) {
+            Some(Ok(part)) => {
+                IndexCacheHelpers::touch(&file);
+                IndexCacheHelpers::touch(&file.with_extension("surface"));
+                return Some(part);
+            }
+            Some(Err(reason)) => {
+                tracing::warn!("rust {}: cached index is unreadable ({reason})", krate.name);
+                let _ = std::fs::remove_file(&file);
+                let _ = std::fs::remove_file(file.with_extension("surface"));
+            }
+            None => {}
         }
-        let file = Self::file(main?, krate);
-        file.is_file()
-            .then(|| IndexCacheHelpers::decode(&file).ok())
-            .flatten()
+        read(&Self::file(main?, krate, deps))?.ok()
     }
 
     /// Each document of `index` goes to the innermost package folder that holds it; a
@@ -493,8 +678,9 @@ impl RustCrates {
         Ok(output.stdout)
     }
 
-    /// Removes per-package indexes beyond the two most recently used of each package (the
-    /// current key is touched on every use), and stale temp files.
+    /// Removes per-package indexes (and their `.surface` files) beyond the two most recently
+    /// used of each package (the current ones are touched on every use), and stale temp
+    /// files.
     pub(super) fn prune(cache_root: &Path) {
         let Ok(read) = std::fs::read_dir(cache_root.join(CRATES_DIR)) else {
             return;
@@ -510,13 +696,18 @@ impl RustCrates {
                     .unwrap_or(SystemTime::UNIX_EPOCH);
                 if path.extension().is_some_and(|ext| ext == "scip") {
                     kept.push((modified, path));
+                } else if path.extension().is_some_and(|ext| ext == "surface") {
+                    if !path.with_extension("scip").is_file() {
+                        let _ = std::fs::remove_file(path);
+                    }
                 } else if now.duration_since(modified).unwrap_or_default() > STALE_TMP {
                     let _ = std::fs::remove_file(path);
                 }
             }
             kept.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
             for (_, path) in kept.into_iter().skip(2) {
-                let _ = std::fs::remove_file(path);
+                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::remove_file(path.with_extension("surface"));
             }
         }
     }
