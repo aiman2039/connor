@@ -681,6 +681,13 @@
       ],
       "x-direction": "request"
     },
+    "AgentResumeWaitBody": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/never"
+      },
+      "x-direction": "request"
+    },
     "AgentReviewBody": {
       "type": "object",
       "properties": {
@@ -902,6 +909,17 @@
           "required": [
             "compact"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "resume_wait": {
+              "$ref": "#/$defs/AgentResumeWaitBody"
+            }
+          },
+          "required": [
+            "resume_wait"
+          ]
         }
       ],
       "x-direction": "request"
@@ -941,6 +959,9 @@
         },
         "id": {
           "type": "string"
+        },
+        "interrupted_wait": {
+          "type": "boolean"
         },
         "last_ms": {
           "type": "number"
@@ -1022,6 +1043,16 @@
         },
         "id": {
           "type": "string"
+        },
+        "interruptedWait": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InterruptedWaitView"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "model": {
           "type": "string"
@@ -1132,6 +1163,7 @@
         "effort",
         "goal",
         "id",
+        "interruptedWait",
         "model",
         "parent",
         "pending",
@@ -3877,6 +3909,22 @@
         "model",
         "threads",
         "usage"
+      ],
+      "x-direction": "reply"
+    },
+    "InterruptedWaitView": {
+      "type": "object",
+      "properties": {
+        "remainingSecs": {
+          "type": "number"
+        },
+        "threads": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "remainingSecs",
+        "threads"
       ],
       "x-direction": "reply"
     },
