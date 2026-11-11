@@ -12,9 +12,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use super::bun::{BUN, BunInstall, BunPackage, SCIP_TYPESCRIPT_BUN};
+use super::bun::{BUN, BunInstall, BunPackage, SCIP_PYTHON_BUN, SCIP_TYPESCRIPT_BUN};
 use super::cache::{IndexError, IndexerKind};
 use super::langs::LangIndexers;
+use super::langs::SCIP_GO;
+use super::rust_analyzer::RUST_ANALYZER;
 use super::rust_analyzer::RustAnalyzer;
 use super::worktree::WorktreeIndexHelpers;
 use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
@@ -45,6 +47,18 @@ impl IndexLanguage {
             "python" | "py" => Some(Self::Python),
             "go" | "golang" => Some(Self::Go),
             _ => None,
+        }
+    }
+
+    pub const ALL: [Self; 4] = [Self::Rust, Self::Typescript, Self::Python, Self::Go];
+
+    /// The pinned indexer Connor can fetch for this language (#798).
+    pub fn pinned(self) -> &'static dyn PinnedFetch {
+        match self {
+            Self::Rust => &RUST_ANALYZER,
+            Self::Typescript => &SCIP_TYPESCRIPT_BUN,
+            Self::Python => &SCIP_PYTHON_BUN,
+            Self::Go => &SCIP_GO,
         }
     }
 
@@ -360,6 +374,24 @@ impl ScipTools {
         tool.fetch(&store, &HttpDownloader)
             .inspect_err(|err| tracing::warn!("cannot fetch {}: {err}", tool.name()))
             .ok()
+    }
+
+    /// Fetches a pinned binary now, whatever the policy: `connor tools install`, an
+    /// explicit request. A no-op when it is there.
+    pub fn fetch_now(
+        &self,
+        tool: &dyn PinnedFetch,
+        downloader: &dyn Downloader,
+    ) -> Result<PathBuf, String> {
+        if !tool.available() {
+            return Err(format!(
+                "{} {} has no build for {}",
+                tool.name(),
+                tool.version(),
+                PinnedTool::current_target()
+            ));
+        }
+        tool.fetch(&self.store(), downloader)
     }
 
     /// The terminal offer for a pinned binary, at most once: when the policy is

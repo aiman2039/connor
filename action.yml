@@ -37,6 +37,14 @@ inputs:
     description: The code scanning category of the upload.
     required: false
     default: connor
+  fetch-tools:
+    description: >-
+      Fetch the pinned indexers the repo needs and the runner lacks (rust-analyzer,
+      scip-typescript, scip-python, scip-go; sha256-checked upstream builds) with
+      `connor tools install`, and cache them. Without them that code is reported as not
+      indexed (exit 2).
+    required: false
+    default: "true"
   repository:
     description: The repository that holds the connor releases.
     required: false
@@ -117,6 +125,23 @@ runs:
         key: connor-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ github.sha }}
         restore-keys: |
           connor-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-
+
+    - name: Cache ~/.connor/tools
+      if: inputs.fetch-tools == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.connor/tools
+        # The pinned tool versions are part of the connor release.
+        key: connor-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+
+    - name: Fetch indexers
+      id: tools
+      if: inputs.fetch-tools == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        connor tools install
 
     - name: connor check
       id: check
