@@ -64,6 +64,8 @@ interface Props {
   /** The app's active thread (the Threads drawer, the Queue tab, the Thread lens); the
    * panel opens it, and reports each thread it opens with `onActiveThread`. */
   activeThreadId?: string | null;
+  /** A thread deleted elsewhere (the rail); the panel closes it if open. */
+  deletedThread?: { id: string; notice: string; nonce: number } | null;
   onActiveThread?: (id: string) => void;
   /** Server model label, shown so the user knows what runs. */
   modelLabel: string;
@@ -94,7 +96,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -133,7 +135,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
   const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, dropQueued, sendQueue } = actions;
-  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, stopTree, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
+  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, stopTree, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, forgetThread, setPlan, decide } = actions;
 
   // A different thread: drop any pending remove or delete confirmation.
   useEffect(() => {
@@ -163,6 +165,12 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     // A change to the thread's toggles or pins (#728) changes the preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, previewOpen, previewOpen ? input : '', JSON.stringify(thread?.promptParts ?? null)]);
+
+  useEffect(() => {
+    if (deletedThread) void forgetThread(deletedThread.id, deletedThread.notice);
+    // Only a new deletion runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deletedThread?.nonce]);
 
   // One active thread for the whole app: open the one picked elsewhere, report the one
   // opened here (a pick, a new thread, a fork, a hand-off).

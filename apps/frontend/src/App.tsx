@@ -83,6 +83,7 @@ import { LayoutPopover } from './workspace/LayoutPopover.js';
 import { Drawer, type DrawerTab } from './workspace/Drawer.js';
 import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
+import { accountApi } from './commands/accountCommands.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
 import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
 import { ChartHeader } from './workspace/toolbar/ChartHeader.js';
@@ -407,6 +408,31 @@ export default function App() {
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
   const center = activeCenter({ fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
   const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
+  /** A thread deleted from the rail; the Agent panel closes it if open. */
+  const [deletedThread, setDeletedThread] = useState<{ id: string; notice: string; nonce: number } | null>(null);
+  const deleteThreadFromRail = async (id: string, force: boolean): Promise<'done' | 'dirty'> => {
+    try {
+      const done = await accountApi.deleteThread(id, force);
+      setDeletedThread({ id, notice: done.notice, nonce: Date.now() });
+      if (activeThreadId === id) setActiveThreadId(null);
+      notify(done.notice);
+      await refreshAgentThreads();
+      return 'done';
+    } catch (e) {
+      if (!force && String(e).includes('409')) return 'dirty';
+      notifyError(e);
+      return 'done';
+    }
+  };
+
+  /** Opens a thread in the Agent tab (a rail row, Attention, Fleet's Open). */
+  const openThread = (id: string) => {
+    setActiveThreadId(id);
+    setRightTab('agent');
+    setDockOpen(true);
+    setFleetOpen(false);
+  };
+
   const pickCenter = (view: CenterView) => {
     const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
     setFleetOpen(false);
@@ -785,19 +811,14 @@ export default function App() {
             activeThreadId={activeThreadId ?? undefined}
             queueCounts={queue.queueCounts}
             statusOf={statusPrefix}
-            onPickThread={setActiveThreadId}
+            onPickThread={openThread}
             onRefreshThreads={() => void refreshAgentThreads()}
             injectedFiles={injectedFiles}
             compiledPrompt={compiledPrompt}
             attention={attention.report}
             nowMs={attention.nowMs}
-            onNewThread={newThread}
             onFleet={openFleet}
-            fleetOpen={fleetOpen}
-            onPage={(page) => {
-              setActiveTab(page);
-              if (page === 'workspace') setFleetOpen(false);
-            }}
+            onDeleteThread={deleteThreadFromRail}
           />
 
           <section className="canvas-col">
@@ -948,12 +969,7 @@ export default function App() {
                 threads={agentThreads}
                 activeId={activeThreadId}
                 nowMs={attention.nowMs}
-                onOpen={(id) => {
-                  setActiveThreadId(id);
-                  setRightTab('agent');
-                  setDockOpen(true);
-                  setFleetOpen(false);
-                }}
+                onOpen={openThread}
                 onClose={() => setFleetOpen(false)}
                 onChanged={() => void refreshAgentThreads()}
               />
@@ -1098,6 +1114,7 @@ export default function App() {
             setTab={setRightTab}
             resize={panels.dockResize}
             queueCount={threadQueue?.items.length ?? 0}
+            claimCount={claimCount}
             blocked={threadQueue ? blockedTarget : null}
             onAllowOnce={(target) => void submitQueue([target]).catch((e) => notifyError(e))}
             onWiden={(target) => void queue.widenAndSubmit(target)}
@@ -1144,6 +1161,7 @@ export default function App() {
                   request={agent.request}
                   onRequestDone={agent.done}
                   activeThreadId={activeThreadId}
+                  deletedThread={deletedThread}
                   onActiveThread={setActiveThreadId}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}

@@ -1442,27 +1442,25 @@ button.scope-switch {
 
 .dock-tabs {
   flex: none;
-  height: 41px;
+  height: 36px;
   display: flex;
-  gap: 2px;
-  padding: 0 10px;
+  align-items: stretch;
+  gap: 18px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
 
 .dock-tabs button {
-  flex: 1;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  padding: 0 8px;
+  padding: 0;
   font-size: var(--fs);
   font-weight: 500;
-  border-bottom: 2px solid transparent;
+  border-bottom: 1px solid transparent;
   margin-bottom: -1px;
 }
 
@@ -1473,8 +1471,38 @@ button.scope-switch {
 
 .dock-tabs button.active {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--ink);
   background: transparent;
+}
+
+.dock-sub {
+  flex: none;
+  display: flex;
+  gap: 14px;
+  padding: 8px 14px 0;
+}
+
+.dock-sub button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+
+.dock-sub button:hover,
+.dock-sub button.active {
+  background: transparent;
+  color: var(--ink);
+}
+
+.dock-sub-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
 }
 
 .tab-count {
@@ -1486,7 +1514,6 @@ button.scope-switch {
   font-variant-numeric: tabular-nums;
 }
 
-.dock-tabs button.active .tab-count,
 .drawer-tabs button.active .tab-count {
   color: var(--accent-ink);
   background: var(--accent-bg);
@@ -5857,44 +5884,78 @@ th.dsm-hot {
   }
 }
 
-/* ---------- Left rail (#665): New thread, nav, Attention ---------- */
+/* ---------- Left rail (#665): Attention, Threads / Files ---------- */
 
-.rail-head {
-  align-items: center;
-  padding: 0 6px 0 10px;
+.thread-row {
+  position: relative;
 }
-.rail-new {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.thread-row .thread-item {
+  width: 100%;
+  padding-right: 28px;
 }
-.rail-new kbd {
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
-  opacity: 0.7;
+.thread-delete {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  opacity: 0;
+  color: var(--faint);
 }
-.rail-nav {
-  flex: none;
+.thread-row:hover .thread-delete,
+.thread-delete:focus-visible {
+  opacity: 1;
+}
+.thread-delete:hover {
+  color: var(--danger);
+  background: transparent;
+}
+.thread-confirm {
   display: flex;
   flex-direction: column;
-  padding: 6px;
+  gap: 4px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--danger);
+}
+.thread-confirm-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.rail-toggle {
+  flex: none;
+  display: flex;
+  gap: 16px;
+  padding: 8px 14px 6px;
   border-bottom: 1px solid var(--line);
 }
-.rail-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  text-align: left;
-  padding: 4px 8px;
+.rail-toggle button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 0 4px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
+  margin-bottom: -7px;
 }
-.rail-item:hover,
-.rail-item.active {
-  background: var(--panel-3);
+.rail-toggle button:hover {
+  background: transparent;
   color: var(--ink);
+}
+.rail-toggle button.active {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.rail-close {
+  margin-left: auto;
+  align-self: center;
+  margin-bottom: -2px;
+}
+.rail-toggle-count {
+  font-size: var(--fs-sm);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 .attention {
   flex: none;
@@ -5902,6 +5963,21 @@ th.dsm-hot {
   overflow: auto;
   padding: 8px 6px;
   border-bottom: 1px solid var(--line);
+}
+.attention-fleet {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+.attention-fleet:hover {
+  background: transparent;
+  color: var(--ink);
 }
 .attention-head {
   margin: 0 8px 4px;

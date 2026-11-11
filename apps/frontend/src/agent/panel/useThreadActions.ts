@@ -518,6 +518,25 @@ export function useThreadActions(c: ActionInputs) {
     });
   }
 
+  /** Drops a deleted thread: closes it when open, forgets it as main, refreshes the list. */
+  async function forgetThread(id: string, notice: string) {
+    if (id === mainId) {
+      // The main thread: forget it; the next visit creates a new one.
+      removeStored(MAIN_KEY);
+      setMainId(null);
+    }
+    if (threadRef.current?.id === id) {
+      setDeleting(null);
+      setCenter(null);
+      setDiffView(null);
+      setConnorView(null);
+      setInspectView(null);
+      setThread(null);
+      setNotes([notice]);
+    }
+    await refreshList();
+  }
+
   /** Deletes the open thread after the confirm row; the branch stays. */
   async function deleteThread(force: boolean) {
     if (!thread) return;
@@ -525,19 +544,7 @@ export function useThreadActions(c: ActionInputs) {
     setError('');
     try {
       const done = await accountApi.deleteThread(id, force);
-      setDeleting(null);
-      if (id === mainId) {
-        // `/delete` of the main thread: forget it; the next visit creates a new one.
-        removeStored(MAIN_KEY);
-        setMainId(null);
-      }
-      setCenter(null);
-      setDiffView(null);
-      setConnorView(null);
-      setInspectView(null);
-      setThread(null);
-      setNotes([done.notice]);
-      await refreshList();
+      await forgetThread(id, done.notice);
     } catch (e) {
       if (!force && String(e).includes('409')) setDeleting({ force: false, dirty: true });
       else setError(describeError(e));
@@ -625,6 +632,7 @@ export function useThreadActions(c: ActionInputs) {
     showProviders,
     archiveThread,
     deleteThread,
+    forgetThread,
     showInspect,
     setPlan,
     decide,

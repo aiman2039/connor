@@ -30,10 +30,8 @@ describe('one active thread', () => {
         compiledPrompt=""
         attention={null}
         nowMs={0}
-        onNewThread={noop}
         onFleet={noop}
-        fleetOpen={false}
-        onPage={noop}
+        onDeleteThread={async () => 'done'}
       />,
     );
     const rows = [...html.matchAll(/<button class="(thread-item[^"]*)"[^>]*><span class="thread-title">([^<]*)</g)].map((m) => [m[1], m[2]]);

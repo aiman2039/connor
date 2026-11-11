@@ -33,31 +33,29 @@ const rail = (tab: DrawerTab) =>
       compiledPrompt=""
       attention={{ threads: [{ id: 'a', status: 'blocked', label: 'goal a', parent: null, last_ms: 0 }], blocked: 1, error: 0, done: 0, working: 0, stalled: 0 }}
       nowMs={0}
-      onNewThread={noop}
       onFleet={noop}
-      fleetOpen={false}
-      onPage={noop}
+      onDeleteThread={async () => 'done'}
     />,
   );
 
 describe('left rail', () => {
-  it('has New thread, the nav with thread and worktree counts and the pages, and the Attention list', () => {
+  it('has the Attention list that opens Fleet, and a Threads / Files toggle', () => {
     const html = rail('threads');
-    expect(html).toMatch(/class="primary rail-new"[^>]*title="Start a new agent thread \(⌘N\)"/);
-    const nav = [...html.matchAll(/<button class="rail-item[^"]*"[^>]*><span>([^<]+)<\/span>(?:<span class="tab-count">(\d+)<\/span>)?|<button class="rail-item"[^>]*>([^<]+)</g)].map((m) =>
-      m[3] ?? (m[2] ? `${m[1]} ${m[2]}` : m[1]),
-    );
-    expect(nav).toEqual(['Threads 3', 'Fleet 1', 'Chart', 'Worktrees 2', 'Files', 'Providers', 'Usage', 'Settings']);
-    expect(html).toContain('aria-label="Attention"');
+    expect(html).not.toContain('rail-new');
+    expect(html).toContain('class="attention-fleet"');
+    const toggle = [...html.matchAll(/<button role="tab" aria-selected="(true|false)"[^>]*>([^<]+)/g)].map((m) => `${m[2].trim()}${m[1] === 'true' ? '*' : ''}`);
+    expect(toggle).toEqual(['Threads*', 'Files']);
+    for (const gone of ['Worktrees', 'Providers', 'Usage', 'Settings', 'Chart']) expect(html).not.toContain(`>${gone}<`);
     expect(html).toContain('Needs your OK');
   });
 
-  it('lists the threads that have their own worktree, with branch and path', () => {
-    const html = rail('worktrees');
-    const rows = [...html.matchAll(/<button class="(thread-item[^"]*)"[^>]*><span class="thread-title">([^<]*)<\/span><span class="thread-meta">([^<]*)</g)].map((m) => [m[1], m[2], m[3]]);
-    expect(rows).toEqual([
-      ['thread-item', 'goal a', 'connor/a · .connor-state/worktrees/a'],
-      ['thread-item active', 'goal c', 'connor/c · .connor-state/worktrees/c'],
-    ]);
+  it('shows a thread worktree branch on its row', () => {
+    const html = rail('threads');
+    const metas = [...html.matchAll(/<span class="thread-meta">(.*?)<\/span>/g)].map((m) => m[1]);
+    expect(metas.filter((m) => m.includes('connor/'))).toHaveLength(2);
+  });
+
+  it('has a delete button on every thread row', () => {
+    expect(rail('threads').match(/aria-label="Delete thread"/g)).toHaveLength(3);
   });
 });

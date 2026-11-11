@@ -38,14 +38,14 @@ describe('attention list', () => {
   });
 
   it('shows each group and thread, marks the open one, and says when nothing needs the user', () => {
-    const html = renderToStaticMarkup(<AttentionList report={report} nowMs={60 * MIN} activeId="d" onPick={() => undefined} />);
+    const html = renderToStaticMarkup(<AttentionList report={report} nowMs={60 * MIN} activeId="d" onPick={() => undefined} onFleet={() => undefined} />);
     expect([...html.matchAll(/<span>([^<]+)<\/span><span class="tab-count">(\d+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual([
       'Needs your OK 1',
       'Failed 2',
       'Working 1',
     ]);
     expect(html).toMatch(/class="attention-item active"[^>]*><span class="attention-label">Index docs<\/span><span class="attention-age">2m ago</);
-    const empty = renderToStaticMarkup(<AttentionList report={{ threads: [], blocked: 0, error: 0, done: 0, working: 0, stalled: 0 }} nowMs={0} activeId={undefined} onPick={() => undefined} />);
+    const empty = renderToStaticMarkup(<AttentionList report={{ threads: [], blocked: 0, error: 0, done: 0, working: 0, stalled: 0 }} nowMs={0} activeId={undefined} onPick={() => undefined} onFleet={() => undefined} />);
     expect(empty).toContain('Nothing needs you.');
   });
 });
