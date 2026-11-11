@@ -22635,30 +22635,6 @@
         "signature": "shown: string"
       },
       {
-        "path": "apps/frontend/src/agent/contextTransfer",
-        "kind": "Constant",
-        "name": "MAX_PINS",
-        "signature": "const MAX_PINS"
-      },
-      {
-        "path": "apps/frontend/src/agent/contextTransfer",
-        "kind": "Function",
-        "name": "countRows",
-        "signature": "function countRows(counts: { [key in string]?: number } | undefined): Array<[string, number]>"
-      },
-      {
-        "path": "apps/frontend/src/agent/contextTransfer",
-        "kind": "Function",
-        "name": "lessonsMessage",
-        "signature": "function lessonsMessage(scope: string): string"
-      },
-      {
-        "path": "apps/frontend/src/agent/contextTransfer",
-        "kind": "Function",
-        "name": "withPin",
-        "signature": "function withPin(pins: string[], path: string): string[] | null"
-      },
-      {
         "path": "apps/frontend/src/agent/diffComments",
         "kind": "Function",
         "name": "commentPlace",
@@ -23259,6 +23235,30 @@
         "kind": "TypeAlias",
         "name": "CommandInputs",
         "signature": "type CommandInputs = ActionInputs & ThreadActions & { /** `/threads`: each increment opens the thread picker. */ setThreadPicker: (update: (n: number) => number) => void; setShowArchived: (on: boolean) => void; setRewindOpen: (open: boolean) => void; onOpenFile?: (path: string, line: number) => void; onShowClaims?: () => void; onShowFleet?: () => void; onOpenQueue?: (request: QueueRequest) => void; }"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/contextTransfer",
+        "kind": "Constant",
+        "name": "MAX_PINS",
+        "signature": "const MAX_PINS"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/contextTransfer",
+        "kind": "Function",
+        "name": "countRows",
+        "signature": "function countRows(counts: { [key in string]?: number } | undefined): Array<[string, number]>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/contextTransfer",
+        "kind": "Function",
+        "name": "lessonsMessage",
+        "signature": "function lessonsMessage(scope: string): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/contextTransfer",
+        "kind": "Function",
+        "name": "withPin",
+        "signature": "function withPin(pins: string[], path: string): string[] | null"
       },
       {
         "path": "apps/frontend/src/agent/panel/panelLogic",
