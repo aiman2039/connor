@@ -50,7 +50,8 @@ use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
 pub use evidence::{
-    EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary, EvidenceTier, RunOutput,
+    EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary, EvidenceTier, MUTANTS_INSTALL,
+    MutantCounts, MutantsHelpers, MutantsProgress, MutantsReport, MutantsRequest, RunOutput,
 };
 use evidence::{HoldsHelpers, StageExtras, StatementClaims};
 use exposed::ExposeHelpers;

@@ -7,6 +7,7 @@ mod claims;
 pub(super) mod explain;
 mod guard;
 mod kani;
+mod mutants;
 mod run;
 mod tier;
 
@@ -14,6 +15,10 @@ pub use claims::EvidenceSummary;
 pub(super) use claims::{StatementClaims, StatementInput};
 pub use guard::EvidenceGuard;
 use kani::KaniHarnesses;
+pub(super) use mutants::C0038;
+pub use mutants::{
+    MUTANTS_INSTALL, MutantCounts, MutantsHelpers, MutantsProgress, MutantsReport, MutantsRequest,
+};
 use run::{EvidenceHelpers, EvidenceOutcome, EvidenceRun, Targets, TestTarget};
 pub use run::{EvidenceMode, EvidenceRunner, RunOutput};
 pub use tier::EvidenceTier;

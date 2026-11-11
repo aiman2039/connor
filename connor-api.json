@@ -8372,6 +8372,12 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0038",
+        "signature": "C0038"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -9095,6 +9101,174 @@
         "kind": "StaticMethod",
         "name": "changed_statements",
         "signature": "pub fn changed_statements(workspace_root: &Path, rel: &str, old: &str, new: &str) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Constant",
+        "name": "MUTANTS_INSTALL",
+        "signature": "pub const MUTANTS_INSTALL: &str"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Struct",
+        "name": "MutantCounts",
+        "signature": "pub struct MutantCounts"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Struct",
+        "name": "MutantsHelpers",
+        "signature": "pub struct MutantsHelpers"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Struct",
+        "name": "MutantsProgress",
+        "signature": "pub struct MutantsProgress"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Struct",
+        "name": "MutantsReport",
+        "signature": "pub struct MutantsReport"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants",
+        "kind": "Struct",
+        "name": "MutantsRequest",
+        "signature": "pub struct MutantsRequest<'a>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Field",
+        "name": "caught",
+        "signature": "pub caught: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Field",
+        "name": "missed",
+        "signature": "pub missed: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Field",
+        "name": "timeout",
+        "signature": "pub timeout: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Field",
+        "name": "total",
+        "signature": "pub total: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Field",
+        "name": "unviable",
+        "signature": "pub unviable: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantCounts",
+        "kind": "Method",
+        "name": "tested",
+        "signature": "pub fn tested(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsHelpers",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub fn run(request: &MutantsRequest<'_>) -> Result<MutantsReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsProgress",
+        "kind": "Field",
+        "name": "package",
+        "signature": "pub package: String"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsProgress",
+        "kind": "Field",
+        "name": "survived",
+        "signature": "pub survived: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsProgress",
+        "kind": "Field",
+        "name": "tested",
+        "signature": "pub tested: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsProgress",
+        "kind": "Field",
+        "name": "total",
+        "signature": "pub total: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsReport",
+        "kind": "Field",
+        "name": "counts",
+        "signature": "pub counts: MutantCounts"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsReport",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsReport",
+        "kind": "Field",
+        "name": "not_checked",
+        "signature": "pub not_checked: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsReport",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsReport",
+        "kind": "Field",
+        "name": "partial",
+        "signature": "pub partial: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: Duration"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "progress",
+        "signature": "pub progress: &'a (dyn Fn(&MutantsProgress) + Sync + 'static)"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "runner",
+        "signature": "pub runner: Arc<dyn EvidenceRunner + 'static, Global>"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "scip",
+        "signature": "pub scip: &'a ScipIndex"
+      },
+      {
+        "path": "connor_backend::check::evidence::mutants::MutantsRequest",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
       },
       {
         "path": "connor_backend::check::evidence::run",
@@ -22706,7 +22880,7 @@
         "path": "apps/frontend/src/api/generated-check",
         "kind": "TypeAlias",
         "name": "CheckCode",
-        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\" | \"C0035\" | \"C0036\""
+        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\" | \"C0035\" | \"C0036\" | \"C0038\""
       },
       {
         "path": "apps/frontend/src/api/generated-check",
