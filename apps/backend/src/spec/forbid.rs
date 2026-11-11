@@ -1,5 +1,5 @@
-//! `forbid <rule>, <rule>`: code constructs a component's non-test Rust code must not have
-//! (#693). `connor check` reports each one as C0035.
+//! `forbid <rule>, <rule>`: code constructs a component's non-test Rust and TypeScript code
+//! must not have (#693). `connor check` reports each one as C0035.
 
 use serde::Serialize;
 

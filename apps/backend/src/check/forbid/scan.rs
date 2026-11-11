@@ -22,6 +22,8 @@ pub(super) enum StdPath {
     Fs,
     ThreadSleep,
     SyncLock,
+    /// A Node `*Sync` call (`fs.readFileSync`): the index must reference `@types/node`.
+    NodeSync,
 }
 
 /// One construct a `forbid` rule names.

@@ -1,9 +1,9 @@
 //! The `--explain` page of C0035: a construct a `forbid` rule names.
 
-pub(in crate::check) const C0035: &str = r#"C0035: the component's non-test Rust code has a construct its `forbid` line names.
+pub(in crate::check) const C0035: &str = r#"C0035: the component's non-test Rust or TypeScript code has a construct its `forbid` line names.
 
 A `.connor.md` line `forbid <rule>, <rule>` makes these machine-checked invariants of the
-component's own Rust code (not its sub-components):
+component's own code (not its sub-components). In Rust:
 
   - `forbid unsafe`: an `unsafe` block, `unsafe fn`, `unsafe impl` or `unsafe trait`.
   - `forbid panic`: `.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!` and
@@ -16,12 +16,28 @@ component's own Rust code (not its sub-components):
     `drop(g)`), and a blocking `std::fs::*` or `std::thread::sleep` call. A plain closure
     inside async code (`spawn_blocking(|| …)`) does not count.
 
+In TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`; not `.d.ts`):
+
+  - `forbid unsafe`: what turns the type checker off: the `any` type (also `as any`), a
+    `@ts-ignore`, `@ts-nocheck` or `@ts-expect-error` comment, `eval(…)` and
+    `new Function(…)`.
+  - `forbid panic`: a `throw` outside a `try` block of its own function (a rethrow in
+    `catch` counts), and a non-null assertion (`x!`), which turns `undefined` into a
+    `TypeError` later. An `as` cast does not count: it throws nothing, and narrowing
+    casts (`e.target as HTMLElement`) are common.
+  - `forbid index`: does not apply; `a[i]` out of range is `undefined`, not a throw.
+  - `forbid blocking_in_async`: a `*Sync` call of `fs` or `child_process` (`node:` too,
+    by import or `require`) inside an `async` function, arrow or method.
+
 Connor finds them with tree-sitter and runs no repo code. Test code does not count: a test
-file (`tests/`, `*_test.rs`, a module declared `#[cfg(test)] mod x;`) and items under
-`#[cfg(test)]` or `#[test]`. When the SCIP index has the file, it must reference the
-standard library item (`std::fs`, `std::thread::sleep`, `std::sync::Mutex` / `RwLock`);
-else a local `fs` module or a `tokio` lock would be a false finding. Without the index the
-path in the code decides (`use` aliases are followed). TypeScript is not checked.
+file (`tests/`, `__tests__/`, `*_test.rs`, `*.test.ts`, `*.spec.tsx`, a module declared
+`#[cfg(test)] mod x;`), items under `#[cfg(test)]` or `#[test]`, and an in-source
+`if (import.meta.vitest) { … }` block. A plain closure or function inside async code
+starts a new, non-async context. When the SCIP index has the file, it must reference the
+standard library item (`std::fs`, `std::thread::sleep`, `std::sync::Mutex` / `RwLock`), or
+for TypeScript a `*Sync` function of `@types/node`; else a local `fs` module or a `tokio`
+lock would be a false finding. Without the index the path in the code decides (`use`
+aliases and imports are followed).
 
 Why it matters: "no unsafe", "panic-free" and "no blocking in async" are invariants that
 review misses one line at a time. A rule in the spec makes each new case a finding.
@@ -44,7 +60,9 @@ Example:
 
 Fix: return an error (`?`, `ok_or`, `let … else`), use `.get(i)` for indexing, drop a lock
 guard before `.await` (or use `tokio::sync::Mutex`), and use `tokio::fs`,
-`tokio::time::sleep` or `spawn_blocking` for blocking calls.
+`tokio::time::sleep` or `spawn_blocking` for blocking calls. In TypeScript, use `unknown`
+and narrow, narrow instead of `!`, return a result instead of throwing, and use
+`fs/promises`.
 
 Suppress: you can suppress this finding, for a time only: the `allow` needs an `until`
 date. The target is `<rule>:<file>` and covers every hit of that rule in the file:
