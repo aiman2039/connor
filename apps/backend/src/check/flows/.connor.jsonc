@@ -1,0 +1,7 @@
+// Flow step checks (JSONC)
+{
+  "title": "flows",
+  "paragraph": "Part of `connor check`. Resolves the `flow` steps, `entry` points and `generated` names of each `.connor.md` against the SCIP index, and checks that each flow is a connected path of real calls (layout vs schematic): C0011 for a step or `emits` with no code behind it, C0012 for a name that does not mean exactly one symbol, C0018 for a flow that is not connected or an arrow that does not fit its symbols. Its `CodeIndex` also resolves guard ends for `check/callgraph`.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::flows"]}]
+}

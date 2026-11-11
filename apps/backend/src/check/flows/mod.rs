@@ -671,3 +671,7 @@ impl<'a> CodeIndex<'a> {
 #[cfg(test)]
 #[path = "generated_test.rs"]
 mod generated_tests;
+
+#[cfg(test)]
+#[path = "flows_test.rs"]
+mod tests;
