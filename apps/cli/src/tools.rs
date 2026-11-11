@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
     BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, RUST_ANALYZER, RustAnalyzer,
-    SCIP_GO, SCIP_PYTHON_BUN, ScipTools,
+    SCIP_GO, SCIP_PYTHON_BUN, ScipTools, ToolPlace,
 };
-use connor_backend::tools::HttpDownloader;
+use connor_backend::tools::{HttpDownloader, PinnedTool, ToolStore};
 
 use crate::RootHelpers;
 
@@ -31,6 +31,18 @@ pub enum ToolsCommands {
         /// directory.
         #[arg(long)]
         root: Option<PathBuf>,
+    },
+    /// Write every pinned indexer for a release target into a folder (the `tools/` of a
+    /// release archive). Downloads are sha256-checked; the JavaScript indexers are
+    /// installed with this machine's Bun and run with the target's.
+    Bundle {
+        /// A release target: `aarch64-apple-darwin`, `x86_64-apple-darwin`,
+        /// `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (or `macos-aarch64`, …).
+        #[arg(long)]
+        target: String,
+        /// The folder to write (`<out>/<tool>/<version>/…`).
+        #[arg(long)]
+        out: PathBuf,
     },
 }
 
@@ -71,7 +83,51 @@ impl ToolsCommand {
                 };
                 Self::install(tools, &wanted)
             }
+            ToolsCommands::Bundle { target, out } => Self::bundle(tools, target, out),
         }
+    }
+
+    /// Every pinned indexer that has a build for `target`, into `out`.
+    fn bundle(
+        tools: &ScipTools,
+        target: &str,
+        out: &Path,
+    ) -> Result<std::process::ExitCode, String> {
+        let target = PinnedTool::target_of(target)
+            .ok_or_else(|| format!("unknown release target `{target}`"))?;
+        std::fs::create_dir_all(out)
+            .map_err(|err| format!("cannot create {}: {err}", out.display()))?;
+        let store = ToolStore::new(out.to_path_buf());
+        let host = tools.store();
+        let place = ToolPlace {
+            store: &store,
+            target,
+            host: &host,
+        };
+        let mut stdout = std::io::stdout();
+        for language in IndexLanguage::ALL {
+            let tool = language.pinned();
+            if !tool.available_for(target) {
+                let _ = writeln!(
+                    stdout,
+                    "skip  {} {}: no upstream build for {target}",
+                    tool.name(),
+                    tool.version()
+                );
+                continue;
+            }
+            let program = tool
+                .fetch_for(&place, &HttpDownloader)
+                .map_err(|err| format!("{}: {err}", tool.name()))?;
+            let _ = writeln!(
+                stdout,
+                "ok    {} {}: {}",
+                tool.name(),
+                tool.version(),
+                program.display()
+            );
+        }
+        Ok(std::process::ExitCode::SUCCESS)
     }
 
     /// The languages whose indexer the code of `root` needs and that Connor can fetch:

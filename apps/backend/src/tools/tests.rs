@@ -242,3 +242,51 @@ fn the_current_target_names_os_and_arch() {
         "{target}"
     );
 }
+
+#[test]
+fn release_triples_name_the_targets() {
+    assert_eq!(
+        PinnedTool::target_of("aarch64-apple-darwin"),
+        Some("macos-aarch64")
+    );
+    assert_eq!(
+        PinnedTool::target_of("x86_64-unknown-linux-gnu"),
+        Some("linux-x86_64")
+    );
+    assert_eq!(
+        PinnedTool::target_of("linux-aarch64"),
+        Some("linux-aarch64")
+    );
+    assert_eq!(PinnedTool::target_of("x86_64-pc-windows-msvc"), None);
+    assert!(PinnedTool::target_of(&PinnedTool::current_target()).is_some());
+}
+
+#[test]
+fn another_targets_build_installs_beside_this_machines() {
+    let home = TestRepo::new("tools-cross");
+    let store = ToolStore::under_home(&home);
+    let archive = gz(b"other");
+    let mut demo = tool(
+        "https://example.invalid/demo",
+        &archive,
+        ArchiveKind::Gz,
+        "demo",
+    );
+    let mut asset = demo.assets[0];
+    asset.target = if asset.target == "linux-x86_64" {
+        "macos-aarch64"
+    } else {
+        "linux-x86_64"
+    };
+    demo.assets = Box::leak(vec![asset].into_boxed_slice());
+    assert!(
+        store
+            .install(&demo, &FakeDownloader::new(archive.clone()))
+            .is_err()
+    );
+    let program = store
+        .install_for(&demo, asset.target, &FakeDownloader::new(archive))
+        .unwrap();
+    assert_eq!(store.installed_for(&demo, asset.target), Some(program));
+    assert_eq!(store.installed(&demo), None, "not this machine's build");
+}

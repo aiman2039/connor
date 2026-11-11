@@ -19159,6 +19159,30 @@
         "signature": "pub const SCIP_PYTHON_BUN: BunPackage"
       },
       {
+        "path": "connor_backend::scip::bun",
+        "kind": "Struct",
+        "name": "ToolPlace",
+        "signature": "pub struct ToolPlace<'a>"
+      },
+      {
+        "path": "connor_backend::scip::bun::ToolPlace",
+        "kind": "Field",
+        "name": "host",
+        "signature": "pub host: &'a ToolStore"
+      },
+      {
+        "path": "connor_backend::scip::bun::ToolPlace",
+        "kind": "Field",
+        "name": "store",
+        "signature": "pub store: &'a ToolStore"
+      },
+      {
+        "path": "connor_backend::scip::bun::ToolPlace",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: &'a str"
+      },
+      {
         "path": "connor_backend::scip::cache",
         "kind": "Struct",
         "name": "IndexStatus",
@@ -19598,15 +19622,27 @@
       },
       {
         "path": "connor_backend::scip::tools::PinnedFetch",
-        "kind": "TraitMethod",
+        "kind": "Method",
         "name": "available",
         "signature": "pub fn available(&self) -> bool"
       },
       {
         "path": "connor_backend::scip::tools::PinnedFetch",
-        "kind": "TraitMethod",
+        "kind": "Method",
         "name": "fetch",
         "signature": "pub fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "available_for",
+        "signature": "pub fn available_for(&self, target: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::tools::PinnedFetch",
+        "kind": "TraitMethod",
+        "name": "fetch_for",
+        "signature": "pub fn fetch_for(&self, place: &ToolPlace<'_>, downloader: &dyn Downloader) -> Result<PathBuf, String>"
       },
       {
         "path": "connor_backend::scip::tools::PinnedFetch",
@@ -23337,6 +23373,12 @@
         "signature": "pub fn current_target() -> String"
       },
       {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "StaticMethod",
+        "name": "target_of",
+        "signature": "pub fn target_of(name: &str) -> Option<&'static str>"
+      },
+      {
         "path": "connor_backend::tools::ToolAsset",
         "kind": "Field",
         "name": "bin",
@@ -23393,8 +23435,20 @@
       {
         "path": "connor_backend::tools::ToolStore",
         "kind": "Method",
+        "name": "install_for",
+        "signature": "pub fn install_for(&self, tool: &PinnedTool, target: &str, downloader: &dyn Downloader) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
         "name": "installed",
         "signature": "pub fn installed(&self, tool: &PinnedTool) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "installed_for",
+        "signature": "pub fn installed_for(&self, tool: &PinnedTool, target: &str) -> Option<PathBuf>"
       },
       {
         "path": "connor_backend::tools::ToolStore",

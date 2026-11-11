@@ -64,6 +64,21 @@ impl PinnedTool {
     pub fn asset(&self) -> Option<&'static ToolAsset> {
         self.asset_for(&Self::current_target())
     }
+
+    /// The target of a Rust release triple (`aarch64-apple-darwin` -> `macos-aarch64`);
+    /// a target name is returned as it is.
+    pub fn target_of(name: &str) -> Option<&'static str> {
+        const TARGETS: [(&str, &str); 4] = [
+            ("aarch64-apple-darwin", "macos-aarch64"),
+            ("x86_64-apple-darwin", "macos-x86_64"),
+            ("x86_64-unknown-linux-gnu", "linux-x86_64"),
+            ("aarch64-unknown-linux-gnu", "linux-aarch64"),
+        ];
+        TARGETS
+            .iter()
+            .find(|(triple, target)| *triple == name || *target == name)
+            .map(|(_, target)| *target)
+    }
 }
 
 /// Gets the bytes of a URL. The real one uses HTTPS; tests may serve files locally.
@@ -150,7 +165,12 @@ impl ToolStore {
 
     /// The fetched program for this target, when it is there.
     pub fn installed(&self, tool: &PinnedTool) -> Option<PathBuf> {
-        let asset = tool.asset()?;
+        self.installed_for(tool, &PinnedTool::current_target())
+    }
+
+    /// The program of `target`'s build, when it is there.
+    pub fn installed_for(&self, tool: &PinnedTool, target: &str) -> Option<PathBuf> {
+        let asset = tool.asset_for(target)?;
         Some(self.dir(tool).join(asset.bin)).filter(|bin| bin.is_file())
     }
 
@@ -183,9 +203,18 @@ impl ToolStore {
         tool: &PinnedTool,
         downloader: &dyn Downloader,
     ) -> Result<PathBuf, String> {
-        let target = PinnedTool::current_target();
+        self.install_for(tool, &PinnedTool::current_target(), downloader)
+    }
+
+    /// [`Self::install`] for another target's build (a release bundle).
+    pub fn install_for(
+        &self,
+        tool: &PinnedTool,
+        target: &str,
+        downloader: &dyn Downloader,
+    ) -> Result<PathBuf, String> {
         let asset = tool
-            .asset_for(&target)
+            .asset_for(target)
             .ok_or_else(|| format!("{} {} has no build for {target}", tool.name, tool.version))?;
         self.install_asset(tool, asset, downloader)
     }
