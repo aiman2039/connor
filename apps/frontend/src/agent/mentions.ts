@@ -1,6 +1,6 @@
 // `@path` mentions, `/rewind`, `/copy` and `/export` in the agent composer. Pure helpers;
 // AgentPanel holds the state. The rules match the Rust side
-// (apps/backend/src/agent/mentions.rs, files.rs, export.rs).
+// (apps/backend/src/agent/inputs/mentions.rs, inputs/files.rs, threads/export.rs).
 
 import { fuzzyScore } from '../ui/fuzzyScore.js';
 import type { TranscriptEntry } from '../api/types.js';

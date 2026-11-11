@@ -2,7 +2,7 @@
 //! `connor/<id>`. The agent's tools, sandbox, checks and hooks run in the worktree, so
 //! parallel threads cannot clash. Connor never merges a branch by itself; that is the
 //! user's call: `git merge connor/<id>`, a pull request, or "Apply to main checkout"
-//! (`worktree_apply.rs`: a preview, then only the user's confirm applies it).
+//! (`apply.rs`: a preview, then only the user's confirm applies it).
 //!
 //! Worktrees are used only when the workspace root is the git top-level and HEAD has a
 //! commit. `CONNOR_WORKTREES=off` turns them off for new threads.
