@@ -1,14 +1,15 @@
 //! `--explain` pages for the statement codes: `holds` evidence (C0029, C0030) and the old
-//! prose `spec` field (C0031).
+//! prose `spec` field (C0031), and evidence below a `require holds <tier>` (C0040).
 
 use super::super::diagnostic::Code;
 
-/// The `--explain` page of a statement code (C0029 to C0032).
+/// The `--explain` page of a statement code (C0029 to C0032, C0040).
 pub(in crate::check) fn page(code: Code) -> &'static str {
     match code {
         Code::C0029 => C0029,
         Code::C0030 => C0030,
         Code::C0031 => C0031,
+        Code::C0040 => C0040,
         _ => C0032,
     }
 }
@@ -151,6 +152,45 @@ statement is a spec change: the agent asks for approval and names the statement.
 
 Suppress: you cannot suppress C0032. If the statement is no longer true, change the spec:
 remove the `holds` or write it as `unverified` (both are `Weakens:` in the approval).
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0040: &str = r#"C0040: a `holds` statement's evidence is below the tier its component requires.
+
+Each `holds` claim has an evidence tier, from its strongest `by` test: `example` (a plain
+`#[test]` or vitest test), `property` (a test that uses proptest, quickcheck, bolero or
+fast-check, from the index) or `proof` (a Kani harness, `by kani <folder>.<harness>`).
+A component (any component, the root too) may write `require holds property` or
+`require holds proof`: each of its own `holds` claims must then reach at least that tier.
+A `proof` meets `property`. It covers the component's own claims, not its children's, and
+not `unverified` lines. A claim with no `by` line (C0030) or with a `by` line that names
+no usable test (C0029) has no tier and is reported by that code instead.
+
+Why it matters: a critical component can ask for more than one example per claim. A
+property test checks many generated inputs and a Kani proof checks every input up to a
+bound; a single example test can pass while the claim is false.
+
+Example:
+
+    a/.connor.md:
+      ```connor
+      component a
+      require holds property
+      holds "Parsing never panics"
+        by a.tests::parses_one_line
+      ```
+
+    error[C0040]: `holds "Parsing never panics"` has `example` evidence; the component says `require holds property` (line 2)
+      --> a/.connor.md:3
+
+Fix: add a `by` test that reaches the tier (a proptest or fast-check test for
+`property`, a `#[kani::proof]` harness for `proof`), move the statement to
+`unverified "…" reason "…"`, or lower or remove the `require holds` line (the approval of
+the spec write shows that as `Weakens`).
+
+Suppress: you cannot suppress C0040 with `allow`.
 
 Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.

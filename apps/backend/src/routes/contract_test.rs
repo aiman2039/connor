@@ -181,6 +181,8 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::Guard,
         crate::spec::Requirement,
         crate::spec::Required,
+        crate::spec::RequiredTier,
+        crate::spec::HoldsTier,
         crate::spec::Stability,
         crate::spec::Named,
         crate::spec::TagRule,
