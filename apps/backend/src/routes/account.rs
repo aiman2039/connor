@@ -42,6 +42,9 @@ pub struct ProviderView {
     pub models: Vec<String>,
     /// The server's default model is on this provider.
     pub is_default: bool,
+    /// A named instance's `baseUrl` from the providers file (absent: the provider's own).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
     /// A named instance's display name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
@@ -81,6 +84,7 @@ impl ProvidersView {
                 .as_ref()
                 .is_some_and(|d| d.account() == ApiAccount::of(key.provider)),
             display_name: None,
+            base_url: None,
         });
         // A broken providers file shows no instances here; `connor providers` says why.
         let instances = pool.instance_keys().unwrap_or_default();
@@ -95,6 +99,7 @@ impl ProvidersView {
             available: key.available,
             models: ProviderView::curated(key.provider),
             display_name: Some(key.display_name),
+            base_url: key.base_url,
         });
         let providers = own.chain(named).collect();
         Self {

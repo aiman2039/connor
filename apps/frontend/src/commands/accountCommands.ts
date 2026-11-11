@@ -11,6 +11,8 @@ export interface ProviderView {
   provider: string;
   /** The environment variable read for the key; empty for an instance without `keyEnv`. */
   keyVar: string;
+  /** A named instance's `baseUrl` from the providers file; absent: the provider's own. */
+  baseUrl?: string;
   /** The variable is set in the server's environment. */
   envKey: boolean;
   /** A `/login` key for this server process (memory only). */

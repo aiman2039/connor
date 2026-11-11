@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use connor_backend::config::LayeredSettings;
+use connor_backend::llm::ProviderInstances;
 
 use crate::RootHelpers;
 use crate::chat::Out;
@@ -36,7 +37,23 @@ impl ConfigCommand {
         let settings = LayeredSettings::load(home.as_deref(), &root)?;
         let report = settings.report(&|name| std::env::var(name).ok(), *origin);
         Out::line(report.trim_end());
+        if *origin {
+            Self::instance_base_urls();
+        }
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// The named API instances' base URLs from the providers file (never a repo file).
+    fn instance_base_urls() {
+        let file =
+            ProviderInstances::file_path().map_or_else(String::new, |p| p.display().to_string());
+        let lines = match ProviderInstances::load() {
+            Ok(instances) => instances.base_url_report(&file, &|name| std::env::var(name).ok()),
+            Err(err) => format!("providers file: {err}\n"),
+        };
+        if !lines.is_empty() {
+            Out::line(&format!("\nAPI instances:\n{}", lines.trim_end()));
+        }
     }
 
     /// Loads the settings of `root` (else the current repo) for this process. A managed,

@@ -69,6 +69,8 @@ pub struct InstanceKeyState {
     pub display_name: String,
     /// The variable its `keyEnv` names.
     pub key_var: Option<String>,
+    /// The instance's `baseUrl`; `None` uses the provider's `*_BASE_URL` (or its default).
+    pub base_url: Option<String>,
     /// That variable is set (only a pool that reads the environment checks it).
     pub env_key: bool,
     /// A `/login` key for this instance, for this process; it replaces the variable's key.
@@ -203,10 +205,11 @@ impl InstanceKeys {
         }
         #[cfg(not(test))]
         let _ = pool;
-        ModelSettings::provider_client_with_key(
+        ModelSettings::provider_client_with(
             instance.provider,
             effort,
             Some(key.unwrap_or_default()),
+            instance.base_url.as_deref(),
         )
     }
 
@@ -249,6 +252,7 @@ impl InstanceKeys {
                     provider: instance.provider,
                     display_name: instance.display_name,
                     key_var: instance.key_env,
+                    base_url: instance.base_url,
                     env_key,
                     session_key,
                 }

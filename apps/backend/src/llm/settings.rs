@@ -128,10 +128,19 @@ impl ModelSettings {
         effort: &str,
         key: Option<&str>,
     ) -> Result<ModelClient, LlmError> {
-        let var = |name: &str| match key {
-            Some(key) if name == provider.key_var() => Some(key.to_string()),
-            _ => std::env::var(name).ok(),
-        };
+        Self::provider_client_with(provider, effort, key, None)
+    }
+
+    /// [`Self::provider_client_with_key`] with `base` (a named API instance's `baseUrl`)
+    /// in place of the provider's `*_BASE_URL` variable.
+    pub fn provider_client_with(
+        provider: Provider,
+        effort: &str,
+        key: Option<&str>,
+        base: Option<&str>,
+    ) -> Result<ModelClient, LlmError> {
+        let env = |name: &str| std::env::var(name).ok();
+        let var = |name: &str| Self::overridden_var(provider, key, base, name, &env);
         let replay = std::env::var("CONNOR_REPLAY")
             .ok()
             .filter(|v| !v.trim().is_empty());
@@ -149,6 +158,22 @@ impl ModelSettings {
             }
         }?;
         client.record_from_env()
+    }
+
+    /// `name` with the provider's key variable replaced by `key` and its base URL variable
+    /// by `base`, when given; any other name (or none given) reads `env`.
+    pub fn overridden_var(
+        provider: Provider,
+        key: Option<&str>,
+        base: Option<&str>,
+        name: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Option<String> {
+        match (key, base) {
+            (Some(key), _) if name == provider.key_var() => Some(key.to_string()),
+            (_, Some(base)) if name == provider.base_var() => Some(base.to_string()),
+            _ => env(name),
+        }
     }
 
     /// `anthropic claude-opus-5-5`.
@@ -184,6 +209,15 @@ impl Provider {
             Self::Anthropic => "ANTHROPIC_API_KEY",
             Self::OpenAi => "OPENAI_API_KEY",
             Self::OpenRouter => "OPENROUTER_API_KEY",
+        }
+    }
+
+    /// The environment variable that overrides this provider's base URL.
+    pub fn base_var(self) -> &'static str {
+        match self {
+            Self::Anthropic => "ANTHROPIC_BASE_URL",
+            Self::OpenAi => "OPENAI_BASE_URL",
+            Self::OpenRouter => "OPENROUTER_BASE_URL",
         }
     }
 

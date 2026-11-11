@@ -1037,7 +1037,15 @@ in the same file as the CLI instances below, `~/.connor/providers.jsonc`:
     }
 
 - Drivers: `anthropic-api`, `openai-api`, `openrouter-api`. A thread names an instance
-  `<provider>:<id>` (`openrouter:work`); the base URL is the provider's (`*_BASE_URL`).
+  `<provider>:<id>` (`openrouter:work`).
+- Base URL: an optional `baseUrl` (`"baseUrl": "https://proxy.example/v1"`) is this
+  instance's endpoint and wins over the provider's `*_BASE_URL` variable; without it the
+  variable (or the provider default) applies as before. It must be an `http` or `https`
+  URL with no user or password in it (the key stays in `keyEnv`); a bad value is refused
+  without echoing it. Only the providers file sets it, and that file is user-level
+  (`~/.connor/providers.jsonc` or `CONNOR_PROVIDERS`), never a repo file. `connor config
+  show --origin` lists each API instance's base URL and its source, and
+  `GET /api/agent/providers` returns it as `baseUrl` on the instance.
 - The file never holds a key. `keyEnv` names the environment variable that holds the key
   (`A-Z`, `0-9`, `_`; a value that looks like a pasted key is refused without echoing it).
   Without `keyEnv`, only `/login openrouter:work` (memory only, as above) gives it a key.
