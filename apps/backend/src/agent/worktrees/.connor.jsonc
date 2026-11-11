@@ -1,6 +1,5 @@
 // worktrees component metadata (JSONC)
 {
   "title": "worktrees",
-  "oneLiner": "Thread worktree scripts (copy, setup, archive, run actions) and a port block per worktree.",
   "status": "draft"
 }

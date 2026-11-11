@@ -11,8 +11,8 @@ use std::path::{Component, Path};
 use serde::Serialize;
 
 use super::attachments::{AttachmentHelpers, AttachmentStore, NewImage};
-use super::thread::AgentThread;
-use super::tools::{MAX_READ_LINES, ToolHelpers};
+use crate::agent::thread::AgentThread;
+use crate::agent::tools::{MAX_READ_LINES, ToolHelpers};
 
 /// Larger files are not read; the note tells the model to use `read_file`.
 const MAX_MENTION_BYTES: u64 = 1024 * 1024;

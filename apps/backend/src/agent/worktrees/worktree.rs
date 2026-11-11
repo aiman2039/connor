@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::worktrees::scripts::WorktreeScriptHelpers;
+use super::scripts::WorktreeScriptHelpers;
 
 /// Folder (repo-relative) that holds the thread worktrees.
 pub const WORKTREES_DIR: &str = ".connor-state/worktrees";
