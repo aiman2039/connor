@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cache::IndexError;
-use super::tools::{IndexLanguage, IndexSkip, ScipTools};
+use super::tools::{Bundled, IndexLanguage, IndexSkip, ScipTools};
 use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use crate::scope::RepoTrust;
 use crate::tools::{ArchiveKind, PinnedTool, ToolAsset};
@@ -63,8 +63,8 @@ pub struct RustAnalyzer;
 impl RustAnalyzer {
     /// Lookup only, nothing runs (`connor doctor`): `PATH`, then the fetched copy.
     pub fn lookup() -> Option<PathBuf> {
-        which::which("rust-analyzer")
-            .ok()
+        Bundled::program(&RUST_ANALYZER)
+            .or_else(|| which::which("rust-analyzer").ok())
             .or_else(|| ScipTools::global()?.store().installed(&RUST_ANALYZER))
     }
 
@@ -75,7 +75,9 @@ impl RustAnalyzer {
         if !RepoTrust::is_trusted(workspace_root) {
             return Err(IndexError::failed(RepoTrust::refusal(workspace_root)));
         }
-        Self::choose(workspace_root, which::which("rust-analyzer").ok(), || {
+        // The bundled copy first: what this connor was released with.
+        let first = Bundled::program(&RUST_ANALYZER).or_else(|| which::which("rust-analyzer").ok());
+        Self::choose(workspace_root, first, || {
             ScipTools::global().and_then(|tools| tools.pinned(&RUST_ANALYZER))
         })
     }
@@ -113,9 +115,10 @@ impl RustAnalyzer {
         {
             return false;
         }
-        let installed = ScipTools::global()
-            .and_then(|tools| tools.store().installed(&RUST_ANALYZER))
-            .is_some();
+        let installed = Bundled::program(&RUST_ANALYZER).is_some()
+            || ScipTools::global()
+                .and_then(|tools| tools.store().installed(&RUST_ANALYZER))
+                .is_some();
         let on_path = which::which("rust-analyzer")
             .is_ok_and(|path| Self::version(&path, workspace_root).is_ok());
         !installed && !on_path

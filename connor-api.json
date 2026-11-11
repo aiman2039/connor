@@ -19437,6 +19437,12 @@
       {
         "path": "connor_backend::scip::tools",
         "kind": "Struct",
+        "name": "Bundled",
+        "signature": "pub struct Bundled"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
         "name": "IndexSkip",
         "signature": "pub struct IndexSkip"
       },
@@ -19463,6 +19469,24 @@
         "kind": "Trait",
         "name": "ToolInstaller",
         "signature": "pub trait ToolInstaller"
+      },
+      {
+        "path": "connor_backend::scip::tools::Bundled",
+        "kind": "StaticMethod",
+        "name": "beside",
+        "signature": "pub fn beside(exe: &Path) -> Option<ToolStore>"
+      },
+      {
+        "path": "connor_backend::scip::tools::Bundled",
+        "kind": "StaticMethod",
+        "name": "program",
+        "signature": "pub fn program(tool: &dyn PinnedFetch) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::tools::Bundled",
+        "kind": "StaticMethod",
+        "name": "store",
+        "signature": "pub fn store() -> Option<&'static ToolStore>"
       },
       {
         "path": "connor_backend::scip::tools::FetchOutcome",

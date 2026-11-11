@@ -37,8 +37,8 @@ use serde::Serialize;
 use sources::SourceHelpers;
 use test_modules::TestModules;
 pub use tools::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed, PinnedFetch,
-    SCIP_TYPESCRIPT_PACKAGE, ScipTools, ToolInstaller,
+    BunInstaller, Bundled, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed,
+    PinnedFetch, SCIP_TYPESCRIPT_PACKAGE, ScipTools, ToolInstaller,
 };
 
 use crate::error::BackendError;
@@ -495,13 +495,27 @@ impl ScipHelpers {
         tools: Option<&ScipTools>,
         installer: &dyn ToolInstaller,
     ) -> Option<PathBuf> {
-        Self::repo_or_path_indexer(workspace_root, project).or_else(|| {
-            let rel = project.strip_prefix(workspace_root).ok()?;
+        Self::bundled_ts_indexer(workspace_root, project)
+            .or_else(|| Self::repo_or_path_indexer(workspace_root, project))
+            .or_else(|| {
+                Self::has_modules(workspace_root, project)
+                    .then(|| tools?.indexer(installer))
+                    .flatten()
+            })
+    }
+
+    /// The `scip-typescript` shipped with connor (#811), for a project with its
+    /// `node_modules` (without them imports do not resolve).
+    pub(super) fn bundled_ts_indexer(workspace_root: &Path, project: &Path) -> Option<PathBuf> {
+        Self::has_modules(workspace_root, project)
+            .then(|| tools::Bundled::program(&bun::SCIP_TYPESCRIPT_BUN))
+            .flatten()
+    }
+
+    fn has_modules(workspace_root: &Path, project: &Path) -> bool {
+        project.strip_prefix(workspace_root).is_ok_and(|rel| {
             let rel = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy());
-            if !worktree::WorktreeIndexHelpers::has_modules(workspace_root, &rel) {
-                return None;
-            }
-            tools?.indexer(installer)
+            worktree::WorktreeIndexHelpers::has_modules(workspace_root, &rel)
         })
     }
 
