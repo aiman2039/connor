@@ -499,6 +499,12 @@
   untrusted, non-Unix or a failed `cargo metadata` falls back to the whole-workspace run.
   Measured 2026-11-10 under heavy machine load (load average ~35): `connor check` 5.6 s warm, 15.5 s after an `apps/cli` edit,
   29 s after an `apps/backend` edit (it and its dependent `apps/cli` re-index), 43 s cold.
+- Rust public surface (#645, `scip/rust_surface.rs`): a package's cached index is named `<own inputs>-<surfaces of its local deps>.scip`,
+  with its own surface in the `.surface` file beside it (then the deps' surfaces it was made with).
+  The surface hashes the package's source with plain function bodies left out plus its non-local SCIP symbol info (signature, docs, kind);
+  a body is kept for a `const fn`, a body with `impl`/`macro_rules`, or any doubtful range, so consts, macros, `use`s and impls count.
+  A body-only edit re-indexes the edited package alone and reuses its dependents (this repo: `apps/backend` edits no longer re-index `apps/cli`);
+  when the surface changed, the dependents run in one more rust-analyzer run. NoBuild unchanged.
 - Index cache protection: sandboxed commands and the write tools cannot write `.connor-cache`
   (the index and the evidence passes the gate trusts; a sandboxed `connor check` builds a missing index into a temp file).
 - Worktree index: a thread worktree keeps its own index in its `.connor-cache`;
