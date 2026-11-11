@@ -126,12 +126,18 @@ impl TransitiveHelpers {
             })
             .collect::<Vec<_>>()
             .join("; ");
+        // `a` → `b` → `c`: the path at a glance, before the hops with file and line.
+        let path = std::iter::once(first.from.as_str())
+            .chain(chain.iter().map(|e| e.to.as_str()))
+            .map(|folder| format!("`{folder}`"))
+            .collect::<Vec<_>>()
+            .join(" → ");
         Some(Diagnostic {
             file: first.file.clone(),
             line: first.line,
             code: Code::C0010,
             message: format!(
-                "forbidden dependency: `{from}` reaches `{reached}` through other components; the spec says `never {forbidden}`: {hops}"
+                "forbidden dependency: `{from}` reaches `{reached}` through other components ({path}); the spec says `never {forbidden}`: {hops}"
             ),
             help: Some(format!(
                 "remove a link in this chain, or write `never direct {forbidden}` in `{spec}` to forbid only direct dependencies"
@@ -189,7 +195,7 @@ mod tests {
         assert_eq!((finding.file.as_str(), finding.line), ("a/lib.rs", Some(2)));
         assert_eq!(
             finding.message,
-            "forbidden dependency: `a` reaches `d` through other components; the spec says `never d`: `a` -> `x` (calls `f()`, a/lib.rs:2); `x` -> `d` (calls `f()`, x/lib.rs:2)"
+            "forbidden dependency: `a` reaches `d` through other components (`a` → `x` → `d`); the spec says `never d`: `a` -> `x` (calls `f()`, a/lib.rs:2); `x` -> `d` (calls `f()`, x/lib.rs:2)"
         );
     }
 

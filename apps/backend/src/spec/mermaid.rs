@@ -13,6 +13,8 @@ const RED_LINK: &str = "stroke:#d32f2f,stroke-width:2px";
 const OPEN_LINK: &str = "stroke-dasharray:4 4";
 /// A component with a `violated` claim (for example C0010, C0012, C0016).
 const RED_NODE: &str = "stroke:#d32f2f,stroke-width:3px";
+/// A component with an `open` claim and no `violated` one (for example C0005, C0011).
+const OPEN_NODE: &str = "stroke-dasharray:4 4";
 
 /// Claim id -> verdict label for a claim that is not proven (`open`, `violated`, …).
 /// A proven claim has no entry and is drawn plain.
@@ -83,12 +85,14 @@ impl MermaidHelpers {
         let _ = writeln!(out, "  [*] --> {}", machine.initial);
         for t in &machine.transitions {
             let id = ClaimIds::transition(component, &machine.name, t);
+            // `event [guard] / updates`, as written in the spec.
             let _ = writeln!(
                 out,
-                "  {} --> {}: {}{}",
+                "  {} --> {}: {}{}{}",
                 t.from,
                 t.to,
                 t.event,
+                t.effects(),
                 Self::mark(verdicts, &id)
             );
         }
@@ -112,6 +116,7 @@ impl MermaidHelpers {
         let verdict = |id: &str| verdicts.and_then(|v| v.get(id)).cloned();
         let mut arrows = Vec::new();
         let mut marked = BTreeSet::new();
+        let mut open = BTreeSet::new();
         for spec in specs {
             add(&spec.component);
             for used in &spec.uses {
@@ -132,11 +137,12 @@ impl MermaidHelpers {
                     verdict: verdict(&ClaimIds::never(&spec.component, &never.folder)),
                 });
             }
-            if Self::claim_ids(spec)
-                .iter()
-                .any(|id| verdict(id).as_deref() == Some(VIOLATED))
-            {
+            let claims: Vec<Option<String>> =
+                Self::claim_ids(spec).iter().map(|id| verdict(id)).collect();
+            if claims.iter().any(|v| v.as_deref() == Some(VIOLATED)) {
                 marked.insert(spec.component.clone());
+            } else if claims.iter().any(|v| v.as_deref() == Some("open")) {
+                open.insert(spec.component.clone());
             }
         }
         let collapsed =
@@ -195,6 +201,16 @@ impl MermaidHelpers {
             let marked: Vec<&str> = marked.iter().map(|f| ids[f.as_str()].as_str()).collect();
             let _ = writeln!(out, "  classDef finding {RED_NODE}");
             let _ = writeln!(out, "  class {} finding", marked.join(","));
+        }
+        // A component folded into a parent drops its own `open` mark.
+        let open: BTreeSet<&str> = open
+            .iter()
+            .filter_map(|f| ids.get(f.as_str()).map(String::as_str))
+            .collect();
+        if !open.is_empty() {
+            let open: Vec<&str> = open.into_iter().collect();
+            let _ = writeln!(out, "  classDef open {OPEN_NODE}");
+            let _ = writeln!(out, "  class {} open", open.join(","));
         }
         if !collapsed.inside.is_empty() {
             let folded: usize = collapsed.inside.values().sum();
@@ -478,6 +494,50 @@ sequenceDiagram
         assert!(text.contains(&format!("linkStyle 1 {RED_LINK}")), "{text}");
         assert!(text.contains(&format!("linkStyle 0 {OPEN_LINK}")), "{text}");
         assert!(text.contains("class n0 finding"), "{text}");
+    }
+
+    #[test]
+    fn machine_transitions_show_their_guard_and_updates() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nmachine m\n  enum a.P\n  table a.T\n  var n 0..3\n  initial i\n  terminal d\n  i -> i on retry [n < 3] / n += 1\n  i -> d on stop [n >= 1 and n != 2]\n  i -> d on reset / n = 0, n += 1\n",
+            "a",
+        )
+        .unwrap();
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(
+            ClaimIds::transition("a", "m", &spec.machines[0].transitions[0]),
+            "unchecked".to_string(),
+        );
+        let text = MermaidHelpers::render(&[spec], Some(&verdicts), None);
+        assert!(
+            text.contains("  i --> i: retry [n < 3] / n += 1 (unchecked)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  i --> d: stop [n >= 1 and n != 2]\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  i --> d: reset / n = 0, n += 1\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_component_with_only_open_claims_is_dashed() {
+        let a = SpecParser::parse_dsl("component a\nuses b\nflow f\n  a.x -> b.y\n", "a").unwrap();
+        let b = SpecParser::parse_dsl("component b\nnever c\n", "b").unwrap();
+        let plain = MermaidHelpers::render(&[a.clone(), b.clone()], None, None);
+        assert!(!plain.contains("classDef"), "{plain}");
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(ClaimIds::flow_step("a", "f", 0), "open".to_string());
+        verdicts.insert(ClaimIds::never("b", "c"), "violated".to_string());
+        let text = MermaidHelpers::render(&[a, b], Some(&verdicts), None);
+        assert!(
+            text.contains(&format!("classDef open {OPEN_NODE}\n  class n0 open\n")),
+            "{text}"
+        );
+        assert!(text.contains("class n1 finding"), "{text}");
     }
 
     #[test]
