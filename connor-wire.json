@@ -8056,6 +8056,26 @@
       ],
       "x-direction": "reply"
     },
+    "WorktreeTerminal": {
+      "type": "object",
+      "properties": {
+        "canOpen": {
+          "type": "boolean"
+        },
+        "cd": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canOpen",
+        "cd",
+        "path"
+      ],
+      "x-direction": "reply"
+    },
     "WrapSource": {
       "type": "object",
       "properties": {
