@@ -3,9 +3,10 @@
 //! A CLI instance runs a vendor's own agent CLI through an ACP adapter. Each one is one
 //! account: its own config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `XDG_DATA_HOME` for
 //! OpenCode, whose policy `opencode.rs` forces) and environment.
-//! The user installs the CLI and the adapter and signs in with the vendor's own flow;
-//! Connor only finds the programs (`which`), never bundles them, never signs in, and never
-//! reads or copies credentials.
+//! The user installs the CLI and signs in with the vendor's own flow; Connor only finds
+//! the CLI (`which`), never bundles it, never signs in, and never reads or copies
+//! credentials. The Claude and Codex adapters are Connor's pinned copies when there is
+//! one (bundled beside connor, or fetched into `~/.connor/tools`), else the ones on `PATH`.
 //! An adapter older than the supported version, or one whose `--version` cannot be read,
 //! makes the instance unavailable (`adapter_version.rs`).
 //!
@@ -42,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use super::adapter_version::{AdapterVersions, VERSION_TIMEOUT, VERSIONS};
 use super::opencode::{FORCED_VARS, OpenCodeApprovals, OpenCodePolicy, RecentModels};
 use super::{LlmError, Provider};
+use crate::scip::{CLAUDE_AGENT_ACP_BUN, CODEX_ACP_BUN, PinnedFetch, ScipTools};
 
 /// Names another instances file.
 pub const PROVIDERS_FILE_ENV: &str = "CONNOR_PROVIDERS";
@@ -49,19 +51,19 @@ const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
 /// Connor's folder under `HOME`.
 const CONNOR_DIR: &str = ".connor";
 /// The instances Connor adds when their programs are installed: id, driver, display name
-/// and the programs that must all be on `PATH`.
+/// and the programs of which one must be on `PATH`.
 const DETECTED: [(&str, InstanceDriver, &str, &[&str]); 3] = [
     (
         "claude",
         InstanceDriver::ClaudeCli,
         "Claude (CLI)",
-        &["claude-agent-acp", "claude"],
+        &["claude"],
     ),
     (
         "codex",
         InstanceDriver::CodexCli,
         "Codex (CLI)",
-        &["codex-acp"],
+        &["codex", "codex-acp"],
     ),
     (
         "opencode",
@@ -136,6 +138,15 @@ impl InstanceDriver {
             Self::CodexCli => "~/.codex",
             Self::OpenCodeCli => "~/.local/share",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
+        }
+    }
+
+    /// Connor's pinned adapter, which runs the user's own CLI.
+    pub fn pinned_adapter(self) -> Option<&'static dyn PinnedFetch> {
+        match self {
+            Self::ClaudeCli => Some(&CLAUDE_AGENT_ACP_BUN),
+            Self::CodexCli => Some(&CODEX_ACP_BUN),
+            Self::OpenCodeCli | Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => None,
         }
     }
 
@@ -296,6 +307,11 @@ pub trait InstanceHost {
     fn opencode_saved_approvals(&self, data_home: &Path) -> Result<u64, String>;
     /// What `adapter --version` prints, or why it could not run. Never starts a session.
     fn adapter_version(&self, adapter: &Path) -> Result<String, String>;
+    /// Connor's pinned adapter of `driver` when it is there (bundled or fetched). Never
+    /// fetches.
+    fn pinned_adapter(&self, _driver: InstanceDriver) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// The real host: `which`, `HOME` and the file system.
@@ -332,6 +348,10 @@ impl InstanceHost for SystemHost {
 
     fn adapter_version(&self, adapter: &Path) -> Result<String, String> {
         VERSIONS.read(adapter, VERSION_TIMEOUT)
+    }
+
+    fn pinned_adapter(&self, driver: InstanceDriver) -> Option<PathBuf> {
+        ScipTools::present(driver.pinned_adapter()?)
     }
 }
 
@@ -375,8 +395,9 @@ impl ProviderInstances {
     }
 
     /// Adds `claude`, `codex` and `opencode` (each driver's defaults: the CLI's own login
-    /// folder for Claude and Codex, Connor's folder for OpenCode) when their programs are on
-    /// `PATH` and the file configures no instance of that driver and none with that id.
+    /// folder for Claude and Codex, Connor's folder for OpenCode) when one of their programs
+    /// is on `PATH` and the file configures no instance of that driver and none with that id.
+    /// A missing adapter then makes the instance unavailable with the command that fetches it.
     /// Finds the programs only: runs nothing.
     pub fn with_detected(mut self, host: &dyn InstanceHost) -> Self {
         for (id, driver, name, programs) in DETECTED {
@@ -384,7 +405,7 @@ impl ProviderInstances {
                 .instances
                 .iter()
                 .any(|i| i.config.driver == driver || i.id == id);
-            if configured || !programs.iter().all(|p| host.find(p).is_some()) {
+            if configured || !programs.iter().any(|p| host.find(p).is_some()) {
                 continue;
             }
             self.instances.push(ProviderInstance {
@@ -614,7 +635,7 @@ impl ProviderInstance {
                 config_dir.display()
             ));
         }
-        let argv = self.adapter_argv(host)?;
+        let (argv, pinned) = self.adapter_argv(host)?;
         let mut env: BTreeMap<String, String> = self
             .config
             .env
@@ -630,6 +651,13 @@ impl ProviderInstance {
                 "CLAUDE_CODE_EXECUTABLE".to_string(),
                 claude.display().to_string(),
             );
+        }
+        if driver == InstanceDriver::CodexCli && pinned && !env.contains_key("CODEX_PATH") {
+            // Connor's copy has no Codex of its own: it runs the user's `codex`.
+            let codex = host
+                .find("codex")
+                .ok_or("the `codex` CLI is not installed (not found on PATH)")?;
+            env.insert("CODEX_PATH".to_string(), codex.display().to_string());
         }
         if let Some(adapter) = argv.first() {
             AdapterVersions::check(driver, Path::new(adapter), |path| {
@@ -686,8 +714,15 @@ impl ProviderInstance {
         }
     }
 
-    fn adapter_argv(&self, host: &dyn InstanceHost) -> Result<Vec<String>, String> {
+    /// The adapter argv, and whether it is Connor's pinned adapter. Order: the `command`,
+    /// the pinned adapter, then `PATH`.
+    fn adapter_argv(&self, host: &dyn InstanceHost) -> Result<(Vec<String>, bool), String> {
         let driver = self.config.driver;
+        if self.config.command.is_none()
+            && let Some(pinned) = host.pinned_adapter(driver)
+        {
+            return Ok((vec![pinned.display().to_string()], true));
+        }
         let (program, rest) = match &self.config.command {
             Some(argv) => {
                 let (program, rest) = argv.split_first().ok_or("`command` is empty")?;
@@ -703,8 +738,15 @@ impl ProviderInstance {
             ),
         };
         let found = program.iter().find_map(|p| host.find(p)).ok_or_else(|| {
+            let fetch = match (&self.config.command, driver.pinned_adapter()) {
+                (None, Some(adapter)) => format!(
+                    "; fetch Connor's pinned copy (no Node or npm): `connor tools install {}`",
+                    adapter.name()
+                ),
+                _ => String::new(),
+            };
             format!(
-                "the ACP adapter is not installed: none of {} found on PATH",
+                "the ACP adapter is not installed: none of {} found on PATH{fetch}",
                 program
                     .iter()
                     .map(|p| format!("`{p}`"))
@@ -712,9 +754,10 @@ impl ProviderInstance {
                     .join(", ")
             )
         })?;
-        Ok(std::iter::once(found.display().to_string())
+        let argv = std::iter::once(found.display().to_string())
             .chain(rest)
-            .collect())
+            .collect();
+        Ok((argv, false))
     }
 
     fn login_hint(driver: InstanceDriver) -> &'static str {
@@ -894,6 +937,8 @@ mod tests {
         version: &'static str,
         created: std::cell::RefCell<Vec<PathBuf>>,
         approvals: u64,
+        /// Connor's pinned adapters are there.
+        pinned: bool,
     }
 
     impl FakeHost {
@@ -904,6 +949,7 @@ mod tests {
                 version: "9.0.0",
                 created: std::cell::RefCell::default(),
                 approvals: 0,
+                pinned: false,
             }
         }
     }
@@ -936,6 +982,10 @@ mod tests {
         }
         fn adapter_version(&self, _: &Path) -> Result<String, String> {
             Ok(self.version.to_string())
+        }
+        fn pinned_adapter(&self, driver: InstanceDriver) -> Option<PathBuf> {
+            let adapter = driver.pinned_adapter().filter(|_| self.pinned)?;
+            Some(PathBuf::from("/tools").join(adapter.name()))
         }
     }
 
@@ -1070,11 +1120,9 @@ mod tests {
         assert_eq!(only.display_name(), "OpenCode");
         let none = ProviderInstances::default().with_detected(&FakeHost::new(&[], &[]));
         assert!(none.list().is_empty());
-        // Claude needs the adapter and the CLI; Codex its adapter.
-        let all = FakeHost::new(
-            &["claude", "claude-agent-acp", "codex-acp", "opencode"],
-            &[],
-        );
+        // Claude needs its CLI; Codex its CLI or a PATH adapter (which has its own Codex).
+        // A missing adapter is a reason on the listed instance, not a hidden one.
+        let all = FakeHost::new(&["claude", "codex", "opencode"], &[]);
         let ids: Vec<_> = ProviderInstances::default()
             .with_detected(&all)
             .list()
@@ -1089,6 +1137,9 @@ mod tests {
                 ("opencode".to_string(), InstanceDriver::OpenCodeCli)
             ]
         );
+        let codex_adapter = FakeHost::new(&["codex-acp"], &[]);
+        let codex = ProviderInstances::default().with_detected(&codex_adapter);
+        assert_eq!(codex.list()[0].id, "codex");
         let no_cli = FakeHost::new(&["claude-agent-acp"], &[]);
         assert!(
             ProviderInstances::default()
@@ -1128,7 +1179,8 @@ mod tests {
         assert_eq!(status.id, "claude-work");
         let reason = status.reason.clone().unwrap();
         assert!(
-            reason.contains("`claude-agent-acp`, `claude-code-acp`"),
+            reason.contains("`claude-agent-acp`, `claude-code-acp`")
+                && reason.contains("`connor tools install claude-agent-acp`"),
             "{reason}"
         );
         let no_cli = FakeHost::new(&["claude-agent-acp"], &["/home/u/.claude-work"]);
@@ -1138,6 +1190,46 @@ mod tests {
             .launch(&no_cli)
             .unwrap_err();
         assert!(reason.contains("`claude` CLI is not installed"), "{reason}");
+    }
+
+    /// The adapter is the `command`, then Connor's pinned copy, then the one on `PATH`.
+    /// The pinned Codex adapter runs the user's own `codex`.
+    #[test]
+    fn pinned_adapters_come_after_the_command_and_before_path() {
+        let instances = ProviderInstances::parse(TWO_CLAUDE).unwrap();
+        let mut host = FakeHost::new(
+            &["claude", "claude-agent-acp", "codex-acp"],
+            &[
+                "/home/u/.claude-work",
+                "/home/u/.codex-a",
+                "/home/u/.codex-a/auth.json",
+            ],
+        );
+        host.pinned = true;
+        let claude = instances.get("claude-work").unwrap().launch(&host).unwrap();
+        assert_eq!(claude.argv, ["/tools/claude-agent-acp"]);
+        assert_eq!(claude.env["CLAUDE_CODE_EXECUTABLE"], "/bin/claude");
+        let codex = instances.get("codex-a").unwrap().launch(&host).unwrap();
+        assert_eq!(codex.argv, ["/bin/codex-acp", "-c", "x=1"], "command first");
+        assert!(!codex.env.contains_key("CODEX_PATH"));
+        let detected = ProviderInstances::parse(
+            r#"{ "instances": { "c": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-a" } } } }"#,
+        )
+        .unwrap();
+        let codex = detected.get("c").unwrap();
+        let reason = codex.launch(&host).unwrap_err();
+        assert!(reason.contains("`codex` CLI is not installed"), "{reason}");
+        host.programs.insert("codex");
+        let launch = codex.launch(&host).unwrap();
+        assert_eq!(launch.argv, ["/tools/codex-acp"]);
+        assert_eq!(launch.env["CODEX_PATH"], "/bin/codex");
+        host.pinned = false;
+        let launch = codex.launch(&host).unwrap();
+        assert_eq!(launch.argv, ["/bin/codex-acp"]);
+        assert!(
+            !launch.env.contains_key("CODEX_PATH"),
+            "PATH adapter: unchanged"
+        );
     }
 
     #[test]

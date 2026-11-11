@@ -442,6 +442,12 @@ impl ScipTools {
             .ok()
     }
 
+    /// A pinned program that is there: the bundled copy, else the fetched one. Never
+    /// fetches.
+    pub fn present(tool: &dyn PinnedFetch) -> Option<PathBuf> {
+        Bundled::program(tool).or_else(|| tool.installed(&Self::global()?.store()))
+    }
+
     /// Fetches a pinned binary now, whatever the policy: `connor tools install`, an
     /// explicit request. A no-op when it is there.
     pub fn fetch_now(

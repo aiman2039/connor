@@ -1303,17 +1303,35 @@ in the same file as the CLI instances below, `~/.connor/providers.jsonc`:
 ### CLI instances (local use)
 
 A CLI instance runs a vendor's own agent CLI on your own login, through its ACP adapter.
-You install the CLI and the adapter and sign in with the vendor's own flow; Connor finds
-them on `PATH`, never bundles them, never signs in, and never reads, copies or stores
-credentials. The env and `/login` API providers above stay as they are.
+You install the CLI and sign in with the vendor's own flow; Connor finds it on `PATH`,
+never bundles it, never signs in, and never reads, copies or stores credentials. The env
+and `/login` API providers above stay as they are.
 
 No file needed for the usual setup: with the default file, Connor lists `claude` (when
-`claude-agent-acp` and `claude` are on `PATH`), `codex` (`codex-acp`) and `opencode`
-(`opencode`) with each driver's defaults, unless the file configures an instance of that
-driver or with that id. A file named with `CONNOR_PROVIDERS` is the whole list. Claude Code
-and Codex speak ACP only through an adapter (OpenCode has its own): `connor init` offers
-`npm install -g @agentclientprotocol/claude-agent-acp` / `…/codex-acp` when the CLI is
-installed and its adapter is not (asks first; without a terminal it prints the command).
+`claude` is on `PATH`), `codex` (`codex` or `codex-acp`) and `opencode` (`opencode`) with
+each driver's defaults, unless the file configures an instance of that driver or with that
+id. A file named with `CONNOR_PROVIDERS` is the whole list.
+
+Claude Code and Codex speak ACP only through an adapter (OpenCode has its own). You do not
+need Node or `npm install -g`: Connor pins both adapters like its indexers, installed by
+the pinned Bun from a lockfile in this repo (`apps/backend/src/scip/bun_locks/`) without
+their optional packages, so no copy of the vendor's CLI comes with them. The adapter is
+found in this order: the instance's `command`; Connor's pinned adapter, bundled beside
+`connor` (release archives carry `codex-acp`) or fetched into
+`~/.connor/tools/<adapter>/<version>/`; then the first one on `PATH`. The version check
+below applies to each of them.
+
+- Fetch an adapter once with `connor tools install claude-agent-acp` (or `codex-acp`);
+  `connor tools list` shows both. Nothing fetches by itself: until then the listed
+  instance is unavailable with that command as the reason.
+- `connor init` asks once per installed CLI whose adapter is missing (`[y/N]`; without a
+  terminal it prints the command). With `tools.fetch: off`, or with no Bun build for the
+  machine, it offers `npm install -g @agentclientprotocol/<adapter>` instead.
+- `claude-agent-acp` is not in the release archives: its Claude Agent SDK is under
+  Anthropic's terms, not an open-source license, so it comes from npm on your machine.
+- The pinned `codex-acp` runs your own `codex` (Connor sets `CODEX_PATH`, unless the
+  instance's `env` sets it), so `codex` must be on `PATH`. A `codex-acp` from `PATH` runs
+  as before (with the Codex it installed).
 
 Instances are in `~/.connor/providers.jsonc` (`CONNOR_PROVIDERS` names another file).
 Each one is one account with its own config folder:
@@ -1330,10 +1348,10 @@ Each one is one account with its own config folder:
       }
     }
 
-| Driver | Adapter (first found on `PATH`) | Oldest adapter | Also needs | Account folder | Pinned mode |
+| Driver | Adapter: Connor's pinned one, else first found on `PATH` | Oldest adapter | Also needs | Account folder | Pinned mode |
 | --- | --- | --- | --- | --- | --- |
-| `claude-cli` | `claude-agent-acp`, `claude-code-acp` | 0.103.0 (`@agentclientprotocol/claude-agent-acp`) | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
-| `codex-cli` | `codex-acp` | 2.6.0 (`@agentclientprotocol/codex-acp`) | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
+| `claude-cli` | pinned `claude-agent-acp` 0.103.0 (fetched on demand); `PATH`: `claude-agent-acp`, `claude-code-acp` | 0.103.0 (`@agentclientprotocol/claude-agent-acp`) | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
+| `codex-cli` | pinned `codex-acp` 2.6.0 (bundled, or fetched on demand); `PATH`: `codex-acp` | 2.6.0 (`@agentclientprotocol/codex-acp`) | `auth.json` in the folder (`codex login`); with the pinned adapter, `codex` on `PATH` (passed as `CODEX_PATH`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
 | `opencode-cli` | `opencode acp` | 2.2.6 (`opencode upgrade`) | no saved "Always allow" approvals in the folder (below) | `XDG_DATA_HOME`, default yours (`~/.local/share`) | `build` (agent) |
 
 - `command` (argv, no shell) replaces the adapter; `mode` replaces the pinned mode.

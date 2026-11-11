@@ -1,40 +1,51 @@
-//! The pinned indexers in `~/.connor/tools` (#633, #792): whether Connor may fetch them,
-//! the questions `connor check` / `connor init` ask once in a terminal, and
-//! `connor tools list|install`.
+//! The pinned indexers and ACP adapters in `~/.connor/tools` (#633, #792): whether Connor
+//! may fetch them, the questions `connor check` / `connor init` ask once in a terminal, and
+//! `connor tools list|install|bundle`.
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    BunInstaller, Bundled, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, RUST_ANALYZER,
-    RustAnalyzer, SCIP_GO, SCIP_PYTHON_BUN, ScipTools, ToolPlace,
+    BunInstaller, Bundled, CLAUDE_AGENT_ACP_BUN, CODEX_ACP_BUN, FetchOutcome, FetchPolicy,
+    IndexLanguage, IndexSkip, PinnedFetch, RUST_ANALYZER, RustAnalyzer, SCIP_GO, SCIP_PYTHON_BUN,
+    ScipTools, ToolPlace,
 };
 use connor_backend::tools::{HttpDownloader, PinnedTool, ToolStore};
 
 use crate::RootHelpers;
 
+/// The ACP adapters Connor pins for the `claude-cli` and `codex-cli` instances.
+const ADAPTERS: [&dyn PinnedFetch; 2] = [&CLAUDE_AGENT_ACP_BUN, &CODEX_ACP_BUN];
+/// The adapters in a release archive. `claude-agent-acp` is fetched on demand only: its
+/// Claude Agent SDK is not under an open-source license, so Connor does not redistribute it.
+const BUNDLED_ADAPTERS: [&dyn PinnedFetch; 1] = [&CODEX_ACP_BUN];
+
 /// `connor tools`: the pinned indexers in `~/.connor/tools` (#798).
 #[derive(clap::Subcommand)]
 pub enum ToolsCommands {
-    /// Each pinned indexer: its version, whether this machine has a build, and where it
-    /// is fetched (or "not fetched"). Changes nothing.
+    /// Each pinned indexer and ACP adapter: its version, whether this machine has a
+    /// build, and where it is fetched (or "not fetched"). Changes nothing.
     List,
-    /// Fetch pinned indexers now (CI, offline use). Without a language: the ones the
-    /// repo's code needs and this machine does not have, as `connor doctor` finds them.
-    /// With languages: those, even when another copy is installed.
+    /// Fetch pinned indexers or ACP adapters now (CI, offline use). Without a name: the
+    /// indexers the repo's code needs and this machine does not have, as `connor doctor`
+    /// finds them. With names: those, even when another copy is installed.
     Install {
-        /// `rust`, `typescript`, `python`, `go`.
-        #[arg(value_parser = ["rust", "typescript", "python", "go"])]
+        /// `rust`, `typescript`, `python`, `go` (indexers), `claude-agent-acp`,
+        /// `codex-acp` (the ACP adapters of the Claude and Codex CLI instances).
+        #[arg(value_parser = [
+            "rust", "typescript", "python", "go", "claude-agent-acp", "codex-acp",
+        ])]
         languages: Vec<String>,
         /// Repo root. Default: git top-level of the current directory, else the current
         /// directory.
         #[arg(long)]
         root: Option<PathBuf>,
     },
-    /// Write every pinned indexer for a release target into a folder (the `tools/` of a
-    /// release archive). Downloads are sha256-checked; the JavaScript indexers are
-    /// installed with this machine's Bun and run with the target's.
+    /// Write every pinned indexer and the bundled ACP adapter (`codex-acp`) for a release
+    /// target into a folder (the `tools/` of a release archive). Downloads are
+    /// sha256-checked; the JavaScript tools are installed with this machine's Bun and run
+    /// with the target's.
     Bundle {
         /// A release target: `aarch64-apple-darwin`, `x86_64-apple-darwin`,
         /// `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (or `macos-aarch64`, …).
@@ -54,8 +65,11 @@ impl ToolsCommand {
         match command {
             ToolsCommands::List => {
                 let mut out = std::io::stdout();
-                for language in IndexLanguage::ALL {
-                    let tool = language.pinned();
+                let indexers = IndexLanguage::ALL
+                    .into_iter()
+                    .map(|language| (language.name(), language.pinned()));
+                let adapters = ADAPTERS.into_iter().map(|tool| ("adapter", tool));
+                for (kind, tool) in indexers.chain(adapters) {
                     let bundled = Bundled::store().and_then(|store| tool.installed(store));
                     let fetched = tool.installed(&tools.store());
                     let state = match (bundled, fetched, tool.available()) {
@@ -66,8 +80,7 @@ impl ToolsCommand {
                     };
                     let _ = writeln!(
                         out,
-                        "{:<11}{:<16} {:<11} {state}",
-                        language.name(),
+                        "{kind:<11}{:<16} {:<11} {state}",
                         tool.name(),
                         tool.version()
                     );
@@ -75,13 +88,16 @@ impl ToolsCommand {
                 Ok(std::process::ExitCode::SUCCESS)
             }
             ToolsCommands::Install { languages, root } => {
-                let wanted = if languages.is_empty() {
+                let wanted: Vec<&dyn PinnedFetch> = if languages.is_empty() {
                     let root = RootHelpers::resolve(root.as_deref())?;
                     Self::needed(&root)
+                        .into_iter()
+                        .map(IndexLanguage::pinned)
+                        .collect()
                 } else {
                     languages
                         .iter()
-                        .filter_map(|name| IndexLanguage::parse(name))
+                        .filter_map(|name| Self::named(name))
                         .collect()
                 };
                 Self::install(tools, &wanted)
@@ -90,7 +106,14 @@ impl ToolsCommand {
         }
     }
 
-    /// Every pinned indexer that has a build for `target`, into `out`.
+    /// The pinned indexer of a language, or the ACP adapter of that name.
+    fn named(name: &str) -> Option<&'static dyn PinnedFetch> {
+        IndexLanguage::parse(name)
+            .map(IndexLanguage::pinned)
+            .or_else(|| ADAPTERS.into_iter().find(|tool| tool.name() == name))
+    }
+
+    /// Every pinned indexer and bundled adapter that has a build for `target`, into `out`.
     fn bundle(
         tools: &ScipTools,
         target: &str,
@@ -108,8 +131,8 @@ impl ToolsCommand {
             host: &host,
         };
         let mut stdout = std::io::stdout();
-        for language in IndexLanguage::ALL {
-            let tool = language.pinned();
+        let indexers = IndexLanguage::ALL.into_iter().map(IndexLanguage::pinned);
+        for tool in indexers.chain(BUNDLED_ADAPTERS) {
             if !tool.available_for(target) {
                 let _ = writeln!(
                     stdout,
@@ -149,10 +172,10 @@ impl ToolsCommand {
 
     fn install(
         tools: &ScipTools,
-        languages: &[IndexLanguage],
+        wanted: &[&dyn PinnedFetch],
     ) -> Result<std::process::ExitCode, String> {
         let mut out = std::io::stdout();
-        if languages.is_empty() {
+        if wanted.is_empty() {
             let _ = writeln!(
                 out,
                 "nothing to fetch: every indexer this repo needs is installed"
@@ -160,9 +183,8 @@ impl ToolsCommand {
             return Ok(std::process::ExitCode::SUCCESS);
         }
         let mut failed = false;
-        for language in languages {
-            let tool = language.pinned();
-            match tools.fetch_now(tool, &HttpDownloader) {
+        for tool in wanted {
+            match tools.fetch_now(*tool, &HttpDownloader) {
                 Ok(path) => {
                     let _ = writeln!(
                         out,

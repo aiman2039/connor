@@ -38,7 +38,7 @@ run env CONNOR_RELEASE_BASE_URL="file://$base" sh "$root/scripts/install.sh" "v$
   || { cat "$work/install.log"; fail "install.sh"; }
 grep -q "indexers:" "$work/install.log" || { cat "$work/install.log"; fail "archive has no tools/"; }
 dest="$home/.local/share/connor/$version"
-for file in THIRD_PARTY_NOTICES.md LICENSES/bun/LICENSE.md LICENSES/rust-analyzer/LICENSE-MIT; do
+for file in THIRD_PARTY_NOTICES.md LICENSES/bun/LICENSE.md LICENSES/rust-analyzer/LICENSE-MIT LICENSES/openai-codex/LICENSE; do
   [ -f "$dest/$file" ] || fail "the archive has no $file"
 done
 pass "install.sh: unpacked with its indexers and their licenses"
@@ -49,6 +49,11 @@ for tool in rust-analyzer scip-typescript scip-python; do
   grep "$tool" "$work/list" | grep -q "(bundled)" || fail "$tool is not bundled"
 done
 pass "tools list: rust-analyzer, scip-typescript, scip-python bundled"
+
+adapter=$(grep "codex-acp" "$work/list" | grep "(bundled)" | awk '{print $4}')
+[ -n "$adapter" ] || fail "codex-acp is not bundled"
+run "$adapter" --version | grep -q "codex-acp" || fail "the bundled codex-acp does not run"
+pass "codex-acp: bundled, runs with the bundled Bun"
 
 repo="$work/repo"
 mkdir -p "$repo/src" "$repo/web/src" "$repo/web/node_modules" "$repo/svc"

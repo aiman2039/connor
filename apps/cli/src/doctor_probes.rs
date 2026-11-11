@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use connor_backend::agent::Sandbox;
 use connor_backend::config::{EnvFlag, LayeredSettings, SettingsLayer};
-use connor_backend::llm::{InstanceHost, ModelPool, ModelSettings, ProviderInstances, SystemHost};
+use connor_backend::llm::{
+    InstanceDriver, InstanceHost, ModelPool, ModelSettings, ProviderInstances, SystemHost,
+};
 use connor_backend::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use connor_backend::scip::{IndexSkip, IndexerNeed, ScipTools};
 use connor_backend::scope::RepoTrust;
@@ -100,6 +102,10 @@ impl InstanceHost for ReadOnlyHost {
 
     fn adapter_version(&self, adapter: &Path) -> Result<String, String> {
         SystemHost.adapter_version(adapter)
+    }
+
+    fn pinned_adapter(&self, driver: InstanceDriver) -> Option<PathBuf> {
+        SystemHost.pinned_adapter(driver)
     }
 }
 
