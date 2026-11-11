@@ -755,7 +755,6 @@ impl RouteHelpers {
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         Ok(Json(AgentRunner::preview(
             &thread_root,
-            &crate::config::HarnessConfig::default(),
             &thread,
             &body.text,
         )))
@@ -776,12 +775,7 @@ impl RouteHelpers {
         }
         let thread = AgentThread::new(String::new(), scope, String::new());
         let preview = Self::off_loop(move || {
-            Ok::<_, BackendError>(AgentRunner::preview(
-                &root,
-                &crate::config::HarnessConfig::default(),
-                &thread,
-                &body.text,
-            ))
+            Ok::<_, BackendError>(AgentRunner::preview(&root, &thread, &body.text))
         })
         .await??;
         Ok(Json(preview))

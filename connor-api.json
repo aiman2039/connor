@@ -2008,7 +2008,7 @@
         "path": "connor_backend::agent::runner::AgentRunner<'_>",
         "kind": "StaticMethod",
         "name": "preview",
-        "signature": "pub fn preview(workspace_root: &Path, config: &HarnessConfig, thread: &AgentThread, text: &str) -> PromptPreview"
+        "signature": "pub fn preview(workspace_root: &Path, thread: &AgentThread, text: &str) -> PromptPreview"
       },
       {
         "path": "connor_backend::agent::runner::PromptPreview",
@@ -11801,12 +11801,6 @@
         "signature": "pub struct ModelOverride"
       },
       {
-        "path": "connor_backend::config",
-        "kind": "Struct",
-        "name": "ToggleDef",
-        "signature": "pub struct ToggleDef"
-      },
-      {
         "path": "connor_backend::config::CompilePromptInput",
         "kind": "Field",
         "name": "agents_chain",
@@ -11839,44 +11833,8 @@
       {
         "path": "connor_backend::config::ConfigHelpers",
         "kind": "StaticMethod",
-        "name": "default_hook_ids",
-        "signature": "pub fn default_hook_ids() -> Vec<ToggleDefId>"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "default_rule_ids",
-        "signature": "pub fn default_rule_ids() -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "default_skill_ids",
-        "signature": "pub fn default_skill_ids() -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
         "name": "default_source",
         "signature": "pub fn default_source() -> String"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "hooks",
-        "signature": "pub fn hooks() -> Vec<ToggleDef>"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "rules",
-        "signature": "pub fn rules() -> Vec<ToggleDef>"
-      },
-      {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "skills",
-        "signature": "pub fn skills() -> Vec<ToggleDef>"
       },
       {
         "path": "connor_backend::config::ConfigHelpers",
@@ -11887,26 +11845,8 @@
       {
         "path": "connor_backend::config::HarnessConfig",
         "kind": "Field",
-        "name": "hooks",
-        "signature": "pub hooks: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::config::HarnessConfig",
-        "kind": "Field",
         "name": "model",
         "signature": "pub model: Option<ModelOverride>"
-      },
-      {
-        "path": "connor_backend::config::HarnessConfig",
-        "kind": "Field",
-        "name": "rules",
-        "signature": "pub rules: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::config::HarnessConfig",
-        "kind": "Field",
-        "name": "skills",
-        "signature": "pub skills: Vec<String, Global>"
       },
       {
         "path": "connor_backend::config::HarnessConfig",
@@ -11925,36 +11865,6 @@
         "kind": "Field",
         "name": "provider",
         "signature": "pub provider: String"
-      },
-      {
-        "path": "connor_backend::config::ToggleDef",
-        "kind": "Field",
-        "name": "default_on",
-        "signature": "pub default_on: bool"
-      },
-      {
-        "path": "connor_backend::config::ToggleDef",
-        "kind": "Field",
-        "name": "desc",
-        "signature": "pub desc: String"
-      },
-      {
-        "path": "connor_backend::config::ToggleDef",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::config::ToggleDef",
-        "kind": "Field",
-        "name": "label",
-        "signature": "pub label: String"
-      },
-      {
-        "path": "connor_backend::config::ToggleDef",
-        "kind": "Field",
-        "name": "prompt",
-        "signature": "pub prompt: String"
       },
       {
         "path": "connor_backend::config::env",
@@ -23528,7 +23438,7 @@
         "path": "apps/frontend/src/SettingsTab",
         "kind": "Function",
         "name": "SettingsTab",
-        "signature": "function SettingsTab({ config, setConfig }: Props)"
+        "signature": "function SettingsTab()"
       }
     ],
     "apps/frontend/src/agent": [
@@ -23560,7 +23470,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -23753,12 +23663,6 @@
         "kind": "Constant",
         "name": "RULES_BUDGET_TOKENS",
         "signature": "const RULES_BUDGET_TOKENS"
-      },
-      {
-        "path": "apps/frontend/src/agent/agentView",
-        "kind": "Constant",
-        "name": "STARTER_PROMPTS",
-        "signature": "const STARTER_PROMPTS"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -25101,6 +25005,104 @@
         "signature": "type ThreadActions = ReturnType<typeof useThreadActions>"
       }
     ],
+    "apps/frontend/src/agentSettings": [
+      {
+        "path": "apps/frontend/src/agentSettings/AgentSettingsEditor",
+        "kind": "Function",
+        "name": "AgentSettingsEditor",
+        "signature": "function AgentSettingsEditor({ folder, initial }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Constant",
+        "name": "HOOK_EVENTS",
+        "signature": "const HOOK_EVENTS: { value: HookEvent; label: string; hint: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Constant",
+        "name": "PROMPT_FIELDS",
+        "signature": "const PROMPT_FIELDS: { key: keyof PromptWrapFields; label: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Constant",
+        "name": "agentSettingsApi",
+        "signature": "const agentSettingsApi"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "draftOf",
+        "signature": "function draftOf(s: AgentSettings): Draft"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "formatArgv",
+        "signature": "function formatArgv(argv: readonly string[]): string"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "parseArgv",
+        "signature": "function parseArgv(line: string): string[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "parseList",
+        "signature": "const parseList = (text: string): string[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "settingsOf",
+        "signature": "function settingsOf(d: Draft): AgentSettings"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Function",
+        "name": "summary",
+        "signature": "function summary(s: AgentSettings): string"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings",
+        "kind": "Interface",
+        "name": "Draft",
+        "signature": "interface Draft"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings::Draft",
+        "kind": "Field",
+        "name": "checks",
+        "signature": "checks: ComponentCheck[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings::Draft",
+        "kind": "Field",
+        "name": "hooks",
+        "signature": "hooks: HookEntry[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings::Draft",
+        "kind": "Field",
+        "name": "mcp",
+        "signature": "mcp: { name: string; server: McpServerConfig }[]"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings::Draft",
+        "kind": "Field",
+        "name": "prompt",
+        "signature": "prompt: PromptWrapFields"
+      },
+      {
+        "path": "apps/frontend/src/agentSettings/agentSettings::Draft",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "rules: string[]"
+      }
+    ],
     "apps/frontend/src/api": [
       {
         "path": "apps/frontend/src/api/agentModels",
@@ -25724,7 +25726,7 @@
         "path": "apps/frontend/src/api/generated-config",
         "kind": "TypeAlias",
         "name": "HarnessConfig",
-        "signature": "type HarnessConfig = { rules: Array<string>, skills: Array<string>, hooks: Array<string>, source: string, /** * The model for this request; absent means the server's default. */ model?: ModelOverride, }"
+        "signature": "type HarnessConfig = { source: string, /** * The model for this request; absent means the server's default. */ model?: ModelOverride, }"
       },
       {
         "path": "apps/frontend/src/api/generated-config",
@@ -25743,12 +25745,6 @@
         "kind": "TypeAlias",
         "name": "SettingLock",
         "signature": "type SettingLock = { key: string, value: string, /** * `locked by managed settings (<file>)`. */ reason: string, }"
-      },
-      {
-        "path": "apps/frontend/src/api/generated-config",
-        "kind": "TypeAlias",
-        "name": "ToggleDef",
-        "signature": "type ToggleDef = { id: string, label: string, desc: string, prompt: string, defaultOn: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-explore",
@@ -26023,6 +26019,24 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentSettings",
+        "signature": "type AgentSettings = { rules?: Array<string>, prompt?: PromptWrapFields, hooks?: Array<HookEntry>, checks?: Array<ComponentCheck>, mcp?: { [key in string]: McpServerConfig }, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentSettingsBody",
+        "signature": "type AgentSettingsBody = { folder: string, settings: AgentSettings, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentSettingsReply",
+        "signature": "type AgentSettingsReply = { /** * The normalized folder (`.` = the repo root). */ folder: string, /** * The folder has a `.connor.jsonc` (only a component can be saved). */ component: boolean, /** * Its own agent keys. */ settings: AgentSettings, /** * The folders above it, root first, that set agent keys; threads scoped here get * theirs too. */ inherited: Array<InheritedSettings>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentStartBody",
         "signature": "type AgentStartBody = { \"message\": AgentSendBody } | { \"decision\": AgentDecisionBody } | { \"command\": AgentCommandBody } | { \"compact\": AgentCompactBody } | { \"resume_wait\": AgentResumeWaitBody }"
       },
@@ -26132,7 +26146,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "ConfigDefaults",
-        "signature": "type ConfigDefaults = { rules: Array<ToggleDef>, skills: Array<ToggleDef>, hooks: Array<ToggleDef>, defaultConfig: HarnessConfig, }"
+        "signature": "type ConfigDefaults = { defaultConfig: HarnessConfig, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -26229,6 +26243,12 @@
         "kind": "TypeAlias",
         "name": "InferReply",
         "signature": "type InferReply = { /** * New edges stored for review. */ added: number, proposals: Array<InferredEdgeMeta>, rejected: Array<RejectedEdge>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "InheritedSettings",
+        "signature": "type InheritedSettings = { folder: string, settings: AgentSettings, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -26545,6 +26565,12 @@
       {
         "path": "apps/frontend/src/api/generated-scope",
         "kind": "TypeAlias",
+        "name": "ComponentCheck",
+        "signature": "type ComponentCheck = { /** * Program and arguments, run from the repo root without a shell. */ command: Array<string>, /** * Default 300. */ timeoutSecs?: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-scope",
+        "kind": "TypeAlias",
         "name": "ComponentStatus",
         "signature": "type ComponentStatus = \"draft\" | \"approved\""
       },
@@ -26575,6 +26601,12 @@
       {
         "path": "apps/frontend/src/api/generated-scope",
         "kind": "TypeAlias",
+        "name": "HookEntry",
+        "signature": "type HookEntry = { event: HookEvent, /** * Program and arguments, run from the repo root without a shell. */ command: Array<string>, /** * For `pre_tool` / `post_tool`: only these tools. Empty = all tools. */ tools?: Array<string>, timeoutSecs?: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-scope",
+        "kind": "TypeAlias",
         "name": "HookEvent",
         "signature": "type HookEvent = \"user_prompt_submit\" | \"pre_tool\" | \"post_tool\" | \"turn_end\""
       },
@@ -26583,6 +26615,12 @@
         "kind": "TypeAlias",
         "name": "InferredEdgeMeta",
         "signature": "type InferredEdgeMeta = { to: string, label: string, dataType: string | null, /** * Required `file:line` citation for Archify-style evidence validation. */ evidence: string, approved: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-scope",
+        "kind": "TypeAlias",
+        "name": "McpServerConfig",
+        "signature": "type McpServerConfig = { /** * Program and arguments, run from the repo root without a shell. */ command: Array<string>, /** * Extra environment variables for the server. */ env?: { [key in string]: string }, /** * Only these tools are given to the model. Absent = all tools of the server. */ tools?: Array<string>, /** * Seconds to start the server and list its tools. Default 20. */ startTimeoutSecs?: number, /** * Seconds for one tool call. Default 60. */ callTimeoutSecs?: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-scope",
@@ -26943,24 +26981,6 @@
         "kind": "Function",
         "name": "startPinDrag",
         "signature": "function startPinDrag(dt: DataTransfer, path: string): void"
-      },
-      {
-        "path": "apps/frontend/src/api/types",
-        "kind": "Constant",
-        "name": "HOOKS",
-        "signature": "const HOOKS: ToggleDef[]"
-      },
-      {
-        "path": "apps/frontend/src/api/types",
-        "kind": "Constant",
-        "name": "RULES",
-        "signature": "const RULES: ToggleDef[]"
-      },
-      {
-        "path": "apps/frontend/src/api/types",
-        "kind": "Constant",
-        "name": "SKILLS",
-        "signature": "const SKILLS: ToggleDef[]"
       },
       {
         "path": "apps/frontend/src/api/types",
@@ -28345,26 +28365,8 @@
       {
         "path": "apps/frontend/src/api/types::HarnessConfig",
         "kind": "Field",
-        "name": "hooks",
-        "signature": "hooks: string[]"
-      },
-      {
-        "path": "apps/frontend/src/api/types::HarnessConfig",
-        "kind": "Field",
         "name": "model",
         "signature": "model?: AgentModelChoice"
-      },
-      {
-        "path": "apps/frontend/src/api/types::HarnessConfig",
-        "kind": "Field",
-        "name": "rules",
-        "signature": "rules: string[]"
-      },
-      {
-        "path": "apps/frontend/src/api/types::HarnessConfig",
-        "kind": "Field",
-        "name": "skills",
-        "signature": "skills: string[]"
       },
       {
         "path": "apps/frontend/src/api/types::HarnessConfig",
@@ -29142,7 +29144,7 @@
         "path": "apps/frontend/src/attention/AttentionList",
         "kind": "Function",
         "name": "AttentionList",
-        "signature": "function AttentionList({ report, nowMs, activeId, onPick }: Props)"
+        "signature": "function AttentionList({ report, nowMs, activeId, onPick, onFleet }: Props)"
       },
       {
         "path": "apps/frontend/src/attention/FleetBoard",
@@ -35924,7 +35926,13 @@
         "path": "apps/frontend/src/workspace/Dock",
         "kind": "Function",
         "name": "Dock",
-        "signature": "function Dock({ open, tab, setTab, resize, queueCount, blocked, onAllowOnce, onWiden, onDeny, children }: Props)"
+        "signature": "function Dock({ open, tab, setTab, resize, queueCount, claimCount, blocked, onAllowOnce, onWiden, onDeny, children }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/Dock",
+        "kind": "Function",
+        "name": "dockGroup",
+        "signature": "function dockGroup(tab: RightTab): RightTab"
       },
       {
         "path": "apps/frontend/src/workspace/Dock",
@@ -35946,21 +35954,9 @@
       },
       {
         "path": "apps/frontend/src/workspace/Drawer",
-        "kind": "Function",
-        "name": "worktreeThreads",
-        "signature": "function worktreeThreads(threads: readonly AgentThreadHeader[]): AgentThreadHeader[]"
-      },
-      {
-        "path": "apps/frontend/src/workspace/Drawer",
         "kind": "TypeAlias",
         "name": "DrawerTab",
-        "signature": "type DrawerTab = 'files' | 'threads' | 'worktrees'"
-      },
-      {
-        "path": "apps/frontend/src/workspace/Drawer",
-        "kind": "TypeAlias",
-        "name": "RailPage",
-        "signature": "type RailPage = 'workspace' | 'providers' | 'usage' | 'settings'"
+        "signature": "type DrawerTab = 'files' | 'threads'"
       },
       {
         "path": "apps/frontend/src/workspace/LayoutPopover",

@@ -1,6 +1,5 @@
 use super::*;
 use crate::agent::{AgentRunner, AgentThread};
-use crate::config::HarnessConfig;
 use crate::llm::Role;
 use crate::scope::{META_FILE, PromptWrap, TestRepo};
 use crate::spec::SPEC_FILE;
@@ -31,7 +30,7 @@ fn spec(dir: &Path, folder: &str, prose: &str) {
 
 fn system(dir: &Path, thread: &mut AgentThread) -> (String, Vec<ContextItem>) {
     let wrap = PromptWrap::collect(dir, &thread.scope);
-    AgentRunner::build_system(dir, &HarnessConfig::default(), thread, &wrap)
+    AgentRunner::build_system(dir, thread, &wrap)
 }
 
 fn notes(thread: &AgentThread) -> usize {

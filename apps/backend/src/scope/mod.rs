@@ -181,12 +181,15 @@ impl ScriptCommand {
 
 /// One `.connor.jsonc` `mcp` entry: a stdio MCP server.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerConfig {
     /// Program and arguments, run from the repo root without a shell.
     pub command: Vec<String>,
     /// Extra environment variables for the server.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<BTreeMap<String, String>>"))]
     pub env: BTreeMap<String, String>,
     /// Only these tools are given to the model. Absent = all tools of the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -201,6 +204,8 @@ pub struct McpServerConfig {
 
 /// One `.connor.jsonc` `checks` entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentCheck {
     /// Program and arguments, run from the repo root without a shell.
@@ -322,6 +327,7 @@ impl HookEvent {
 
 /// One hook in `.connor.jsonc` `hooks`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HookEntry {
     pub event: HookEvent,
@@ -329,8 +335,10 @@ pub struct HookEntry {
     pub command: Vec<String>,
     /// For `pre_tool` / `post_tool`: only these tools. Empty = all tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub timeout_secs: Option<u64>,
 }
 

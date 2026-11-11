@@ -85,3 +85,54 @@ export type PromptWrapFields = { systemPrefix?: string, systemSuffix?: string, u
  * When a hook runs.
  */
 export type HookEvent = "user_prompt_submit" | "pre_tool" | "post_tool" | "turn_end";
+
+/**
+ * One hook in `.connor.jsonc` `hooks`.
+ */
+export type HookEntry = { event: HookEvent, 
+/**
+ * Program and arguments, run from the repo root without a shell.
+ */
+command: Array<string>, 
+/**
+ * For `pre_tool` / `post_tool`: only these tools. Empty = all tools.
+ */
+tools?: Array<string>, timeoutSecs?: number, };
+
+/**
+ * One `.connor.jsonc` `checks` entry.
+ */
+export type ComponentCheck = { 
+/**
+ * Program and arguments, run from the repo root without a shell.
+ */
+command: Array<string>, 
+/**
+ * Default 300.
+ */
+timeoutSecs?: number, };
+
+/**
+ * One `.connor.jsonc` `mcp` entry: a stdio MCP server.
+ */
+export type McpServerConfig = { 
+/**
+ * Program and arguments, run from the repo root without a shell.
+ */
+command: Array<string>, 
+/**
+ * Extra environment variables for the server.
+ */
+env?: { [key in string]: string }, 
+/**
+ * Only these tools are given to the model. Absent = all tools of the server.
+ */
+tools?: Array<string>, 
+/**
+ * Seconds to start the server and list its tools. Default 20.
+ */
+startTimeoutSecs?: number, 
+/**
+ * Seconds for one tool call. Default 60.
+ */
+callTimeoutSecs?: number, };

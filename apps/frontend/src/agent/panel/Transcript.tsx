@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 
 import type { AgentThreadHeader, AgentThreadView, ChangeRequest } from '../../api/types.js';
-import { STARTER_PROMPTS, clip, delegationLine, delegationOf, describeToolCall, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
+import { clip, delegationLine, delegationOf, describeToolCall, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
 import { attachmentUrl, imageCaption } from '../imageAttach.js';
 import { keyOf, type ForkDraft } from './panelLogic.js';
 
@@ -77,18 +77,6 @@ export function Transcript(p: Props) {
           <div className="agent-empty">
             <h3>Working in {thread.scope === '.' ? 'repo root' : thread.scope}</h3>
             <p>The agent can read anywhere. Writes outside this folder pause for your approval.</p>
-            {STARTER_PROMPTS.map((prompt) => (
-              <button
-                key={prompt}
-                className="agent-starter"
-                onClick={() => {
-                  setInput(prompt);
-                  composerRef.current?.focus();
-                }}
-              >
-                {prompt}
-              </button>
-            ))}
           </div>
         )}
         {thread.transcript.slice(shownFrom).map((entry, j) => {

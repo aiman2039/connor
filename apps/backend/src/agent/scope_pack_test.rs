@@ -1,6 +1,5 @@
 use super::*;
 use crate::agent::{AgentRunner, AgentThread};
-use crate::config::HarnessConfig;
 use crate::scope::TestRepo;
 
 /// Writes `<folder>/.connor.jsonc` and a `.connor.md` with `notes` above the block.
@@ -297,10 +296,9 @@ fn secrets_and_files_outside_the_repo_never_reach_the_pack() {
 #[test]
 fn the_system_prompt_keeps_the_pack_until_the_scope_or_its_spec_changes() {
     let dir = repo("scope-pack-prompt");
-    let config = HarnessConfig::default();
     let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
     thread.scope_pack = ScopePack::build(&dir, "a", PackBudget::DEFAULT);
-    let first = AgentRunner::preview(&dir, &config, &thread, "hi");
+    let first = AgentRunner::preview(&dir, &thread, "hi");
     assert!(first.system.contains("A_PROSE"), "{}", first.system);
     assert_eq!(first.pack, thread.scope_pack.as_ref().unwrap().text());
     let packed: Vec<&str> = first
@@ -323,12 +321,12 @@ fn the_system_prompt_keeps_the_pack_until_the_scope_or_its_spec_changes() {
     assert!(first.items.iter().filter(|i| i.pack).all(|i| !i.rule));
 
     // No change: the prompt stays byte-identical (prompt cache).
-    let again = AgentRunner::preview(&dir, &config, &thread, "hi");
+    let again = AgentRunner::preview(&dir, &thread, "hi");
     assert_eq!(again.system, first.system);
 
     // The spec changes mid-thread: the pack is built again (#728).
     component(&dir, "a", r#"{ "title": "A" }"#, "CHANGED_PROSE");
-    let changed = AgentRunner::preview(&dir, &config, &thread, "hi");
+    let changed = AgentRunner::preview(&dir, &thread, "hi");
     assert!(
         changed.system.contains("CHANGED_PROSE"),
         "{}",
@@ -337,7 +335,7 @@ fn the_system_prompt_keeps_the_pack_until_the_scope_or_its_spec_changes() {
 
     // A new scope gets a new pack.
     thread.scope = "a/b".into();
-    let moved = AgentRunner::preview(&dir, &config, &thread, "hi");
+    let moved = AgentRunner::preview(&dir, &thread, "hi");
     assert!(moved.system.contains("SCOPE CONTEXT PACK for `a/b`"));
     assert!(moved.system.contains("CHANGED_PROSE"), "{}", moved.system);
 }
