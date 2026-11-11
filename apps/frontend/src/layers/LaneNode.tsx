@@ -1,22 +1,9 @@
+import { backdropNode } from '../chart/FrameNode.js';
 import { laneLabel, type Lane } from './lanes.js';
-
-type Point = { x: number; y: number };
 
 /** The chart node of one lane (type `lane`): behind the cards, never selected or moved. */
 export function laneRfNode(lane: Lane, direction: 'DOWN' | 'RIGHT') {
-  return {
-    id: lane.id,
-    type: 'lane',
-    position: { x: lane.x, y: lane.y } as Point,
-    style: { width: lane.width, height: lane.height },
-    width: lane.width,
-    height: lane.height,
-    data: { lane, direction },
-    selectable: false,
-    draggable: false,
-    focusable: false,
-    zIndex: -2,
-  };
+  return backdropNode({ id: lane.id, type: 'lane', x: lane.x, y: lane.y, width: lane.width, height: lane.height, data: { lane, direction }, zIndex: -2 });
 }
 
 /** A layer lane: the layer's name with `L<n>` and its card count, and a dashed line

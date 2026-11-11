@@ -19,18 +19,41 @@ export function cycleHullNodes(
 ): Node[] {
   if (cycles.length === 0) return [];
   const boxes = cards.map((n) => ({ folder: (n.data as { folder: string }).folder, x: n.position.x, y: n.position.y }));
-  return cycleHulls(cycles, boxes, size).map((h) => ({
-    id: h.id,
-    type: 'frame',
-    className: 'cycle-hull',
-    position: { x: h.x, y: h.y },
-    style: { width: h.width, height: h.height },
-    width: h.width,
-    height: h.height,
-    data: { label: h.label },
+  return cycleHulls(cycles, boxes, size).map((h) => backdropNode({ ...h, type: 'frame', className: 'cycle-hull', data: { label: h.label }, zIndex: -1 }));
+}
+
+/** A box drawn behind the cards: a folder frame, a cycle hull or a layer lane. */
+export interface Backdrop {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  data: Record<string, unknown>;
+  zIndex: number;
+  className?: string;
+}
+
+/** The chart node of a backdrop: behind the cards, never selected or moved.
+ *  Its size is known, so it is given as `measured` (#763). React Flow runs a queued
+ *  `fitView` only once every node is measured, and the chart renders only the nodes
+ *  on screen: an unmeasured backdrop off screen held every later fit (the Fit button,
+ *  the fit after a drill-in) until a reload. */
+export function backdropNode(b: Backdrop): Node {
+  return {
+    id: b.id,
+    type: b.type,
+    className: b.className,
+    position: { x: b.x, y: b.y },
+    style: { width: b.width, height: b.height },
+    width: b.width,
+    height: b.height,
+    measured: { width: b.width, height: b.height },
+    data: b.data,
     selectable: false,
     draggable: false,
     focusable: false,
-    zIndex: -1,
-  }));
+    zIndex: b.zIndex,
+  };
 }

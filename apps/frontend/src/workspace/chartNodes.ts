@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/react';
 import type { CheckCoverage, FlowNode, GraphMode } from '../api/types.js';
+import { backdropNode } from '../chart/FrameNode.js';
 import type { BoundaryMark, NodeDetail } from '../chart/BriefNode.js';
 import { dimmedForStale, edgeKey, staleBadge } from '../chart/chartView.js';
 import type { statementCounts } from '../chart/claims.js';
@@ -26,19 +27,7 @@ export function frameRfNodes(
     const p = positions.get(n.id);
     return p ? [{ folder: n.folder, ...p }] : [];
   });
-  return frameBoxes(items, { card, base }).map((f) => ({
-    id: f.id,
-    type: 'frame',
-    position: { x: f.x, y: f.y },
-    style: { width: f.width, height: f.height },
-    width: f.width,
-    height: f.height,
-    data: { label: f.label },
-    selectable: false,
-    draggable: false,
-    focusable: false,
-    zIndex: -1,
-  }));
+  return frameBoxes(items, { card, base }).map((f) => backdropNode({ ...f, type: 'frame', data: { label: f.label }, zIndex: -1 }));
 }
 
 /** The laid-out route of an edge whose two cards are still where the layout put them. */
