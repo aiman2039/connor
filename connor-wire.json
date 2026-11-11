@@ -6977,6 +6977,9 @@
             "$ref": "#/$defs/SpecRequired"
           }
         },
+        "shared": {
+          "type": "number"
+        },
         "stability": {
           "$ref": "#/$defs/SpecStability"
         },

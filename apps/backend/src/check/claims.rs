@@ -955,6 +955,7 @@ mod tests {
             via: "calls `w()`".to_string(),
             to_id: "d::w".to_string(),
             to_name: "w".to_string(),
+            test: false,
         }];
         let run = || {
             ClaimHelpers::build(&ClaimsInput {

@@ -145,6 +145,13 @@ impl CoverageHelpers {
                     .map(|d| d.folder)
                     .filter(move |used| Self::limits(&folder, used))
             })
+            // A `shared` component is meant for every component, listed or not (#723).
+            .chain(
+                components
+                    .iter()
+                    .filter(|c| c.spec.as_ref().is_some_and(|s| s.shared.is_some()))
+                    .map(|c| c.folder.clone()),
+            )
             .collect();
         let rules = [
             Requirement::Boundary,

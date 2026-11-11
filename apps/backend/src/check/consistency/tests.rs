@@ -112,6 +112,28 @@ fn a_reach_step_with_no_chain_of_uses_is_a_contradiction() {
 }
 
 #[test]
+fn a_step_into_a_shared_component_needs_no_uses_entry() {
+    let unlisted = |shared: &str| {
+        vec![
+            component("a", "flow f\n  a.run -> b.go\n  a.run ~> c.go within 2"),
+            component("b", shared),
+            component("c", "shared"),
+        ]
+    };
+    assert_eq!(found(&unlisted("shared")), []);
+    // Without `shared`, the `->` step needs `uses b`.
+    let out = found(&unlisted(""));
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].3.contains("has no `uses b`"), "{out:?}");
+    // `never` still forbids a shared component.
+    let never = vec![
+        component("a", "never b\nflow f\n  a.run -> b.go"),
+        component("b", "shared"),
+    ];
+    assert_eq!(found(&never).len(), 1);
+}
+
+#[test]
 fn a_step_with_a_generated_end_adds_nothing() {
     let components = vec![
         component("a", "never b\nflow f\n  a.run -> b.Greeter"),

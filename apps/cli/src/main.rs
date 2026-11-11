@@ -237,7 +237,8 @@ struct CheckArgs {
     /// C0001 folders. Other findings need a human.
     #[arg(long)]
     fix: bool,
-    /// With `--fix`: also add undeclared dependencies (C0004) to `uses`. This changes
+    /// With `--fix`: also add undeclared dependencies (C0004: non-test code, to a
+    /// component that is not `shared`) to `uses`, and print the diff. This changes
     /// intent; a folder under `never` is never added.
     #[arg(long, requires = "fix")]
     fix_uses: bool,

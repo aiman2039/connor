@@ -5,7 +5,8 @@
 //! `a` to `b`". Each spec line that constrains them adds clauses guarded by its own
 //! selector literal:
 //! - `uses b` in `a`: `dep(a, b)` (C0005 makes each entry a real dependency); a dependency
-//!   that `uses` does not list is false (C0004). An `allow C0005` / `allow C0004` drops it.
+//!   that `uses` does not list is false (C0004), unless `b` says `shared`. An `allow C0005`
+//!   / `allow C0004` drops it.
 //!   So does an `allow` for C0010, C0011 (a flow), C0022, C0023 or C0024 for its line.
 //! - the root `layers` with the two `layer` lines: no `dep` from a lower layer to a higher one.
 //! - `tag x never tag y` with the two `tag` lines: no `dep` from an `x` to a `y`.
@@ -104,6 +105,11 @@ impl<'a> Model<'a> {
                 .collect(),
             layering: Layering::new(components),
         }
+    }
+
+    /// True when `folder`'s spec says `shared`: a dependency on it needs no `uses` entry.
+    fn shared(&self, folder: &str) -> bool {
+        self.specs.get(folder).is_some_and(|s| s.shared.is_some())
     }
 
     /// The component folder spelled `name`.
@@ -417,10 +423,11 @@ impl ConsistencyHelpers {
         }
     }
 
-    /// `dep(a, b)` for a pair that `uses` does not list: false (C0004).
+    /// `dep(a, b)` for a pair that `uses` does not list: false (C0004), unless `b` is
+    /// `shared`.
     fn undeclared<'a>(model: &Model<'a>, enc: &mut Encoder<'a>, from: &'a str, to: &'a str) -> Lit {
         let (lit, new) = enc.dep(from, to);
-        if new && !model.allowed(from, Code::C0004, to) {
+        if new && !model.allowed(from, Code::C0004, to) && !model.shared(to) {
             let file = model
                 .intents
                 .get(from)
@@ -525,6 +532,16 @@ impl ConsistencyHelpers {
         }
         if let Some(&known) = memo.get(&(from, hops)) {
             return known;
+        }
+        // A `shared` component needs no `uses` entry: a dependency on it may exist.
+        let shared: Vec<&str> = model
+            .folders
+            .iter()
+            .copied()
+            .filter(|s| model.shared(s) && DependencyHelpers::counts(from, s))
+            .collect();
+        for s in shared {
+            enc.dep(from, s);
         }
         let mut options: Vec<Lit> = enc.deps.get(&(from, to)).copied().into_iter().collect();
         if hops > 1 {

@@ -102,7 +102,7 @@ selector literal:
 
 | Line | Clause |
 | --- | --- |
-| `uses b` in `a` | `dep(a, b)` (C0005); `a` depends on no component its `uses` does not list (C0004) |
+| `uses b` in `a` | `dep(a, b)` (C0005); `a` depends on no component its `uses` does not list (C0004), except a `shared` one |
 | root `layers` + the two `layer` lines | no `dep` from a lower layer to a higher one |
 | root `tag x never tag y` + the two `tag` lines | no `dep` from an `x` to a `y` |
 | `never b` / `never direct b` | no `reach(a, b)` / no `dep(a, b)` (also for components inside `b`) |
@@ -141,7 +141,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0001 | A folder with `Cargo.toml`, `package.json` or source files has no `.connor.jsonc` (a package's `src` and test or fixture folders are exempt). | Add `.connor.jsonc` with `title` and a `.connor.md` with `purpose`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
 | C0002 | `.connor.jsonc` does not parse, misses `title`, has no summary line (no spec `purpose` and no `oneLiner`), or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
 | C0003 | A `uses` entry is not a component, or is inside the declaring component; or `effects` / `never effect` names an effect the root spec does not define. | Fix the folder name or remove the entry. | Yes | No |
-| C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
+| C0004 | A real dependency in non-test code (or a non-dev Cargo dependency) is not in `uses`. Every component needs it, also one without a `uses` line; a dependency on a `shared` component needs no entry. Test-only dependencies need none, but they make an entry used (no C0005). | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` (it prints the diff) |
 | C0005 | A `uses` entry has no real dependency behind it. | Remove the entry. | Yes | Yes: removes it |
 | C0006 | An `allow` names an unknown code, a code that cannot be suppressed, or has no target or reason; or it has no `until` while the root spec says `require allow until`. | Fix or delete the `allow`. | No | No |
 | C0007 | An `allow` matches no finding. | Delete the `allow`. | No | Yes: removes it |

@@ -28,6 +28,8 @@ export function codeEdgeModel(i: {
   visibleIds: Set<string>;
   /** Dense levels: widely used cards whose undeclared fan-in shows on focus only. */
   hubs: ReadonlyMap<string, number>;
+  /** Cards of `shared` components: their fan-in shows on focus only, declared or not. */
+  shared: ReadonlySet<string>;
 }) {
   // The check overlay colors the code edges; it does not replace them.
   const baseEdges = (
@@ -45,7 +47,7 @@ export function codeEdgeModel(i: {
   const nodeDegrees = degrees(focusEdges);
   const focusId = [i.hoverId, i.selectedId].find((id) => id !== null && i.visibleIds.has(id)) ?? null;
   const focus = focusId ? neighborhood(focusEdges, focusId) : null;
-  const drawnEdges = withoutHubFanIn(bundled, i.hubs, focusId);
+  const drawnEdges = withoutHubFanIn(bundled, i.hubs, focusId, i.shared);
   return { drawnEdges, depEdges, nodeDegrees, focusId, focus };
 }
 

@@ -234,6 +234,7 @@ mod tests {
             via: "calls `f()`".to_string(),
             to_id: "f".to_string(),
             to_name: "f".to_string(),
+            test: false,
         }
     }
 

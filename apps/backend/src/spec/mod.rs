@@ -206,6 +206,11 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Guard>>", optional))]
     pub guards: Vec<Guard>,
+    /// `shared`: its line. Every component may use this one without a `uses` entry
+    /// (no C0004); `never` and the layer rules still apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shared: Option<usize>,
     /// `holds "<text>"` statements with the tests that prove them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Holds>>", optional))]

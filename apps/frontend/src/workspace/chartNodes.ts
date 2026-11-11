@@ -67,6 +67,8 @@ export interface CardContext {
   degrees: Map<string, { in: number; out: number }>;
   /** Dense levels: hub id → undeclared incoming edges drawn on focus only (`hubFanIn`). */
   hubs: ReadonlyMap<string, number>;
+  /** Cards of `shared` components (#723), also in `hubs` with their fan-in. */
+  shared: ReadonlySet<string>;
   findingCodes: Map<string, string[]>;
   holdsCounts: ReturnType<typeof statementCounts>;
   heat: Map<string, number>;
@@ -116,6 +118,7 @@ export function cardRfNode(n: FlowNode, c: CardContext): Node {
       fanIn: c.degrees.get(n.id)?.in ?? 0,
       fanOut: c.degrees.get(n.id)?.out ?? 0,
       hubIn: c.hubs.get(n.id) ?? 0,
+      shared: c.shared.has(n.id),
       findings: c.findingCodes.get(n.folder) ?? [],
       statements: c.holdsCounts.get(n.folder),
       heat: c.heat.get(n.folder) ?? 0,

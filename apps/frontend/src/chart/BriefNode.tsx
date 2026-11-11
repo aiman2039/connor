@@ -60,6 +60,9 @@ export interface BriefNodeData {
   /** Dense level, widely used card: how many undeclared edges into it are drawn on focus
    *  only (`hubFanIn`); 0 or absent for other cards. */
   hubIn?: number;
+  /** The component's spec says `shared` (#723): `hubIn` counts all its incoming edges,
+   *  declared or not, and they are drawn on focus only. */
+  shared?: boolean;
   /** The size the layout reserved for this card. */
   cardSize?: { width: number; height: number };
   /** Schematic: the card's rules (`service · uses 6 · never 3`), shown instead of the
@@ -174,7 +177,12 @@ export function BriefNode({ id, data, selected }: NodeProps) {
             ⚠ {d.findings.length}
           </span>
         )}
-        {(d.hubIn ?? 0) > 0 && (
+        {d.shared && (
+          <span className="brief-hub brief-shared" title={`Shared: any component may use it without a \`uses\` entry. ${d.hubIn ?? 0} ${d.hubIn === 1 ? 'edge' : 'edges'} into it show when you point at or select a card`}>
+            shared{(d.hubIn ?? 0) > 0 ? ` ⇢${d.hubIn}` : ''}
+          </span>
+        )}
+        {!d.shared && (d.hubIn ?? 0) > 0 && (
           <span className="brief-hub" title={`Widely used: ${d.hubIn} undeclared ${d.hubIn === 1 ? 'edge' : 'edges'} into it show when you point at or select a card`}>
             ⇢{d.hubIn}
           </span>

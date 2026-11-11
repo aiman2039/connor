@@ -20549,6 +20549,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "shared",
+        "signature": "pub shared: Option<usize>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "stability",
         "signature": "pub stability: Stability"
       },
@@ -25210,7 +25216,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `require holds property|proof` (any component): each of its `holds` claims must * reach at least this evidence tier (else C0040). */ holds_tier?: SpecRequiredTier, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `require holds property|proof` (any component): each of its `holds` claims must * reach at least this evidence tier (else C0040). */ holds_tier?: SpecRequiredTier, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `shared`: its line. Every component may use this one without a `uses` entry * (no C0004); `never` and the layer rules still apply. */ shared?: number, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -27003,6 +27009,12 @@
       {
         "path": "apps/frontend/src/api/types::SpecView",
         "kind": "Field",
+        "name": "shared",
+        "signature": "shared?: number"
+      },
+      {
+        "path": "apps/frontend/src/api/types::SpecView",
+        "kind": "Field",
         "name": "tag_rules",
         "signature": "tag_rules?: { from: string; to: string; line: number }[]"
       },
@@ -27863,6 +27875,12 @@
         "kind": "Field",
         "name": "rules",
         "signature": "rules?: string"
+      },
+      {
+        "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
+        "kind": "Field",
+        "name": "shared",
+        "signature": "shared?: boolean"
       },
       {
         "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
@@ -28941,6 +28959,18 @@
       {
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
+        "name": "sharedCards",
+        "signature": "function sharedCards(nodes: readonly Pick<FlowNode, 'id' | 'folder'>[], sharedFolders: ReadonlySet<string>): Set<string>"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
+        "name": "sharedFanIn",
+        "signature": "function sharedFanIn(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind'>[], shared: ReadonlySet<string>): Map<string, number>"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
         "name": "showOutside",
         "signature": "function showOutside(pref: OutsidePref, dense: boolean): boolean"
       },
@@ -28948,7 +28978,7 @@
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
         "name": "withoutHubFanIn",
-        "signature": "function withoutHubFanIn<T extends Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>>( edges: readonly T[], hubs: ReadonlyMap<string, number>, focusId: string | null = null, ): T[]"
+        "signature": "function withoutHubFanIn<T extends Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>>( edges: readonly T[], hubs: ReadonlyMap<string, number>, focusId: string | null = null, shared: ReadonlySet<string> = new Set(), ): T[]"
       },
       {
         "path": "apps/frontend/src/chart/density",
@@ -34148,7 +34178,7 @@
         "path": "apps/frontend/src/workspace/ChartFooter",
         "kind": "Function",
         "name": "ChartFooter",
-        "signature": "function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props)"
+        "signature": "function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/Dock",
@@ -34208,7 +34238,7 @@
         "path": "apps/frontend/src/workspace/canvasModel",
         "kind": "Function",
         "name": "codeEdgeModel",
-        "signature": "function codeEdgeModel(i: { visibleEdges: FlowEdge[]; /** A flow, compare, runtime or schematic overlay replaces the code edges. */ replaced: boolean; overlayActive: boolean; overlayEdges: readonly OverlayEdge[]; folderById: Map<string, string>; /** The schematic's links: degrees and the focused card's neighbours follow them. */ schematicLinks: { from: string; to: string }[] | undefined; hoverId: string | null; selectedId: string | null; visibleIds: Set<string>; /** Dense levels: widely used cards whose undeclared fan-in shows on focus only. */ hubs: ReadonlyMap<string, number>; })"
+        "signature": "function codeEdgeModel(i: { visibleEdges: FlowEdge[]; /** A flow, compare, runtime or schematic overlay replaces the code edges. */ replaced: boolean; overlayActive: boolean; overlayEdges: readonly OverlayEdge[]; folderById: Map<string, string>; /** The schematic's links: degrees and the focused card's neighbours follow them. */ schematicLinks: { from: string; to: string }[] | undefined; hoverId: string | null; selectedId: string | null; visibleIds: Set<string>; /** Dense levels: widely used cards whose undeclared fan-in shows on focus only. */ hubs: ReadonlyMap<string, number>; /** Cards of `shared` components: their fan-in shows on focus only, declared or not. */ shared: ReadonlySet<string>; })"
       },
       {
         "path": "apps/frontend/src/workspace/centerTabs",
@@ -34989,6 +35019,12 @@
         "kind": "Field",
         "name": "selectedIds",
         "signature": "selectedIds: Set<string>"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartNodes::CardContext",
+        "kind": "Field",
+        "name": "shared",
+        "signature": "shared: ReadonlySet<string>"
       },
       {
         "path": "apps/frontend/src/workspace/chartNodes::CardContext",
