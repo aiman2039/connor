@@ -142,7 +142,7 @@ describe('prompt preview chips', () => {
     ).toBe('prefix + suffix active');
     expect(wrapChip({ wraps: [{ folder: '.', prompt: { userSuffix: '  ' } }] })).toBeNull();
     expect(
-      ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }] }),
+      ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true, pack: false }, { source: 'goal', tokens: 5, rule: false, pack: false }] }),
     ).toBe(120);
   });
 });
@@ -267,14 +267,17 @@ describe('contextTabs', () => {
     const preview = {
       totalTokens: 674,
       items: [
-        { source: 'AGENTS.md', tokens: 470, rule: true },
-        { source: 'instructions', tokens: 95, rule: false },
+        { source: 'AGENTS.md', tokens: 470, rule: true, pack: false },
+        { source: 'instructions', tokens: 95, rule: false, pack: false },
+        { source: 'pack: spec', tokens: 60, rule: false, pack: true },
+        { source: 'pack: edges', tokens: 49, rule: false, pack: true },
       ],
       wraps: [{ folder: '.', prompt: { userPrefix: 'Be brief.' } }],
     };
     expect(contextTabs(preview, { messages: 4, contextTokens: 3200, summary: 'x' }).map((t) => t.label)).toEqual([
       'Message',
       'System ~674',
+      'Pack ~109',
       'Prefix/suffix · 1',
       'Rules ~470',
       'History · 4 + summary',
@@ -282,6 +285,7 @@ describe('contextTabs', () => {
     expect(contextTabs(null, { messages: 0, contextTokens: 0, summary: null }).map((t) => t.label)).toEqual([
       'Message',
       'System',
+      'Pack',
       'Prefix/suffix',
       'Rules',
       'History',

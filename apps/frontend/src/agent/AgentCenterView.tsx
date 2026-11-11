@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { ruleTokens } from './agentView.js';
+import { packTokens, ruleTokens } from './agentView.js';
 import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
@@ -178,13 +178,44 @@ function ContextView({
               <tr key={i.source}>
                 <td className="mono">{i.source}</td>
                 <td className="muted">~{i.tokens}</td>
-                <td className="muted">{i.rule ? 'rule' : ''}</td>
+                <td className="muted">{i.rule ? 'rule' : i.pack ? 'pack' : ''}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <h3>Full text</h3>
         <pre className="agent-center-pre">{preview.system}</pre>
+      </section>
+    );
+  }
+  if (tab === 'pack') {
+    return (
+      <section className="agent-center-section">
+        <h2>Scope context pack · ~{packTokens(preview)} tokens</h2>
+        {preview.pack === '' ? (
+          <p className="muted">No pack: this repo has no component (no .connor.jsonc).</p>
+        ) : (
+          <>
+            <p className="muted">
+              Built on the server when the thread started, the same way for chart, file-tree and CLI starts. Each section has a token budget; a cut list names the
+              tools that read the rest. It does not change during the thread.
+            </p>
+            <table className="agent-center-table">
+              <tbody>
+                {preview.items
+                  .filter((i) => i.pack)
+                  .map((i) => (
+                    <tr key={i.source}>
+                      <td className="mono">{i.source}</td>
+                      <td className="muted">~{i.tokens}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+            <h3>Full text</h3>
+            <pre className="agent-center-pre">{preview.pack}</pre>
+          </>
+        )}
       </section>
     );
   }

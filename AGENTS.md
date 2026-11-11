@@ -316,6 +316,14 @@
   All of them run unsandboxed, so only in a trusted repo, and are never read from the worktree.
 - Worktree environment: scripts and agent commands in a worktree get `CONNOR_WORKTREE_PATH`, `CONNOR_ROOT_PATH`, `CONNOR_THREAD_ID` and `CONNOR_PORT`:
   each live worktree holds its own block of 10 ports in 20000–29999 (`.connor-state/worktrees/.ports.json`).
+- Scope context pack (#724, docs/agent.md "Scope context pack"): `agent/scope_pack.rs` builds it on the first system prompt of a thread and keeps it in `AgentThread.scope_pack`
+  (one path for chart, file-tree and CLI starts; the prompt stays byte-identical until the scope changes; no pack in a repo without `.connor.jsonc`).
+  Sections, each with a token budget (`PackBudget::DEFAULT`) and a `… N more …; use <tool>` cut line:
+  spec (`.connor.jsonc` without `OMITTED_KEYS`, and `.connor.md`, scope first), direct child components, code edges (`CheckHelpers::code_edges`, index on disk only) and public API of the holding component,
+  findings of the no-index stages (`CheckHelpers::findings_without_index`).
+  It never reads `.env*` paths or a spec that points outside the repo.
+  `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the web context view's Pack tab, the TUI context view.
+  A chart selection of one node carries all of its edges (`selectionContext`). Preview before Start, toggles and re-send on change: #728.
 
 ## Agent tools
 

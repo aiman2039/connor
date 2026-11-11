@@ -425,6 +425,29 @@ describe('selectionContext', () => {
       ['Selected on the chart:', '- edge backend -> cli: dependency'].join('\n'),
     );
   });
+
+  it('gives a single node all of its edges, in and out (#724)', () => {
+    const nodes = [
+      { id: 'a', title: 'backend', folder: 'apps/backend' },
+      { id: 'b', title: 'compat', folder: 'crates/compat' },
+      { id: 'c', title: 'cli', folder: 'apps/cli' },
+    ];
+    const edges = [
+      { from: 'a', to: 'b', kind: 'data-flow', label: 'calls chat_to_responses', dataType: null, evidence: 'apps/backend/src/x.rs:12', inferred: false },
+      { from: 'c', to: 'a', kind: 'dependency', label: null, dataType: null, evidence: null, inferred: false },
+      { from: 'b', to: 'c', kind: 'dependency', label: null, dataType: null, evidence: null, inferred: false },
+      { from: 'a', to: 'b', kind: 'contains', label: null, dataType: null, evidence: null, inferred: false },
+    ];
+    expect(selectionContext(nodes, edges, ['a'])).toBe(
+      [
+        'Selected on the chart:',
+        '- backend (apps/backend)',
+        '- edge backend -> compat: data-flow',
+        '  - apps/backend/src/x.rs:12 calls chat_to_responses',
+        '- edge cli -> backend: dependency',
+      ].join('\n'),
+    );
+  });
 });
 
 describe('stale components', () => {

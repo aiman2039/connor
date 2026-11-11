@@ -2486,6 +2486,9 @@
     "ContextItem": {
       "type": "object",
       "properties": {
+        "pack": {
+          "type": "boolean"
+        },
         "rule": {
           "type": "boolean"
         },
@@ -2497,6 +2500,7 @@
         }
       },
       "required": [
+        "pack",
         "rule",
         "source",
         "tokens"
@@ -4769,6 +4773,9 @@
             "$ref": "#/$defs/ContextItem"
           }
         },
+        "pack": {
+          "type": "string"
+        },
         "promptHooks": {
           "type": "array",
           "items": {
@@ -4793,6 +4800,7 @@
       },
       "required": [
         "items",
+        "pack",
         "promptHooks",
         "system",
         "totalTokens",

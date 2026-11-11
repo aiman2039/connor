@@ -419,7 +419,8 @@ export function proposalsByVisiblePair(
 }
 
 /** Context text for an agent from chart nodes and the edges between them (with evidence),
- * e.g. "Selected on the chart:\n- connor-backend (apps/backend)\n...". */
+ * e.g. "Selected on the chart:\n- connor-backend (apps/backend)\n...". A single node
+ * carries all of its edges, in and out (#724). */
 export function selectionContext(
   nodes: readonly Pick<FlowNode, 'id' | 'title' | 'folder'>[],
   edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'label' | 'dataType' | 'evidence' | 'inferred'>[],
@@ -430,7 +431,10 @@ export function selectionContext(
   const title = (id: string) => nodes.find((n) => n.id === id)?.title ?? id;
   const pairs = new Map<string, { from: string; to: string }>();
   for (const e of edges) {
-    if (e.kind !== 'contains' && ids.includes(e.from) && ids.includes(e.to)) pairs.set(`${e.from}->${e.to}`, e);
+    if (e.kind === 'contains' || e.from === e.to) continue;
+    const between = ids.includes(e.from) && ids.includes(e.to);
+    const touches = ids.length === 1 && (ids.includes(e.from) || ids.includes(e.to));
+    if (between || touches) pairs.set(`${e.from}->${e.to}`, e);
   }
   for (const e of extraEdges) pairs.set(`${e.from}->${e.to}`, e);
   const lines = ['Selected on the chart:'];

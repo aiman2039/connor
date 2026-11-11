@@ -245,7 +245,7 @@ impl DependencyHelpers {
     /// Calls, type references, and constant / static / enum variant references that
     /// cross a component boundary, sorted by `(file, line)`: the evidence kept per pair
     /// (and the witness of a proven `uses`) is the smallest one, the same on every run.
-    fn scip_edges(folders: &[&str], graph: &ScipGraph) -> Vec<Edge> {
+    pub(super) fn scip_edges(folders: &[&str], graph: &ScipGraph) -> Vec<Edge> {
         let mut edges: Vec<Edge> = graph
             .refs
             .iter()

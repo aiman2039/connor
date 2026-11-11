@@ -99,13 +99,14 @@ impl AgentRunner<'_> {
         }
         thread.rules_digest = Some(digest);
 
-        // (source, text, counts against the rules budget)
-        let mut parts: Vec<(String, String, bool)> = Vec::new();
+        // (source, text, counts against the rules budget, a scope pack section)
+        let mut parts: Vec<(String, String, bool, bool)> = Vec::new();
         if !wrap.system_prefix.is_empty() {
             parts.push((
                 "system prefix".to_string(),
                 wrap.system_prefix.clone(),
                 true,
+                false,
             ));
         }
         parts.push((
@@ -115,9 +116,15 @@ impl AgentRunner<'_> {
                 thread.scope
             ),
             false,
+            false,
         ));
         if thread.plan {
-            parts.push(("plan mode".to_string(), PLAN_MODE_PROMPT.to_string(), false));
+            parts.push((
+                "plan mode".to_string(),
+                PLAN_MODE_PROMPT.to_string(),
+                false,
+                false,
+            ));
         }
         for rule in ConfigHelpers::rules() {
             if config.rules.contains(&rule.id) {
@@ -125,21 +132,40 @@ impl AgentRunner<'_> {
                     format!("rule toggle: {}", rule.id),
                     format!("RULE: {}", rule.prompt),
                     true,
+                    false,
                 ));
             }
         }
         for (path, content, _) in &chain {
-            parts.push((path.clone(), format!("## {path}\n{}", content.trim()), true));
+            parts.push((
+                path.clone(),
+                format!("## {path}\n{}", content.trim()),
+                true,
+                false,
+            ));
         }
         if let Some(statements) =
             crate::spec::StatementPrompt::collect(workspace_root, &thread.scope)
         {
-            parts.push(("component statements".to_string(), statements, true));
+            parts.push(("component statements".to_string(), statements, true, false));
+        }
+        if thread
+            .scope_pack
+            .as_ref()
+            .is_none_or(|pack| pack.scope != thread.scope)
+        {
+            thread.scope_pack = ScopePack::current(workspace_root, &thread.scope);
+        }
+        if let Some(pack) = &thread.scope_pack {
+            for (source, text) in pack.parts() {
+                parts.push((source, text, false, true));
+            }
         }
         if !thread.goal.trim().is_empty() {
             parts.push((
                 "goal".to_string(),
                 format!("GOAL: {}", thread.goal.trim()),
+                false,
                 false,
             ));
         }
@@ -151,6 +177,7 @@ impl AgentRunner<'_> {
                     summary.trim()
                 ),
                 false,
+                false,
             ));
         }
         if !wrap.system_suffix.is_empty() {
@@ -158,19 +185,21 @@ impl AgentRunner<'_> {
                 "system suffix".to_string(),
                 wrap.system_suffix.clone(),
                 true,
+                false,
             ));
         }
         let items = parts
             .iter()
-            .map(|(source, text, rule)| ContextItem {
+            .map(|(source, text, rule, pack)| ContextItem {
                 source: source.clone(),
                 tokens: Self::estimate_tokens(text),
                 rule: *rule,
+                pack: *pack,
             })
             .collect();
         let prompt = parts
             .into_iter()
-            .map(|(_, text, _)| text)
+            .map(|(_, text, _, _)| text)
             .collect::<Vec<_>>()
             .join("\n\n");
         (prompt, items)

@@ -66,7 +66,7 @@ use machines::{MachineCheck, MachineHelpers};
 use packages::{PackageCheck, PackageHelpers};
 pub use review::ComponentFacts;
 use review::{FactsInput, ReviewHelpers};
-pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
+pub use scoped::{CheckTarget, CodeEdge, ComponentFindings, TouchedFindings};
 use transitive::TransitiveHelpers;
 pub use unindexed::NotIndexed;
 use unindexed::UnindexedHelpers;
@@ -349,7 +349,24 @@ impl CheckHelpers {
         spec: Option<&crate::spec::Spec>,
     ) -> Result<CheckReport, BackendError> {
         let specs = spec.map(std::slice::from_ref).unwrap_or_default();
-        Self::run_specs(workspace_root, scip, options, specs)
+        Self::run_specs(workspace_root, scip, options, specs, &Stage::ALL)
+    }
+
+    /// The findings of the stages that need no code index (metadata and intent): no
+    /// indexer runs, so it is cheap enough for an agent's scope pack (#724).
+    pub fn run_without_index(workspace_root: &Path) -> Result<CheckReport, BackendError> {
+        let options = CheckOptions {
+            mode: CheckMode::AllStages,
+            today: SpecDate::today(),
+            evidence: EvidenceMode::Cached,
+        };
+        Self::run_specs(
+            workspace_root,
+            &ScipIndex::new(),
+            &options,
+            &[],
+            &[Stage::Metadata, Stage::Intent],
+        )
     }
 
     /// [`CheckHelpers::run`], reading each of `specs` instead of its component's
@@ -366,7 +383,7 @@ impl CheckHelpers {
             today: SpecDate::today(),
             evidence: EvidenceMode::Cached,
         };
-        Self::run_specs(workspace_root, scip, &options, specs)
+        Self::run_specs(workspace_root, scip, &options, specs, &Stage::ALL)
     }
 
     fn run_specs(
@@ -374,6 +391,7 @@ impl CheckHelpers {
         scip: &ScipIndex,
         options: &CheckOptions,
         specs: &[crate::spec::Spec],
+        stages: &[Stage],
     ) -> Result<CheckReport, BackendError> {
         let CheckOptions { mode, today, .. } = options;
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -399,7 +417,7 @@ impl CheckHelpers {
         let mut stopped_at = None;
         let mut extras = StageExtras::new(&options.evidence);
         let mut coverage = Coverage::default();
-        for stage in Stage::ALL {
+        for &stage in stages {
             raw.extend(Self::stage_findings(
                 &input,
                 stage,

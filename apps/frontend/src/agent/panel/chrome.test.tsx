@@ -48,7 +48,7 @@ const prState = (over: Partial<PrState> = {}): PrState => ({
   ...over,
 });
 
-const preview = (over: Partial<PromptPreview> = {}): PromptPreview => ({ userMessage: '', system: '', items: [], totalTokens: 0, wraps: [], promptHooks: [], ...over });
+const preview = (over: Partial<PromptPreview> = {}): PromptPreview => ({ userMessage: '', system: '', items: [], totalTokens: 0, wraps: [], promptHooks: [], pack: '', ...over });
 
 function strip(t: AgentThreadView) {
   return renderToStaticMarkup(
@@ -193,7 +193,7 @@ describe('promptWarning', () => {
   it('warns when rules are over budget, then when the prompt is wrapped, else not', () => {
     expect(promptWarning(null)).toBeNull();
     expect(promptWarning(preview())).toBeNull();
-    const over = preview({ items: [{ source: 'AGENTS.md', tokens: RULES_BUDGET_TOKENS + 1, rule: true }] as PromptPreview['items'] });
+    const over = preview({ items: [{ source: 'AGENTS.md', tokens: RULES_BUDGET_TOKENS + 1, rule: true, pack: false }] as PromptPreview['items'] });
     expect(promptWarning(over)?.tab).toBe('rules');
     const wrapped = preview({ wraps: [{ path: 'x', prompt: { systemSuffix: 's' } }] as unknown as PromptPreview['wraps'] });
     expect(promptWarning(wrapped)).toMatchObject({ tab: 'wraps', label: 'suffix active' });

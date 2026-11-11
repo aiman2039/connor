@@ -3,9 +3,11 @@
 
 use std::path::Path;
 
+use super::deps::DependencyHelpers;
 use super::{CheckHelpers, CheckMode, CheckReport, Diagnostic};
+use crate::api::ApiHelpers;
 use crate::error::BackendError;
-use crate::scip::ScipIndex;
+use crate::scip::{ScipGraph, ScipIndex};
 use crate::scope::ScopeHelpers;
 
 /// Which component to check.
@@ -38,7 +40,74 @@ pub struct TouchedFindings {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// A dependency between two components found in the code index, with its first evidence
+/// and how many references carry it (an agent's scope pack, #724).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeEdge {
+    pub from: String,
+    pub to: String,
+    /// Repo-relative file of the first reference.
+    pub file: String,
+    pub line: Option<usize>,
+    /// Short reason, e.g. "calls `hello()`".
+    pub via: String,
+    /// References from `from` to `to` (at least 1).
+    pub refs: usize,
+}
+
 impl CheckHelpers {
+    /// The component dependencies in `graph` between `folders`, as `connor check` counts
+    /// them from SCIP references (no indexer runs and `cargo metadata` is not read): one
+    /// per pair, sorted, with the first reference by file and line.
+    pub fn code_edges(graph: &ScipGraph, folders: &[&str]) -> Vec<CodeEdge> {
+        let mut out: Vec<CodeEdge> = Vec::new();
+        for edge in DependencyHelpers::scip_edges(folders, graph) {
+            match out
+                .iter_mut()
+                .find(|e| e.from == edge.from && e.to == edge.to)
+            {
+                Some(known) => known.refs += 1,
+                None => out.push(CodeEdge {
+                    from: edge.from,
+                    to: edge.to,
+                    file: edge.file,
+                    line: edge.line,
+                    via: edge.via,
+                    refs: 1,
+                }),
+            }
+        }
+        out.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
+        out
+    }
+
+    /// The public items of `component` in `graph` (`connor api` rules: Rust `pub` items,
+    /// TypeScript exports), as `(kind, parent, name, signature)`, sorted.
+    pub fn public_items(
+        workspace_root: &Path,
+        graph: &ScipGraph,
+        folders: &[&str],
+        component: &str,
+    ) -> Vec<(String, String, String, String)> {
+        ApiHelpers::surface(workspace_root, graph, folders)
+            .components
+            .remove(component)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| (item.kind, item.path, item.name, item.signature))
+            .collect()
+    }
+
+    /// Blocking: the findings of the stages that need no index (metadata and intent) about
+    /// the target component and the components inside it.
+    pub fn findings_without_index(
+        workspace_root: &Path,
+        target: &CheckTarget,
+    ) -> Result<ComponentFindings, BackendError> {
+        let report = Self::run_without_index(workspace_root)?;
+        Self::component_findings(report, target)
+    }
+
     /// Blocking: runs every stage, then keeps the findings of the target component.
     pub fn run_component(
         workspace_root: &Path,

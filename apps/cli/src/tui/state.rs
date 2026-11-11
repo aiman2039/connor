@@ -117,8 +117,21 @@ impl Overlay {
     pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
-            let kind = if item.rule { " (rule)" } else { "" };
+            let kind = if item.rule {
+                " (rule)"
+            } else if item.pack {
+                " (scope pack)"
+            } else {
+                ""
+            };
             lines.push(format!("  {:>7}  {}{kind}", item.tokens, item.source));
+        }
+        lines.push(String::new());
+        if preview.pack.is_empty() {
+            lines.push("Scope context pack: none (no component in this repo)".to_string());
+        } else {
+            lines.push("Scope context pack (built when the thread started):".to_string());
+            lines.extend(preview.pack.lines().map(|l| format!("  {l}")));
         }
         lines.push(String::new());
         if preview.wraps.is_empty() {
@@ -400,14 +413,22 @@ mod tests {
                     source: "instructions".into(),
                     tokens: 900,
                     rule: false,
+                    pack: false,
                 },
                 ContextItem {
                     source: "apps/cli/AGENTS.md".into(),
                     tokens: 120,
                     rule: true,
+                    pack: false,
+                },
+                ContextItem {
+                    source: "pack: spec".into(),
+                    tokens: 40,
+                    rule: false,
+                    pack: true,
                 },
             ],
-            total_tokens: 1020,
+            total_tokens: 1060,
             wraps: vec![WrapSource {
                 folder: "apps".into(),
                 prompt: PromptWrap {
@@ -416,12 +437,15 @@ mod tests {
                 },
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
+            pack: "SCOPE CONTEXT PACK for `a`".into(),
         };
         let view = Overlay::context(&preview, Some("did x"), Some("node a"));
         let text = view.lines.join("\n");
         for want in [
-            "~1020 tokens",
+            "~1060 tokens",
             "apps/cli/AGENTS.md (rule)",
+            "pack: spec (scope pack)",
+            "Scope context pack (built when the thread started):\n  SCOPE CONTEXT PACK for `a`",
             "user prefix: Be brief.",
             "scripts/h.sh",
             "  did x",
