@@ -1,5 +1,5 @@
 import type { ELK as ElkInstance } from 'elkjs/lib/elk-api.js';
-import { bundleEdges } from './density.js';
+import { bundleEdges, isDense } from './density.js';
 import { edgeKey } from './chartView.js';
 import { codeRank } from './componentLevel.js';
 import { FRAME, groupOf, type Direction, type GridCard, type OverviewLayout, type Point } from './overviewLayout.js';
@@ -165,6 +165,8 @@ export async function layoutChart(
   // With no links, layered ELK fills rows bottom-up; packing keeps reading order in the frames.
   const packing = { 'elk.algorithm': 'rectpacking', 'elk.spacing.nodeNode': '28' };
   const packed = links.length === 0 && !layered;
+  // Dense: edges share their end points and run together, not one lane each (#717).
+  const merged = !grouped && isDense(nodes.length, links.length);
   const size = { width: card.width, height: card.height };
   const elk = await loadElk();
   const run = (layering: string, bound: number, cycle: string) =>
@@ -176,7 +178,7 @@ export async function layoutChart(
         'elk.randomSeed': '1',
         'elk.edgeRouting': 'ORTHOGONAL',
         'elk.separateConnectedComponents': 'false',
-        'elk.layered.mergeEdges': 'false',
+        'elk.layered.mergeEdges': merged ? 'true' : 'false',
         'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
         'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
         'elk.layered.layering.strategy': layering,

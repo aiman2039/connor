@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { FlowEdge, FlowNode, GraphMode } from '../api/types.js';
 import { EXTERNAL_KIND } from '../chart/componentLevel.js';
-import { capFunctions, isDense, showOutside, type OutsidePref } from '../chart/density.js';
+import { capFunctions, declaredStubs, isDeclaredEdge, isDense, showOutside, type OutsidePref } from '../chart/density.js';
 import { layerEdges, levelNodes } from './levelNodes.js';
 
 interface LevelInputs {
@@ -43,20 +43,29 @@ export function useLevelView(i: LevelInputs) {
     return isDense(shownNodes.length, count);
   }, [shownNodes, edges]);
   const hideOutside = graphMode === 'components' && !showOutside(i.outsidePref, dense);
-  const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND).length, [shownNodes]);
+  // `auto` still keeps the stubs a declared edge reaches, with their declared edges only.
+  const keptStubs = useMemo(
+    () =>
+      hideOutside && i.outsidePref === 'auto'
+        ? declaredStubs(edges, new Set(shownNodes.filter((n) => n.kind === EXTERNAL_KIND).map((n) => n.id)))
+        : new Set<string>(),
+    [hideOutside, i.outsidePref, edges, shownNodes],
+  );
+  const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND && !keptStubs.has(n.id)).length, [shownNodes, keptStubs]);
   const visibleNodes = useMemo(
     () =>
       hiddenIds.size === 0 && !hideOutside
         ? shownNodes
-        : shownNodes.filter((n) => !hiddenIds.has(n.id) && !(hideOutside && n.kind === EXTERNAL_KIND)),
-    [shownNodes, hiddenIds, hideOutside],
+        : shownNodes.filter((n) => !hiddenIds.has(n.id) && !(hideOutside && n.kind === EXTERNAL_KIND && !keptStubs.has(n.id))),
+    [shownNodes, hiddenIds, hideOutside, keptStubs],
   );
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
   // Filter visible edges by active layer toggles
-  const visibleEdges = useMemo(
-    () => layerEdges(edges, visibleIds, traceOrder.length > 0 ? i.traceEdges : null, i.show),
-    [edges, visibleIds, levelKind, traceOrder.length, i.traceEdges, hierarchy, dependency, dataFlow],
-  );
+  const visibleEdges = useMemo(() => {
+    const layered = layerEdges(edges, visibleIds, traceOrder.length > 0 ? i.traceEdges : null, i.show);
+    if (keptStubs.size === 0) return layered;
+    return layered.filter((e) => isDeclaredEdge(e) || !(keptStubs.has(e.from) || keptStubs.has(e.to)));
+  }, [edges, visibleIds, levelKind, traceOrder.length, i.traceEdges, hierarchy, dependency, dataFlow, keptStubs]);
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
   return { allLevelNodes, shownNodes, dense, hideOutside, outsideCount, visibleNodes, visibleIds, visibleEdges, visibleFolders };
 }

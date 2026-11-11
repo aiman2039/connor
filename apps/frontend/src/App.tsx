@@ -46,7 +46,7 @@ import { findMachine, machineViewKey } from './machines/machineView.js';
 import { MachineDiagram } from './machines/MachineDiagram.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
-import { CHART_MAX, CHART_PAGE, edgeTypeFor, type OutsidePref } from './chart/density.js';
+import { CHART_MAX, CHART_PAGE, edgeTypeFor, hubFanIn, offscreenCards, withoutHubFanIn, type OutsidePref, type View } from './chart/density.js';
 import { ClaimsPanel } from './claims/ClaimsPanel.js';
 import { ClaimsFooter } from './claims/CountLinks.js';
 import { coverageText } from './claims/coverage.js';
@@ -210,6 +210,10 @@ export default function App() {
   const selectedUi = selectedId ? (ui[selectedId] ?? freshUi()) : freshUi();
   /** The chart's zoom, for the header's percent. */
   const [zoom, setZoom] = useState(1);
+  /** The viewport after the last pan, zoom or fit: the footer counts the cards off-screen. */
+  const [viewport, setViewport] = useState<View | null>(null);
+  /** "Fit all" was asked on this level: later fits (resizes, layouts) keep every card on screen. */
+  const fitAllRef = useRef(false);
   /** `Show edges`: the edge marks drawn (declared, in code, runtime). */
   const [shownMarks, setShownMarks] = useState<ReadonlySet<EdgeMark>>(ALL_MARKS);
   /** Node under the pointer; on dense levels its edges are highlighted. */
@@ -301,6 +305,10 @@ export default function App() {
   const card = gridCard(nodeDetail, shownNodes.length, graphMode === 'components');
   const gridColumns = columnsFor(card, layoutDir === 'DOWN' ? paneSize.width : paneSize.height, layoutDir);
   const edgeType = edgeTypeFor(edgeShape, false);
+  // Dense levels: the undeclared fan-in of widely used cards is drawn on focus only and
+  // left out of the layout, so it takes no lanes (#717).
+  const hubs = useMemo(() => (dense && overview ? hubFanIn(visibleEdges, visibleNodes.length) : new Map<string, number>()), [dense, overview, visibleEdges, visibleNodes.length]);
+  const layoutEdges = useMemo(() => withoutHubFanIn(visibleEdges, hubs), [visibleEdges, hubs]);
   foldersRef.current = visibleFolders;
   const overlays = useChartOverlays({
     graphMode,
@@ -554,10 +562,14 @@ export default function App() {
 
   // The layer view keeps its own pins, so moving a card there does not move it on the plain chart.
   const pinLevel = `${graphMode}:${level.path}${pinSuffix(view.schematic, layerParts !== null)}`;
+  // A new level opens with the readable fit again.
+  useEffect(() => {
+    fitAllRef.current = false;
+  }, [pinLevel]);
   const runElkLayout = useElkLayout({
     state: layoutState,
     visibleNodes,
-    visibleEdges,
+    visibleEdges: layoutEdges,
     edges,
     visibleIds,
     schematic,
@@ -584,9 +596,18 @@ export default function App() {
     hoverId,
     selectedId,
     visibleIds,
+    hubs,
   });
   fitChartRef.current = (duration) =>
-    fitChart(flowRef.current, paneRef.current?.getBoundingClientRect(), { ids: visibleNodes.map((n) => n.id), positions: elkPositions, card, degrees: nodeDegrees, duration });
+    fitChart(flowRef.current, paneRef.current?.getBoundingClientRect(), { ids: visibleNodes.map((n) => n.id), positions: elkPositions, card, degrees: nodeDegrees, duration, dense, all: fitAllRef.current });
+  const offscreen = useMemo(() => {
+    if (!viewport || !overview) return 0;
+    const boxes = visibleNodes.flatMap((n) => {
+      const p = elkPositions.get(n.id);
+      return p ? [{ id: n.id, ...p, width: card.width, height: card.height }] : [];
+    });
+    return offscreenCards(boxes, viewport, paneSize);
+  }, [viewport, overview, visibleNodes, elkPositions, card, paneSize]);
 
   // Folders of the components that have a spec block; known only after a check.
   const specFolders = useMemo(() => (checkData ? new Set(checkData.specs.map((s) => s.component)) : null), [checkData]);
@@ -613,6 +634,7 @@ export default function App() {
       searchDim,
       nodeDetail,
       degrees: nodeDegrees,
+      hubs,
       added: diffView?.addedNodes,
       inFlow: flowView?.nodes,
       overlayActive,
@@ -988,6 +1010,7 @@ export default function App() {
                 }
                 setHoverId={setHoverId}
                 onZoom={setZoom}
+                onView={setViewport}
                 openCard={openCard}
                 openFileAt={openFileAt}
               />
@@ -1014,6 +1037,12 @@ export default function App() {
               onShowMore={() => setChartLimit((limit) => Math.min(CHART_MAX, limit + CHART_PAGE))}
               outsideHidden={hideOutside ? outsideCount : 0}
               denseHint={dense && overview}
+              offscreen={offscreen}
+              onFitAll={() => {
+                fitAllRef.current = true;
+                fitChartRef.current(250);
+              }}
+              hubs={hubs.size}
               dirty={Boolean(graphSnapshot?.dirty)}
               checkStale={checkStale}
               threadText={threadView ? threadSummary(threadView) : null}

@@ -534,3 +534,7 @@
   Colours are the `--tree-*` and `--git-*` tokens in `styles.css` (dark in `:root`, light under `[data-theme='light']`); test and excluded folders get a faint row.
   `GET /api/explore/status` (read-only) gives the porcelain status of the workspace root; file names take their status colour and letter, folders with changes inside the modified colour.
   14px indent per level with 1px guide lines.
+- Dense chart levels (#717, docs/interfaces.md "Chart", `chart/density.ts`): ELK merges the edges at each card (`elk.layered.mergeEdges`), so edges share trunks.
+  Every declared `uses` is drawn, also where code links the pair (`bundleEdges` keeps `uses` over an uncounted import) and to an outside stub (`declaredStubs`, kept while Outside is `auto`).
+  A widely used card (`hubFanIn`: edges in from at least 6 cards and 30% of the level) shows `⇢N`; its undeclared edges in are drawn on focus only and not routed.
+  The automatic fit may go down to 8 px titles; the footer counts the cards off-screen after each pan or zoom and offers "Fit all", which holds for the level.

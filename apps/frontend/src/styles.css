@@ -3212,6 +3212,14 @@ button.center-tab:disabled {
   background: var(--danger-bg);
   font-weight: 600;
 }
+.brief-hub {
+  font-size: var(--fs-sm);
+  padding: 0 5px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  white-space: nowrap;
+}
 .brief-holds {
   font-size: var(--fs-sm);
   padding: 0 6px;

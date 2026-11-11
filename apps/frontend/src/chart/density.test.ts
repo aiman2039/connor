@@ -7,7 +7,8 @@ import {
   isDense,
   neighborhood,
   readableWindow,
-  showOutside, edgeTypeFor, capFunctions, readableZoom } from './density.js';
+  showOutside, edgeTypeFor, capFunctions, readableZoom,
+  declaredStubs, hubFanIn, isDeclaredEdge, offscreenCards, withoutHubFanIn, HUB_MIN_IN } from './density.js';
 import type { FlowEdge } from '../api/types.js';
 
 const e = (from: string, to: string, extra: Partial<FlowEdge> = {}): FlowEdge => ({ from, to, kind: 'imports', ...extra });
@@ -41,11 +42,18 @@ describe('bundleEdges', () => {
     expect(out).toHaveLength(2);
     const ab = out.find((x) => x.from === 'a')!;
     expect(ab.count).toBe(3);
-    expect(ab.kind).toBe('imports');
+    // The counted edge describes the pair best.
+    expect(ab.kind).toBe('data-flow');
     expect(ab.label).toBe('imports b');
     expect(ab.dataType).toBe('Msg');
     expect(ab.inferred).toBe(false);
     expect(out.find((x) => x.from === 'b')!.count).toBe(1);
+  });
+
+  it('keeps a declared uses over an import the check does not count (#717)', () => {
+    const [ab] = bundleEdges([e('a', 'b', { kind: 'call-import' }), e('a', 'b', { kind: 'uses', marks: ['declared'] })]);
+    expect(ab!.kind).toBe('uses');
+    expect(ab!.marks).toEqual(['declared']);
   });
 
   it('keeps first-appearance order', () => {
@@ -137,5 +145,66 @@ describe('capFunctions', () => {
 
   it('keeps titles at the readable size', () => {
     expect(readableZoom(15) * 15).toBeCloseTo(11);
+  });
+
+  it('lets a dense level zoom out further', () => {
+    expect(readableZoom(15, true)).toBeLessThan(readableZoom(15));
+  });
+});
+
+describe('isDeclaredEdge', () => {
+  it('is true for a uses line or a code edge marked declared', () => {
+    expect(isDeclaredEdge({ kind: 'uses' })).toBe(true);
+    expect(isDeclaredEdge({ kind: 'data-flow', marks: ['declared', 'code'] })).toBe(true);
+    expect(isDeclaredEdge({ kind: 'data-flow', marks: ['code'] })).toBe(false);
+    expect(isDeclaredEdge({ kind: 'call-import' })).toBe(false);
+  });
+});
+
+describe('declaredStubs', () => {
+  it('keeps the outside stubs a declared edge reaches', () => {
+    const stubs = new Set(['ext:fe', 'ext:cli', 'ext:docs']);
+    const edges = [
+      e('api', 'ext:fe', { kind: 'uses' }),
+      e('ext:cli', 'api', { kind: 'data-flow', marks: ['declared', 'code'] }),
+      e('api', 'ext:docs'),
+      e('ext:cli', 'ext:docs', { kind: 'uses' }),
+    ];
+    expect([...declaredStubs(edges, stubs)].sort()).toEqual(['ext:cli', 'ext:fe']);
+  });
+});
+
+describe('offscreenCards', () => {
+  const box = (id: string, x: number, y: number) => ({ id, x, y, width: 100, height: 50 });
+  it('counts the cards not fully inside the pane', () => {
+    const boxes = [box('in', 0, 0), box('right', 450, 0), box('below', 0, 300)];
+    expect(offscreenCards(boxes, { x: 0, y: 0, zoom: 1 }, { width: 500, height: 200 })).toBe(2);
+    // Zoomed out by half, everything fits.
+    expect(offscreenCards(boxes, { x: 0, y: 0, zoom: 0.5 }, { width: 500, height: 200 })).toBe(0);
+    // Panned left by 100 screen pixels: the first card is cut.
+    expect(offscreenCards([box('in', 0, 0)], { x: -100, y: 0, zoom: 1 }, { width: 500, height: 200 })).toBe(1);
+  });
+});
+
+describe('hubFanIn', () => {
+  const sources = Array.from({ length: HUB_MIN_IN }, (_, i) => `s${i}`);
+
+  it('marks a card most of the level depends on, counting its undeclared edges in', () => {
+    const edges = [...sources.map((s) => e(s, 'error')), e('s0', 'error', { kind: 'uses' })];
+    expect(hubFanIn(edges, 10)).toEqual(new Map([['error', HUB_MIN_IN - 1]]));
+  });
+
+  it('needs a share of the level, and skips a hub whose edges are all declared', () => {
+    expect(hubFanIn(sources.map((s) => e(s, 'error')), 100).size).toBe(0);
+    expect(hubFanIn(sources.map((s) => e(s, 'error', { marks: ['declared'] })), 10).size).toBe(0);
+  });
+
+  it('withoutHubFanIn keeps declared edges and the focused card edges', () => {
+    const edges = [e('a', 'hub'), e('b', 'hub', { kind: 'uses' }), e('c', 'hub'), e('hub', 'a'), e('a', 'hub', { kind: 'contains' })];
+    const hubs = new Map([['hub', 2]]);
+    const keys = (list: FlowEdge[]) => list.map((x) => `${x.from}>${x.to}:${x.kind}`);
+    expect(keys(withoutHubFanIn(edges, hubs))).toEqual(['b>hub:uses', 'hub>a:imports', 'a>hub:contains']);
+    expect(keys(withoutHubFanIn(edges, hubs, 'c'))).toEqual(['b>hub:uses', 'c>hub:imports', 'hub>a:imports', 'a>hub:contains']);
+    expect(withoutHubFanIn(edges, new Map())).toHaveLength(5);
   });
 });

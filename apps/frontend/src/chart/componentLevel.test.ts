@@ -146,18 +146,25 @@ describe('componentLevel', () => {
     ]);
   });
 
-  it('adds declared uses only where no code edge exists', () => {
+  it('keeps every declared uses, also where code links the pair (#717)', () => {
     const level = build(
-      [edge('apps/backend/src/agent', 'apps/backend/src/llm', 'data-flow', 'complete()')],
+      [edge('apps/backend/src/agent', 'apps/backend/src/llm', 'call-import', 'llm')],
       [
         edge('apps/backend/src/agent', 'apps/backend/src/llm', 'uses', 'uses (declared)'),
         edge('apps/backend/src/llm', 'apps/backend/src/agent', 'uses', 'uses (declared)'),
       ],
     );
     expect(level.edges.map((e) => `${e.from}>${e.to}:${e.kind}`)).toEqual([
-      'apps__backend__src__agent>apps__backend__src__llm:data-flow',
+      'apps__backend__src__agent>apps__backend__src__llm:call-import',
+      'apps__backend__src__agent>apps__backend__src__llm:uses',
       'apps__backend__src__llm>apps__backend__src__agent:uses',
     ]);
+  });
+
+  it('keeps a declared uses to an outside component', () => {
+    const level = build([], [edge('apps/backend/src/agent', 'apps/cli', 'uses', 'uses (declared)')]);
+    expect(level.edges.map((e) => `${e.from}>${e.to}:${e.kind}`)).toEqual(['apps__backend__src__agent>ext:apps__cli:uses']);
+    expect(level.nodes.some((n) => n.id === 'ext:apps__cli')).toBe(true);
   });
 
   it('has no own-files node when every file is in a child component', () => {

@@ -101,8 +101,9 @@ function mergeEdges(edges: readonly FlowEdge[]): FlowEdge[] {
  * One Components-mode drill level for `path`, or `null` when no component is inside it
  * (then the plain folder view applies). Nodes: the child components, one own-files node
  * for the rest of the folder, and one stub per outside component an edge reaches.
- * Edges: code edges rolled up to those nodes, plus declared `uses` for pairs without a
- * code edge. Edges that do not touch a child component are dropped.
+ * Edges: code edges rolled up to those nodes, plus every declared `uses`, also where code
+ * links the pair (the chart bundles them and shows the marks). Edges that do not touch a
+ * child component are dropped.
  */
 export function componentLevel(input: ComponentLevelInput): { nodes: FlowNode[]; edges: FlowEdge[] } | null {
   const { path, components, edges, declared, ownEntries } = input;
@@ -152,10 +153,7 @@ export function componentLevel(input: ComponentLevelInput): { nodes: FlowNode[];
       return [{ ...e, from, to }];
     });
 
-  const code = placed(edges);
-  const pairs = new Set(code.map((e) => `${e.from}→${e.to}`));
-  const intent = placed(declared).filter((e) => !pairs.has(`${e.from}→${e.to}`));
-  const levelEdges = mergeEdges([...code, ...intent]);
+  const levelEdges = mergeEdges([...placed(edges), ...placed(declared)]);
 
   // A stub stays only when an edge that was kept reaches it.
   const used = new Set(levelEdges.flatMap((e) => [e.from, e.to]));

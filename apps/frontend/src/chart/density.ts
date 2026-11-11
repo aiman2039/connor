@@ -8,9 +8,11 @@ export const DENSE_NODES = 16;
 export const DENSE_EDGES = 40;
 /** Smallest card title an automatic fit may draw. */
 export const MIN_TITLE_PX = 11;
+/** Smallest card title an automatic fit may draw on a dense level: more cards on screen. */
+export const MIN_TITLE_PX_DENSE = 8;
 /** Lowest zoom of an automatic fit for cards with `titlePx` titles. */
-export function readableZoom(titlePx: number): number {
-  return MIN_TITLE_PX / titlePx;
+export function readableZoom(titlePx: number, dense = false): number {
+  return (dense ? MIN_TITLE_PX_DENSE : MIN_TITLE_PX) / titlePx;
 }
 /** Cards a chart level opens with, and how many "Show more" adds. */
 export const CHART_PAGE = 32;
@@ -58,9 +60,18 @@ export interface BundledEdge extends FlowEdge {
   count: number;
 }
 
-/** Merges parallel edges (same `from` and `to`, any kind). Kind, label and data type of
- *  the first edge win; the bundle is inferred only when every edge in it is, and carries
- *  the marks of all of them. Edge order is kept (first appearance). */
+/** How well an edge kind describes a pair: an edge the check counts, then a declared
+ *  `uses`, then an uncounted code edge (import name, HTTP path). Lower is better. */
+function kindRank(e: Pick<FlowEdge, 'kind' | 'inferred'>): number {
+  // The check counts resolved references and manifest lines (`counted/isCountedEdge`).
+  if ((e.kind === 'data-flow' || e.kind === 'dependency') && !e.inferred) return 0;
+  return e.kind === 'uses' ? 1 : 2;
+}
+
+/** Merges parallel edges (same `from` and `to`, any kind). Label and data type of the
+ *  first edge win; the kind is the best one (see `kindRank`), so a declared `uses` stays
+ *  visible over an import the check does not count. The bundle is inferred only when every
+ *  edge in it is, and carries the marks of all of them. Edge order is kept (first appearance). */
 export function bundleEdges(edges: readonly FlowEdge[]): BundledEdge[] {
   const out = new Map<string, BundledEdge>();
   for (const e of edges) {
@@ -75,8 +86,7 @@ export function bundleEdges(edges: readonly FlowEdge[]): BundledEdge[] {
     prev.label ??= e.label ?? null;
     prev.dataType ??= e.dataType ?? null;
     if (e.marks?.length) prev.marks = [...new Set([...(prev.marks ?? []), ...e.marks])];
-    // A code edge describes the pair better than a declared `uses`.
-    if (prev.kind === 'uses' && e.kind !== 'uses') prev.kind = e.kind;
+    if (kindRank(e) < kindRank(prev)) prev.kind = e.kind;
   }
   return [...out.values()];
 }
@@ -181,6 +191,84 @@ export function readableWindow(
     return [top.id];
   }
   return best.ids.sort();
+}
+
+/** True for an edge the spec declares: a `uses` line, or a code edge marked declared. */
+export function isDeclaredEdge(e: Pick<FlowEdge, 'kind' | 'marks'>): boolean {
+  return e.kind === 'uses' || Boolean(e.marks?.includes('declared'));
+}
+
+/** The outside stubs a level keeps while `auto` hides stubs: those a declared edge
+ *  reaches, so declared intent is never hidden (#717). */
+export function declaredStubs(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>[], stubs: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  for (const e of edges) {
+    if (!isDeclaredEdge(e)) continue;
+    if (stubs.has(e.from) && !stubs.has(e.to)) out.add(e.from);
+    if (stubs.has(e.to) && !stubs.has(e.from)) out.add(e.to);
+  }
+  return out;
+}
+
+/** A React Flow viewport. */
+export interface View {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Cards not fully inside the pane at viewport `view` (React Flow: screen = flow * zoom + x). */
+export function offscreenCards(boxes: readonly Box[], view: View, pane: { width: number; height: number }): number {
+  const left = -view.x / view.zoom;
+  const top = -view.y / view.zoom;
+  const right = left + pane.width / view.zoom;
+  const bottom = top + pane.height / view.zoom;
+  // One pixel of slack: a fit puts the outer cards right at the edge.
+  const slack = 1 / view.zoom;
+  return boxes.filter((b) => b.x < left - slack || b.y < top - slack || b.x + b.width > right + slack || b.y + b.height > bottom + slack).length;
+}
+
+/** A dense level's hub has edges in from at least this many cards... */
+export const HUB_MIN_IN = 6;
+/** ...and from at least this share of the cards on the level. */
+export const HUB_SHARE = 0.3;
+
+/**
+ * Widely used cards of a dense level (`error`, `config`, `scope`): each hub id with the
+ * number of its incoming edges that are not declared. Those edges are drawn only while
+ * the hub or the other end is pointed at or selected, and are not routed by the layout, so
+ * they do not take a lane each. Declared edges always stay. Fan-in counts each source once.
+ */
+export function hubFanIn(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>[], cards: number): Map<string, number> {
+  const sources = new Map<string, Set<string>>();
+  const declared = new Set<string>();
+  for (const e of edges) {
+    if (e.kind === 'contains' || e.from === e.to) continue;
+    if (isDeclaredEdge(e)) declared.add(edgeKey(e));
+    sources.set(e.to, (sources.get(e.to) ?? new Set()).add(e.from));
+  }
+  const least = Math.max(HUB_MIN_IN, Math.ceil(cards * HUB_SHARE));
+  const out = new Map<string, number>();
+  for (const [id, from] of sources) {
+    if (from.size < least) continue;
+    const hidden = [...from].filter((f) => !declared.has(edgeKey({ from: f, to: id }))).length;
+    if (hidden > 0) out.set(id, hidden);
+  }
+  return out;
+}
+
+/** `edges` without the undeclared edges into a hub, except those touching `focusId`. A
+ *  pair with any declared edge keeps all its edges (they are drawn as one). */
+export function withoutHubFanIn<T extends Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>>(
+  edges: readonly T[],
+  hubs: ReadonlyMap<string, number>,
+  focusId: string | null = null,
+): T[] {
+  if (hubs.size === 0) return [...edges];
+  const declared = new Set(edges.filter(isDeclaredEdge).map(edgeKey));
+  return edges.filter(
+    (e) => e.kind === 'contains' || !hubs.has(e.to) || declared.has(edgeKey(e)) || (focusId !== null && (e.from === focusId || e.to === focusId)),
+  );
 }
 
 /** The arrow shape setting in the Layout menu. */

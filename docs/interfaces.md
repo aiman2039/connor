@@ -62,7 +62,8 @@ opens the last file again.
   Arrange, Reset positions, Fit view, …).
 - Drill-down in the components view: a folder that holds components (for example
   `apps/backend` or `apps/backend/src`) shows its nearest child components, with the code
-  edges between them and the declared `uses` (dotted) where no code edge exists. Edges
+  edges between them and every declared `uses` (dotted where no counted code edge backs it;
+  where code links the pair too, the pair is one edge with both marks). Edges
   from or to deeper components roll up to their child component. The folder's other
   files (for example `lib.rs`, `main.rs`) are one "<component> (own files)" node; drill it
   to see those files. A component outside the folder that an edge reaches is a dashed
@@ -72,10 +73,15 @@ opens the last file again.
   nodes are small cards (title, `in N out M` = nodes with an edge to it / from it), and
   parallel edges between two nodes are one edge (`×N` in its label). Edges are faint
   (curves with Layout → Arrows on Auto); point at a node (or select it) to draw its own edges strong (blue = out,
-  purple = in) with their labels and to fade the nodes it does not touch. The automatic
-  fit does not zoom out below 70%: when the level does not fit, it shows the most
-  connected part; pan for the rest, or use the fit button to see all. Small levels (the
-  root of this repo) look as before.
+  purple = in) with their labels and to fade the nodes it does not touch. ELK merges the
+  edges at each card (`elk.layered.mergeEdges`), so edges share trunks instead of one lane
+  each. A widely used card (edges in from at least 6 cards and 30% of the level, e.g.
+  `error`) shows `⇢N`: its N undeclared edges in are drawn only while you point at or
+  select a card, and the layout does not route them; declared edges always stay. The
+  automatic fit does not zoom out below 8 px titles (11 px on other levels): when the
+  level does not fit, it shows the most connected part, and the footer says
+  "N cards off-screen · Fit all" (the count follows your pans and zooms); Fit all keeps
+  every card on screen on this level. Small levels (the root of this repo) look as before.
 - The breadcrumb and Home go back up.
 - **Search** (toolbar; ⌘F / Ctrl+F when the focus is not in a text field or the editor,
   or `/` on the chart; Esc closes): finds nodes of this level, all components (nested
@@ -141,7 +147,8 @@ opens the last file again.
   - Route: the shortest dependency route from the selected node to the next node you click.
   - Role: show only components with one role.
   - Outside: the dashed stubs for components outside the drilled folder. `auto` hides
-    them on dense levels (the footer shows how many are hidden) and shows them on others.
+    them on dense levels (the footer shows how many are hidden), except stubs a declared
+    edge reaches (drawn with their declared edges only), and shows them on others.
   - Flow: draw a flow from a `.connor.md`. A playback bar over the chart steps through
     the flow (‹ ›, or Play: one step every 1.6 s). The picked step is drawn thick, earlier
     steps stay, later steps fade. The bar shows the step as written, its verdict, and for a
