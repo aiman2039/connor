@@ -8,14 +8,18 @@ Alpha: the API, file formats and commands may still change.
 
 ## Install
 
-Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc):
+Prebuilt releases for macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc). Each
+is standalone: the web UI is embedded, and the indexers `connor check` uses (rust-analyzer,
+scip-typescript, scip-python, scip-go, and the Bun that runs the JavaScript ones) ship
+pinned in the archive. No rustup component, Node, npm, Python or Go install needed.
 
     curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
     curl -fsSL .../scripts/install.sh | sh -s -- v0.1.0-alpha.1   # a given release
 
 The script picks the archive for your OS/CPU from GitHub Releases (newest release,
 pre-releases included, unless you pass a tag or set `CONNOR_VERSION`), checks its
-sha256 and copies `connor` to `~/.local/bin` (`CONNOR_INSTALL_DIR` to change). No sudo.
+sha256, unpacks it into `~/.local/share/connor/<version>` (`CONNOR_HOME_DIR`) and links
+`~/.local/bin/connor` (`CONNOR_INSTALL_DIR`). About 90 MB to download. No sudo.
 While the repository is private, anonymous downloads fail: use
 `gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it,
 or build from source.
@@ -25,9 +29,9 @@ Or build from source with `scripts/release.sh --install` (needs Rust and Node 22
 
 ## Quick start
 
-Install the prebuilt binary (above). Indexers are fetched on first use: Connor asks once
-in a terminal, or pass `--fetch-tools` (CI: `connor tools install`). No rustup component,
-Node, npm or Python needed; see [Getting started](docs/getting-started.md#requirements).
+Install the release (above): it carries its indexers, so `connor check` works on Rust,
+TypeScript, Python and Go code right away. See
+[Getting started](docs/getting-started.md#requirements).
 
     cd your-repo
     connor init     # .connor.jsonc + .connor.md per component, and AGENTS.md

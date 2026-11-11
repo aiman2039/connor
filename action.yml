@@ -39,12 +39,11 @@ inputs:
     default: connor
   fetch-tools:
     description: >-
-      Fetch the pinned indexers the repo needs and the runner lacks (rust-analyzer,
-      scip-typescript, scip-python, scip-go; sha256-checked upstream builds) with
-      `connor tools install`, and cache them. Without them that code is reported as not
-      indexed (exit 2).
+      The release archive carries its indexers, so nothing is fetched by default. "true":
+      also run `connor tools install` and cache ~/.connor/tools (a release without
+      bundled indexers, or scip-go on an Intel macOS runner).
     required: false
-    default: "true"
+    default: "false"
   repository:
     description: The repository that holds the connor releases.
     required: false
