@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import { parseModelKey, modelLabel } from '../../api/agentModels.js';
 import { api } from '../../api/api.js';
-import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, AgentThreadView, ChangeRequest, CommandCatalog, WorktreeDiff } from '../../api/types.js';
+import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, AgentThreadView, ChangeRequest, CommandCatalog, QueuedMessage, WorktreeDiff } from '../../api/types.js';
 import { accountApi } from '../../commands/accountCommands.js';
 import { findCommand, suggestCommand } from '../../commands/commands.js';
 import type { InspectView } from '../../commands/inspectCommands.js';
@@ -14,7 +14,7 @@ import { removeStored } from '../../ui/safeStorage.js';
 import { describeError } from '../../ui/toasts.js';
 import { waitForRun } from '../agentRun.js';
 import { NO_LIVE_REPLY, childLineStep, clip, isStreamPiece, liveReplySaved, liveReplyStep, runNotes, threadTitle, unloggedSkips, type LiveReply } from '../agentView.js';
-import { queueAfterRun, queuePush, runOutcome, type QueuedMessage, type RunOutcome } from '../composerInput.js';
+import { queueAfterRun, queuedLine, runOutcome, type RunOutcome } from '../composerInput.js';
 import { imageBodies } from '../imageAttach.js';
 import { parseMentions } from '../mentions.js';
 import { keyOf, messageBody, type ForkDraft } from './panelLogic.js';
@@ -67,9 +67,8 @@ export function useThreadActions(c: ActionInputs) {
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** What the child of a running `delegate` call does now, as one status line. */
   const [childLine, setChildLine] = useState<string | null>(null);
-  /** The message sent during a run; sent when the run ends. */
-  const [queued, setQueued] = useState<QueuedMessage | null>(null);
-  const queuedRef = useRef<QueuedMessage | null>(null);
+  /** The open thread's queue as the server keeps it (#781): survives a reload, shows a lead's messages. */
+  const queued: QueuedMessage[] = thread?.queued ?? [];
   /** Notes for the next run's result (e.g. which `@` files were attached). */
   const runPrefixNotes = useRef<string[]>([]);
 
@@ -249,7 +248,7 @@ export function useThreadActions(c: ActionInputs) {
       void refreshRequests();
       void refreshList();
     }
-    afterRun(runOutcome(response));
+    afterRun(runOutcome(response), response?.thread ?? threadRef.current);
   }
 
   /** Asks the server to stop the run; the run's own answer ends it in the UI. */
@@ -302,22 +301,33 @@ export function useThreadActions(c: ActionInputs) {
     void run('Agent working…', async () => ({ running: true, thread: await api.agentThread(id) }));
   }
 
-  function setQueue(next: QueuedMessage | null) {
-    queuedRef.current = next;
-    setQueued(next);
+  /** Shows the server's queue on the open thread. */
+  function showQueue(id: string, next: QueuedMessage[]) {
+    const current = threadRef.current;
+    if (current?.id === id) setThread({ ...current, queued: next });
   }
 
-  /** After a run: send the queued message, keep it (paused), or put it back in the input. */
-  function afterRun(outcome: RunOutcome) {
-    const step = queueAfterRun(queuedRef.current, outcome);
-    if (step.kind === 'wait') return;
-    setQueue(null);
-    if (step.kind === 'send') {
-      void run('Agent working…', () => sendWithMentions(step.thread, step.text));
-      return;
-    }
-    setInput((current) => (current ? `${step.text}\n${current}` : step.text));
-    setNotes((n) => [...n, 'The queued message was not sent; it is back in the input.']);
+  /** After a run: the server starts the first queued message after a done run (follow it);
+   * a cancel or an error keeps the queue for the user; a pause keeps it until the run ends. */
+  function afterRun(outcome: RunOutcome, ended: AgentThreadView | null) {
+    if (!ended || threadRef.current?.id !== ended.id) return;
+    const step = queueAfterRun(ended.queued?.length ?? 0, outcome);
+    if (step === 'follow') followOpenRun(ended.id);
+    else if (step === 'kept') setNotes((n) => [...n, 'The queued messages are kept: Send now starts the first, × drops one.']);
+  }
+
+  /** Drops one queued message (the composer's ×, `/queue drop <n>`). */
+  async function dropQueued(item: number) {
+    const id = thread?.id;
+    if (!id) return;
+    await guarded(async () => showQueue(id, (await api.dropQueuedMessage(id, item)).queued));
+  }
+
+  /** Starts the first queued message now (a queue kept after a restart, an error or a cancel). */
+  function sendQueue() {
+    const id = thread?.id;
+    if (!id || runningRef.current) return;
+    void run('Agent working…', () => api.sendAgentQueue(id));
   }
 
   /** Sends `message` with the composer's images, or queues it while a run is in progress. */
@@ -331,7 +341,13 @@ export function useThreadActions(c: ActionInputs) {
     setInput('');
     if (text) remember(text);
     if (runningRef.current) {
-      setQueue(queuePush(queuedRef.current, thread.id, text));
+      const id = thread.id;
+      void guarded(async () => {
+        const reply = await api.queueAgentMessage(id, text);
+        showQueue(id, reply.queued);
+        // The run ended while the message went out: it started a run of its own.
+        if (reply.started && !runningRef.current) followOpenRun(id);
+      });
       return;
     }
     const attached = imageBodies(images);
@@ -351,20 +367,36 @@ export function useThreadActions(c: ActionInputs) {
     return api.startAgent(id, { message: messageBody(mentioned.message, attached) });
   }
 
-  /** `/queue`: show the queued message; `/queue clear`: drop it. */
+  /** `/queue`: list the thread's queue; `send`, `drop <n>` or `clear` act on it. */
   function queueCommand(arg?: string) {
-    const action = arg?.trim() ?? '';
-    const current = queuedRef.current;
-    if (action === 'clear') {
-      setQueue(null);
-      setNotes([current ? 'Dropped the queued message.' : 'Nothing is queued.']);
+    const [action = '', n] = (arg ?? '').trim().split(/\s+/);
+    const id = thread?.id;
+    if (!id) return;
+    if (action === 'send' && !n) {
+      if (!queued.length) setNotes(['Nothing is queued.']);
+      else if (runningRef.current) setError('A run is in progress; the queue goes on when it ends.');
+      else sendQueue();
+      return;
+    }
+    if (action === 'drop' && n) {
+      const item = queued[Number(n) - 1];
+      if (!item) setError(`No queued message ${n}; /queue lists them.`);
+      else void dropQueued(item.id);
+      return;
+    }
+    if (action === 'clear' && !n) {
+      const items = queued;
+      void guarded(async () => {
+        for (const item of items) showQueue(id, (await api.dropQueuedMessage(id, item.id)).queued);
+        setNotes([items.length ? `Dropped ${items.length} queued message(s).` : 'Nothing is queued.']);
+      });
       return;
     }
     if (action) {
-      setError('Usage: /queue [clear]');
+      setError('Usage: /queue [send | drop <n> | clear]');
       return;
     }
-    setNotes([current ? `Queued (${current.count} message(s), sent when the run ends): ${current.text}` : 'Nothing is queued.']);
+    setNotes([queued.length ? `Queued (the first starts when a run ends done):\n${queued.map((q, i) => `${i + 1}. ${queuedLine(q)}`).join('\n')}` : 'Nothing is queued.']);
   }
 
   function openHelp(name?: string) {
@@ -554,7 +586,8 @@ export function useThreadActions(c: ActionInputs) {
     live,
     childLine,
     queued,
-    setQueue,
+    dropQueued,
+    sendQueue,
     pickModel,
     saveContext,
     acceptRequest,

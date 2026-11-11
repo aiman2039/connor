@@ -27,7 +27,8 @@ mod worktrees;
 
 use inputs::{attachments, files, mentions};
 use threads::{
-    attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, store, usage_report,
+    attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
+    usage_report,
 };
 use toolbox::{evidence, mcp, sandbox, todo, tools};
 use worktrees::worktree;
@@ -62,6 +63,7 @@ pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
+pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
     RequestStatus, RequestStore,
@@ -82,7 +84,9 @@ pub use thread::{
     AgentEvent, AgentThread, Ahead, ChildProgress, ChildRef, ContextItem, Decision,
     DelegationStatus, ParkedWait, Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
 };
-pub use thread_host::{ChildModel, HostFuture, SpawnedThread, ThreadHost, ThreadSpawn};
+pub use thread_host::{
+    ChildModel, HostFuture, QueueOutcome, SpawnedThread, ThreadHost, ThreadSpawn,
+};
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{

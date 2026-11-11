@@ -28,8 +28,8 @@ use super::thread_host::ServeThreads;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, DecideInput, NewImage,
-    RunCancel, RunEnd, RunHeartbeat, RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore,
-    WorktreeHelpers,
+    RunCancel, RunEnd, RunHeartbeat, RunLimits, ThreadHeader, ThreadLock, ThreadQueue, ThreadSaver,
+    ThreadStore, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::ModelClient;
@@ -285,7 +285,7 @@ struct RunTask {
 /// A run started by [`RouteHelpers::launch_run`].
 pub(super) struct LaunchedRun {
     /// The thread as the run found it.
-    thread: AgentThreadView,
+    pub(super) thread: AgentThreadView,
     /// The run's result; the sender is dropped if the task panics.
     done: oneshot::Receiver<Result<AgentRunResponse, BackendError>>,
 }
@@ -360,9 +360,28 @@ impl RouteHelpers {
             .unwrap_or(0);
         let start = match state.agent_runs.get(&id) {
             Some(live) => Follow::Live(live, after),
-            None => Follow::Idle,
+            None => match Self::starting_run(&state, &id).await {
+                Some(live) => Follow::Live(live, 0),
+                None => Follow::Idle,
+            },
         };
         Self::sse(futures_util::stream::unfold(start, Self::next_stream_item))
+    }
+
+    /// A run that is about to start: its run lock is held but it is not listed yet (a run
+    /// that ended hands its lock to the next queued message, #781). Waits up to 2 s.
+    async fn starting_run(state: &Arc<SharedState>, id: &str) -> Option<Arc<LiveRun>> {
+        let lock = state.agent_lock(id).await;
+        for _ in 0..40 {
+            if let Some(live) = state.agent_runs.get(id) {
+                return Some(live);
+            }
+            if lock.try_lock().is_ok() {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        state.agent_runs.get(id)
     }
 
     async fn next_stream_item(follow: Follow) -> Option<(Result<Event, Infallible>, Follow)> {
@@ -572,11 +591,13 @@ impl RouteHelpers {
         }
         // Save even when the model call failed: the user's message is kept as the unsent tail.
         let saved = saver.save(&mut thread).map_err(BackendError::from);
+        let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
         let response = Self::run_response(&root, &header, &thread, result, saved, &live);
         // The order matters: the run is off the list before a new run can take the lock.
         drop(slot);
         drop(writer);
-        drop(guard);
+        // The first queued message starts now with this lock, or the lock is released (#781).
+        Self::next_queued(&state, &header.id, drains, guard);
         let _ = done.send(response);
     }
 

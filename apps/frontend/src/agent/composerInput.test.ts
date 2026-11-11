@@ -6,7 +6,7 @@ import {
   loadHistory,
   pushHistory,
   queueAfterRun,
-  queuePush,
+  queuedLine,
   recallNewer,
   recallOlder,
   runOutcome,
@@ -83,19 +83,17 @@ describe('recall', () => {
 });
 
 describe('queue', () => {
-  it('appends for the same thread and replaces for another', () => {
-    const one = queuePush(null, 't', 'first');
-    const two = queuePush(one, 't', 'second');
-    expect(two).toEqual({ thread: 't', text: 'first\n\nsecond', count: 2 });
-    expect(queuePush(two, 'u', 'other')).toEqual({ thread: 'u', text: 'other', count: 1 });
+  it('labels who queued a message', () => {
+    expect(queuedLine({ text: 'run tests\nand more', from: 'user' })).toBe('run tests');
+    expect(queuedLine({ text: 'use v2', from: 'lead', lead: 'l1' })).toBe('lead l1: use v2');
+    expect(queuedLine({ text: 'ping', from: 'cli' })).toBe('cli: ping');
   });
 
-  it('sends after a run, waits on a pause, gives the text back on a failure', () => {
-    const q = queuePush(null, 't', 'next');
-    expect(queueAfterRun(null, 'ended')).toEqual({ kind: 'wait' });
-    expect(queueAfterRun(q, 'paused')).toEqual({ kind: 'wait' });
-    expect(queueAfterRun(q, 'ended')).toEqual({ kind: 'send', thread: 't', text: 'next' });
-    expect(queueAfterRun(q, 'stopped')).toEqual({ kind: 'restore', text: 'next' });
+  it('follows the next run after a done run, waits on a pause, keeps the queue after a failure', () => {
+    expect(queueAfterRun(0, 'ended')).toBe('wait');
+    expect(queueAfterRun(2, 'paused')).toBe('wait');
+    expect(queueAfterRun(2, 'ended')).toBe('follow');
+    expect(queueAfterRun(1, 'stopped')).toBe('kept');
   });
 
   it('maps run responses to outcomes', () => {

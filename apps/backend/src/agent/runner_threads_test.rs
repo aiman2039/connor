@@ -102,6 +102,29 @@ impl ThreadHost for FakeHost {
         })
     }
 
+    fn queue(
+        &self,
+        id: &str,
+        call: &str,
+        prompt: String,
+    ) -> HostFuture<'_, Result<QueueOutcome, String>> {
+        let store = ThreadStore::new(&self.root);
+        let new = crate::agent::NewQueued {
+            lead: Some("lead".to_string()),
+            call: Some(call.to_string()),
+            ..crate::agent::NewQueued::new(prompt, crate::agent::QueuedFrom::Lead)
+        };
+        let queue = ThreadQueue::open(&store);
+        let result = queue
+            .push(id, new)
+            .and_then(|_| queue.items(id))
+            .map(|items| QueueOutcome::Queued {
+                position: items.len(),
+            })
+            .map_err(|err| err.to_string());
+        Box::pin(async move { result })
+    }
+
     fn rows(&self) -> Result<Vec<ThreadSummary>, String> {
         let mut rows = ThreadStore::new(&self.root)
             .summaries()
@@ -652,7 +675,8 @@ async fn a_cancel_ends_the_wait() {
 }
 
 #[tokio::test]
-async fn prompt_thread_runs_a_stopped_child_and_refuses_a_working_blocked_or_other_thread() {
+async fn prompt_thread_runs_a_stopped_child_queues_for_a_working_or_blocked_one_and_refuses_another_thread()
+ {
     let mut lead = Lead::new(vec![
         calls(vec![
             prompt_call("p1", "done"),
@@ -683,14 +707,29 @@ async fn prompt_thread_runs_a_stopped_child_and_refuses_a_working_blocked_or_oth
     let results = lead.results();
     assert!(!results[0].1, "{}", results[0].0);
     assert!(results[0].0.starts_with("sent the prompt to thread `done`"));
-    assert!(results[1].1);
-    assert!(results[1].0.contains("is working"), "{}", results[1].0);
-    assert!(results[2].1);
+    assert!(!results[1].1, "{}", results[1].0);
     assert!(
-        results[2].0.contains("a write to `c1/x`") && results[2].0.contains("you cannot answer it"),
+        results[1]
+            .0
+            .contains("is working; your prompt is queued (position 1)"),
+        "{}",
+        results[1].0
+    );
+    assert!(!results[2].1, "{}", results[2].0);
+    assert!(
+        results[2].0.contains("a write to `c1/x`")
+            && results[2].0.contains("you cannot answer it")
+            && results[2].0.contains("queued"),
         "{}",
         results[2].0
     );
+    let store = ThreadStore::new(&lead.root);
+    for child in ["busy", "asks"] {
+        let queued = ThreadQueue::open(&store).items(child).unwrap();
+        assert_eq!(queued.len(), 1, "{child}");
+        assert_eq!(queued[0].text, "next");
+        assert_eq!(queued[0].from, crate::agent::QueuedFrom::Lead);
+    }
     assert!(results[3].1);
     assert!(
         results[3].0.contains("not a thread you started"),
@@ -940,6 +979,29 @@ async fn a_replayed_prompt_thread_sends_nothing_twice() {
     assert_eq!(*host.prompts.lock().unwrap(), ["kid: next"]);
     let saved = ThreadStore::new(&lead.root).header("kid").unwrap();
     assert_eq!(saved.prompted_by_call.as_deref(), Some("p1"));
+}
+
+#[tokio::test]
+async fn a_replayed_prompt_thread_queues_once_on_a_working_child() {
+    let mut lead = Lead::new(vec![
+        calls(vec![prompt_call("p1", "kid"), prompt_call("p1", "kid")]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(results[0].0.contains("queued"), "{}", results[0].0);
+    assert!(
+        results[1].0.contains("already sent the prompt"),
+        "{}",
+        results[1].0
+    );
+    let store = ThreadStore::new(&lead.root);
+    let queued = ThreadQueue::open(&store).items("kid").unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].call.as_deref(), Some("p1"));
 }
 
 #[test]

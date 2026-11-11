@@ -17,6 +17,7 @@ impl From<StoreError> for BackendError {
             StoreError::Locked { .. } => Self::Conflict {
                 reason: err.to_string(),
             },
+            StoreError::QueueRefused { reason } => Self::BadRequest { reason },
             other => Self::Provider {
                 reason: other.to_string(),
             },

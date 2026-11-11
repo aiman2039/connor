@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -508,6 +508,11 @@ running: boolean,
  */
 interruptedWait: InterruptedWaitView | null, 
 /**
+ * Messages queued on the thread (#781), oldest first: the next one starts when a run
+ * ends done. With no run they wait for the user (after a restart, an error, a cancel).
+ */
+queued: Array<QueuedMessage>, 
+/**
  * Parts of the system prompt turned off and files pinned in it (#728).
  */
 promptParts: PromptPartsView, 
@@ -535,6 +540,34 @@ export type AgentRunStarted = { running: boolean, thread: AgentThreadView, };
  * The last `GET …/events` message of a run that failed: why, and the thread as saved.
  */
 export type AgentRunFailed = { error: string, thread: AgentThreadView, };
+
+/**
+ * The reply of `POST` and `DELETE …/queued`.
+ */
+export type AgentQueueReply = { 
+/**
+ * The message started a run at once (the thread had no run and nothing queued):
+ * follow it on `GET …/events`.
+ */
+started: boolean, 
+/**
+ * The thread's queue now, oldest first.
+ */
+queued: Array<QueuedMessage>, };
+
+/**
+ * Who queues over HTTP; only a lead's `prompt_thread` queues as `lead`.
+ */
+export type QueueSender = "user" | "cli";
+
+/**
+ * `POST /api/agent/threads/{id}/queued`.
+ */
+export type AgentQueueBody = { text: string, 
+/**
+ * `cli` for `connor thread prompt --queue`; default `user`.
+ */
+from?: QueueSender, };
 
 /**
  * One pasted or dropped image: base64 (or a `data:` URL). The type is checked from the

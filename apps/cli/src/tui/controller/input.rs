@@ -3,7 +3,9 @@
 
 use super::Controller;
 use crate::tui::history::{HistorySearch, Recall};
-use crate::tui::queue::{QueueStep, RunOutcome};
+use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
+
+use crate::tui::queue::{QueueLines, RunOutcome};
 
 impl Controller {
     /// Adds what the user sent (a message or a command) to the history of the open thread.
@@ -13,69 +15,131 @@ impl Controller {
         self.recall = None;
     }
 
-    /// Enter during a run: the message waits for the run to end.
-    pub(super) fn queue_message(&mut self, text: &str) {
-        self.app.queue.push(text);
-        let count = self.app.queue.count();
-        let what = if count == 1 {
-            "queued".to_string()
-        } else {
-            format!("added to the queued message ({count} messages, sent as one)")
-        };
-        self.app.flash = Some(format!(
-            "{what}; it is sent when the run ends · /queue shows it · /queue clear drops it"
-        ));
+    /// The open thread's id, for its queue in the thread store (#781).
+    fn queue_thread(&self) -> Result<String, String> {
+        self.open
+            .as_ref()
+            .map(|o| o.header.id.clone())
+            .ok_or_else(|| "no thread is open".to_string())
     }
 
-    /// After a run: send the queued message, keep it (paused), or give it back.
+    /// Reads the open thread's queue again (another process may have changed it).
+    pub(super) fn reload_queue(&mut self) {
+        let store = ThreadStore::new(&self.root);
+        self.app.queue = match self.queue_thread() {
+            Ok(id) => ThreadQueue::open(&store).items(&id).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+    }
+
+    /// Enter during a run: the message waits in the thread's queue for the run to end.
+    pub(super) fn queue_message(&mut self, text: &str) -> Result<(), String> {
+        let id = self.queue_thread()?;
+        let store = ThreadStore::new(&self.root);
+        ThreadQueue::open(&store)
+            .push(&id, NewQueued::new(text, QueuedFrom::User))
+            .map_err(|err| err.to_string())?;
+        self.reload_queue();
+        self.app.flash = Some(format!(
+            "queued ({}); it starts when the run ends done · /queue lists · /queue drop <n>",
+            self.app.queue.len()
+        ));
+        Ok(())
+    }
+
+    /// After a run: a run that ended done starts the first queued message; a pause, a
+    /// cancel or an error keeps the queue for the user.
     pub(super) fn after_run(&mut self, outcome: RunOutcome) {
-        match self.app.queue.after_run(outcome) {
-            QueueStep::Wait => {}
-            QueueStep::Send(text) => {
-                if let Err(reason) = self.send(text) {
-                    self.app.transcript.notice(reason);
-                }
+        self.reload_queue();
+        if self.app.queue.is_empty() {
+            return;
+        }
+        if outcome != RunOutcome::Ended {
+            if outcome == RunOutcome::Stopped {
+                self.app.transcript.notice(format!(
+                    "{} queued message(s) kept: /queue send starts the first, /queue drop <n> drops one",
+                    self.app.queue.len()
+                ));
             }
-            QueueStep::Restore(text) => self.restore_queued(text),
+            return;
+        }
+        if let Err(reason) = self.send_first_queued() {
+            self.app.transcript.notice(reason);
         }
     }
 
-    /// A queued message that will not be sent goes back to the front of the input.
-    pub(super) fn restore_queued(&mut self, text: String) {
-        let typed = self.app.input.take();
-        let merged = if typed.is_empty() {
-            text
-        } else {
-            format!("{text}\n{typed}")
-        };
-        self.app.input.restore(merged);
-        self.app
-            .transcript
-            .notice("the queued message was not sent; it is back in the input".to_string());
+    /// Takes the first queued message off the queue and sends it.
+    fn send_first_queued(&mut self) -> Result<(), String> {
+        let id = self.queue_thread()?;
+        let store = ThreadStore::new(&self.root);
+        let item = ThreadQueue::open(&store)
+            .take_first(&id)
+            .map_err(|err| err.to_string())?
+            .ok_or("nothing is queued")?;
+        if let Some(call) = &item.call
+            && let Some(open) = self.open.as_mut()
+        {
+            // A lead's replayed call sees that this message ran.
+            open.header.prompted_by_call = Some(call.clone());
+            store
+                .set_header(&open.header)
+                .map_err(|err| err.to_string())?;
+        }
+        self.reload_queue();
+        self.send(item.text)
     }
 
-    /// `/queue`: show the queued message; `/queue clear`: drop it.
+    /// `/queue`: list the queue; `/queue send`: start the first message now;
+    /// `/queue drop <n>`: drop message n; `/queue clear`: drop all.
     pub(super) fn queue_command(&mut self, arg: Option<&str>) -> Result<(), String> {
-        match arg.map(str::trim) {
-            None | Some("") => {
-                let line = match self.app.queue.text() {
-                    Some(text) => format!(
-                        "queued ({} message(s), sent when the run ends):\n{text}",
-                        self.app.queue.count()
-                    ),
-                    None => "nothing is queued".to_string(),
-                };
-                self.app.transcript.notice(line);
+        self.reload_queue();
+        let usage = "usage: /queue [send | drop <n> | clear]";
+        let mut words = arg.unwrap_or("").split_whitespace();
+        match (words.next(), words.next()) {
+            (None, _) => {
+                self.app
+                    .transcript
+                    .notice(QueueLines::list(&self.app.queue));
                 Ok(())
             }
-            Some("clear") => {
-                self.app.flash = Some(match self.app.queue.clear() {
-                    Some(_) => "dropped the queued message".to_string(),
-                    None => "nothing is queued".to_string(),
+            (Some("send"), None) => {
+                self.not_running("send the queue")?;
+                if self.app.modal.is_some() {
+                    return Err("answer the permission request first".to_string());
+                }
+                self.send_first_queued()
+            }
+            (Some("drop"), Some(n)) => {
+                let at = n
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|at| self.app.queue.get(at))
+                    .map(|item| item.id)
+                    .ok_or_else(|| format!("no queued message {n}; /queue lists them"))?;
+                let id = self.queue_thread()?;
+                let store = ThreadStore::new(&self.root);
+                ThreadQueue::open(&store)
+                    .remove(&id, at)
+                    .map_err(|err| err.to_string())?;
+                self.reload_queue();
+                self.app.flash = Some(format!("dropped queued message {n}"));
+                Ok(())
+            }
+            (Some("clear"), None) => {
+                let id = self.queue_thread()?;
+                let store = ThreadStore::new(&self.root);
+                let dropped = ThreadQueue::open(&store)
+                    .clear(&id)
+                    .map_err(|err| err.to_string())?;
+                self.reload_queue();
+                self.app.flash = Some(match dropped {
+                    0 => "nothing is queued".to_string(),
+                    n => format!("dropped {n} queued message(s)"),
                 });
                 Ok(())
             }
-            Some(other) => Err(format!("`/queue {other}`: usage: /queue [clear]")),
+            (Some(other), _) => Err(format!("`/queue {other}`: {usage}")),
         }
     }
 

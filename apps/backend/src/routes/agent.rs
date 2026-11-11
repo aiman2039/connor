@@ -471,6 +471,9 @@ pub struct AgentThreadView {
     /// A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it
     /// while `running` (a live wait is saved too).
     pub interrupted_wait: Option<InterruptedWaitView>,
+    /// Messages queued on the thread (#781), oldest first: the next one starts when a run
+    /// ends done. With no run they wait for the user (after a restart, an error, a cancel).
+    pub queued: Vec<crate::agent::QueuedMessage>,
     /// Parts of the system prompt turned off and files pinned in it (#728).
     pub prompt_parts: PromptPartsView,
     /// Tool calls per tool and the pack sections they named (#728).
@@ -1541,6 +1544,9 @@ impl RouteHelpers {
             notices: Vec::new(),
             running: false,
             interrupted_wait: None,
+            queued: crate::agent::ThreadQueue::open(&ThreadStore::new(root))
+                .items(&header.id)
+                .unwrap_or_default(),
             prompt_parts: PromptPartsView {
                 off: thread.prompt_parts.off.iter().cloned().collect(),
                 pins: thread

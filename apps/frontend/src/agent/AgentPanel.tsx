@@ -132,7 +132,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const threadModel = thread ? { provider: thread.provider, model: thread.model } : null;
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
-  const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, setQueue } = actions;
+  const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, dropQueued, sendQueue } = actions;
   const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
 
   // A different thread: drop any pending remove or delete confirmation.
@@ -445,7 +445,8 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             saveContext={saveContext}
             composer={composer}
             queued={queued}
-            setQueue={setQueue}
+            dropQueued={dropQueued}
+            sendQueue={sendQueue}
             setPlan={setPlan}
             stopRun={stopRun}
             submit={submit}

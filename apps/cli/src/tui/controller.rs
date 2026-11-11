@@ -565,8 +565,7 @@ impl Controller {
             return Ok(());
         }
         if self.app.status.running {
-            self.queue_message(&text);
-            return Ok(());
+            return self.queue_message(&text);
         }
         if self.open.is_none() {
             self.new_thread(None)?;
@@ -956,9 +955,6 @@ impl Controller {
         self.app.todos.clone_from(&thread.todos);
         self.app.overlay = None;
         self.recall = None;
-        if let Some(text) = self.app.queue.clear() {
-            self.restore_queued(text);
-        }
         self.open = Some(OpenThread {
             lock,
             header,
@@ -967,6 +963,14 @@ impl Controller {
             thread_root,
             client,
         });
+        // A kept queue never starts by itself on open (also after a restart): the user acts.
+        self.reload_queue();
+        if !self.app.queue.is_empty() {
+            self.app.transcript.notice(format!(
+                "{} queued message(s) wait: /queue send starts the first, a new message runs first and the queue follows it, /queue drop <n> drops one",
+                self.app.queue.len()
+            ));
+        }
         self.app.status = self.status();
         self.refresh_threads();
         Ok(())

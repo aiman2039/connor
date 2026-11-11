@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
+use super::queue::QueueLines;
 use super::state::{App, SecretPrompt};
 use super::transcript::TokenUse;
 
@@ -206,13 +207,16 @@ impl Render {
             " Message ".to_string()
         };
         let mut block = Self::pane(title, focused);
-        if let Some(queued) = app.queue.text() {
-            let first = queued.lines().next().unwrap_or("");
-            let width = usize::from(area.width.saturating_sub(30)).max(8);
+        if let Some(first) = app.queue.first() {
+            let width = usize::from(area.width.saturating_sub(34)).max(8);
+            let more = match app.queue.len() {
+                1 => String::new(),
+                n => format!(" (+{})", n - 1),
+            };
             block = block.title_bottom(Line::styled(
                 format!(
-                    " queued: {} · /queue clear drops ",
-                    LineHelpers::cut(first, width)
+                    " queued{more}: {} · /queue lists ",
+                    LineHelpers::cut(&QueueLines::line(first), width)
                 ),
                 Style::new()
                     .fg(Color::DarkGray)
@@ -733,9 +737,18 @@ mod tests {
     fn queued_message_and_reverse_search_show() {
         let mut app = app();
         app.status.running = true;
-        app.queue.push("then run the tests");
+        for (id, text) in [(0, "then run the tests"), (1, "and lint")] {
+            app.queue.push(connor_backend::agent::QueuedMessage {
+                id,
+                text: text.into(),
+                from: connor_backend::agent::QueuedFrom::User,
+                lead: None,
+                call: None,
+                queued_ms: 0,
+            });
+        }
         let text = screen(&app);
-        for want in ["queued: then run the tests", "Enter queues"] {
+        for want in ["queued (+1): then run the tests", "Enter queues"] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
         app.search = Some(crate::tui::history::HistorySearch {

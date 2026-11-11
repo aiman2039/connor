@@ -16,7 +16,7 @@ const KEYS: &[(&str, &str)] = &[
     ("? (empty input)", "this help"),
     (
         "Enter (during a run)",
-        "queue the message; it is sent when the run ends (/queue)",
+        "queue the message; it starts when the run ends done (/queue)",
     ),
     (
         "↑ ↓ (input)",

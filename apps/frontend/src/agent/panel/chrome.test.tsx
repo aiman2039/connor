@@ -100,8 +100,9 @@ function composer(p: { preview?: PromptPreview | null; plan?: boolean }) {
       setContextBox={noop}
       saveContext={asyncNoop}
       composer={state}
-      queued={null}
-      setQueue={noop}
+      queued={[]}
+      dropQueued={asyncNoop}
+      sendQueue={noop}
       setPlan={asyncNoop}
       stopRun={asyncNoop}
       submit={noop}

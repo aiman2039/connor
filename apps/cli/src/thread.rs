@@ -69,10 +69,16 @@ pub enum ThreadCommands {
         #[command(flatten)]
         wait: WaitAfter,
     },
-    /// Send a message. Refused (exit 3) while the thread waits for an approval.
+    /// Send a message. Refused (exit 3) while the thread waits for an approval, and
+    /// (exit 5) during a run unless `--queue`.
     Prompt {
         id: String,
         text: String,
+        /// Queue the message on the thread (#781): it starts when the current run ends
+        /// done (at once when the thread has no run and nothing queued). Exit 0. Prints
+        /// `queued <position>` or `started`.
+        #[arg(long, conflicts_with = "wait")]
+        queue: bool,
         #[command(flatten)]
         wait: WaitAfter,
     },
@@ -169,7 +175,18 @@ impl ThreadCommand {
                 let options = (*no_worktree, *orchestrate);
                 Self::new_thread(server, prompt, scope, options, wait).await
             }
-            ThreadCommands::Prompt { id, text, wait } => Self::prompt(server, id, text, wait).await,
+            ThreadCommands::Prompt {
+                id,
+                text,
+                queue: true,
+                ..
+            } => Self::queue(server, id, text).await,
+            ThreadCommands::Prompt {
+                id,
+                text,
+                queue: false,
+                wait,
+            } => Self::prompt(server, id, text, wait).await,
             ThreadCommands::Wait { id, until, timeout } => {
                 let (code, row) =
                     Self::wait(server, id, *until, timeout.map(Duration::from_secs)).await?;
@@ -321,6 +338,21 @@ impl ThreadCommand {
     fn reply(view: &Value) -> Option<String> {
         let last = Self::messages(view, 1).pop()?;
         (last["role"] == "assistant").then(|| last["text"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// `prompt --queue`: `POST …/queued`; prints `started` or `queued <position>`.
+    async fn queue(server: &Server, id: &str, text: &str) -> Result<u8, ServerError> {
+        let body = json!({ "text": text, "from": "cli" });
+        let reply = server
+            .post(&format!("/api/agent/threads/{id}/queued"), body)
+            .await?;
+        if reply["started"].as_bool() == Some(true) {
+            Self::out("started");
+        } else {
+            let position = reply["queued"].as_array().map_or(0, Vec::len);
+            Self::out(&format!("queued {position}"));
+        }
+        Ok(0)
     }
 
     async fn start_message(server: &Server, id: &str, text: &str) -> Result<(), ServerError> {
@@ -597,6 +629,7 @@ mod tests {
         let command = ThreadCommands::Prompt {
             id: "t1".into(),
             text: "go on".into(),
+            queue: false,
             wait: WaitAfter::default(),
         };
         assert_eq!(
@@ -620,6 +653,7 @@ mod tests {
         let prompt = |id: &str| ThreadCommands::Prompt {
             id: id.into(),
             text: "go on".into(),
+            queue: false,
             wait: WaitAfter::default(),
         };
         assert_eq!(ThreadCommand::run(&server, &prompt("t1")).await.unwrap(), 0);
@@ -633,6 +667,33 @@ mod tests {
             seen.lock()
                 .unwrap()
                 .contains(&"POST /api/agent/threads/t1/start token=tok".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_queue_on_a_working_thread_queues_and_exits_0() {
+        let (url, seen) = fake_server(|method, path| {
+            match (method, path) {
+            ("POST", "/api/agent/threads/t1/queued") => (
+                200,
+                r#"{"started":false,"queued":[{"id":0,"text":"a","from":"user","queued_ms":1},{"id":1,"text":"go on","from":"cli","queued_ms":2}]}"#
+                    .into(),
+            ),
+            _ => (500, r#"{"error":"unexpected"}"#.into()),
+        }
+        });
+        let server = Server::connect(Some(&url)).unwrap();
+        let command = ThreadCommands::Prompt {
+            id: "t1".into(),
+            text: "go on".into(),
+            queue: true,
+            wait: WaitAfter::default(),
+        };
+        assert_eq!(ThreadCommand::run(&server, &command).await.unwrap(), 0);
+        // No status check first: a working thread is the point of `--queue`.
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["POST /api/agent/threads/t1/queued token=tok"]
         );
     }
 
@@ -704,6 +765,7 @@ mod tests {
         let command = ThreadCommands::Prompt {
             id: "t1".into(),
             text: "go".into(),
+            queue: false,
             wait: wait(Until::Idle),
         };
         assert_eq!(ThreadCommand::run(&server, &command).await.unwrap(), 0);

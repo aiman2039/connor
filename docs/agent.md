@@ -165,6 +165,37 @@ Each transition of the run machine (`RunPhase`, the `machine agent_run` of the a
 /api/agent/threads/{id}/status` has the same object as `run`, from the saved thread.
 `machine` is the spec `enum` endpoint, so a frontend finds the machine without a fixed name.
 
+### Message queue (#781)
+
+A message sent while a thread runs waits in the thread's queue on the server:
+`.connor-state/threads/<id>.queue.json` beside the thread log (`ThreadQueue`, at most 20
+messages). Each message has an id, its text, who queued it (`user`, `cli`, or `lead` with
+the lead's id) and when. The web composer, the TUI, a lead's `prompt_thread` and
+`connor thread prompt --queue` all add to the same queue, and the thread view lists it
+(`queued`), so it survives a page reload and a restart.
+
+- `POST /api/agent/threads/{id}/queued {text, from?: "user"|"cli"}`: queues the message.
+  A thread with no run, nothing queued and no request waiting for the user starts it at
+  once (`started: true`); otherwise it waits. Reply: `{started, queued}`.
+  `GET …/queued` lists the queue, `DELETE …/queued/{item}` drops one message, and
+  `POST …/queued/send` starts the first message now (refused during a run and while the
+  thread waits for an approval).
+- When a run ends done or at the step limit, the process that ran it (`connor serve`,
+  `connor tui`) starts the first queued message as the next run. The run hands its run
+  lock to the next run, so no other message or client gets in between; `GET …/events`
+  follows the next run, and the web follows it when the ended run's view still listed
+  queued messages.
+- A pause for an approval does not drain the queue: the queue waits until the user
+  decides and that run ends done. A cancel, a hook block or an error keeps the queue for
+  the user (the web and TUI say so); nothing is put back in the input.
+- No model call after a restart without the user: nothing drains at start-up. After a
+  restart of `connor serve` (or opening a thread in `connor tui`) a kept queue waits,
+  the same way an interrupted `wait_threads` waits for Resume. It goes on only when the
+  user acts: Send now (`/queue send`), a new message (it runs first and the queue follows
+  it when that run ends done), or dropping items. A new message while a queue is kept
+  goes to the end of the queue when sent with `…/queued`.
+- A queued message carries text only (no images; `@` mentions are not attached).
+
 ### Stalled runs
 
 A run that is `working` but has sent no event (a model piece, a message, a tool call or
@@ -572,11 +603,15 @@ A lead thread starts other threads and follows them. It is the in-app form of
     Restart.
   - `prompt_thread { id, prompt }`: a follow-up message to a child that is done, idle or
     ended with an error; its run starts in the background (`ThreadHost::prompt`) and the
-    call returns at once. Refused while the child works, while it waits for the user's
-    approval (the lead cannot answer a request; only `POST …/decision` does), for an
-    archived child, and for a thread the lead did not start. The child's header keeps the
-    call id (`prompted_by_call`, saved before its run starts), so a replayed call (same
-    call id) sends nothing twice.
+    call returns at once. A child that works or waits for the user's approval gets the
+    message in its queue instead (#781, `ThreadHost::queue`, see [Message queue](#message-queue-781)):
+    it starts as the child's next run when the current run ends done, and `wait_threads`
+    sees that run. The lead still cannot answer a request (only `POST …/decision` does).
+    Refused for an archived child and for a thread the lead did not start. The child's
+    header keeps the call id (`prompted_by_call`, saved before its run starts) and a
+    queued message keeps it too, so a replayed call (same call id) sends or queues
+    nothing twice. A queued prompt counts toward the 10 calls per turn and is checked
+    against the cost cap when it is queued.
 - Limits (constants, not settings): 5 children working or waiting for approval at once
   per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
   `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
