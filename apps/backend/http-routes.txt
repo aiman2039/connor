@@ -6,6 +6,7 @@ GET /api/agent/attention
 GET /api/agent/attention/events
 GET /api/agent/models
 GET /api/agent/models/catalog
+POST /api/agent/models/cli/{id}/refresh
 GET /api/agent/notify
 POST /api/agent/preview
 GET /api/agent/providers

@@ -19,6 +19,7 @@ mod gate;
 mod mapper;
 mod mode;
 mod one_shot;
+mod probe;
 mod thread;
 mod transport;
 
@@ -41,6 +42,7 @@ pub use gate::{CliAsk, CliScope};
 use mapper::UpdateMapper;
 use mode::ModeState;
 pub use one_shot::CliOneShot;
+pub use probe::CliModelProbe;
 pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 
