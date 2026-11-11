@@ -509,6 +509,7 @@ dependencies = [
  "futures-util",
  "ignore",
  "imagesize",
+ "jiff",
  "jsonc-parser",
  "mime_guess",
  "notify",

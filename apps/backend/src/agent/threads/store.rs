@@ -305,6 +305,11 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub interrupted_wait: bool,
+    /// The name of the schedule that started this thread (#784); `None` = the user did.
+    /// Set by the frontend from the schedules file, like `stalled_secs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub scheduled: Option<String>,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -912,6 +917,7 @@ impl ThreadStore {
             rate_limit,
             stalled_secs: None,
             interrupted_wait,
+            scheduled: None,
         }
     }
 

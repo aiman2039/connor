@@ -30,6 +30,7 @@ mod replies;
 mod requests;
 mod review;
 mod run_actions;
+mod schedule_api;
 mod search;
 mod setup;
 mod spec_api;
@@ -229,6 +230,7 @@ impl RouteHelpers {
         Self::warm_scip(&state);
         Self::watch_index(&state);
         Self::spawn_os_notify(&state);
+        Self::spawn_schedules(&state);
         let app = Self::build_router(state, gate.clone());
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let listener =
@@ -401,6 +403,7 @@ impl RouteHelpers {
             .merge(Self::account_routes())
             .merge(Self::review_routes())
             .merge(Self::queue_routes())
+            .merge(Self::schedule_routes())
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).

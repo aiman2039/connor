@@ -142,6 +142,7 @@ mod tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
+            scheduled: None,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),

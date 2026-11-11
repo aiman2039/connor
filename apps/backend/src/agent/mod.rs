@@ -16,6 +16,7 @@ mod prompt_parts;
 mod requests;
 mod run_phase;
 mod runner;
+mod schedules;
 mod scope_pack;
 mod status;
 mod thread;
@@ -72,6 +73,11 @@ pub use run_phase::{
 };
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
+pub use schedules::{
+    COST_WINDOW_MS, LATE_LIMIT_MS, MIN_INTERVAL_MINUTES, OutcomeKind, SCHEDULES_FILE, Schedule,
+    ScheduleBook, ScheduleClock, ScheduleError, ScheduleInput, ScheduleMark, ScheduleOutcome,
+    ScheduleStore, ScheduledRun, TickInput, Timer,
+};
 pub use scope_pack::{PackBudget, ScopePack};
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{

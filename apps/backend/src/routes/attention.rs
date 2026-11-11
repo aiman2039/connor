@@ -102,6 +102,7 @@ impl RouteHelpers {
                 row.interrupted_wait = false;
             }
         }
+        crate::agent::ScheduleStore::new(&state.workspace_root).mark_rows(&mut rows);
         Ok(rows)
     }
 
@@ -190,6 +191,7 @@ mod tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
+            scheduled: None,
         }
     }
 

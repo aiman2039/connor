@@ -104,6 +104,11 @@ GET /api/requests
 POST /api/requests/{id}/accept
 POST /api/requests/{id}/dismiss
 POST /api/revise
+GET /api/schedules
+POST /api/schedules
+DELETE /api/schedules/{id}
+PUT /api/schedules/{id}
+POST /api/schedules/{id}/pause
 GET /api/search
 POST /api/spec/apply
 POST /api/spec/propose
