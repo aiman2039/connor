@@ -3506,6 +3506,12 @@
       },
       {
         "path": "connor_backend::agent::thread_host",
+        "kind": "Enum",
+        "name": "QueueOutcome",
+        "signature": "pub enum QueueOutcome"
+      },
+      {
+        "path": "connor_backend::agent::thread_host",
         "kind": "Struct",
         "name": "ChildModel",
         "signature": "pub struct ChildModel"
@@ -3547,6 +3553,24 @@
         "signature": "pub provider: Option<String>"
       },
       {
+        "path": "connor_backend::agent::thread_host::QueueOutcome",
+        "kind": "EnumMember",
+        "name": "Queued",
+        "signature": "Queued"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::QueueOutcome",
+        "kind": "EnumMember",
+        "name": "Started",
+        "signature": "Started"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::QueueOutcome::Queued",
+        "kind": "Field",
+        "name": "position",
+        "signature": "pub position: usize"
+      },
+      {
         "path": "connor_backend::agent::thread_host::SpawnedThread",
         "kind": "Field",
         "name": "branch",
@@ -3581,6 +3605,12 @@
         "kind": "TraitMethod",
         "name": "prompt",
         "signature": "pub fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>>"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadHost",
+        "kind": "TraitMethod",
+        "name": "queue",
+        "signature": "pub fn queue(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<QueueOutcome, String>>"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",
@@ -5347,6 +5377,168 @@
         "signature": "pub fn delete(input: DeleteInput<'_>) -> Result<DeletedThread, DeleteError>"
       },
       {
+        "path": "connor_backend::agent::threads::queue",
+        "kind": "Constant",
+        "name": "MAX_QUEUED",
+        "signature": "pub const MAX_QUEUED: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue",
+        "kind": "Enum",
+        "name": "QueuedFrom",
+        "signature": "pub enum QueuedFrom"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue",
+        "kind": "Struct",
+        "name": "NewQueued",
+        "signature": "pub struct NewQueued"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue",
+        "kind": "Struct",
+        "name": "QueuedMessage",
+        "signature": "pub struct QueuedMessage"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue",
+        "kind": "Struct",
+        "name": "ThreadQueue",
+        "signature": "pub struct ThreadQueue<'s>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::NewQueued",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::NewQueued",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: QueuedFrom"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::NewQueued",
+        "kind": "Field",
+        "name": "lead",
+        "signature": "pub lead: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::NewQueued",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::NewQueued",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(text: impl Into<String>, from: QueuedFrom) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedFrom",
+        "kind": "EnumMember",
+        "name": "Cli",
+        "signature": "Cli"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedFrom",
+        "kind": "EnumMember",
+        "name": "Lead",
+        "signature": "Lead"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedFrom",
+        "kind": "EnumMember",
+        "name": "User",
+        "signature": "User"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: QueuedFrom"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "lead",
+        "signature": "pub lead: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "queued_ms",
+        "signature": "pub queued_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedMessage",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "clear",
+        "signature": "pub fn clear(&self, id: &str) -> Result<usize, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "items",
+        "signature": "pub fn items(&self, id: &str) -> Result<Vec<QueuedMessage>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "push",
+        "signature": "pub fn push(&self, id: &str, new: NewQueued) -> Result<QueuedMessage, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "put_back",
+        "signature": "pub fn put_back(&self, id: &str, item: QueuedMessage) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, id: &str, item: u64) -> Result<Option<QueuedMessage>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "take_first",
+        "signature": "pub fn take_first(&self, id: &str) -> Result<Option<QueuedMessage>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "StaticMethod",
+        "name": "drains_after",
+        "signature": "pub fn drains_after(end: &RunEnd) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "StaticMethod",
+        "name": "open",
+        "signature": "pub fn open(store: &'s ThreadStore) -> Self"
+      },
+      {
         "path": "connor_backend::agent::threads::store",
         "kind": "Enum",
         "name": "StoreError",
@@ -5427,6 +5619,12 @@
       {
         "path": "connor_backend::agent::threads::store::StoreError",
         "kind": "EnumMember",
+        "name": "QueueRefused",
+        "signature": "QueueRefused"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
         "name": "Serialize",
         "signature": "Serialize"
       },
@@ -5477,6 +5675,12 @@
         "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::QueueRefused",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::agent::threads::store::StoreError::Serialize",
@@ -22692,13 +22896,13 @@
         "path": "apps/frontend/src/agent/composerInput",
         "kind": "Function",
         "name": "queueAfterRun",
-        "signature": "function queueAfterRun(queued: QueuedMessage | null, outcome: RunOutcome): QueueStep"
+        "signature": "function queueAfterRun(queued: number, outcome: RunOutcome): 'follow' | 'kept' | 'wait'"
       },
       {
         "path": "apps/frontend/src/agent/composerInput",
         "kind": "Function",
-        "name": "queuePush",
-        "signature": "function queuePush(queued: QueuedMessage | null, thread: string, text: string): QueuedMessage"
+        "name": "queuedLine",
+        "signature": "function queuedLine(item: { text: string; from: string; lead?: string }): string"
       },
       {
         "path": "apps/frontend/src/agent/composerInput",
@@ -22745,20 +22949,8 @@
       {
         "path": "apps/frontend/src/agent/composerInput",
         "kind": "Interface",
-        "name": "QueuedMessage",
-        "signature": "interface QueuedMessage"
-      },
-      {
-        "path": "apps/frontend/src/agent/composerInput",
-        "kind": "Interface",
         "name": "Recall",
         "signature": "interface Recall"
-      },
-      {
-        "path": "apps/frontend/src/agent/composerInput",
-        "kind": "TypeAlias",
-        "name": "QueueStep",
-        "signature": "type QueueStep = | { kind: 'wait' } | { kind: 'send'; thread: string; text: string } | { kind: 'restore'; text: string }"
       },
       {
         "path": "apps/frontend/src/agent/composerInput",
@@ -22777,24 +22969,6 @@
         "kind": "Field",
         "name": "thread",
         "signature": "thread: string | null"
-      },
-      {
-        "path": "apps/frontend/src/agent/composerInput::QueuedMessage",
-        "kind": "Field",
-        "name": "count",
-        "signature": "count: number"
-      },
-      {
-        "path": "apps/frontend/src/agent/composerInput::QueuedMessage",
-        "kind": "Field",
-        "name": "text",
-        "signature": "text: string"
-      },
-      {
-        "path": "apps/frontend/src/agent/composerInput::QueuedMessage",
-        "kind": "Field",
-        "name": "thread",
-        "signature": "thread: string"
       },
       {
         "path": "apps/frontend/src/agent/composerInput::Recall",
@@ -23991,6 +24165,18 @@
       {
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
+        "name": "QueuedFrom",
+        "signature": "type QueuedFrom = \"user\" | \"cli\" | \"lead\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "QueuedMessage",
+        "signature": "type QueuedMessage = { /** * Unique in the thread's queue; `DELETE …/queued/{id}` drops it. */ id: number, text: string, from: QueuedFrom, /** * The lead thread, when `from` is `lead`. */ lead?: string, /** * The lead's `prompt_thread` call: a replayed call does not queue twice, and the * child's `prompted_by_call` gets it when the message starts. */ call?: string, queued_ms: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
         "name": "RequestState",
         "signature": "type RequestState = { \"status\": \"open\" } | { \"status\": \"accepted\", /** * The thread opened from the request. */ thread_id: string, at_ms: number, } | { \"status\": \"dismissed\", at_ms: number, }"
       },
@@ -24519,6 +24705,18 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentQueueBody",
+        "signature": "type AgentQueueBody = { text: string, /** * `cli` for `connor thread prompt --queue`; default `user`. */ from?: QueueSender, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentQueueReply",
+        "signature": "type AgentQueueReply = { /** * The message started a run at once (the thread had no run and nothing queued): * follow it on `GET …/events`. */ started: boolean, /** * The thread's queue now, oldest first. */ queued: Array<QueuedMessage>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentResumeWaitBody",
         "signature": "type AgentResumeWaitBody = Record<symbol, never>"
       },
@@ -24574,7 +24772,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "AgentThreadView",
-        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, /** * Tool calls per tool and the pack sections they named (#728). */ contextUse: ContextUse, }"
+        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Messages queued on the thread (#781), oldest first: the next one starts when a run * ends done. With no run they wait for the user (after a restart, an error, a cancel). */ queued: Array<QueuedMessage>, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, /** * Tool calls per tool and the pack sections they named (#728). */ contextUse: ContextUse, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -24863,6 +25061,12 @@
         "kind": "TypeAlias",
         "name": "QueueItemsBody",
         "signature": "type QueueItemsBody = { request: string, config?: HarnessConfig, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueSender",
+        "signature": "type QueueSender = \"user\" | \"cli\""
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -26153,6 +26357,12 @@
         "kind": "Field",
         "name": "provider",
         "signature": "provider: string"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentThreadView",
+        "kind": "Field",
+        "name": "queued",
+        "signature": "queued?: QueuedMessage[]"
       },
       {
         "path": "apps/frontend/src/api/types::AgentThreadView",

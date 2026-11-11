@@ -681,6 +681,40 @@
       ],
       "x-direction": "request"
     },
+    "AgentQueueBody": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/QueueSender"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "x-direction": "request"
+    },
+    "AgentQueueReply": {
+      "type": "object",
+      "properties": {
+        "queued": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueuedMessage"
+          }
+        },
+        "started": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "queued",
+        "started"
+      ],
+      "x-direction": "reply"
+    },
     "AgentResumeWaitBody": {
       "type": "object",
       "additionalProperties": {
@@ -1115,6 +1149,12 @@
         "provider": {
           "type": "string"
         },
+        "queued": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueuedMessage"
+          }
+        },
         "running": {
           "type": "boolean"
         },
@@ -1179,6 +1219,7 @@
         "plan",
         "promptParts",
         "provider",
+        "queued",
         "running",
         "scope",
         "summary",
@@ -5009,6 +5050,13 @@
       ],
       "x-direction": "request"
     },
+    "QueueSender": {
+      "enum": [
+        "user",
+        "cli"
+      ],
+      "x-direction": "request"
+    },
     "QueueSplitBody": {
       "type": "object",
       "properties": {
@@ -5116,6 +5164,44 @@
         "target"
       ],
       "x-direction": "request"
+    },
+    "QueuedFrom": {
+      "enum": [
+        "user",
+        "cli",
+        "lead"
+      ],
+      "x-direction": "reply"
+    },
+    "QueuedMessage": {
+      "type": "object",
+      "properties": {
+        "call": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/QueuedFrom"
+        },
+        "id": {
+          "type": "number"
+        },
+        "lead": {
+          "type": "string"
+        },
+        "queued_ms": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "id",
+        "queued_ms",
+        "text"
+      ],
+      "x-direction": "reply"
     },
     "QuotaWindow": {
       "type": "object",

@@ -524,6 +524,15 @@ mod tests {
             Box::pin(async { Err("not used".to_string()) })
         }
 
+        fn queue(
+            &self,
+            _: &str,
+            _: &str,
+            _: String,
+        ) -> HostFuture<'_, Result<crate::agent::QueueOutcome, String>> {
+            Box::pin(async { Err("not used".to_string()) })
+        }
+
         fn rows(&self) -> Result<Vec<ThreadSummary>, String> {
             let mut rows = ThreadStore::new(&self.root)
                 .summaries()
