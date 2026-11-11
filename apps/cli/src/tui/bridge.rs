@@ -6,13 +6,15 @@ use std::sync::Arc;
 use connor_backend::acp::client::{CliEvent, CliThreadTurn};
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, RunCancel, RunEnd,
-    RunLimits, ThreadHeader, ThreadSaver, ThreadStore,
+    RunLimits, ThreadHeader, ThreadHost, ThreadSaver, ThreadStore,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
+
+use super::host::TuiThreads;
 
 /// What the background task sends to the UI.
 #[derive(Debug)]
@@ -44,6 +46,8 @@ pub enum Job {
     Compact(Option<String>),
     /// `!cmd`: run the argv through the agent's command gate.
     Command(Vec<String>),
+    /// The user's Resume of a lead's interrupted `wait_threads` call (#657).
+    ResumeWait,
 }
 
 /// What every run shares.
@@ -54,6 +58,8 @@ pub struct BridgeInput {
     pub config: Arc<HarnessConfig>,
     pub max_steps: usize,
     pub compact_at_tokens: u64,
+    /// Runs a lead thread's children (#657).
+    pub threads: Arc<TuiThreads>,
 }
 
 /// One run of one thread. The thread moves into the task and comes back in [`Finished`].
@@ -104,6 +110,7 @@ impl Bridge {
         let config = self.shared.config.clone();
         let max_steps = self.shared.max_steps;
         let compact_at_tokens = self.shared.compact_at_tokens;
+        let host = Arc::clone(&self.shared.threads);
         self.shared.handle.spawn(async move {
             let RunInput {
                 client,
@@ -126,7 +133,7 @@ impl Bridge {
                     ..RunLimits::default()
                 },
                 saver: Some(&saver),
-                threads: None,
+                threads: Some(host.as_ref() as &dyn ThreadHost),
             };
             let events = tx.clone();
             let mut on_event = move |event: AgentEvent| {
@@ -143,6 +150,7 @@ impl Bridge {
                     runner.decide(input, &mut on_event).await
                 }
                 Job::Command(argv) => runner.command(&mut thread, argv, &mut on_event).await,
+                Job::ResumeWait => Box::pin(runner.resume_wait(&mut thread, &mut on_event)).await,
                 Job::Compact(focus) => runner
                     .compact(&mut thread, focus.as_deref(), &mut on_event)
                     .await

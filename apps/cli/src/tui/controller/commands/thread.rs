@@ -1,4 +1,4 @@
-//! Thread group (#265): help, new, fork, rewind, clear, threads, quit.
+//! Thread group (#265): help, new, orchestrate (#657), fork, rewind, clear, threads, quit.
 
 use connor_backend::agent::{AgentThread, ForkHelpers};
 use connor_backend::commands::ParsedCommand;
@@ -24,6 +24,16 @@ impl Controller {
             "help" => self.show_help(cmd.arg(0))?,
             "new" => {
                 self.new_thread(cmd.arg(0))?;
+                self.app.focus = Focus::Input;
+            }
+            "orchestrate" => {
+                self.orchestrate_next = true;
+                let made = self.new_thread(cmd.arg(0));
+                self.orchestrate_next = false;
+                made?;
+                self.app.transcript.notice(
+                    "Lead thread: it may start threads on components (spawn_thread), each in its own worktree, running in this process. Their permission requests come to you in /fleet; quitting stops them.".to_string(),
+                );
                 self.app.focus = Focus::Input;
             }
             "issue" => {

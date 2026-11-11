@@ -2,6 +2,7 @@
 //!
 //! - `controller`: applies key actions and run messages to the state and the store.
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
+//! - `host`: runs a lead thread's children in this process (#657).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
@@ -17,6 +18,7 @@ mod editor;
 mod external;
 mod help;
 mod history;
+mod host;
 mod keys;
 mod lines;
 mod mention;

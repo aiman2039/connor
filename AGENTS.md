@@ -408,7 +408,7 @@
   (another model for the child, checked by `LayeredSettings::model_conflict`; no `cli:` instance),
   `list_threads`, `read_thread { id, last? }`, `wait_threads { ids?, until, timeout_secs }`
   and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; refused while it works or is blocked),
-  in `connor serve` only (`ThreadHost` in `agent/thread_host.rs`, implemented in `routes/thread_host.rs`; `AgentRunner::threads`).
+  in `connor serve` and `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `routes/thread_host.rs`; `AgentRunner::threads`).
 - Lead children: a child is a saved thread (`parent` = lead, `spawned_by_call`) on a component inside or equal to the lead's scope,
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
@@ -432,6 +432,10 @@
   the other calls of that step are answered "interrupted" (never re-run),
   a new message instead drops the wait,
   and a replayed `prompt_thread` is caught by the child's `prompted_by_call`.
+- Lead threads in `connor tui` (#657): `tui/host.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/orchestrate [goal]` makes a lead;
+  children run in the terminal's process holding their writer lock, with the same limits, cost cap and plan-mode refusal (all in the runner);
+  `/fleet` `a`/`d` answers a child's request in the background, `s` twice stops a lead's children here, `r` resumes an interrupted wait;
+  quitting stops the children and waits until they saved.
 
 ## Turn-end gate and checks
 

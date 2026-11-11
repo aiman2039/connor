@@ -3,8 +3,9 @@
 //! A lead thread (header `orchestrate`, set only by the user) gets the tools
 //! `spawn_thread`, `list_threads`, `read_thread`, `wait_threads` and `prompt_thread`. A child's run must
 //! outlive the lead's tool call, so it needs a long-lived process: the frontend that runs
-//! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). Only
-//! `connor serve` does (`routes`); without a host the tools are not offered.
+//! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). `connor serve`
+//! (`routes`) and `connor tui` (its `host` module) do; without a host the tools are not
+//! offered.
 //!
 //! The host has no approve, deny or grant method: a child's permission requests go to
 //! the user (attention state `blocked`, notifications, the Fleet board), never to the lead.
