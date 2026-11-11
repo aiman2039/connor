@@ -10829,6 +10829,12 @@
       {
         "path": "connor_backend::config::layers",
         "kind": "Constant",
+        "name": "MCP_PASS_KEYS",
+        "signature": "pub const MCP_PASS_KEYS: &str"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
         "name": "SETTING_KEYS",
         "signature": "pub const SETTING_KEYS: [SettingKey; {const}]"
       },
@@ -10861,6 +10867,12 @@
         "kind": "Struct",
         "name": "LayeredSettings",
         "signature": "pub struct LayeredSettings"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "McpPassKeys",
+        "signature": "pub struct McpPassKeys"
       },
       {
         "path": "connor_backend::config::layers",
@@ -10909,6 +10921,12 @@
         "kind": "Method",
         "name": "managed_locks",
         "signature": "pub fn managed_locks(&self) -> Vec<SettingLock>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "mcp_pass_keys",
+        "signature": "pub fn mcp_pass_keys(&self) -> McpPassKeys"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
@@ -10987,6 +11005,18 @@
         "kind": "StaticMethod",
         "name": "var",
         "signature": "pub fn var(name: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::config::layers::McpPassKeys",
+        "kind": "Field",
+        "name": "ignored",
+        "signature": "pub ignored: Vec<IgnoredSetting, Global>"
+      },
+      {
+        "path": "connor_backend::config::layers::McpPassKeys",
+        "kind": "Field",
+        "name": "servers",
+        "signature": "pub servers: BTreeMap<String, (Vec<String, Global>, SettingOrigin), Global>"
       },
       {
         "path": "connor_backend::config::layers::ResolvedSetting",

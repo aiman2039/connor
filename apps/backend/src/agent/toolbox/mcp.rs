@@ -24,7 +24,8 @@ use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
 use super::tools::{Approval, Gate, ToolHelpers, ToolOutcome};
-use crate::llm::ToolSpec;
+use crate::config::{LayeredSettings, MCP_PASS_KEYS, McpPassKeys};
+use crate::llm::{ProviderInstances, ProviderKeys, ToolSpec};
 use crate::scope::{META_FILE, McpServerConfig, RepoTrust, ScopeHelpers};
 
 /// Prefix of every MCP tool name the model sees.
@@ -269,7 +270,21 @@ impl McpTools {
             thread_id.to_string(),
             name.to_string(),
         );
-        let result = McpServer::start(workspace_root, config).await;
+        let mut notices = Vec::new();
+        let pass_env = LayeredSettings::global().map_or_else(Vec::new, |settings| {
+            let file = ProviderInstances::file_path().and_then(|p| std::fs::read_to_string(p).ok());
+            McpServer::pass_env(
+                name,
+                &settings.mcp_pass_keys(),
+                &ProviderKeys::names(file.as_deref()),
+                &|key| std::env::var_os(key),
+                &mut notices,
+            )
+        });
+        for notice in notices {
+            tracing::warn!("{notice}");
+        }
+        let result = McpServer::start(workspace_root, config, pass_env).await;
         let mut errors = START_ERRORS.lock().unwrap_or_else(PoisonError::into_inner);
         match result {
             Ok(server) => {
@@ -334,6 +349,14 @@ impl McpTools {
                 RepoTrust::refusal(workspace_root)
             ));
             return (servers, warnings);
+        }
+        if let Some(settings) = LayeredSettings::global() {
+            for ignored in settings.mcp_pass_keys().ignored {
+                warnings.push(format!(
+                    "{MCP_PASS_KEYS} in {} ignored: {}",
+                    ignored.origin.source, ignored.reason
+                ));
+            }
         }
         for folder in ScopeHelpers::folder_chain(scope) {
             match ScopeHelpers::read_connor_meta(workspace_root, &folder) {
@@ -545,14 +568,49 @@ impl McpTarget {
 }
 
 impl McpServer {
+    /// The provider keys user-level `mcp.passKeys` gives server `name` (#609): only names
+    /// in `known` (the provider key names), with their value from `var`. Unknown names
+    /// get a notice.
+    pub(crate) fn pass_env(
+        name: &str,
+        pass: &McpPassKeys,
+        known: &[String],
+        var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+        notices: &mut Vec<String>,
+    ) -> Vec<(String, std::ffi::OsString)> {
+        let Some((names, _)) = pass.servers.get(name) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for key in names {
+            if !known.contains(key) {
+                notices.push(format!(
+                    "{MCP_PASS_KEYS}.{name}: `{key}` is not a provider key name; not passed"
+                ));
+                continue;
+            }
+            if let Some(value) = var(key) {
+                out.push((key.clone(), value));
+            }
+        }
+        out
+    }
+
     /// Spawns the server, runs the MCP handshake, and lists its tools, within the start
     /// timeout. The error includes the end of the server's stderr.
-    async fn start(workspace_root: &Path, config: &McpServerConfig) -> Result<Self, String> {
+    async fn start(
+        workspace_root: &Path,
+        config: &McpServerConfig,
+        pass_env: Vec<(String, std::ffi::OsString)>,
+    ) -> Result<Self, String> {
         let Some((program, args)) = config.command.split_first() else {
             return Err("`command` is empty".to_string());
         };
         let mut command = tokio::process::Command::new(program);
         crate::scope::ChildEnv::scrub(command.as_std_mut());
+        for (name, value) in pass_env {
+            command.env(name, value);
+        }
         command
             .args(args)
             .envs(&config.env)
@@ -641,6 +699,45 @@ impl McpServer {
 #[cfg(test)]
 pub(crate) mod tests {
     use serde_json::json;
+
+    #[test]
+    fn user_pass_keys_reach_only_their_server_and_only_known_names() {
+        use crate::config::{SettingOrigin, SettingsLayer};
+        let origin = SettingOrigin {
+            layer: SettingsLayer::User,
+            source: "user".to_string(),
+        };
+        let mut pass = McpPassKeys::default();
+        let names = vec!["OPENAI_API_KEY".to_string(), "HOME_SECRET".to_string()];
+        pass.servers.insert("docs".to_string(), (names, origin));
+        let known = vec![
+            "OPENAI_API_KEY".to_string(),
+            "ANTHROPIC_API_KEY".to_string(),
+        ];
+        let var = |k: &str| Some(std::ffi::OsString::from(format!("v-{k}")));
+        let mut notices = Vec::new();
+        let docs = McpServer::pass_env("docs", &pass, &known, &var, &mut notices);
+        assert_eq!(
+            docs,
+            [("OPENAI_API_KEY".to_string(), "v-OPENAI_API_KEY".into())]
+        );
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(notices[0].contains("HOME_SECRET"));
+        let other = McpServer::pass_env("other", &pass, &known, &var, &mut notices);
+        assert!(other.is_empty());
+    }
+
+    #[test]
+    fn repo_pass_keys_are_not_a_server() {
+        let repo = fresh_dir("mcp-pass-keys");
+        std::fs::write(
+            repo.join(META_FILE),
+            r#"{ "mcp": { "passKeys": { "x": ["OPENAI_API_KEY"] }, "s": { "command": ["true"] } } }"#,
+        )
+        .unwrap();
+        let meta = ScopeHelpers::read_connor_meta(&repo, ".").unwrap().unwrap();
+        assert_eq!(meta.mcp.keys().collect::<Vec<_>>(), ["s"]);
+    }
 
     use super::*;
 
