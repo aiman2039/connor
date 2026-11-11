@@ -147,6 +147,8 @@ export const api = {
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
   setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
   agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
+  /** `/wake on|off` and Fleet (#780): wake on child done of a lead thread; only the user sets it. */
+  setAgentWake: (id: string, on: boolean) => post<AgentThreadHeader>(`/api/agent/threads/${id}/wake`, { on }),
   /** `/plan`: plan mode on or off for the thread's next calls. */
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
   /** Queues a message on the thread (#781): it starts when the run ends done, or at once

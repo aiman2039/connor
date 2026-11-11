@@ -324,6 +324,7 @@ impl RouteHelpers {
                 "/agent/threads/{id}/queued/send",
                 post(Self::send_agent_queue),
             )
+            .route("/agent/threads/{id}/wake", post(Self::set_agent_wake))
             .route(
                 "/agent/threads/{id}/start",
                 post(Self::start_agent_run)

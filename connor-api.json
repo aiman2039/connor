@@ -2091,6 +2091,12 @@
       {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
         "kind": "StaticMethod",
+        "name": "cost_cap_reached",
+        "signature": "pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
+        "kind": "StaticMethod",
         "name": "parked_wait_of",
         "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
       },
@@ -6147,6 +6153,12 @@
         "signature": "User"
       },
       {
+        "path": "connor_backend::agent::threads::queue::QueuedFrom",
+        "kind": "EnumMember",
+        "name": "Wake",
+        "signature": "Wake"
+      },
+      {
         "path": "connor_backend::agent::threads::queue::QueuedMessage",
         "kind": "Field",
         "name": "call",
@@ -6199,6 +6211,12 @@
         "kind": "Method",
         "name": "push",
         "signature": "pub fn push(&self, id: &str, new: NewQueued) -> Result<QueuedMessage, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "push_wake",
+        "signature": "pub fn push_wake(&self, id: &str, head: &str, note: &str) -> Result<QueuedMessage, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
@@ -6311,6 +6329,12 @@
       {
         "path": "connor_backend::agent::threads::store::StoreError",
         "kind": "EnumMember",
+        "name": "NotLead",
+        "signature": "NotLead"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
         "name": "QueueRefused",
         "signature": "QueueRefused"
       },
@@ -6364,6 +6388,12 @@
       },
       {
         "path": "connor_backend::agent::threads::store::StoreError::NotFound",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::NotLead",
         "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
@@ -6445,6 +6475,12 @@
         "kind": "Field",
         "name": "title",
         "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "wake_on_child_done",
+        "signature": "pub wake_on_child_done: bool"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
@@ -6847,6 +6883,84 @@
         "kind": "StaticMethod",
         "name": "of",
         "signature": "pub fn of(threads: &[ThreadSummary], table: &PriceTable) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake",
+        "kind": "Enum",
+        "name": "ChildEnd",
+        "signature": "pub enum ChildEnd"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake",
+        "kind": "Struct",
+        "name": "LeadWake",
+        "signature": "pub struct LeadWake"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::ChildEnd",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::ChildEnd",
+        "kind": "EnumMember",
+        "name": "Error",
+        "signature": "Error(String)"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::ChildEnd",
+        "kind": "EnumMember",
+        "name": "StepLimit",
+        "signature": "StepLimit"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::ChildEnd",
+        "kind": "EnumMember",
+        "name": "Stopped",
+        "signature": "Stopped"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::ChildEnd",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of<E>(result: &Result<RunEnd, E>) -> Option<Self> where E: std::fmt::Display,"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "Constant",
+        "name": "SETTLE",
+        "signature": "pub const SETTLE: Duration"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "StaticMethod",
+        "name": "child_ended",
+        "signature": "pub fn child_ended(store: &ThreadStore, child: &str, end: &ChildEnd) -> Result<Option<String>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "StaticMethod",
+        "name": "note",
+        "signature": "pub fn note(child: &ThreadHeader, end: &ChildEnd) -> String"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "StaticMethod",
+        "name": "ready",
+        "signature": "pub fn ready(store: &ThreadStore, lead: &str, rows: &[ThreadSummary]) -> Result<bool, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "StaticMethod",
+        "name": "set",
+        "signature": "pub fn set(store: &ThreadStore, id: &str, on: bool) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::wake::LeadWake",
+        "kind": "StaticMethod",
+        "name": "within_cap",
+        "signature": "pub fn within_cap(rows: &[ThreadSummary], lead: &str) -> bool"
       }
     ],
     "apps/backend/src/agent/toolbox": [
@@ -24720,7 +24834,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "AgentThreadHeader",
-        "signature": "type AgentThreadHeader = { /** * The first user message, on one line, cut to 80 characters. `None` = no message. */ preview?: string, /** * Last activity (the newest save), in ms. Old logs use the file time. */ last_ms: number, /** * The scope at the newest save; `None` = the log has no state record. */ scope?: string, /** * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a * frontend that knows of a run in progress sets `working`. */ status: ThreadRunStatus, /** * Tokens of every model call of the thread, summed (zero for a CLI instance, which * reports none: see `cost.tokens_reported`). */ usage: Usage, /** * The estimated cost of `usage` at the thread's current model. */ cost: CostEstimate, /** * The rate limit the last run stopped on, while it still holds. */ rate_limit?: RateLimit, /** * Seconds a `working` run has gone without an event, once past the stall limit * (`RunHeartbeat`). Set by the frontend that runs it, like `working`. */ stalled_secs?: number, /** * A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657): * the saved wait waits for the user's Resume. A frontend with the run live clears it. */ interrupted_wait?: boolean, /** * The name of the schedule that started this thread (#784); `None` = the user did. * Set by the frontend from the schedules file, like `stalled_secs`. */ scheduled?: string, id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
+        "signature": "type AgentThreadHeader = { /** * The first user message, on one line, cut to 80 characters. `None` = no message. */ preview?: string, /** * Last activity (the newest save), in ms. Old logs use the file time. */ last_ms: number, /** * The scope at the newest save; `None` = the log has no state record. */ scope?: string, /** * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a * frontend that knows of a run in progress sets `working`. */ status: ThreadRunStatus, /** * Tokens of every model call of the thread, summed (zero for a CLI instance, which * reports none: see `cost.tokens_reported`). */ usage: Usage, /** * The estimated cost of `usage` at the thread's current model. */ cost: CostEstimate, /** * The rate limit the last run stopped on, while it still holds. */ rate_limit?: RateLimit, /** * Seconds a `working` run has gone without an event, once past the stall limit * (`RunHeartbeat`). Set by the frontend that runs it, like `working`. */ stalled_secs?: number, /** * A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657): * the saved wait waits for the user's Resume. A frontend with the run live clears it. */ interrupted_wait?: boolean, /** * The name of the schedule that started this thread (#784); `None` = the user did. * Set by the frontend from the schedules file, like `stalled_secs`. */ scheduled?: string, id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * Wake on child done (#780): when one of this lead's spawned children ends (done, * error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by * default; only the user sets it (`POST …/wake`, `/wake`), never a tool. */ wake_on_child_done?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -24870,7 +24984,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "QueuedFrom",
-        "signature": "type QueuedFrom = \"user\" | \"cli\" | \"lead\""
+        "signature": "type QueuedFrom = \"user\" | \"cli\" | \"lead\" | \"wake\""
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -24966,7 +25080,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "ThreadHeader",
-        "signature": "type ThreadHeader = { id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
+        "signature": "type ThreadHeader = { id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * Wake on child done (#780): when one of this lead's spawned children ends (done, * error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by * default; only the user sets it (`POST …/wake`, `/wake`), never a tool. */ wake_on_child_done?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -25507,6 +25621,12 @@
         "kind": "TypeAlias",
         "name": "AgentTitleBody",
         "signature": "type AgentTitleBody = { title: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentWakeBody",
+        "signature": "type AgentWakeBody = { /** * Wake on child done on (`true`) or off. */ on: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -27001,6 +27121,12 @@
         "kind": "Field",
         "name": "usage",
         "signature": "usage?: TokenUsage"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentThreadHeader",
+        "kind": "Field",
+        "name": "wake_on_child_done",
+        "signature": "wake_on_child_done?: boolean"
       },
       {
         "path": "apps/frontend/src/api/types::AgentThreadHeader",

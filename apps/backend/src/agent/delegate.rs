@@ -577,6 +577,7 @@ impl DelegateRules {
             worktree: parent_header.worktree,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let thread = AgentThread::new(id, component, task.to_string());

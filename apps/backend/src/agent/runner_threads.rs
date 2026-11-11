@@ -808,6 +808,7 @@ impl LeadCall<'_> {
             worktree: None,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let mut child_thread = AgentThread::new(id, component.clone(), goal);
@@ -1188,6 +1189,13 @@ impl AgentRunner<'_> {
     /// ([`LeadCall`]) and schedules (#784) read the same value.
     pub fn cost_cap() -> Option<u64> {
         ThreadTools::cost_cap_now()
+    }
+
+    /// True once the children of `lead` (in the thread list `rows`) spent the user's cost
+    /// cap: `spawn_thread` and `prompt_thread` are refused, and wake on child done (#780)
+    /// does not start a lead run.
+    pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool {
+        ThreadTools::cost_budget(&ThreadTools::children(rows, lead), Self::cost_cap()).is_err()
     }
 
     /// The lead's tools when this thread is a lead, else none.

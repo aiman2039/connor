@@ -189,6 +189,7 @@ fn header(id: &str, origin: ThreadOrigin, orchestrate: bool) -> ThreadHeader {
         worktree: None,
         archived: false,
         orchestrate,
+        wake_on_child_done: false,
         prompted_by_call: None,
     }
 }

@@ -98,6 +98,33 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
     }
   }
 
+  /** Wake on child done of a lead (#780), set only by the user. */
+  async function setWake(id: string, on: boolean) {
+    setBusy(id);
+    setError('');
+    try {
+      await api.setAgentWake(id, on);
+      onChanged();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** The wake on child done toggle of a lead. */
+  const wakeButton = (id: string, on: boolean) => (
+    <button
+      className={`sm${on ? ' on' : ''}`}
+      aria-pressed={on}
+      title="Start a lead run when one of its threads ends (done, error or stopped)"
+      disabled={busy === id}
+      onClick={() => void setWake(id, !on)}
+    >
+      Wake on child done: {on ? 'on' : 'off'}
+    </button>
+  );
+
   async function decide(id: string, decision: AgentDecision) {
     setBusy(id);
     setError('');
@@ -185,6 +212,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           </button>
           {t.worktree && <WorktreeTerminalButtons threadId={t.id} className="sm" onNote={(text) => setNote({ id: t.id, text })} />}
           {stopButton(t.id, kids)}
+          {t.orchestrate && !child && wakeButton(t.id, !!t.wake_on_child_done)}
         </div>
         {stopConfirm(t.id, kids)}
         {note?.id === t.id && <p className="note mono">{note.text}</p>}
@@ -219,6 +247,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
               Lead {o.lead ? threadTitle(o.lead) : o.id} ({o.lead?.status ?? 'not listed'}) · {o.working} working thread{o.working === 1 ? '' : 's'}
             </span>
             {stopButton(o.id, o.working)}
+            {o.lead?.orchestrate && wakeButton(o.id, !!o.lead.wake_on_child_done)}
           </div>
           {stopConfirm(o.id, o.working)}
         </div>

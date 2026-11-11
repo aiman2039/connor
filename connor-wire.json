@@ -1042,6 +1042,9 @@
         "usage": {
           "$ref": "#/$defs/Usage"
         },
+        "wake_on_child_done": {
+          "type": "boolean"
+        },
         "worktree": {
           "$ref": "#/$defs/ThreadWorktree"
         }
@@ -1242,6 +1245,18 @@
       },
       "required": [
         "title"
+      ],
+      "x-direction": "request"
+    },
+    "AgentWakeBody": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
       ],
       "x-direction": "request"
     },
@@ -5192,7 +5207,8 @@
       "enum": [
         "user",
         "cli",
-        "lead"
+        "lead",
+        "wake"
       ],
       "x-direction": "reply"
     },
@@ -7514,6 +7530,9 @@
         },
         "title": {
           "type": "string"
+        },
+        "wake_on_child_done": {
+          "type": "boolean"
         },
         "worktree": {
           "$ref": "#/$defs/ThreadWorktree"

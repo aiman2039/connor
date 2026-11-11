@@ -308,6 +308,7 @@ fn interrupted_lead(root: &Path) {
         worktree: None,
         archived: false,
         orchestrate,
+        wake_on_child_done: false,
         prompted_by_call: None,
     };
     let mut kid = AgentThread::new("kid".into(), "b".into(), "goal kid".into());
@@ -442,4 +443,61 @@ async fn quitting_stops_the_children_and_waits_until_they_saved() {
         ThreadStore::new(&root).lock(&kid).is_ok(),
         "the child's lock ended"
     );
+}
+
+/// The user messages of a saved thread, in order.
+fn user_texts(root: &Path, id: &str) -> Vec<String> {
+    let (_, thread, _) = ThreadStore::new(root).load(id).unwrap();
+    thread
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::User)
+        .flat_map(|m| m.content.iter())
+        .filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wake_on_child_done_starts_the_open_lead_when_its_child_ends() {
+    let root = repo(None);
+    let mut c = controller(
+        &root,
+        json!([
+            { "content": [spawn("s1", "b", "read b/f.txt")], "stop": "tool_use" },
+            // The lead's end and the child's reply, in either order.
+            { "content": [{ "type": "text", "text": "started" }], "stop": "end_turn" },
+            { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" },
+            // The wake run.
+            { "content": [{ "type": "text", "text": "the child is done" }], "stop": "end_turn" },
+        ]),
+    );
+    type_line(&mut c, "/new");
+    assert!(
+        c.wake_command(Some("on"))
+            .unwrap_err()
+            .contains("not a lead"),
+        "only a lead"
+    );
+    type_line(&mut c, "/orchestrate");
+    let lead = open_id(&c);
+    type_line(&mut c, "/wake on");
+    assert!(c.open.as_ref().unwrap().header.wake_on_child_done);
+    assert!(
+        ThreadStore::new(&root)
+            .header(&lead)
+            .unwrap()
+            .wake_on_child_done
+    );
+    type_line(&mut c, "go");
+    settle(&mut c).await;
+    until(&mut c, "the wake run ended", |c| {
+        !c.app.status.running && user_texts(&root, &lead).len() == 2
+    })
+    .await;
+    let texts = user_texts(&root, &lead);
+    assert!(texts[1].starts_with("[wake on child done]"), "{texts:?}");
+    assert!(texts[1].contains("): done"), "{texts:?}");
 }

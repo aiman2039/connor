@@ -72,6 +72,12 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub orchestrate: bool,
+    /// Wake on child done (#780): when one of this lead's spawned children ends (done,
+    /// error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by
+    /// default; only the user sets it (`POST …/wake`, `/wake`), never a tool.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub wake_on_child_done: bool,
     /// The lead's last `prompt_thread` call that ran this spawned child (#657): a
     /// replayed call (after a restart) does not send the prompt twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -476,6 +482,9 @@ pub enum StoreError {
     /// A message the thread's queue does not take (#781): empty, or the queue is full.
     #[error("not queued: {reason}")]
     QueueRefused { reason: String },
+    /// Wake on child done (#780) is only for a lead thread.
+    #[error("thread `{id}` is not a lead: wake on child done is only for a lead thread")]
+    NotLead { id: String },
 }
 
 /// The right to write one thread's log: at most one holder, across processes. It ends
@@ -1201,6 +1210,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         }
     }

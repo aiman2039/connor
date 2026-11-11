@@ -34,6 +34,9 @@ pub enum QueuedFrom {
     Cli,
     /// A lead's `prompt_thread` call (`lead` names it).
     Lead,
+    /// Wake on child done (#780): notes on the lead's children that ended. One such item
+    /// at most; a later note joins it (`ThreadQueue::push_wake`).
+    Wake,
 }
 
 /// A message that waits for the thread's current run to end.
@@ -135,6 +138,25 @@ impl<'s> ThreadQueue<'s> {
         file.items.push(item.clone());
         self.write(id, &file)?;
         Ok(item)
+    }
+
+    /// Adds a wake note (#780): joined as a new line to the wake item already queued, so
+    /// children that end close together give one lead run; else a new item at the end
+    /// whose text is `head` and the note.
+    pub fn push_wake(&self, id: &str, head: &str, note: &str) -> Result<QueuedMessage, StoreError> {
+        let mut file = self.read(id)?;
+        if let Some(item) = file.items.iter_mut().find(|q| q.from == QueuedFrom::Wake) {
+            item.text.push('\n');
+            item.text.push_str(note);
+            let item = item.clone();
+            self.write(id, &file)?;
+            return Ok(item);
+        }
+        drop(file);
+        self.push(
+            id,
+            NewQueued::new(format!("{head}\n{note}"), QueuedFrom::Wake),
+        )
     }
 
     /// Drops the message `item`; `None` when the queue has no such message.
@@ -243,6 +265,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let thread = AgentThread::new(id.to_string(), ".".to_string(), "g".to_string());

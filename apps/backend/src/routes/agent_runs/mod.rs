@@ -18,6 +18,7 @@ use tokio::sync::{OwnedMutexGuard, oneshot, watch};
 
 mod cli;
 pub(super) mod queue;
+pub(super) mod wake;
 
 pub(crate) use cli::CliAsks;
 use cli::CliRunTask;
@@ -28,9 +29,9 @@ use super::agent::{
 use super::thread_host::ServeThreads;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, DecideInput, NewImage,
-    RunCancel, RunEnd, RunHeartbeat, RunLimits, ThreadHeader, ThreadLock, ThreadQueue, ThreadSaver,
-    ThreadStore, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, ChildEnd, DecideInput,
+    NewImage, RunCancel, RunEnd, RunHeartbeat, RunLimits, ThreadHeader, ThreadLock, ThreadQueue,
+    ThreadSaver, ThreadStore, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::ModelClient;
@@ -593,12 +594,15 @@ impl RouteHelpers {
         // Save even when the model call failed: the user's message is kept as the unsent tail.
         let saved = saver.save(&mut thread).map_err(BackendError::from);
         let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
+        let ended = ChildEnd::of(&result);
         let response = Self::run_response(&root, &header, &thread, result, saved, &live);
         // The order matters: the run is off the list before a new run can take the lock.
         drop(slot);
         drop(writer);
         // The first queued message starts now with this lock, or the lock is released (#781).
         Self::next_queued(&state, &header.id, drains, guard);
+        // A lead's child that ended wakes the lead when the user turned that on (#780).
+        Self::wake_lead(&state, &header.id, ended);
         let _ = done.send(response);
     }
 
@@ -705,6 +709,7 @@ mod tests {
             worktree: None,
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         }
     }

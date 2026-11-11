@@ -351,6 +351,7 @@ fn declaration_list() -> Vec<Declaration> {
         super::agent_runs::queue::AgentQueueReply,
         super::agent_runs::queue::QueueSender,
         super::agent_runs::queue::AgentQueueBody,
+        super::agent_runs::wake::AgentWakeBody,
         crate::agent::Decision,
         super::agent::AgentImageBody,
         super::agent::AgentSendBody,

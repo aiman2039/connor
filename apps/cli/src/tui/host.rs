@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, DecideInput, Decision, HostFuture, NewQueued, NewWorktree,
-    QueueOutcome, QueuedFrom, RunCancel, RunHeartbeat, RunLimits, SpawnedThread, ThreadHeader,
-    ThreadHost, ThreadLock, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
-    ThreadSummary, WorktreeHelpers,
+    AgentEvent, AgentRunner, ChildEnd, DecideInput, Decision, HostFuture, LeadWake, NewQueued,
+    NewWorktree, QueueOutcome, QueuedFrom, RunCancel, RunHeartbeat, RunLimits, SpawnedThread,
+    ThreadHeader, ThreadHost, ThreadLock, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn,
+    ThreadStore, ThreadSummary, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ApiAccount, ModelPool};
@@ -52,12 +52,15 @@ pub struct HostInput {
 }
 
 /// The state the run tasks share with the host.
-struct Runs {
+struct HostRuns {
     runs: Mutex<HashMap<String, ChildRun>>,
     signal: watch::Sender<u64>,
+    /// Leads with wake on child done (#780) whose child ended here: when their wake may
+    /// start (the end plus `LeadWake::SETTLE`, so children that end close together join).
+    wakes: Mutex<HashMap<String, Instant>>,
 }
 
-impl Runs {
+impl HostRuns {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, ChildRun>> {
         self.runs
             .lock()
@@ -67,21 +70,28 @@ impl Runs {
     fn bump(&self) {
         self.signal.send_modify(|v| *v += 1);
     }
+
+    fn wakes(&self) -> MutexGuard<'_, HashMap<String, Instant>> {
+        self.wakes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 /// The [`ThreadHost`] of `connor tui`.
 pub struct TuiThreads {
     input: HostInput,
-    runs: Arc<Runs>,
+    runs: Arc<HostRuns>,
 }
 
 impl TuiThreads {
     pub fn new(input: HostInput) -> Self {
         Self {
             input,
-            runs: Arc::new(Runs {
+            runs: Arc::new(HostRuns {
                 runs: Mutex::default(),
                 signal: watch::Sender::new(0),
+                wakes: Mutex::default(),
             }),
         }
     }
@@ -203,6 +213,7 @@ impl TuiThreads {
             };
             let mut job = job;
             let mut lock = lock;
+            let mut ended;
             loop {
                 // The thread keeps how its run ended; the error itself shows when it opens.
                 let end = match job {
@@ -220,6 +231,7 @@ impl TuiThreads {
                 };
                 let _ = saver.save(&mut thread);
                 let drains = matches!(&end, Ok(end) if ThreadQueue::drains_after(end));
+                ended = ChildEnd::of(&end);
                 match Self::next_queued(&root, &header.id, drains, lock, &runs) {
                     Some((next, text)) => {
                         lock = next;
@@ -228,9 +240,47 @@ impl TuiThreads {
                     None => break,
                 }
             }
+            Self::child_ended(&root, &header.id, ended, &runs).await;
             runs.bump();
         });
         Ok(())
+    }
+
+    /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
+    /// `LeadWake::SETTLE` ago and the controller has not woken it since.
+    pub fn wake_due(&self, lead: &str) -> bool {
+        self.runs
+            .wakes()
+            .get(lead)
+            .is_some_and(|at| Instant::now() >= *at)
+    }
+
+    /// The controller handled the due wake of `lead`.
+    pub fn woke(&self, lead: &str) {
+        self.runs.wakes().remove(lead);
+    }
+
+    /// The child `id` ended (#780): its note goes to its lead's queue when the lead has
+    /// wake on child done, and the lead's wake is due after `LeadWake::SETTLE` (the
+    /// signal changes then, so the controller looks).
+    async fn child_ended(
+        root: &std::path::Path,
+        id: &str,
+        ended: Option<ChildEnd>,
+        runs: &HostRuns,
+    ) {
+        let Some(end) = ended else {
+            return;
+        };
+        let Ok(Some(lead)) = LeadWake::child_ended(&ThreadStore::new(root), id, &end) else {
+            return;
+        };
+        runs.wakes()
+            .entry(lead)
+            .or_insert_with(|| Instant::now() + LeadWake::SETTLE);
+        // Lists show the end now; the bump after the wait wakes the lead.
+        runs.bump();
+        tokio::time::sleep(LeadWake::SETTLE).await;
     }
 
     /// The end of a child's run (#781): a run that `drains` goes on with the first queued
@@ -241,7 +291,7 @@ impl TuiThreads {
         id: &str,
         drains: bool,
         lock: ThreadLock,
-        runs: &Runs,
+        runs: &HostRuns,
     ) -> Option<(ThreadLock, String)> {
         let store = ThreadStore::new(root);
         let queue = ThreadQueue::open(&store);

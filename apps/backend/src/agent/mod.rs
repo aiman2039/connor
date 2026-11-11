@@ -29,7 +29,7 @@ mod worktrees;
 use inputs::{attachments, files, mentions};
 use threads::{
     attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
-    usage_report,
+    usage_report, wake,
 };
 use toolbox::{evidence, mcp, sandbox, todo, tools};
 use worktrees::worktree;
@@ -99,6 +99,7 @@ pub use turn_gate::{
     GateInput, GateState, GateVerdict, TurnGateHelpers, TurnGateState, TurnGateView,
 };
 pub use usage_report::{InstanceUsage, UsageReport};
+pub use wake::{ChildEnd, LeadWake};
 pub use worktree::{
     NewWorktree, ThreadWorktree, WORKTREES_DIR, WorktreeDiff, WorktreeError, WorktreeHelpers,
 };

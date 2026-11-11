@@ -87,6 +87,7 @@ describe('queue', () => {
     expect(queuedLine({ text: 'run tests\nand more', from: 'user' })).toBe('run tests');
     expect(queuedLine({ text: 'use v2', from: 'lead', lead: 'l1' })).toBe('lead l1: use v2');
     expect(queuedLine({ text: 'ping', from: 'cli' })).toBe('cli: ping');
+    expect(queuedLine({ text: '[wake]\n- thread `a`: done\n- thread `b`: stopped', from: 'wake' })).toBe('wake: 2 threads ended');
   });
 
   it('follows the next run after a done run, waits on a pause, keeps the queue after a failure', () => {

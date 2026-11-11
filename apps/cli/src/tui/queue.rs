@@ -26,6 +26,10 @@ impl QueueLines {
             (QueuedFrom::Lead, Some(lead)) => format!("lead {lead}: {first}"),
             (QueuedFrom::Lead, None) => format!("lead: {first}"),
             (QueuedFrom::Cli, _) => format!("cli: {first}"),
+            (QueuedFrom::Wake, _) => {
+                let ended = item.text.lines().filter(|l| l.starts_with("- ")).count();
+                format!("wake: {ended} thread(s) ended")
+            }
             (QueuedFrom::User, _) => first.to_string(),
         }
     }
@@ -68,10 +72,15 @@ mod tests {
             item("run tests\nthen more", QueuedFrom::User, None),
             item("use the new API", QueuedFrom::Lead, Some("lead-1")),
             item("ping", QueuedFrom::Cli, None),
+            item(
+                "[wake]\n- thread `a`: done\n- thread `b`: stopped",
+                QueuedFrom::Wake,
+                None,
+            ),
         ];
         assert_eq!(
             QueueLines::list(&items),
-            "queued (3; the first starts when a run ends done):\n1. run tests\n2. lead lead-1: use the new API\n3. cli: ping"
+            "queued (4; the first starts when a run ends done):\n1. run tests\n2. lead lead-1: use the new API\n3. cli: ping\n4. wake: 2 thread(s) ended"
         );
     }
 }

@@ -631,6 +631,7 @@ impl RouteHelpers {
             worktree,
             archived: false,
             orchestrate,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, scope, goal);
@@ -917,6 +918,7 @@ impl RouteHelpers {
             effort: source_header.effort.clone(),
             archived: false,
             orchestrate: false,
+            wake_on_child_done: false,
             prompted_by_call: None,
         };
         store.create(&header, &thread)?;

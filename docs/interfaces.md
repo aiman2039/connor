@@ -477,7 +477,8 @@ thread's queue, which the thread store keeps (so the web, the TUI, a lead and
 When a run ends done, the first queued message starts the next run. A pause for a
 permission keeps the queue until the run ends after your decision; a cancel, a hook
 block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
-labelled), `/queue send` starts the first message now, `/queue drop <n>` drops one,
+labelled; a lead's wake notes show as `wake: N threads ended`, #780, see `/wake` and
+docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,
 `/queue clear` drops all. History: in memory and in `.connor-state/tui-history.jsonl`
 (git-ignored, last 500 entries, no repeats in a row). The web composer shows the same
 queue under the input (× drops a message, Send now starts the first when no run is in
