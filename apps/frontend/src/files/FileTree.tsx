@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowNode } from '../api/types.js';
+import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { api } from '../api/api.js';
 import { describeError } from '../ui/toasts.js';
 import { Icon } from '../ui/Icon.js';
@@ -98,6 +99,8 @@ function TreeRow(props: TreeRowProps) {
         )}
         <button
           className="tree-label"
+          draggable={!isFolder || node.hasConnorFile}
+          onDragStart={(e) => startPinDrag(e.dataTransfer, pinPathFor(node.folder, isFolder ? 'component' : 'file'))}
           onClick={() => onOpen(node)}
           onContextMenu={(e) => {
             if (!onMenu) return;

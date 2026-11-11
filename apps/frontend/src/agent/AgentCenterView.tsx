@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
+import { countRows } from './panel/contextTransfer.js';
 import { partKind } from './panel/ScopePreview.js';
 import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
@@ -229,6 +230,7 @@ function ContextView({
                   ))}
               </tbody>
             </table>
+            <ContextUseTable use={thread.contextUse} />
             <h3>Full text</h3>
             <pre className="agent-center-pre">{preview.pack}</pre>
           </>
@@ -538,6 +540,41 @@ function CommandHelp({ spec }: { spec: CommandCatalog['commands'][number] }) {
       </div>
       <div>{spec.summary}</div>
       {spec.details && <div className="muted">{spec.details}</div>}
+    </>
+  );
+}
+
+/** What this thread used (#728): tool calls per tool, and the tool calls that named
+ *  something a pack section lists (an estimate), to tune the section budgets. */
+function ContextUseTable({ use }: { use: AgentThreadView['contextUse'] }) {
+  const pack = countRows(use?.pack);
+  const tools = countRows(use?.tools);
+  return (
+    <>
+      <h3>Used in this thread</h3>
+      {pack.length === 0 && tools.length === 0 ? (
+        <p className="muted">No tool calls yet.</p>
+      ) : (
+        <>
+          <p className="muted">Pack rows: tool calls that named a path or name the section lists (an estimate).</p>
+          <table className="agent-center-table" aria-label="Context use">
+            <tbody>
+              {pack.map(([name, n]) => (
+                <tr key={`pack:${name}`}>
+                  <td className="mono">pack: {name}</td>
+                  <td className="muted">{n}</td>
+                </tr>
+              ))}
+              {tools.map(([name, n]) => (
+                <tr key={`tool:${name}`}>
+                  <td className="mono">{name}</td>
+                  <td className="muted">{n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
     </>
   );
 }

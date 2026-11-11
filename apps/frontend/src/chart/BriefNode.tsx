@@ -1,5 +1,6 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
+import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { META_FILE } from '../files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
 import type { StatementCount } from './claims.js';
@@ -135,6 +136,15 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   const face = isFolder && !compact ? d.face : undefined;
   // A card too low for three lines keeps its name and status.
   const roomy = !d.cardSize || d.cardSize.height >= 72;
+  // The glyph of a folder or file card drags the card onto an agent thread as a pin (#728).
+  const pinPath = isFolder || isFile ? pinPathFor(d.folder, isFile ? 'file' : 'component') : null;
+  const pinHandle = pinPath
+    ? {
+        draggable: true,
+        title: `Drag onto an agent thread to pin ${pinPath}`,
+        onDragStart: (e: React.DragEvent) => startPinDrag(e.dataTransfer, pinPath),
+      }
+    : undefined;
 
   return (
     <div
@@ -145,9 +155,15 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''}${face ? ' face' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
     >
       <Handle type="target" position={targetPos} />
-      {face && <span className="face-icon">{glyphFor(d.kind)}</span>}
+      {face && (
+        <span className="face-icon nodrag pin-drag" {...pinHandle}>
+          {glyphFor(d.kind)}
+        </span>
+      )}
       <div className="brief-head">
-        <span className={`node-glyph${isFolder ? ' folder' : ''}`}>{glyphFor(d.kind)}</span>
+        <span className={`node-glyph${isFolder ? ' folder' : ''}${pinHandle ? ' nodrag pin-drag' : ''}`} {...pinHandle}>
+          {glyphFor(d.kind)}
+        </span>
         <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
           {d.title}
         </h4>

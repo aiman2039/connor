@@ -4,6 +4,7 @@ import { CommandList } from '../../commands/CommandMenu.js';
 import { completion, moveSelection } from '../../commands/commands.js';
 import { todoMark, todoSummary } from '../../commands/modeCommands.js';
 import type { AgentCenterTab } from '../AgentCenterView.js';
+import { carriesPin, PIN_MIME } from '../../api/pinDrag.js';
 import { promptWarning } from '../agentView.js';
 import type { QueuedMessage } from '../composerInput.js';
 import { HistorySearch } from '../HistorySearch.js';
@@ -32,6 +33,8 @@ interface Props {
   stopRun: () => Promise<void>;
   submit: (text: string) => void;
   pickCommand: (spec: CommandSpec) => void;
+  /** A file-tree row or chart card dropped on the composer: pin that file (#728). */
+  onPin?: (path: string) => void;
 }
 
 /** The todo list, the attached context, and the message composer. Its footer has the
@@ -111,12 +114,20 @@ export function Composer(p: Props) {
     <div
       className={`agent-input${dragging ? ' dropping' : ''}`}
       onDragOver={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        const types = Array.from(e.dataTransfer.types);
+        if (!types.includes('Files') && !(p.onPin && carriesPin(types))) return;
         e.preventDefault();
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
+        const pin = p.onPin && e.dataTransfer.getData(PIN_MIME);
+        if (pin) {
+          e.preventDefault();
+          setDragging(false);
+          p.onPin!(pin);
+          return;
+        }
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         setDragging(false);

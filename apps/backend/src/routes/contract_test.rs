@@ -362,6 +362,7 @@ fn declaration_list() -> Vec<Declaration> {
         super::agent::ScopePreviewBody,
         super::agent::PromptPartsBody,
         super::agent::PromptPartsView,
+        crate::agent::ContextUse,
         super::inspect::AgentGoalBody,
         super::inspect::AgentTitleBody,
         super::review::AgentReviewBody,

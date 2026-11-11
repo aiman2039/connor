@@ -1331,6 +1331,12 @@ async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
     f.send("first task").await;
     assert_eq!(f.thread.messages.len(), 4);
     f.thread.context_tokens = 1_000;
+    // A pin stays in the system prompt and is not summarised again (#728).
+    f.thread.prompt_parts.pins.push(crate::agent::PinnedFile {
+        path: "a/pin.txt".into(),
+        text: "PINNED_TEXT".into(),
+    });
+    let parts = f.thread.prompt_parts.clone();
     let runner = AgentRunner {
         client: &f.client,
         workspace_root: &f.root,
@@ -1354,6 +1360,12 @@ async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
     let summary_request = &requests[2];
     assert!(summary_request.tool_names.is_empty());
     assert!(format!("{:?}", summary_request.messages).contains("read_file"));
+    assert!(
+        format!("{:?} {}", summary_request.messages, summary_request.system)
+            .contains("pinned files) stays as it is: do not repeat it")
+    );
+    assert!(requests[3].system.contains("PINNED_TEXT"));
+    assert_eq!(f.thread.prompt_parts, parts);
     assert_eq!(f.thread.summary.as_deref(), Some("SUMMARY: read a/f.txt"));
     assert!(
         matches!(&f.thread.messages[0].content[0], ContentBlock::Text { text } if text == "second task")

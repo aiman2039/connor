@@ -6,7 +6,9 @@
 use std::path::Path;
 
 use crate::agent::thread::{AgentEvent, AgentThread};
-use crate::agent::{AgentRunner, CliStates, RunLimits, StoreError, ThreadHeader};
+use crate::agent::{
+    AgentRunner, CliStates, PromptParts, RunLimits, ScopePack, StoreError, ThreadHeader,
+};
 use crate::llm::{ApiAccount, ContentBlock, Message, Role};
 use crate::text::{Clip, Limit, TextHelpers};
 
@@ -183,6 +185,7 @@ impl HandoffHelpers {
         if let Some(context) = thread.pending_context() {
             parts.push(format!("Pinned context:\n{context}"));
         }
+        parts.extend(Self::system_context(thread, budget / 4));
         let body = &thread.messages[..Self::body_end(&thread.messages)];
         if !body.is_empty() {
             let used = parts
@@ -200,11 +203,32 @@ impl HandoffHelpers {
         let tokens = AgentRunner::estimate_tokens(&seed);
         thread.handoff_seed = Some(seed);
         format!(
-            "Moved from {} to {}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list and the pending context. The full transcript stays in the thread log",
+            "Moved from {} to {}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list, the pending context, and the scope context pack and pinned files as they are. The full transcript stays in the thread log",
             input.from,
             input.to,
             body.len()
         )
+    }
+
+    /// The scope context pack sections the user left on and the pinned files, as the system
+    /// prompt of an API model holds them (#728): a CLI instance has its own system prompt,
+    /// so they go over as text, not summarised. Clipped to `tokens`; `None` when empty.
+    fn system_context(thread: &AgentThread, tokens: u64) -> Option<String> {
+        let off = &thread.prompt_parts.off;
+        let mut parts: Vec<String> = thread
+            .scope_pack
+            .iter()
+            .flat_map(ScopePack::parts)
+            .filter(|(source, _)| !off.contains(source))
+            .map(|(_, text)| text)
+            .collect();
+        parts.extend(thread.prompt_parts.pins.iter().map(PromptParts::pin_text));
+        (!parts.is_empty()).then(|| {
+            format!(
+                "Context the thread keeps in its system prompt (scope context pack and pinned files):\n{}",
+                Self::clip_head(&parts.join("\n\n"), tokens)
+            )
+        })
     }
 
     /// The todo list as text; `None` when empty.
@@ -400,6 +424,35 @@ mod tests {
         ] {
             assert!(seed.contains(part), "{part} missing in {seed}");
         }
+    }
+
+    #[test]
+    fn a_cli_seed_carries_the_pack_sections_left_on_and_the_pins() {
+        let mut t = thread(1, 10);
+        t.scope_pack = Some(ScopePack {
+            scope: "a".into(),
+            component: "a".into(),
+            sections: vec![
+                ("about".into(), "PACK_HEADER".into()),
+                ("findings".into(), "PACK_FINDINGS".into()),
+            ],
+            inputs: String::new(),
+        });
+        t.prompt_parts.off.insert("pack: findings".into());
+        t.prompt_parts.pins.push(crate::agent::PinnedFile {
+            path: "a/n.txt".into(),
+            text: "PIN_TEXT".into(),
+        });
+        HandoffHelpers::apply(&mut t, &input("cli:claude", 100_000)).unwrap();
+        let seed = t.handoff_seed.clone().unwrap();
+        assert!(
+            seed.contains("PACK_HEADER") && seed.contains("PIN_TEXT"),
+            "{seed}"
+        );
+        assert!(
+            !seed.contains("PACK_FINDINGS"),
+            "a section turned off stays out"
+        );
     }
 
     #[test]

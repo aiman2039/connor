@@ -332,6 +332,9 @@
   the selection and new-thread dialogs and "Context for this component" (chart node and file-tree menus) show it (`agent/panel/ScopePreview.tsx`).
   `AgentThread.prompt_parts` (`agent/prompt_parts.rs`, `PUT …/prompt-parts`) turns rule and pack parts off and pins files (text read at pin time, so the prompt changes only on a user change).
   The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
+- Context transfer (#728, docs/agent.md "Context across fork, compact and handoff"): a fork keeps `prompt_parts` (and the pack on the same scope); the compaction summary leaves the system prompt out; a CLI handoff seed carries the pack sections that are on and the pins.
+  An accepted change request's note adds the code edges between the two components (`ScopePack::boundary`). Drag a file-tree row or chart card glyph onto the composer to pin it (`api/pinDrag.ts`; a component pins its `.connor.md`).
+  "Save lessons to .connor.md…" (thread menu) fills the composer; the write waits for the spec approval. `AgentThread.context_use` (`agent/context_use.rs`) counts tool calls and the pack sections they name.
 
 ## Agent tools
 

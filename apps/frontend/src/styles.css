@@ -1250,6 +1250,11 @@ button.scope-switch {
   color: var(--accent);
 }
 
+/* A card's glyph is the handle to drag it onto an agent thread as a pin (#728). */
+.node-glyph.pin-drag {
+  cursor: grab;
+}
+
 .brief-line {
   flex: none;
   font-size: var(--fs-sm);

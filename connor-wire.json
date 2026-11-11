@@ -1028,6 +1028,9 @@
         "contextTokens": {
           "type": "number"
         },
+        "contextUse": {
+          "$ref": "#/$defs/ContextUse"
+        },
         "effort": {
           "anyOf": [
             {
@@ -1163,6 +1166,7 @@
       },
       "required": [
         "contextTokens",
+        "contextUse",
         "effort",
         "goal",
         "id",
@@ -2517,6 +2521,25 @@
         "source",
         "tokens"
       ],
+      "x-direction": "reply"
+    },
+    "ContextUse": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [],
       "x-direction": "reply"
     },
     "CostEstimate": {

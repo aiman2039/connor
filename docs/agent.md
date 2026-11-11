@@ -856,6 +856,39 @@ not counted in the totals. Saved on the thread (`prompt_parts` in the state reco
 `PUT /api/agent/threads/{id}/prompt-parts` with `{"off":[sources],"pins":[paths]}`; the
 thread view has `promptParts {off, pins}`.
 
+**Pin by drag**: drag a file-tree row, or the glyph of a chart card, onto the thread's
+composer. A file pins that file; a component folder pins its `.connor.md`. The same limits
+apply (`api/pinDrag.ts`, drag type `application/x-connor-pin`).
+
+### Context across fork, compact and handoff (#728)
+
+- **Fork**, and a fresh thread from the thread menu (`POST …/handoff`), keep the switches
+  and pins (`AgentThread::carry_context_from`). They keep the pack only when the scope stays; a
+  fork on another scope builds its own pack.
+- **Compact** summarises only the messages. The summary prompt says the system prompt
+  (rules, pack, pins) stays and must not be repeated.
+- **Handoff** to an API model: the pack and pins stay in the system prompt. To a CLI
+  instance: the first prompt of its new session gets the pack sections that are on and the
+  pinned files as they are (not summarised), within a quarter of the handoff budget.
+- An accepted **change request** (`request_change`) starts a thread on the target
+  component, so its pack has the target's spec. The `[context]` note adds the code edges
+  between the requester's component and the target, both ways, with one `file:line` each,
+  from the index on disk (`ScopePack::boundary`; no indexer runs).
+
+### Save lessons, measure use (#728)
+
+- **Save lessons to .connor.md…** (thread **⋯** menu) puts a message in the composer that
+  asks the agent to add what the thread learned as prose under `## Lessons` in the
+  component's `.connor.md`, without changing the ```` ```connor ```` block. You send it. The
+  write is a spec write, so it waits for your approval with the spec diff
+  (Tightens/Weakens). Nothing is written without it. Only on demand.
+- **Context use**: each thread records `context_use` (saved in the state record; the
+  thread view's `contextUse {tools, pack}`): tool calls per tool, and per pack section the
+  tool calls whose input names a path, `file:line` file, `Type::member` or type-like name
+  that the section lists (the scope folder and its parents do not count). It is an
+  estimate, shown under "Used in this thread" in the Pack view, to tune the budgets. No
+  budget changes on its own.
+
 ## Decision log
 
 Each decision you make on a suggestion (approve or reject an inferred edge, a review

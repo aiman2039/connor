@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, GrantKind, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -510,7 +510,11 @@ interruptedWait: InterruptedWaitView | null,
 /**
  * Parts of the system prompt turned off and files pinned in it (#728).
  */
-promptParts: PromptPartsView, };
+promptParts: PromptPartsView, 
+/**
+ * Tool calls per tool and the pack sections they named (#728).
+ */
+contextUse: ContextUse, };
 
 export type MentionsResponse = { 
 /**
