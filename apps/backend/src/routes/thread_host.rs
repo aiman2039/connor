@@ -10,8 +10,8 @@ use tokio::sync::watch;
 use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    HostFuture, NewQueued, QueueOutcome, QueuedFrom, SpawnedThread, ThreadHost, ThreadOrigin,
-    ThreadSpawn, ThreadStore, ThreadSummary,
+    CliStates, HostFuture, NewQueued, QueueOutcome, QueuedFrom, SpawnedThread, ThreadHost,
+    ThreadOrigin, ThreadSpawn, ThreadStore, ThreadSummary,
 };
 use crate::error::BackendError;
 
@@ -35,13 +35,23 @@ impl ServeThreads {
         } = spawn;
         if let Some(model) = model {
             // Unset fields keep the lead's; the managed locks and the key are checked.
-            let requested = RequestedModel {
-                provider: model.provider,
-                model: model.model,
-            };
-            let choice = RouteHelpers::choose_model(&self.state, requested, Some(&header))?;
-            header.provider = choice.account().label();
-            header.model = choice.model;
+            let lead_cli = CliStates::instance_of(&header.provider).is_some();
+            let provider = model
+                .provider
+                .or_else(|| lead_cli.then(|| header.provider.clone()));
+            if let Some(cli) = RouteHelpers::cli_choice(provider.as_deref()) {
+                // A CLI instance (#783) runs its own model.
+                (header.provider, header.model) = cli?;
+            } else {
+                let requested = RequestedModel {
+                    provider,
+                    model: model.model,
+                };
+                let inherit = (!lead_cli).then_some(&header);
+                let choice = RouteHelpers::choose_model(&self.state, requested, inherit)?;
+                header.provider = choice.account().label();
+                header.model = choice.model;
+            }
         }
         let root = RouteHelpers::canonical_root(&self.state)?;
         // A delegated child (#670) works in its caller's checkout; a spawned one gets its own.
@@ -138,5 +148,9 @@ impl ThreadHost for ServeThreads {
     }
     fn pool(&self) -> Option<&crate::llm::ModelPool> {
         Some(&self.state.models)
+    }
+
+    fn runs_cli(&self) -> bool {
+        true
     }
 }

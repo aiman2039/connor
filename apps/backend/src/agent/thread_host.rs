@@ -102,4 +102,10 @@ pub trait ThreadHost: Send + Sync {
     fn pool(&self) -> Option<&ModelPool> {
         None
     }
+
+    /// The host runs children on CLI instances (`cli:<id>`, #783). `connor serve` does;
+    /// `connor tui` does not.
+    fn runs_cli(&self) -> bool {
+        false
+    }
 }

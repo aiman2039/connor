@@ -277,6 +277,65 @@ impl FakeAgent {
         Ok(StopReason::EndTurn)
     }
 
+    /// A lead on a CLI instance (#783): the lead (scope `a`) spawns a child on `a/c` over
+    /// MCP, a second spawn meets the CLI run cap, and `wait_threads` returns once the child
+    /// asks the user. The child (folder `a/c`) asks to write outside `a/c`.
+    async fn lead_turn(
+        &self,
+        session: &SessionId,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let say = |text: &str| {
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new(text),
+                ))),
+            ))
+        };
+        if self.cwd.lock().unwrap().ends_with("a/c") {
+            let answer = self
+                .ask(session, cx, "k1", ToolKind::Edit, "../out.txt")
+                .await?;
+            say(&format!("child wrote={answer}"))?;
+            return Ok(StopReason::EndTurn);
+        }
+        self.mcp_call(
+            "initialize",
+            serde_json::json!({
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": { "name": "fake", "version": "1" }
+            }),
+        )
+        .await;
+        let tools = self.mcp_call("tools/list", serde_json::json!({})).await;
+        let names: Vec<String> = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        let tool = |name: &'static str, arguments: serde_json::Value| async move {
+            let result = self
+                .mcp_call(
+                    "tools/call",
+                    serde_json::json!({ "name": name, "arguments": arguments }),
+                )
+                .await;
+            let text = result["content"][0]["text"].as_str().unwrap_or_default();
+            format!("error={} {}", result["isError"], text.replace('\n', " | "))
+        };
+        let spawn = |component: &'static str| serde_json::json!({ "component": component, "goal": "g", "prompt": "write out.txt" });
+        let first = tool("spawn_thread", spawn("a/c")).await;
+        let second = tool("spawn_thread", spawn("a/d")).await;
+        let wait = tool("wait_threads", serde_json::json!({ "timeout_secs": 60 })).await;
+        say(&format!(
+            "tools={} || first={first} || second={second} || wait={wait}",
+            names.join(",")
+        ))?;
+        Ok(StopReason::EndTurn)
+    }
+
     fn modes(&self) -> SessionModeState {
         SessionModeState::new(
             self.mode.lock().unwrap().clone(),
@@ -418,6 +477,9 @@ impl FakeAgent {
         }
         if self.scenario == "delegate" {
             return self.delegate_turn(session, cx).await;
+        }
+        if self.scenario == "lead" {
+            return self.lead_turn(session, cx).await;
         }
         if self.scenario == "hang" {
             std::future::pending::<()>().await;
@@ -1597,6 +1659,102 @@ async fn delegate_inner() {
         text.contains(&format!("[delegated] thread `{child}` on `a/c`: done")),
         "{text}"
     );
+}
+
+/// #783: a lead on a CLI instance gets the lead tools over its turn's MCP server. Its CLI
+/// child's request goes to the user (the thread list, attention), never to the lead; the
+/// user's CLI run cap (here 1) refuses a second CLI child.
+#[test]
+fn serve_gives_a_cli_lead_the_lead_tools_and_caps_its_cli_runs() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-lead-cfg").canonical();
+    let config = dir.join("claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    let providers = serde_json::json!({ "instances": { "fake": fake_instance(&config, "lead") } });
+    run_child(
+        &dir,
+        "cli_lead_inner",
+        &providers,
+        &[("CONNOR_THREADS_CLI_RUNS", "1")],
+    );
+}
+
+#[tokio::test]
+async fn cli_lead_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("lead");
+    for dir in ["a", "a/c", "a/d"] {
+        std::fs::create_dir_all(repo.root.join(dir)).unwrap();
+        std::fs::write(repo.root.join(dir).join(".connor.jsonc"), "{}").unwrap();
+    }
+    let state = SharedState::new(repo.root.clone(), Err("no API model".to_string()));
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/agent/threads",
+        Some(serde_json::json!({ "scope": "a", "goal": "", "provider": "cli:fake", "orchestrate": true })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/start"),
+        Some(serde_json::json!({ "message": { "text": "lead it" } })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 202);
+
+    // The lead's wait ends when the child asks; the child stays blocked for the user.
+    let view = wait_view(&state, &id, |v| {
+        v["running"] == false && v.to_string().contains("wait=")
+    })
+    .await;
+    let text = view.to_string();
+    assert!(
+        text.contains("tools=delegate,spawn_thread,list_threads,read_thread,wait_threads,prompt_thread,thread_options"),
+        "{text}"
+    );
+    assert!(text.contains("first=error=false started thread"), "{text}");
+    assert!(
+        text.contains("second=error=true CLI run cap reached: your threads on CLI instances ran 1 times, the user's cap is 1"),
+        "{text}"
+    );
+    assert!(text.contains("wait=error=false wait ended"), "{text}");
+    assert!(text.contains("blocked"), "{text}");
+    let (_, rows) = call(&state, "GET", "/api/agent/threads", None).await;
+    let child = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["parent"] == id.as_str())
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .expect("the lead's child is listed under it");
+    let view = wait_view(&state, &child, |v| !v["pending"].is_null()).await;
+    assert_eq!(view["pending"]["kind"], "write", "{view}");
+    assert_eq!(view["scope"], "a/c", "{view}");
+    let (_, attention) = call(&state, "GET", "/api/agent/attention", None).await;
+    assert!(attention.to_string().contains(&child), "{attention}");
+
+    // The user answers the child; the lead had no way to.
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{child}/start"),
+        Some(serde_json::json!({ "decision": { "decision": "allow_once" } })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 202);
+    let view = wait_view(&state, &child, |v| {
+        v["running"] == false && v.to_string().contains("child wrote=")
+    })
+    .await;
+    assert!(view.to_string().contains("child wrote=allow"), "{view}");
 }
 
 async fn wait_view(

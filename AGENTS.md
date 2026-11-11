@@ -430,7 +430,7 @@
   (web New thread "Lead thread" switch or `/orchestrate`, `POST /api/agent/threads {"orchestrate": true}`, `connor thread new --orchestrate`;
   only the user sets it, only a root thread)
   gets `spawn_thread { component, goal, prompt, provider?, model? }`
-  (another model for the child, checked by `LayeredSettings::model_conflict`; no `cli:` instance),
+  (another model for the child, checked by `LayeredSettings::model_conflict`; a `cli:` instance under the CLI run cap, #783),
   `list_threads`, `read_thread { id, last? }`, `wait_threads { ids?, until, timeout_secs }`
   and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; queued for a working or blocked one, #781),
   in `connor serve` and `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `routes/thread_host.rs`; `AgentRunner::threads`).
@@ -452,6 +452,10 @@
   Stop on the lead stops only the lead.
 - Lead cost cap: the user-level `threads.costCap` (USD, default 10, `off`; `CONNOR_THREADS_COST_CAP`; no repo file)
   on the children's estimated spend refuses `spawn_thread` and `prompt_thread` once reached.
+- Lead CLI runs (#783): children on CLI instances report no tokens, so each run of one the lead starts (spawn or prompt; a queued prompt counts when queued) counts toward the user-level `threads.cliRuns` (default 10, `0` = none; `CONNOR_THREADS_CLI_RUNS`; no repo file),
+  kept in `<lead>.cli_runs.json` (`CliStates::take_cli_run`), on top of the 5-at-once and depth-1 limits; only a host with `ThreadHost::runs_cli` (`connor serve`) runs CLI children.
+  A CLI lead under `connor serve` gets the six lead tools from its turn's MCP server (`routes/cli_delegate/lead.rs`, one implementation with API leads: `LeadCall`);
+  no approval tool, `wait_threads` waits in the MCP call, and after a restart nothing runs by itself: the next turn hears the wait was interrupted (`<id>.lead_wait.json`).
 - Lead restart: the wait is saved (`AgentThread::parked_wait`); after a restart nothing runs by itself:
   a lead stopped inside `wait_threads` shows "interrupted wait"
   (row `interrupted_wait`, thread view `interruptedWait`, Fleet card and web Agent panel banner with Resume),

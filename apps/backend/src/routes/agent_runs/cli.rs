@@ -14,7 +14,7 @@ use super::{LiveRun, RunSlot};
 use crate::acp::client::{CliEvent, CliThreadTurn};
 use crate::agent::{
     AgentError, AgentEvent, AgentThread, Approval, CliStates, Decision, RunEnd, ThreadHeader,
-    ThreadLock, ThreadQueue, ThreadStore,
+    ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
@@ -114,6 +114,7 @@ impl RouteHelpers {
             wait_limit: DELEGATE_WAIT,
             calls: Mutex::default(),
             ended: tokio::sync::Notify::new(),
+            lead: header.origin == ThreadOrigin::Root && header.orchestrate,
         };
         let server = match DelegateServer::start(delegates).await {
             Ok(server) => Some(server),

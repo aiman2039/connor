@@ -73,7 +73,7 @@ pub use run_phase::{
     IllegalTransition, RUN_PHASE_ENUM, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine,
     RunPhase, RunPhaseView, RunTransition,
 };
-pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
+pub use runner::{AgentError, AgentRunner, LeadCall, NOTHING_TO_WAIT, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use schedules::{
     COST_WINDOW_MS, LATE_LIMIT_MS, MIN_INTERVAL_MINUTES, OutcomeKind, SCHEDULES_FILE, Schedule,

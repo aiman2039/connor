@@ -41,7 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
-| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options` | A lead thread only (in `connor serve` and `connor tui`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
+| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options` | A lead thread only (in `connor serve` and `connor tui`; a CLI lead in `connor serve` over MCP, #783): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
@@ -542,7 +542,8 @@ A lead thread starts other threads and follows them. It is the in-app form of
   call, so the frontend passes a host to the runner (`AgentRunner::threads`, the
   `ThreadHost` trait in `agent/thread_host.rs`, implemented by `routes/thread_host.rs`
   and by the TUI's `tui/host.rs`). `connor chat` and `connor acp` have no host and do not
-  offer the tools. A lead on a CLI instance does not get them either.
+  offer the tools. A lead on a CLI instance gets them under `connor serve` only, over
+  its turn's MCP server (#783, see "CLI leads" below).
 - In `connor tui` the children run in the terminal's process, on its runtime, each
   holding its thread's writer lock while it runs (no other process runs it meanwhile, and
   the terminal cannot open it until it stops). The thread list, `/fleet` and
@@ -560,11 +561,12 @@ A lead thread starts other threads and follows them. It is the in-app form of
     `.connor.jsonc`) inside the lead's scope or equal to it. It gets its own worktree and
     branch `connor/<id>` from the lead's branch tip (uncommitted lead changes are not
     carried, as for a fork), the lead's provider, model and effort, and `orchestrate` off.
-    `provider` (an API provider or instance `<provider>:<id>`) and `model` pick another
-    model for the child; an unset one keeps the lead's (a new provider without `model`
-    gets its first model). A value the managed settings lock is refused
-    (`LayeredSettings::model_conflict`), and so is a CLI instance (`cli:<id>`: it reports
-    no tokens, so the cost cap cannot hold it); the provider needs a key. Its run starts
+    `provider` (an API provider or instance `<provider>:<id>`, or a CLI instance
+    `cli:<id>`, #783) and `model` pick another model for the child; an unset one keeps
+    the lead's (a new provider without `model` gets its first model; a CLI instance runs
+    its own model). A value the managed settings lock is refused
+    (`LayeredSettings::model_conflict`); an API provider needs a key, and a CLI child needs
+    `connor serve` (`connor tui` refuses it) and counts toward the CLI run cap. Its run starts
     in the background with `prompt` as the first message, and the call returns the id and
     model at once. A replayed call (same call id) does not make a second child.
     `from: <child id>` (#782, dependent work): the worktree branches from that child's
@@ -582,8 +584,9 @@ A lead thread starts other threads and follows them. It is the in-app form of
     model (the default), each provider and API instance with a key and its models (the
     short list `/model` shows; a managed `model.name` lock shows only that model), the
     ones refused and why (a managed lock via `LayeredSettings::model_conflict_in`, no
-    key, CLI instances), the working children left of 5, and the spend against
-    `threads.costCap` (or "cost cap reached"). Keys come from the host's model pool
+    key; CLI instances when the host runs none or the CLI run cap is reached), the working
+    children left of 5, the spend against `threads.costCap` (or "cost cap reached") and
+    the CLI runs used of `threads.cliRuns`. Keys come from the host's model pool
     (`ThreadHost::pool`). Read-only; runs in plan mode.
   - `list_threads {}`: the lead's children: status, stall time, scope, branch, label,
     tokens, cost estimate, model calls, files written, and what a blocked child waits for.
@@ -625,6 +628,29 @@ A lead thread starts other threads and follows them. It is the in-app form of
   children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
   key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo
   file cannot set it, so a repo cannot raise it.
+- CLI run cap (#783): a child on a CLI instance reports no tokens, so the cost cap cannot
+  hold it. Instead each run of such a child that the lead starts (`spawn_thread` or
+  `prompt_thread`) counts, and one lead may start `threads.cliRuns` of them (default 10;
+  `0` = no CLI children), on top of the 5-at-once and depth-1 limits. Once reached, a
+  spawn or prompt of a CLI child is refused with the count and the cap; API children go
+  on. The count is kept in `.connor-state/threads/<lead>.cli_runs.json` (a restart does
+  not reset it; a child that failed to start gives its run back). A prompt queued on a working or blocked CLI child (#781) counts when it is queued, even if the queue later drops it. Runs the user starts in
+  the child do not count. Like the cost cap it is a user-level key
+  (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_CLI_RUNS`); no repo file
+  sets it.
+- CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate` set by
+  the user) gets the six tools under `connor serve` from its turn's MCP server (see
+  "CLI instances": `delegate` over MCP), beside `delegate`. The implementation is the one
+  of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits, cost
+  cap and CLI run cap; its children default to the lead's CLI instance. Plan mode does not
+  apply to CLI threads. `wait_threads` waits inside the MCP call (the adapter's own MCP
+  timeout may end it sooner; pass a shorter `timeout_secs`); a stopped turn or a
+  cancelled call ends it. Approvals stay with the user as above: no MCP tool approves,
+  denies or grants. After a restart nothing runs by itself: the adapter process and its
+  call are gone, the threads of an open wait are kept in
+  `.connor-state/threads/<id>.lead_wait.json`, and the lead's next turn (only when the
+  user sends one) starts with a note that the wait was interrupted. `connor tui` offers no
+  tools to a CLI lead and runs no CLI children.
 - Approvals: a child is a normal thread. Its requests go to the user: attention state
   `blocked`, a notification, the Fleet board (the child sits under its lead), and
   `connor thread approve`. A blocked child does not mark the lead blocked, and the lead
@@ -1033,6 +1059,7 @@ first source that sets it, highest first:
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned scip-typescript without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
 `model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):
 `openrouter:work` (an API instance, its own key only, with `model.name` or the provider's
@@ -1334,6 +1361,8 @@ Each one is one account with its own config folder:
   never an allow; the child keeps its own run. A restart loses the call with the adapter
   process: the waiting children are kept in `.connor-state/threads/<id>.delegating.json`,
   and the caller's next turn starts with the interrupted result.
+  A lead on a CLI instance also gets the lead tools from this server (#783; see "Lead
+  threads", "CLI leads").
   `connor acp` (Connor as an editor's agent) does not run CLI threads.
 - Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
 

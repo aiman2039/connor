@@ -45,6 +45,7 @@ mod thread_tools;
 use delegates::DelegateBatch;
 use reads::ReadBatch;
 use thread_tools::ThreadTools;
+pub use thread_tools::{LeadCall, NOTHING_TO_WAIT};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {

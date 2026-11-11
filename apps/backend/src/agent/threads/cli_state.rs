@@ -8,6 +8,7 @@
 //! crashed run does not stay `working`.
 
 use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,9 @@ pub struct CliStateReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
 }
+
+/// Held while a lead's CLI run count (#783) is read and written.
+static CLI_RUNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The last sequence number handed out in this process.
 static LAST_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -146,15 +150,75 @@ impl CliStates {
     /// The delegated children whose `delegate` MCP call (#670) waits, from
     /// `<id>.delegating.json`. Left over after a restart, they are the calls it cut short.
     pub fn waiting_children(&self, id: &str) -> Vec<String> {
-        std::fs::read(self.dir.join(format!("{id}.delegating.json")))
+        self.read_list(id, "delegating")
+    }
+
+    /// Saves the waiting children; an empty list removes the file.
+    pub fn set_waiting_children(&self, id: &str, children: &[String]) -> std::io::Result<()> {
+        self.write_list(id, "delegating", children)
+    }
+
+    /// The children a CLI lead's `wait_threads` MCP call (#783) waits on, from
+    /// `<id>.lead_wait.json`. Left over after a restart, the call was cut short.
+    pub fn lead_wait(&self, id: &str) -> Vec<String> {
+        self.read_list(id, "lead_wait")
+    }
+
+    /// Saves the threads of the lead's wait; an empty list removes the file.
+    pub fn set_lead_wait(&self, id: &str, threads: &[String]) -> std::io::Result<()> {
+        self.write_list(id, "lead_wait", threads)
+    }
+
+    /// The runs of CLI children a lead started (#783), from `<lead>.cli_runs.json`.
+    pub fn cli_runs(&self, lead: &str) -> u32 {
+        std::fs::read(self.dir.join(format!("{lead}.cli_runs.json")))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
-    /// Saves the waiting children; an empty list removes the file.
-    pub fn set_waiting_children(&self, id: &str, children: &[String]) -> std::io::Result<()> {
-        let path = self.dir.join(format!("{id}.delegating.json"));
+    /// Counts one more CLI child run of `lead` when fewer than `cap` ran: `Ok` with the
+    /// runs counted now, `Err` with the runs so far when the cap is reached. A count that
+    /// cannot be saved fails closed (`Err`).
+    pub fn take_cli_run(&self, lead: &str, cap: u32) -> Result<u32, u32> {
+        let _held = CLI_RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+        let runs = self.cli_runs(lead);
+        if runs >= cap {
+            return Err(runs);
+        }
+        self.write_runs(lead, runs + 1).map_err(|err| {
+            tracing::warn!("cannot count the CLI runs of {lead}: {err}");
+            runs
+        })?;
+        Ok(runs + 1)
+    }
+
+    /// Gives back a run [`Self::take_cli_run`] counted when the child did not start.
+    pub fn give_back_cli_run(&self, lead: &str) {
+        let _held = CLI_RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+        let runs = self.cli_runs(lead).saturating_sub(1);
+        if let Err(err) = self.write_runs(lead, runs) {
+            tracing::warn!("cannot count the CLI runs of {lead}: {err}");
+        }
+    }
+
+    fn write_runs(&self, lead: &str, runs: u32) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let path = self.dir.join(format!("{lead}.cli_runs.json"));
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, runs.to_string())?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    fn read_list(&self, id: &str, kind: &str) -> Vec<String> {
+        std::fs::read(self.dir.join(format!("{id}.{kind}.json")))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_list(&self, id: &str, kind: &str, children: &[String]) -> std::io::Result<()> {
+        let path = self.dir.join(format!("{id}.{kind}.json"));
         if children.is_empty() {
             return match std::fs::remove_file(&path) {
                 Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
