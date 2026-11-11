@@ -215,7 +215,7 @@ fn a_package_index_from_the_main_checkout_is_read_only() {
     let file = RustCrates::file(&main, &krate, "d1");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, index.write_to_bytes().unwrap()).unwrap();
-    std::fs::write(file.with_extension("surface"), "s1").unwrap();
+    std::fs::write(file.with_extension("surface"), "s1\nbase b1\n").unwrap();
     let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     std::fs::File::options()
         .append(true)
@@ -227,7 +227,23 @@ fn a_package_index_from_the_main_checkout_is_read_only() {
     let found = RustCrates::cached(&tree, Some(&main), &krate, "d1").expect("reads main's index");
     assert_eq!(found.index.documents.len(), 1);
     assert_eq!(found.surface, "s1");
-    assert!(RustCrates::has_local(&tree, Some(&main), &krate));
+    let known = |surface: &str| BTreeMap::from([("base".to_string(), surface.to_string())]);
+    assert!(RustCrates::may_hit(
+        &tree,
+        Some(&main),
+        &krate,
+        &BTreeMap::new()
+    ));
+    assert!(RustCrates::may_hit(
+        &tree,
+        Some(&main),
+        &krate,
+        &known("b1")
+    ));
+    assert!(
+        !RustCrates::may_hit(&tree, Some(&main), &krate, &known("b2")),
+        "made with another surface of base"
+    );
     assert_eq!(
         std::fs::metadata(&file).unwrap().modified().unwrap(),
         old,
@@ -242,7 +258,12 @@ fn a_package_index_from_the_main_checkout_is_read_only() {
         "other dependency surfaces"
     );
     let other = crate_key("app", "app", "k2");
-    assert!(!RustCrates::has_local(&tree, Some(&main), &other));
+    assert!(!RustCrates::may_hit(
+        &tree,
+        Some(&main),
+        &other,
+        &BTreeMap::new()
+    ));
 }
 
 #[test]

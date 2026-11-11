@@ -369,8 +369,9 @@ impl RustCrates {
                 .iter()
                 .copied()
                 .filter(|c| {
-                    Self::dep_surfaces(c, &done, &fresh).is_some()
-                        || !Self::has_local(workspace_root, main.as_deref(), c)
+                    let known = Self::known_surfaces(c, &done, &fresh);
+                    known.len() == c.deps.len()
+                        || !Self::may_hit(workspace_root, main.as_deref(), c, &known)
                 })
                 .collect();
             if members.is_empty() {
@@ -425,14 +426,16 @@ impl RustCrates {
             if done.contains_key(&krate.name) {
                 continue;
             }
-            let Some(deps) = Self::dep_surfaces(krate, done, fresh) else {
+            let known = Self::known_surfaces(krate, done, fresh);
+            if known.len() != krate.deps.len() {
                 continue;
-            };
+            }
+            let deps = Self::dep_surfaces(&known);
             let part = match fresh.remove(&krate.name) {
                 Some(part) => {
                     let cache = IndexCacheHelpers::cache_root(workspace_root).join(CRATES_DIR);
                     if *writable.get_or_insert_with(|| IndexCacheHelpers::writable(&cache)) {
-                        Self::store(workspace_root, krate, &deps, &part)?;
+                        Self::store(workspace_root, krate, &known, &part)?;
                     }
                     part
                 }
@@ -447,19 +450,34 @@ impl RustCrates {
         Ok(progress)
     }
 
-    /// The hash of the surfaces of every package `krate` depends on, `None` while one of
-    /// them has none yet.
-    fn dep_surfaces(
+    /// The surfaces known so far of the packages `krate` depends on.
+    fn known_surfaces(
         krate: &CrateKey,
         done: &BTreeMap<String, Part>,
         fresh: &BTreeMap<String, Part>,
-    ) -> Option<String> {
-        let mut material = "rust-deps\n".to_string();
-        for dep in &krate.deps {
-            let part = done.get(dep).or_else(|| fresh.get(dep))?;
-            material.push_str(&format!("{dep} {}\n", part.surface));
-        }
-        Some(ScopeHelpers::sha256_hex(&material)[..16].to_string())
+    ) -> BTreeMap<String, String> {
+        krate
+            .deps
+            .iter()
+            .filter_map(|dep| {
+                let part = done.get(dep).or_else(|| fresh.get(dep))?;
+                Some((dep.clone(), part.surface.clone()))
+            })
+            .collect()
+    }
+
+    /// The `<dep> <surface>` lines of the surfaces of every package a package depends on.
+    fn surface_lines(surfaces: &BTreeMap<String, String>) -> String {
+        surfaces
+            .iter()
+            .map(|(dep, surface)| format!("{dep} {surface}\n"))
+            .collect()
+    }
+
+    /// The hash of the surfaces of every package a package depends on.
+    fn dep_surfaces(surfaces: &BTreeMap<String, String>) -> String {
+        let material = format!("rust-deps\n{}", Self::surface_lines(surfaces));
+        ScopeHelpers::sha256_hex(&material)[..16].to_string()
     }
 
     /// The package's own `.rs` files, `None` when one cannot be read.
@@ -474,10 +492,28 @@ impl RustCrates {
             .collect()
     }
 
-    /// Whether some cached index of `krate` has its current own inputs (whatever the
-    /// surfaces of its dependencies were).
-    fn has_local(workspace_root: &Path, main: Option<&Path>, krate: &CrateKey) -> bool {
+    /// Whether some cached index of `krate` has its current own inputs and was made with
+    /// the dependency surfaces `known` so far (its `.surface` file lists them after its own).
+    fn may_hit(
+        workspace_root: &Path,
+        main: Option<&Path>,
+        krate: &CrateKey,
+        known: &BTreeMap<String, String>,
+    ) -> bool {
         let prefix = format!("{}-", krate.local);
+        let matches = |path: PathBuf| {
+            let Ok(text) = std::fs::read_to_string(path) else {
+                return false;
+            };
+            let recorded: BTreeMap<&str, &str> = text
+                .lines()
+                .skip(1)
+                .filter_map(|line| line.split_once(' '))
+                .collect();
+            known
+                .iter()
+                .all(|(dep, surface)| recorded.get(dep.as_str()) == Some(&surface.as_str()))
+        };
         [Some(workspace_root), main]
             .into_iter()
             .flatten()
@@ -488,23 +524,26 @@ impl RustCrates {
                     .flatten()
                     .any(|entry| {
                         let name = entry.file_name().to_string_lossy().to_string();
-                        name.starts_with(&prefix) && name.ends_with(".scip")
+                        name.starts_with(&prefix)
+                            && name.ends_with(".surface")
+                            && entry.path().with_extension("scip").is_file()
+                            && matches(entry.path())
                     })
             })
     }
 
-    /// Caches a package's index and, beside it, its surface.
+    /// Caches a package's index and, beside it, its surface and those of its dependencies.
     fn store(
         workspace_root: &Path,
         krate: &CrateKey,
-        deps: &str,
+        deps: &BTreeMap<String, String>,
         part: &Part,
     ) -> Result<(), String> {
-        let file = Self::file(workspace_root, krate, deps);
+        let file = Self::file(workspace_root, krate, &Self::dep_surfaces(deps));
         let bytes = part.index.write_to_bytes().map_err(|err| err.to_string())?;
-        let written = AtomicFile::write(&file, &bytes).and_then(|()| {
-            AtomicFile::write(&file.with_extension("surface"), part.surface.as_bytes())
-        });
+        let surfaces = format!("{}\n{}", part.surface, Self::surface_lines(deps));
+        let written = AtomicFile::write(&file, &bytes)
+            .and_then(|()| AtomicFile::write(&file.with_extension("surface"), surfaces.as_bytes()));
         if let Err(err) = written {
             tracing::warn!("cannot cache {}: {err}", file.display());
         }
@@ -520,7 +559,8 @@ impl RustCrates {
         deps: &str,
     ) -> Option<Part> {
         let read = |file: &Path| -> Option<Result<Part, String>> {
-            let surface = std::fs::read_to_string(file.with_extension("surface")).ok()?;
+            let text = std::fs::read_to_string(file.with_extension("surface")).ok()?;
+            let surface = text.lines().next()?.to_string();
             if !file.is_file() {
                 return None;
             }
