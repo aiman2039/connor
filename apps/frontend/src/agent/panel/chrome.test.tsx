@@ -117,6 +117,8 @@ describe('agent panel chrome', () => {
     expect(html).toContain('apps/web');
     expect(html).toContain('connor/t1');
     expect(html).toContain('>Diff<');
+    expect(html).toContain('>Copy cd<');
+    expect(html).toContain('>Open in terminal<');
     expect(html).toContain('Actions ▾');
     // The actions are in the closed menu, not in rows of their own.
     expect(html).not.toContain('Draft PR');
@@ -130,6 +132,8 @@ describe('agent panel chrome', () => {
     expect(html).toContain('apps/web');
     expect(html).not.toContain('Actions ▾');
     expect(html).not.toContain('>Diff<');
+    expect(html).not.toContain('Copy cd');
+    expect(html).not.toContain('Open in terminal');
   });
 
   it('lists merge, apply, run actions and the pull request in the Actions menu', () => {

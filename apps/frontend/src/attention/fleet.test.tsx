@@ -71,6 +71,11 @@ describe('fleet board', () => {
     const working = html.slice(html.lastIndexOf('data-testid="fleet-card"'));
     expect(working).not.toContain('Approve once');
     expect(working).toContain('>Open<');
+    // Copy cd and Open in terminal only on a card whose thread has a worktree.
+    expect(working).not.toContain('Copy cd');
+    const first = html.slice(0, html.lastIndexOf('data-testid="fleet-card"'));
+    expect(first).toContain('>Copy cd<');
+    expect(first).toContain('>Open in terminal<');
   });
 });
 

@@ -6,6 +6,7 @@ import { PrChips, PrDetails, usePrPanel, type PrState } from '../../forge/PrPane
 import { mergeCommand, threadTitle } from '../agentView.js';
 import { RunOutput, useRunActions, type RunActionsState } from '../RunOutput.js';
 import { isLive, runStateLabel } from '../runActions.js';
+import { WorktreeTerminalButtons } from '../WorktreeTerminal.js';
 import { ApplyPanel } from './ApplyPanel.js';
 
 interface Props {
@@ -87,6 +88,7 @@ export function StatusStrip(p: Props) {
             <button className={`sm ghost${diff ? ' on' : ''}`} title="What the thread changed in its worktree" onClick={() => void toggleDiff()}>
               Diff
             </button>
+            <WorktreeTerminalButtons threadId={thread.id} onNote={(note) => setNotes([note])} />
             <ActionsButton>
               {(close) => (
                 <ActionsMenu

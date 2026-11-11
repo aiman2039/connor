@@ -33,6 +33,7 @@ mod search;
 mod setup;
 mod spec_api;
 mod sse;
+mod terminal;
 mod thread_host;
 mod usage;
 mod worktree_apply;
@@ -358,6 +359,10 @@ impl RouteHelpers {
             .route(
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
+            )
+            .route(
+                "/agent/threads/{id}/terminal",
+                get(Self::worktree_terminal).post(Self::open_worktree_terminal),
             )
             .route(
                 "/agent/threads/{id}/apply",

@@ -86,7 +86,9 @@ pub use turn_gate::{
     GateInput, GateState, GateVerdict, TurnGateHelpers, TurnGateState, TurnGateView,
 };
 pub use usage_report::{InstanceUsage, UsageReport};
-pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};
+pub use worktree::{
+    NewWorktree, ThreadWorktree, WORKTREES_DIR, WorktreeDiff, WorktreeError, WorktreeHelpers,
+};
 pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
 pub use worktrees::apply::{
     ApplyAsk, ApplyCommit, ApplyConfirm, ApplyMethod, ApplyOutcome, ApplyPreview,

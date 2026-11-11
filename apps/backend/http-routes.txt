@@ -62,6 +62,8 @@ POST /api/agent/threads/{id}/seen
 POST /api/agent/threads/{id}/start
 GET /api/agent/threads/{id}/status
 PUT /api/agent/threads/{id}/summary
+GET /api/agent/threads/{id}/terminal
+POST /api/agent/threads/{id}/terminal
 POST /api/agent/threads/{id}/title
 POST /api/agent/threads/{id}/worktree
 GET /api/check

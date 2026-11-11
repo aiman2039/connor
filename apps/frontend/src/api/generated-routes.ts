@@ -155,6 +155,23 @@ remainingSecs: number, };
 export type ApplyReply = { outcome: ApplyOutcome, thread: AgentThreadView, };
 
 /**
+ * `GET` / `POST /api/agent/threads/{id}/terminal`.
+ */
+export type WorktreeTerminal = { 
+/**
+ * The worktree folder, absolute.
+ */
+path: string, 
+/**
+ * `cd '<path>'`, quoted for a POSIX shell.
+ */
+cd: string, 
+/**
+ * This server can open a terminal app there (macOS only); else offer Copy cd only.
+ */
+canOpen: boolean, };
+
+/**
  * One symbol definition.
  */
 export type SymbolHit = { name: string, 

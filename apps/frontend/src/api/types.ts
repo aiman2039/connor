@@ -77,6 +77,7 @@ export type {
   TurnGateView,
   UsageReport,
   WorktreeDiff,
+  WorktreeTerminal,
 } from './generated';
 import type {
   AgentWorktree,
