@@ -829,6 +829,14 @@ When a turn ends, Connor runs the checks of each component (deepest `.connor.jso
 the turn wrote into. A failure is shown to you and sent to the model as a `[check]` note in
 its next request. It never blocks the turn. Default timeout: 300 s.
 
+## Edit them in the web UI
+
+**Settings** edits the agent keys of the root `.connor.jsonc` (`rules`, `prompt`, `hooks`,
+`checks`, `mcp`); the **Inspector** of a component edits that component's, and lists what
+it inherits from the folders above. A save writes only those five keys; comments and every
+other key stay as they were. A folder without `.connor.jsonc` has no settings of its own.
+API: `GET /api/agent-settings?folder=…`, `PUT /api/agent-settings {folder, settings}`.
+
 ## Prompt prefix and suffix
 
 `prompt` in `.connor.jsonc` puts fixed text around the system prompt and around each of
@@ -853,7 +861,7 @@ sent as:
 
 Every model call gets, rebuilt each time:
 
-- Connor's instructions and the rule toggles;
+- Connor's instructions;
 - `AGENTS.md` (and similar rule files) of each folder from the root down to the scope;
 - `rules` from each `.connor.jsonc` on that chain;
 - the thread's goal.
@@ -996,7 +1004,7 @@ Before you send, see exactly what the model gets:
 
 - `connor chat` prints a line when the thread opens:
 
-      ≡ context ~225 tokens: instructions 119, rule toggle: one-by-one 31, rule toggle: brief 26, ...
+      ≡ context ~225 tokens: instructions 119, AGENTS.md 412, ...
 
 - Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
@@ -1014,7 +1022,7 @@ Before you send, see exactly what the model gets:
 
 ### Turn parts off, pin files (#728)
 
-In the System, Pack and Rules views each rule part (AGENTS.md files, rule toggles, the
+In the System, Pack and Rules views each rule part (AGENTS.md files, the
 prefix and suffix, component statements) and each pack section has an **On/Off** switch
 for this thread. **Pinned files** (System view) adds a repo file to the system prompt, after
 the pack: at most 8 files of up to 16 KB; never a `.env*`, `.git` or outside path. The

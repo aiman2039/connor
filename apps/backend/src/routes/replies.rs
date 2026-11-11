@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::agent::{TurnGateView, UsageReport};
-use crate::config::{HarnessConfig, ToggleDef};
+use crate::config::HarnessConfig;
 use crate::scip::LiveIndexStatus;
 use crate::scope::{FlowNode, InferredEdgeMeta};
 use crate::spec::StatementProposal;
@@ -67,14 +67,11 @@ pub(crate) struct HealthReply {
     pub(crate) turn_gate: TurnGateView,
 }
 
-/// `GET /api/config/defaults`: the toggles of the harness config and its default.
+/// `GET /api/config/defaults`: the default harness config.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConfigDefaults {
-    pub(crate) rules: Vec<ToggleDef>,
-    pub(crate) skills: Vec<ToggleDef>,
-    pub(crate) hooks: Vec<ToggleDef>,
     pub(crate) default_config: HarnessConfig,
 }
 
@@ -407,15 +404,11 @@ mod tests {
             json!({ "totals": totals, "logs": [], "threads": threads })
         );
         let defaults = ConfigDefaults {
-            rules: crate::config::ConfigHelpers::rules(),
-            skills: crate::config::ConfigHelpers::skills(),
-            hooks: crate::config::ConfigHelpers::hooks(),
             default_config: HarnessConfig::default(),
         };
         assert_eq!(
             value(&defaults),
             json!({
-                "rules": defaults.rules, "skills": defaults.skills, "hooks": defaults.hooks,
                 "defaultConfig": defaults.default_config,
             })
         );

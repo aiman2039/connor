@@ -424,13 +424,6 @@ export function mergeCommand(branch: string): string {
 
 export type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'history';
 
-/** First messages offered in an empty thread. */
-export const STARTER_PROMPTS = [
-  'Explain how this folder is organized',
-  'Find code with no test coverage',
-  'Plan a change before editing anything',
-] as const;
-
 /** Labels for the composer's context buttons, with sizes (tokens, counts). */
 export function contextTabs(
   preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null,

@@ -1,0 +1,6 @@
+// agent_settings component metadata (JSONC)
+{
+  "title": "agent_settings",
+  "oneLiner": "HTTP routes that read and write the agent keys of a component's .connor.jsonc.",
+  "status": "draft"
+}

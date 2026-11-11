@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { AgentSettingsEditor } from './agentSettings/AgentSettingsEditor.js';
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
@@ -361,6 +362,14 @@ export function InspectorTab({
             )}
 
             {selected.kind === 'folder' && <RulesSection rules={rules} target={{ folder: selected.folder }} />}
+            {selected.kind === 'folder' && (
+              <details className="inspector-section as-inspector">
+                <summary>
+                  <h4>Agent settings</h4>
+                </summary>
+                <AgentSettingsEditor folder={selected.folder} />
+              </details>
+            )}
             {selected.kind === 'folder' && <CardFindings diagnostics={diagnostics} folder={selected.folder} onOpen={openFileAt} />}
 
             {selected.spec.length > 0 && (

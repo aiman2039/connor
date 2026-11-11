@@ -3,5 +3,12 @@
   "title": "Connor Harness Root",
   "oneLiner": "Scoped Rust agent harness with React Flow canvas and One-by-One review queue.",
   "paragraph": "Root workspace combining an Axum scope-enforcing backend, a CLI, and a React Flow + Bisect UI.",
-  "status": "approved"
+  "status": "approved",
+  "rules": [
+    "Before building something new, check for a well-established existing package or library and prefer it.",
+    "Do not add a new dependency without flagging it for human approval."
+  ],
+  "prompt": {
+    "userPrefix": "Be brief and concise"
+  }
 }

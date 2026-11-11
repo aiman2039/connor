@@ -1232,7 +1232,7 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <SettingsTab config={config} setConfig={setConfig} />
+        <SettingsTab />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

@@ -106,7 +106,6 @@ pub struct Controller {
     pub app: App,
     root: PathBuf,
     store: ThreadStore,
-    config: Arc<HarnessConfig>,
     defaults: NewThreadDefaults,
     /// Clients per provider and effort; its default effort is the one from the command line.
     models: Arc<ModelPool>,
@@ -213,7 +212,7 @@ impl Controller {
         let bridge = Bridge::new(BridgeInput {
             handle,
             root: root.clone(),
-            config: config.clone(),
+            config,
             max_steps,
             compact_at_tokens,
             threads: Arc::clone(&threads),
@@ -225,7 +224,6 @@ impl Controller {
             editor_request: None,
             store: ThreadStore::new(&root),
             root,
-            config,
             defaults,
             models,
             threads,
@@ -1005,7 +1003,7 @@ impl Controller {
                 (self.root.as_path(), &draft)
             }
         };
-        let preview = AgentRunner::preview(root, &self.config, thread, "");
+        let preview = AgentRunner::preview(root, thread, "");
         self.app.overlay = Some(Overlay::context(
             &preview,
             thread.summary.as_deref(),

@@ -1238,7 +1238,7 @@ fn preview_shows_the_wrapped_message_without_changing_the_thread() {
     )
     .unwrap();
     let before = f.thread.clone();
-    let p = AgentRunner::preview(&f.root, &f.config, &f.thread, "fix it");
+    let p = AgentRunner::preview(&f.root, &f.thread, "fix it");
     assert_eq!(p.user_message, "Be brief.\n\nfix it\n\nStay in a.");
     assert_eq!(
         p.wraps
@@ -2340,7 +2340,7 @@ async fn plan_mode_refuses_writes_and_other_commands_without_asking() {
     assert!(system.contains("PLAN MODE is on"), "{system}");
     assert!(system.contains("`todo` tool"));
     f.thread.plan = false;
-    let preview = AgentRunner::preview(&f.root, &f.config, &f.thread, "");
+    let preview = AgentRunner::preview(&f.root, &f.thread, "");
     assert!(!preview.system.contains("PLAN MODE"));
     assert!(preview.items.iter().all(|i| i.source != "plan mode"));
 }

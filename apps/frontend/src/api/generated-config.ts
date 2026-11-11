@@ -22,11 +22,9 @@ export type SettingLock = { key: string, value: string,
  */
 reason: string, };
 
-export type ToggleDef = { id: string, label: string, desc: string, prompt: string, defaultOn: boolean, };
-
 export type ModelOverride = { provider: string, model: string, };
 
-export type HarnessConfig = { rules: Array<string>, skills: Array<string>, hooks: Array<string>, source: string, 
+export type HarnessConfig = { source: string, 
 /**
  * The model for this request; absent means the server's default.
  */

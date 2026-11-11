@@ -1,0 +1,6 @@
+// Editor for a component's agent settings (.connor.jsonc rules, prompt, hooks, checks, MCP).
+{
+  "title": "connor-frontend-agent-settings",
+  "oneLiner": "Editor for a component's agent settings: rules, prompt prefix and suffix, hooks, checks and MCP servers.",
+  "status": "draft"
+}

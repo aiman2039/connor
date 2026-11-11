@@ -1,6 +1,7 @@
 mod account;
 mod agent;
 mod agent_runs;
+mod agent_settings;
 #[cfg(test)]
 #[path = "agent_test.rs"]
 mod agent_tests;
@@ -74,7 +75,7 @@ use serde_json::json;
 use tokio::sync::RwLock;
 
 use crate::agent::{ThreadStore, UsageReport};
-use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
+use crate::config::{HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::llm::{
     ApiAccount, JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, PriceTable,
@@ -253,6 +254,10 @@ impl RouteHelpers {
         let api = Router::new()
             .route("/health", get(Self::health))
             .route("/config/defaults", get(Self::config_defaults))
+            .route(
+                "/agent-settings",
+                get(Self::get_agent_settings).put(Self::save_agent_settings),
+            )
             .route("/graph", get(Self::get_repo_graph))
             .route("/graph/trace", get(Self::get_trace))
             .route("/graph/export", get(Self::export_archify))
@@ -654,9 +659,6 @@ impl RouteHelpers {
 
     async fn config_defaults() -> Json<ConfigDefaults> {
         Json(ConfigDefaults {
-            rules: ConfigHelpers::rules(),
-            skills: ConfigHelpers::skills(),
-            hooks: ConfigHelpers::hooks(),
             default_config: HarnessConfig::default(),
         })
     }
@@ -894,7 +896,7 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["defaultConfig", "hooks", "rules", "skills"]);
+        assert_eq!(keys, ["defaultConfig"]);
     }
 
     #[tokio::test]

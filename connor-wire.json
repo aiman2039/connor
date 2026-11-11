@@ -898,6 +898,83 @@
       ],
       "x-direction": "request"
     },
+    "AgentSettings": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComponentCheck"
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HookEntry"
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/McpServerConfig"
+          }
+        },
+        "prompt": {
+          "$ref": "#/$defs/PromptWrapFields"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [],
+      "x-direction": "both"
+    },
+    "AgentSettingsBody": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/AgentSettings"
+        }
+      },
+      "required": [
+        "folder",
+        "settings"
+      ],
+      "x-direction": "request"
+    },
+    "AgentSettingsReply": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "boolean"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "inherited": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InheritedSettings"
+          }
+        },
+        "settings": {
+          "$ref": "#/$defs/AgentSettings"
+        }
+      },
+      "required": [
+        "component",
+        "folder",
+        "inherited",
+        "settings"
+      ],
+      "x-direction": "reply"
+    },
     "AgentStartBody": {
       "anyOf": [
         {
@@ -2480,6 +2557,24 @@
       ],
       "x-direction": "reply"
     },
+    "ComponentCheck": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeoutSecs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "x-direction": "both"
+    },
     "ComponentIntent": {
       "type": "object",
       "properties": {
@@ -2522,31 +2617,10 @@
       "properties": {
         "defaultConfig": {
           "$ref": "#/$defs/HarnessConfig"
-        },
-        "hooks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ToggleDef"
-          }
-        },
-        "rules": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ToggleDef"
-          }
-        },
-        "skills": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ToggleDef"
-          }
         }
       },
       "required": [
-        "defaultConfig",
-        "hooks",
-        "rules",
-        "skills"
+        "defaultConfig"
       ],
       "x-direction": "reply"
     },
@@ -3657,35 +3731,14 @@
     "HarnessConfig": {
       "type": "object",
       "properties": {
-        "hooks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "model": {
           "$ref": "#/$defs/ModelOverride"
-        },
-        "rules": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "skills": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "source": {
           "type": "string"
         }
       },
       "required": [
-        "hooks",
-        "rules",
-        "skills",
         "source"
       ],
       "x-direction": "both"
@@ -3767,6 +3820,34 @@
       ],
       "x-direction": "reply"
     },
+    "HookEntry": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "event": {
+          "$ref": "#/$defs/HookEvent"
+        },
+        "timeoutSecs": {
+          "type": "number"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "command",
+        "event"
+      ],
+      "x-direction": "both"
+    },
     "HookEvent": {
       "enum": [
         "user_prompt_submit",
@@ -3774,7 +3855,7 @@
         "post_tool",
         "turn_end"
       ],
-      "x-direction": "reply"
+      "x-direction": "both"
     },
     "ImageBody": {
       "type": "object",
@@ -3895,6 +3976,22 @@
         "evidence",
         "label",
         "to"
+      ],
+      "x-direction": "reply"
+    },
+    "InheritedSettings": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/AgentSettings"
+        }
+      },
+      "required": [
+        "folder",
+        "settings"
       ],
       "x-direction": "reply"
     },
@@ -4179,6 +4276,39 @@
         "stale"
       ],
       "x-direction": "reply"
+    },
+    "McpServerConfig": {
+      "type": "object",
+      "properties": {
+        "callTimeoutSecs": {
+          "type": "number"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "startTimeoutSecs": {
+          "type": "number"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "x-direction": "both"
     },
     "McpServerState": {
       "allOf": [
@@ -4984,7 +5114,7 @@
         }
       },
       "required": [],
-      "x-direction": "reply"
+      "x-direction": "both"
     },
     "ProposeEdgesBody": {
       "type": "object",
@@ -7761,34 +7891,6 @@
         "pending",
         "in_progress",
         "done"
-      ],
-      "x-direction": "reply"
-    },
-    "ToggleDef": {
-      "type": "object",
-      "properties": {
-        "defaultOn": {
-          "type": "boolean"
-        },
-        "desc": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "prompt": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "defaultOn",
-        "desc",
-        "id",
-        "label",
-        "prompt"
       ],
       "x-direction": "reply"
     },

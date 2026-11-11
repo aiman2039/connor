@@ -244,6 +244,8 @@
 
 ## Models and settings
 
+- Agent settings editor (`routes/agent_settings.rs`, `agentSettings/`): `GET`/`PUT /api/agent-settings` read and write only `rules`, `prompt`, `hooks`, `checks`, `mcp` of a component's `.connor.jsonc` (through `ConnorMetaLock`; comments and other keys kept; no file = not a component, refused);
+  the reply lists what the folders above set (`inherited`). Web: Settings = root, Inspector = the picked component. The old rule/skill/hook toggles (`ToggleDef`) are gone; `HarnessConfig` is `source` + `model`.
 - Rate limits (#543, docs/agent.md "Rate limits and fallback"):
   an HTTP 429 or a rate-limit/quota error body (`llm::RateLimit`, reset from `retry-after` or the providers' reset headers)
   or a CLI adapter error / short reply that names a used-up limit

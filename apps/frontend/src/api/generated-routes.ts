@@ -3,11 +3,11 @@
 
 import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
-import type { HarnessConfig, ModelOverride, SettingLock, ToggleDef } from './generated-config';
+import type { HarnessConfig, ModelOverride, SettingLock } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
 import type { ReviewItem } from './generated-queue';
 import type { LiveIndexStatus } from './generated-scip';
-import type { FlowEdge, FlowNode, InferredEdgeMeta } from './generated-scope';
+import type { ComponentCheck, FlowEdge, FlowNode, HookEntry, InferredEdgeMeta, McpServerConfig, PromptWrapFields } from './generated-scope';
 import type { SpecEdit, SpecView, StatementProposal } from './generated-spec';
 
 export type GraphApiResponse = { version: number, mode: string, commit: string, workspaceRoot: string, nodes: Array<FlowNode>, edges: Array<FlowEdge>, source: string, warning?: string, 
@@ -244,9 +244,9 @@ export type HealthReply = { ok: boolean, workspaceRoot: string,
 branch?: string, model: ModelHealth, turnGate: TurnGateView, };
 
 /**
- * `GET /api/config/defaults`: the toggles of the harness config and its default.
+ * `GET /api/config/defaults`: the default harness config.
  */
-export type ConfigDefaults = { rules: Array<ToggleDef>, skills: Array<ToggleDef>, hooks: Array<ToggleDef>, defaultConfig: HarnessConfig, };
+export type ConfigDefaults = { defaultConfig: HarnessConfig, };
 
 /**
  * `GET /api/usage`.
@@ -671,6 +671,43 @@ export type PauseScheduleBody = {
  * `true` pauses, `false` resumes (the next time counts from now).
  */
 paused: boolean, };
+
+/**
+ * `PUT /api/agent-settings`.
+ */
+export type AgentSettingsBody = { folder: string, settings: AgentSettings, };
+
+/**
+ * The agent keys of one `.connor.jsonc`.
+ */
+export type AgentSettings = { rules?: Array<string>, prompt?: PromptWrapFields, hooks?: Array<HookEntry>, checks?: Array<ComponentCheck>, mcp?: { [key in string]: McpServerConfig }, };
+
+/**
+ * One folder above the component whose `.connor.jsonc` sets agent keys.
+ */
+export type InheritedSettings = { folder: string, settings: AgentSettings, };
+
+/**
+ * `GET`/`PUT /api/agent-settings`.
+ */
+export type AgentSettingsReply = { 
+/**
+ * The normalized folder (`.` = the repo root).
+ */
+folder: string, 
+/**
+ * The folder has a `.connor.jsonc` (only a component can be saved).
+ */
+component: boolean, 
+/**
+ * Its own agent keys.
+ */
+settings: AgentSettings, 
+/**
+ * The folders above it, root first, that set agent keys; threads scoped here get
+ * theirs too.
+ */
+inherited: Array<InheritedSettings>, };
 
 /**
  * `POST /api/agent/threads/{id}/model`.

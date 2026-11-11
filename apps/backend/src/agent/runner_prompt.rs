@@ -82,12 +82,11 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         wrap: &PromptWrap,
     ) -> (String, Vec<ContextItem>) {
-        Self::build_system(self.workspace_root, self.config, thread, wrap)
+        Self::build_system(self.workspace_root, thread, wrap)
     }
 
     pub(crate) fn build_system(
         workspace_root: &Path,
-        config: &HarnessConfig,
         thread: &mut AgentThread,
         wrap: &PromptWrap,
     ) -> (String, Vec<ContextItem>) {
@@ -125,14 +124,6 @@ impl AgentRunner<'_> {
                 text = format!("{text} {PLAN_LOCKED_PROMPT}");
             }
             parts.push(Part::plain("plan mode", text));
-        }
-        for rule in ConfigHelpers::rules() {
-            if config.rules.contains(&rule.id) {
-                parts.push(Part::rule(
-                    &format!("rule toggle: {}", rule.id),
-                    format!("RULE: {}", rule.prompt),
-                ));
-            }
         }
         for (path, content, _) in &chain {
             parts.push(Part::rule(path, format!("## {path}\n{}", content.trim())));

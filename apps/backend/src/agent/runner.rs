@@ -24,7 +24,7 @@ use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use super::turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
 use super::worktrees::scripts::WorktreeScriptHelpers;
-use crate::config::{ConfigHelpers, HarnessConfig};
+use crate::config::HarnessConfig;
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelDelta, ModelRequest, StopReason};
 use crate::scip::ScipIndex;
 use crate::scope::{HookEntry, HookEvent, META_FILE, PromptWrap, ScopeHelpers};
@@ -1298,15 +1298,10 @@ impl AgentRunner<'_> {
     /// What sending `text` would put in front of the model now: the system prompt with
     /// its parts, and the user message with the prompt wrap. Calls no model and changes
     /// nothing. `user_prompt_submit` hooks are not run (they may have side effects).
-    pub fn preview(
-        workspace_root: &Path,
-        config: &HarnessConfig,
-        thread: &AgentThread,
-        text: &str,
-    ) -> PromptPreview {
+    pub fn preview(workspace_root: &Path, thread: &AgentThread, text: &str) -> PromptPreview {
         let wrap = PromptWrap::collect(workspace_root, &thread.scope);
         let mut probe = thread.clone();
-        let (system, items) = Self::build_system(workspace_root, config, &mut probe, &wrap);
+        let (system, items) = Self::build_system(workspace_root, &mut probe, &wrap);
         let total_tokens = Self::sent_tokens(&items);
         let (hooks, _) = HookHelpers::collect(workspace_root, &thread.scope);
         PromptPreview {
