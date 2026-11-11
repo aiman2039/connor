@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, RUST_ANALYZER, RustAnalyzer,
-    SCIP_GO, SCIP_PYTHON_BUN, ScipTools, ToolPlace,
+    BunInstaller, Bundled, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, RUST_ANALYZER,
+    RustAnalyzer, SCIP_GO, SCIP_PYTHON_BUN, ScipTools, ToolPlace,
 };
 use connor_backend::tools::{HttpDownloader, PinnedTool, ToolStore};
 
@@ -56,10 +56,13 @@ impl ToolsCommand {
                 let mut out = std::io::stdout();
                 for language in IndexLanguage::ALL {
                     let tool = language.pinned();
-                    let state = match (tool.installed(&tools.store()), tool.available()) {
-                        (Some(path), _) => path.display().to_string(),
-                        (None, true) => "not fetched".to_string(),
-                        (None, false) => "no build for this machine".to_string(),
+                    let bundled = Bundled::store().and_then(|store| tool.installed(store));
+                    let fetched = tool.installed(&tools.store());
+                    let state = match (bundled, fetched, tool.available()) {
+                        (Some(path), _, _) => format!("{} (bundled)", path.display()),
+                        (None, Some(path), _) => path.display().to_string(),
+                        (None, None, true) => "not fetched".to_string(),
+                        (None, None, false) => "no build for this machine".to_string(),
                     };
                     let _ = writeln!(
                         out,

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::MissingFix;
 use super::bun::SCIP_PYTHON_BUN;
 use super::cache::{IndexError, IndexerKind};
-use super::tools::{IndexLanguage, IndexSkip, PinnedFetch, ScipTools};
+use super::tools::{Bundled, IndexLanguage, IndexSkip, PinnedFetch, ScipTools};
 use crate::scope::{RepoTrust, ScopeHelpers};
 use crate::tools::{ArchiveKind, PinnedTool, ToolAsset};
 
@@ -222,10 +222,12 @@ impl LangIndexers {
 
     /// `scip-python` on `PATH`, else the fetched copy. Lookup only: nothing is fetched.
     fn python_program() -> Option<PathBuf> {
-        which::which("scip-python").ok().or_else(|| {
-            let tools = ScipTools::global()?;
-            PinnedFetch::installed(&SCIP_PYTHON_BUN, &tools.store())
-        })
+        Bundled::program(&SCIP_PYTHON_BUN)
+            .or_else(|| which::which("scip-python").ok())
+            .or_else(|| {
+                let tools = ScipTools::global()?;
+                PinnedFetch::installed(&SCIP_PYTHON_BUN, &tools.store())
+            })
     }
 
     /// The Python projects of the trusted repo `workspace_root` that would not be
@@ -244,8 +246,8 @@ impl LangIndexers {
 
     /// `scip-go` on `PATH`, in `~/go/bin`, else the fetched copy. Lookup only.
     fn go_program() -> Option<PathBuf> {
-        which::which("scip-go")
-            .ok()
+        Bundled::program(&SCIP_GO)
+            .or_else(|| which::which("scip-go").ok())
             .or_else(Self::go_bin)
             .or_else(|| {
                 let tools = ScipTools::global()?;

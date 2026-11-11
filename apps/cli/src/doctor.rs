@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::agent::Sandbox;
-use connor_backend::scip::{IndexLanguage, IndexerNeed, ScipTools};
+use connor_backend::scip::{Bundled, IndexLanguage, IndexerNeed, ScipTools};
 use probes::{GhFacts, Probes, ProviderFacts, SandboxFacts, SettingsFacts};
 use serde::Serialize;
 
@@ -195,9 +195,16 @@ impl Checks {
         };
         if let Some(path) = &need.program {
             let tool = need.language.pinned();
+            let bundled = Bundled::store().is_some_and(|store| path.starts_with(store.root()));
             let fetched =
                 ScipTools::global().is_some_and(|tools| path.starts_with(tools.store().root()));
-            let detail = if fetched {
+            let detail = if bundled {
+                format!(
+                    "{program} {} at {} (bundled with connor)",
+                    tool.version(),
+                    path.display()
+                )
+            } else if fetched {
                 format!(
                     "{program} {} at {} (fetched by Connor)",
                     tool.version(),

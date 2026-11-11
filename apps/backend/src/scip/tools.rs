@@ -305,6 +305,36 @@ impl PinnedFetch for BunPackage {
     }
 }
 
+/// The indexers shipped in the release archive next to the `connor` binary (#811):
+/// `<folder of the real executable>/tools`, laid out like `~/.connor/tools`. Looked up
+/// before anything else: they are what this connor was released and tested with.
+/// Read only; never fetched into.
+pub struct Bundled;
+
+static BUNDLED: OnceLock<Option<ToolStore>> = OnceLock::new();
+
+impl Bundled {
+    pub fn store() -> Option<&'static ToolStore> {
+        BUNDLED
+            .get_or_init(|| {
+                let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+                Self::beside(&exe)
+            })
+            .as_ref()
+    }
+
+    /// The `tools` folder beside `exe`, when there is one.
+    pub fn beside(exe: &Path) -> Option<ToolStore> {
+        let dir = exe.parent()?.join("tools");
+        dir.is_dir().then(|| ToolStore::new(dir))
+    }
+
+    /// The bundled program of `tool`, when the archive has one for this machine.
+    pub fn program(tool: &dyn PinnedFetch) -> Option<PathBuf> {
+        tool.installed(Self::store()?)
+    }
+}
+
 /// A path under the home folder as `~/…`, for questions and hints.
 struct ToolsHome;
 
@@ -581,6 +611,7 @@ impl ScipTools {
             .filter(|project| {
                 let dir = workspace_root.join(project);
                 WorktreeIndexHelpers::has_modules(workspace_root, project)
+                    && ScipHelpers::bundled_ts_indexer(workspace_root, &dir).is_none()
                     && ScipHelpers::repo_or_path_indexer(workspace_root, &dir).is_none()
             })
             .collect()
@@ -618,7 +649,8 @@ impl ScipTools {
                 }))
             } else {
                 let dir = workspace_root.join(&project);
-                ScipHelpers::repo_or_path_indexer(workspace_root, &dir)
+                ScipHelpers::bundled_ts_indexer(workspace_root, &dir)
+                    .or_else(|| ScipHelpers::repo_or_path_indexer(workspace_root, &dir))
                     .or_else(|| {
                         WorktreeIndexHelpers::has_modules(workspace_root, &project)
                             .then(|| Self::global()?.installed())
@@ -960,6 +992,26 @@ mod tests {
         assert_eq!(bin, fresh.join(".connor/tools/demo/1.0/demo"));
         assert_eq!(yes.pinned(&tool), Some(bin));
         assert_eq!(downloader.0.get(), 1);
+    }
+
+    #[test]
+    fn the_bundled_store_is_the_tools_folder_beside_the_executable() {
+        let dir = TestRepo::new("tools-bundled");
+        let exe = dir.join("connor");
+        std::fs::write(&exe, "").unwrap();
+        assert!(Bundled::beside(&exe).is_none(), "no tools folder");
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        let store = Bundled::beside(&exe).unwrap();
+        assert_eq!(store.root(), dir.join("tools"));
+        // A release bundle is laid out like ~/.connor/tools.
+        let program = store.dir(&RUST_ANALYZER).join("rust-analyzer");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        if RUST_ANALYZER.asset().is_some() {
+            assert_eq!(RUST_ANALYZER.installed(&store), Some(program));
+        }
+        // The test binary has no bundle beside it.
+        assert!(Bundled::store().is_none());
     }
 
     #[test]
