@@ -149,11 +149,13 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `  table <folder>.<symbol>` | The code table of `(From, Event, To)` entries. |
 | `  initial <state>` | The start state. |
 | `  terminal <state>, <state>` | States where a run ends. |
-| `  <from> -> <to> on <event>` | One transition. A state may have one transition per event. |
+| `  <from> -> <to> on <event>` | One transition. A state may have one transition per event, or more when each has a guard and no two guards can both be true. |
+| `  <from> -> <to> on <event> [<guard>] / <updates>` | A transition with a guard (`[retries < 3 and n == 0]`; op `==`, `!=`, `<`, `<=`, `>`, `>=`) and updates (`/ retries += 1, n = 0`; `=`, `+=`, `-=`). Both are optional. |
+| `  var <name> <min>..<max> [= <initial>]` | A bounded integer of the machine (initial value: `min` unless given). A machine's ranges give at most 1000000 combinations. |
 | `  invariant <from> -> <to> via <state>` | Every path from `from` to `to` passes through `state`. |
 | `  invariant never <from> -> <to>` | No path from `from` reaches `to`. |
 | `  compose <machine>, <folder>.<machine>` | Instead of the lines above: check these machines together. A shared event happens in each machine that knows it at once (C0017). |
-| `  always <expr>` | In a `compose` block: the expression is true in every reachable composed state. |
+| `  always <expr>` | In a `compose` block: the expression is true in every reachable composed state. Atoms are `<machine>.<state>` or `<machine>.<var> <op> <n>`. |
 | `  eventually <expr>` | In a `compose` block: every run that stops passes a state where the expression is true. |
 | `  bound <n>` | In a `compose` block: the most states the search visits (default 100000, at most 1000000). |
 
@@ -382,7 +384,9 @@ machine of another component is `<folder>.<machine>`. The stateright model check
 library, no JVM) searches the composed states breadth first and reports as C0017, with a
 shortest trace:
 
-- a deadlock (two or more machines): no event can happen and not every machine is terminal;
+- a deadlock (two or more machines, or one with guards): no event can happen and not every
+  machine is terminal;
+- a variable out of its range: an update that takes a `var` past its `<min>..<max>`;
 - a broken `always <expr>`: a reachable state where the expression is false;
 - a broken `eventually <expr>`: a run that stops and never passed a state where the
   expression is true. A run that loops forever is not a break (no fairness rules).
@@ -398,6 +402,36 @@ machine agent_run_ends
   compose agent_run
   eventually agent_run.ended
 ```
+
+A machine may declare bounded variables, and its transitions may have guards and updates.
+The values are part of the composed state, so a `compose` block checks the guards exactly;
+a guard reads the values before the step, and the updates of one step apply in order. Each
+`var` has a finite range, so the search stays finite. An expression atom may test a value:
+`<machine>.<var> <op> <n>`. Traces show the values after each machine's state
+(`(retry.running, retry.retries=1)`).
+
+```connor
+machine retry
+  enum apps/x.Phase
+  table apps/x.TRANSITIONS
+  var retries 0..3 = 0
+  initial running
+  terminal done, failed
+  running -> retrying on fail [retries < 3] / retries += 1
+  running -> failed on fail [retries >= 3]
+  retrying -> running on retry
+  running -> done on finish
+machine retry_bounded
+  compose retry
+  always retry.retries <= 3
+```
+
+Two transitions on the same event from the same state need guards that cannot both be
+true; the parser checks this over the ranges. The code table cannot carry guards, so C0016
+compares only the `(From, Event, To)` shape. The flat search of a machine does not read
+the values: it takes every guard as possibly true. In the spec diff, a smaller range or a
+guard that lets fewer values through tightens; a wider range, a looser guard, a new initial
+value or changed updates weaken.
 
 `connor spec mermaid` draws each machine as a state diagram. The agent refuses a
 transition that the table does not allow, and writes each transition to the thread log.

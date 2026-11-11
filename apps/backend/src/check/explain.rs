@@ -254,6 +254,10 @@ A `machine` block names an enum (`enum <folder>.<Symbol>`) and a table of
 the enum (snake_case) and every variant a state; every transition must be a table entry and
 every entry a transition. A symbol that is unknown gives this code too.
 
+A guarded transition (`a -> b on fail [retries < 3] / retries += 1`) is compared by its
+`(From, Event, To)` shape only: the code table cannot carry guards or updates, so two
+transitions that differ only in their guards are one table entry.
+
 Example:
 
     machine run
@@ -284,18 +288,27 @@ const C0017: &str = r#"C0017: the search of a `machine` found a problem.
   * a `terminal` state that has a transition out;
   * a broken `invariant`, with a shortest counterexample path.
 
+This search does not read `var`s: it takes every guard as possibly true. To check the
+guards, compose the machine (`compose run`); the composed search is exact.
+
 A `machine` block with `compose <m1>, <m2>` runs the named machines side by side (a machine
 of another component is `<folder>.<name>`). An event that more than one of them knows
 happens in all of them at once, so it can happen only when each of them can take it.
 stateright searches the composed states breadth first and finds, each with a shortest trace:
 
-  * a deadlock (two or more machines): no event can happen and not every machine is terminal;
+  * a deadlock (two or more machines, or one with guards): no event can happen and not
+    every machine is terminal;
+  * a variable out of its range: an update that takes a `var` past its `<min>..<max>`;
   * a broken `always <expr>`: a reachable state where the expression is false;
   * a broken `eventually <expr>`: a run that stops (no event can happen) and never passed a
     state where the expression is true. A run that loops forever is not a break.
 
-An expression is atoms `<machine>.<state>`, each with an optional `not`, joined by `and`
-(binds first) and `or`. The search stops at `bound <n>` states (default 100000, at most
+A machine may declare bounded variables (`var retries 0..3 = 0`) and give transitions a
+guard and updates (`running -> retrying on fail [retries < 3] / retries += 1`). The values
+are part of the composed state; a guard reads the values before the step.
+
+An expression is atoms `<machine>.<state>` or `<machine>.<var> <op> <n>` (op `==`, `!=`,
+`<`, `<=`, `>`, `>=`), each with an optional `not`, joined by `and` (binds first) and `or`. The search stops at `bound <n>` states (default 100000, at most
 1000000); when it stops before it saw every state, the finding says "bounded at <n> states".
 
 Example:

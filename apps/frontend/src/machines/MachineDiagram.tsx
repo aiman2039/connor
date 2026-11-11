@@ -342,6 +342,9 @@ function CounterexampleList({ traces, machine, shown, onShow, onOpen }: Countere
                     {m === machine ? <strong>{state}</strong> : `${m}.${state}`}
                   </span>
                 ))}
+                {Object.entries(step.vars).map(([name, value]) => (
+                  <span key={name}>{`, ${name}=${value}`}</span>
+                ))}
                 )
               </code>
             </li>

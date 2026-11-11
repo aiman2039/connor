@@ -5672,6 +5672,17 @@
       ],
       "x-direction": "reply"
     },
+    "SpecCompareOp": {
+      "enum": [
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge"
+      ],
+      "x-direction": "reply"
+    },
     "SpecComposition": {
       "type": "object",
       "properties": {
@@ -6363,6 +6374,12 @@
           "items": {
             "$ref": "#/$defs/SpecTransition"
           }
+        },
+        "vars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecMachineVar"
+          }
         }
       },
       "required": [
@@ -6388,6 +6405,34 @@
         }
       },
       "required": [
+        "name"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecMachineVar": {
+      "type": "object",
+      "properties": {
+        "initial": {
+          "type": "number"
+        },
+        "line": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "initial",
+        "line",
+        "max",
+        "min",
         "name"
       ],
       "x-direction": "reply"
@@ -6550,6 +6595,9 @@
         },
         "state": {
           "type": "string"
+        },
+        "test": {
+          "$ref": "#/$defs/SpecVarTest"
         }
       },
       "required": [
@@ -6626,11 +6674,23 @@
         "from": {
           "type": "string"
         },
+        "guard": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecVarTest"
+          }
+        },
         "line": {
           "type": "number"
         },
         "to": {
           "type": "string"
+        },
+        "updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecVarUpdate"
+          }
         }
       },
       "required": [
@@ -6658,6 +6718,54 @@
         "line",
         "reason",
         "text"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecUpdateOp": {
+      "enum": [
+        "set",
+        "add",
+        "sub"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecVarTest": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/SpecCompareOp"
+        },
+        "value": {
+          "type": "number"
+        },
+        "var": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "value",
+        "var"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecVarUpdate": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/SpecUpdateOp"
+        },
+        "value": {
+          "type": "number"
+        },
+        "var": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "value",
+        "var"
       ],
       "x-direction": "reply"
     },

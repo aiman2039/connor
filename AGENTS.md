@@ -40,6 +40,10 @@
   - `machine` (also `compose <m1>, <m2>` with `always` / `eventually` properties, model-checked with stateright: C0017;
     the web MachineDiagram highlights a finding's shortest trace;
     `connor trace verify <log.jsonl>` replays a `tracing` log against a machine or composition).
+  - `machine` variables: `var <name> <min>..<max> [= <initial>]`, transitions `<from> -> <to> on <event> [<guard>] / <updates>` (#692).
+    A `compose` block checks guards exactly and reports an update out of range (C0017); atoms may test `<machine>.<var> <op> <n>`.
+    C0016 and the flat search see only the `(From, Event, To)` shape; same state and event need disjoint guards.
+    In the spec diff, a smaller range or a stricter guard tightens; `connor trace verify` checks a record's `vars` object.
   - Third-party rules: `uses crate:x`, `never npm:y`, `effects none`, `never effect net` with effect sets defined in the root spec
     (`never transitive effect net` / `effects transitive none` also follow non-test calls into other components, #687).
   - `guard <from> -> <sink> via <gate>` (every non-test call path from `from` to `sink` passes `gate`, else C0036 with the shortest bypass;
