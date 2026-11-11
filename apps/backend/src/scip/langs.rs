@@ -22,8 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::MissingFix;
+use super::bun::SCIP_PYTHON_BUN;
 use super::cache::{IndexError, IndexerKind};
-use crate::scope::ScopeHelpers;
+use super::tools::{IndexLanguage, IndexSkip, PinnedFetch, ScipTools};
+use crate::scope::{RepoTrust, ScopeHelpers};
 
 /// Files that make a folder a Python project.
 pub(super) const PYTHON_MANIFESTS: &[&str] = &[
@@ -72,12 +74,26 @@ impl LangIndexers {
         (python, go)
     }
 
-    /// The indexer program for `kind` (Python or Go), or why it cannot run.
+    /// The indexer program for `kind` (Python or Go), or why it cannot run. Fetches the
+    /// pinned `scip-python` when the policy says so.
     pub(super) fn program(kind: &IndexerKind) -> Result<PathBuf, IndexError> {
+        Self::find(kind, true)
+    }
+
+    /// [`Self::program`] without fetching (`connor doctor`).
+    pub(super) fn lookup(kind: &IndexerKind) -> Result<PathBuf, IndexError> {
+        Self::find(kind, false)
+    }
+
+    fn find(kind: &IndexerKind, may_fetch: bool) -> Result<PathBuf, IndexError> {
         match kind {
-            IndexerKind::Python { project } => {
-                which::which("scip-python").map_err(|_| Self::missing(kind, project))
-            }
+            IndexerKind::Python { project } => Self::python_program()
+                .or_else(|| {
+                    may_fetch
+                        .then(|| ScipTools::global()?.pinned(&SCIP_PYTHON_BUN))
+                        .flatten()
+                })
+                .ok_or_else(|| Self::missing(kind, project)),
             IndexerKind::Go { module } => {
                 let bin = which::which("scip-go")
                     .ok()
@@ -170,6 +186,28 @@ impl LangIndexers {
         path.filter(|p| !p.is_empty()).unwrap_or("std").to_string()
     }
 
+    /// `scip-python` on `PATH`, else the fetched copy. Lookup only: nothing is fetched.
+    fn python_program() -> Option<PathBuf> {
+        which::which("scip-python").ok().or_else(|| {
+            let tools = ScipTools::global()?;
+            PinnedFetch::installed(&SCIP_PYTHON_BUN, &tools.store())
+        })
+    }
+
+    /// The Python projects of the trusted repo `workspace_root` that would not be
+    /// indexed because `scip-python` is neither on `PATH` nor fetched: the terminal
+    /// offer asks then.
+    pub(super) fn python_projects_needing_fetch(workspace_root: &Path) -> Vec<String> {
+        if !RepoTrust::is_trusted(workspace_root)
+            || IndexSkip::skips_language(IndexLanguage::Python)
+            || !SCIP_PYTHON_BUN.available()
+            || Self::python_program().is_some()
+        {
+            return Vec::new();
+        }
+        Self::projects(workspace_root).0
+    }
+
     /// `~/go/bin/scip-go`: where `go install` puts it when `GOBIN` is unset.
     fn go_bin() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
@@ -178,17 +216,23 @@ impl LangIndexers {
 
     /// The indexer of `kind` is not installed.
     pub(super) fn missing(kind: &IndexerKind, project: &str) -> IndexError {
-        let (program, install) = match kind {
-            IndexerKind::Go { .. } => ("scip-go", format!("go install {SCIP_GO_MODULE}@latest")),
+        let (program, install, fetchable) = match kind {
+            IndexerKind::Go { .. } => (
+                "scip-go",
+                format!("go install {SCIP_GO_MODULE}@latest"),
+                false,
+            ),
             _ => (
                 "scip-python",
                 format!("npm install -g {SCIP_PYTHON_PACKAGE}"),
+                SCIP_PYTHON_BUN.available(),
             ),
         };
         IndexError::missing(
             format!("{program} not found for {project}"),
             MissingFix {
                 install: vec![install],
+                fetchable,
                 ..MissingFix::default()
             },
         )
@@ -490,7 +534,8 @@ mod tests {
         assert_eq!(err.reason, "scip-python not found for svc");
         let fix = err.missing.unwrap();
         assert_eq!(fix.install, ["npm install -g @sourcegraph/scip-python"]);
-        assert!(!fix.fetchable && !fix.skipped);
+        // Connor can fetch a pinned copy that runs with the pinned Bun (#796).
+        assert!(fix.fetchable && !fix.skipped);
         let go = IndexerKind::Go {
             module: ".".to_string(),
         };

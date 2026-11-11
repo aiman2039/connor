@@ -51,8 +51,11 @@ pub const BUN: PinnedTool = PinnedTool {
 /// An npm indexer that Bun installs from a fixed lockfile and runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BunPackage {
-    /// The program name: the launcher is `node_modules/.bin/<program>`.
+    /// The program name: the launcher is `node_modules/.bin/<program>`, the install
+    /// folder `~/.connor/tools/<program>/<version>/`.
     pub program: &'static str,
+    /// The indexer's npm version, as pinned in `package_json` and `lock`.
+    pub version: &'static str,
     pub package_json: &'static str,
     /// The `bun.lock` that fixes every package and its sha512.
     pub lock: &'static str,
@@ -63,10 +66,28 @@ pub struct BunPackage {
 /// `@sourcegraph/scip-typescript` at [`super::SCIP_TYPESCRIPT_VERSION`].
 pub const SCIP_TYPESCRIPT_BUN: BunPackage = BunPackage {
     program: "scip-typescript",
+    version: super::SCIP_TYPESCRIPT_VERSION,
     package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@sourcegraph/scip-typescript\": \"0.4.0\"\n  }\n}\n",
     lock: include_str!("bun_locks/scip-typescript.lock"),
     entry: "@sourcegraph/scip-typescript/dist/src/main.js",
 };
+
+/// `@sourcegraph/scip-python`: Pyright-based, so it needs no Python either (Connor
+/// passes an empty environment).
+pub const SCIP_PYTHON_BUN: BunPackage = BunPackage {
+    program: "scip-python",
+    version: "0.6.8",
+    package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@sourcegraph/scip-python\": \"0.6.8\"\n  }\n}\n",
+    lock: include_str!("bun_locks/scip-python.lock"),
+    entry: "@sourcegraph/scip-python/index.js",
+};
+
+impl BunPackage {
+    /// The launcher in an install folder.
+    pub fn launcher(&self, dir: &Path) -> std::path::PathBuf {
+        dir.join("node_modules/.bin").join(self.program)
+    }
+}
 
 pub struct BunInstall;
 
@@ -174,15 +195,22 @@ mod tests {
             assert_eq!(asset.sha256.len(), 64);
             assert!(asset.bin.ends_with("/bun"));
         }
-        let pin = format!(
-            "\"@sourcegraph/scip-typescript\": \"{}\"",
+        for (package, npm, at_least) in [
+            (SCIP_TYPESCRIPT_BUN, "@sourcegraph/scip-typescript", 5),
+            (SCIP_PYTHON_BUN, "@sourcegraph/scip-python", 40),
+        ] {
+            let pin = format!("\"{npm}\": \"{}\"", package.version);
+            assert!(package.package_json.contains(&pin), "{npm}");
+            assert!(package.lock.contains(&pin), "{npm}");
+            assert!(package.entry.starts_with(npm), "{npm}");
+            // Every package of the lock carries its sha512.
+            let packages = package.lock.matches("\"sha512-").count();
+            assert!(packages >= at_least, "{npm}: {packages}");
+        }
+        assert_eq!(
+            SCIP_TYPESCRIPT_BUN.version,
             super::super::SCIP_TYPESCRIPT_VERSION
         );
-        assert!(SCIP_TYPESCRIPT_BUN.package_json.contains(&pin));
-        assert!(SCIP_TYPESCRIPT_BUN.lock.contains(&pin));
-        // Every package of the lock carries its sha512.
-        let packages = SCIP_TYPESCRIPT_BUN.lock.matches("\"sha512-").count();
-        assert!(packages >= 5, "{packages}");
     }
 
     #[test]

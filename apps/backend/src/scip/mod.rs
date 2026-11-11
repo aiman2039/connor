@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use background::IndexShared;
 pub use background::LiveIndexStatus;
+pub use bun::SCIP_PYTHON_BUN;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexError, IndexPlan};
 pub use cached::CachedGraph;
@@ -35,7 +36,7 @@ use serde::Serialize;
 use sources::SourceHelpers;
 use test_modules::TestModules;
 pub use tools::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed, PinnedFetch,
     SCIP_TYPESCRIPT_PACKAGE, ScipTools, ToolInstaller,
 };
 

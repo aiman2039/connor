@@ -979,6 +979,7 @@ fn missing_python_and_go_indexers_never_fail_init_or_check() {
         "warning: scip-python not found for svc; its components are not indexed: svc\n\
          \x20 install:\n\
          \x20   npm install -g @sourcegraph/scip-python\n\
+         \x20 or let Connor fetch a pinned copy:   connor init --fetch-tools\n\
          \x20 or skip Python indexing:             connor init --skip-index python\n\
          \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n\
          warning: scip-go not found for gosvc; its components are not indexed: gosvc\n\
