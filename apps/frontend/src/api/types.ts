@@ -303,6 +303,8 @@ export interface AgentThreadHeader {
   stalled_secs?: number;
   /** A lead whose `wait_threads` a server restart interrupted (#657): it waits for the user's Resume. */
   interrupted_wait?: boolean;
+  /** The name of the schedule that started this thread (#784); absent = the user did. */
+  scheduled?: string;
   /** The thread's own git worktree and branch; absent = it works in the main tree. */
   worktree?: ThreadWorktree;
 }

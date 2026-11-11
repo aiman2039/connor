@@ -116,8 +116,13 @@ impl Controller {
             } else {
                 Self::status_word(row.status)
             };
+            let scheduled = row
+                .scheduled
+                .as_ref()
+                .map(|name| format!(" · scheduled ({name})"))
+                .unwrap_or_default();
             lines.push(format!(
-                "{indent}{:<8} {}{stalled}",
+                "{indent}{:<8} {}{stalled}{scheduled}",
                 word,
                 LineHelpers::cut(row.label().unwrap_or("Empty thread"), 70),
             ));

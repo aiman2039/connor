@@ -28,6 +28,7 @@
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.
 //! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
+//! `schedule …`: 0 = done, 2 = refused (bad input, no such schedule) or could not run.
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
 //! `usage`: 0 = printed, 2 = could not run.
 //! `doctor`: 0 = healthy (warnings may be left), 1 = a needed capability is missing,
@@ -51,6 +52,7 @@ mod mutants;
 mod notify;
 mod render;
 mod sarif;
+mod schedule;
 mod semver;
 mod server;
 mod thread;
@@ -86,6 +88,7 @@ use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
+use schedule::{ScheduleArgs, ScheduleCommand};
 use thread::{ThreadArgs, ThreadCommand};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
@@ -167,6 +170,9 @@ enum Commands {
     /// Drive the agent threads of a running `connor serve`: list, new, prompt, wait,
     /// read, approve, deny, events. For scripts and outside agents (`connor --skill`).
     Thread(ThreadArgs),
+    /// Scheduled runs (user timers): add, list, edit, pause, resume, rm. Only a running
+    /// `connor serve` runs them; each due run starts a new thread, shown in Fleet.
+    Schedule(ScheduleArgs),
     /// Layered settings: `config show --origin` prints each value and the file it came from.
     #[command(subcommand)]
     Config(ConfigCommands),
@@ -437,6 +443,7 @@ impl Commands {
             Commands::Approve(args) => ApproveCommand::execute(&args),
             Commands::Hooks(command) => HooksCommand::execute(&command),
             Commands::Thread(args) => ThreadCommand::execute(&args),
+            Commands::Schedule(args) => ScheduleCommand::execute(&args),
             Commands::Usage(args) => UsageCommand::execute(&args),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
         }

@@ -146,6 +146,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           <span className={`thread-state state-${status}`}>{status}</span>
           {t.stalled_secs ? <span className="thread-state state-error">{stalledText(t.stalled_secs)}</span> : null}
           {interruptedWait(t) ? <span className="thread-state state-blocked">interrupted wait</span> : null}
+          {t.scheduled ? <span className="thread-state" title={`Started by the schedule ${t.scheduled}`}>scheduled</span> : null}
           <span className="fleet-title" title={t.goal}>
             {child ? '└ ' : ''}
             {threadTitle(t)}

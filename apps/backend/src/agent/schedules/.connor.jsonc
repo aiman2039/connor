@@ -1,0 +1,6 @@
+// schedules component metadata (JSONC)
+{
+  "title": "schedules",
+  "oneLiner": "The user's timers for scheduled runs: their file in .connor-state, and which ones are due.",
+  "status": "draft"
+}

@@ -987,6 +987,9 @@
         "rate_limit": {
           "$ref": "#/$defs/RateLimit"
         },
+        "scheduled": {
+          "type": "string"
+        },
         "scope": {
           "type": "string"
         },
@@ -4469,6 +4472,14 @@
       ],
       "x-direction": "request"
     },
+    "OutcomeKind": {
+      "enum": [
+        "started",
+        "skipped",
+        "failed"
+      ],
+      "x-direction": "reply"
+    },
     "PackageManager": {
       "enum": [
         "crate",
@@ -4550,6 +4561,18 @@
         "uses"
       ],
       "x-direction": "reply"
+    },
+    "PauseScheduleBody": {
+      "type": "object",
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paused"
+      ],
+      "x-direction": "request"
     },
     "PrCheck": {
       "type": "object",
@@ -5690,6 +5713,135 @@
         "records",
         "skipped",
         "unmapped"
+      ],
+      "x-direction": "reply"
+    },
+    "Schedule": {
+      "type": "object",
+      "properties": {
+        "created_ms": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "last": {
+          "$ref": "#/$defs/ScheduleOutcome"
+        },
+        "missed": {
+          "type": "number"
+        },
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_ms": {
+          "type": "number"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScheduledRun"
+          }
+        },
+        "scope": {
+          "type": "string"
+        },
+        "timer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "created_ms",
+        "id",
+        "missed",
+        "name",
+        "next_ms",
+        "paused",
+        "prompt",
+        "runs",
+        "scope",
+        "timer"
+      ],
+      "x-direction": "reply"
+    },
+    "ScheduleInput": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "timer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "prompt",
+        "scope",
+        "timer"
+      ],
+      "x-direction": "reply"
+    },
+    "ScheduleOutcome": {
+      "type": "object",
+      "properties": {
+        "at_ms": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/OutcomeKind"
+        },
+        "thread": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_ms",
+        "detail",
+        "kind"
+      ],
+      "x-direction": "reply"
+    },
+    "ScheduledRun": {
+      "type": "object",
+      "properties": {
+        "at_ms": {
+          "type": "number"
+        },
+        "thread": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_ms",
+        "thread"
       ],
       "x-direction": "reply"
     },

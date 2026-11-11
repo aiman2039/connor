@@ -1081,6 +1081,7 @@ impl Controller {
     /// so do the rows of a lead's children that run here.
     fn mark_running(&self, threads: &mut [ThreadSummary]) {
         self.threads.mark(threads);
+        connor_backend::agent::ScheduleStore::new(&self.root).mark_rows(threads);
         let current = self.open.as_ref().map(|o| o.header.id.as_str());
         if self.app.status.running
             && let Some(row) = threads
@@ -1185,6 +1186,7 @@ mod notify_tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
+            scheduled: None,
         }
     }
 

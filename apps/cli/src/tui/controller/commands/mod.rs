@@ -12,6 +12,7 @@ mod mode;
 mod model;
 mod review;
 mod run_actions;
+mod schedule;
 mod setup;
 mod share;
 mod thread;

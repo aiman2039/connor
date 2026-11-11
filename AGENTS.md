@@ -235,6 +235,12 @@
   No file contents or tool output; commands as argv, with secret-looking values redacted first (best effort); text cut to 2 KB.
   Read with `GET /api/feedback?limit=N`.
   Turn off with `CONNOR_FEEDBACK=off`.
+- Scheduled runs (#784, docs/agent.md "Scheduled runs"): user timers only (web Settings, TUI `/schedule`, `connor schedule add|list|edit|pause|resume|rm`, `/api/schedules`); no agent tool (`toolbox` spec: `never apps/backend/src/agent/schedules`), repo file or webhook makes one.
+  A schedule has a name, scope, prompt, optional API provider/model (`cli:` refused) and a timer: `every <n>m|h` (≥ 15 min), `daily HH:MM`, `weekly mon HH:MM` (local time).
+  Stored in `.connor-state/schedules.json` (git-ignored, file lock; never a repo file); code in `agent/schedules` (tests use `ScheduleClock`) and `routes/schedule_api`.
+  Only `connor serve` runs them (30 s tick): each due run is a new thread (goal = name, first message = prompt) whose row has `scheduled`, shown "scheduled" in Fleet.
+  A due time more than 2 min late (server down) is skipped and counted in `missed`, the next time counts from now (no burst); an open last run skips the due time;
+  `threads.costCap` holds the threads schedules started in the last 24 h.
 
 ## Models and settings
 

@@ -32,6 +32,7 @@ impl Controller {
             )),
             ("check", _) => self.start_check(cmd.arg(0)),
             ("fleet", _) => self.fleet_command(),
+            ("schedule", _) => self.schedule_command(cmd.arg(0)),
             ("scope", None) => self.show_scope(),
             ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),
             ("scope", Some(other)) => Err(format!(
@@ -433,7 +434,7 @@ impl Controller {
         }
     }
 
-    fn needs<'a>(value: &'a str, name: &str) -> Result<&'a str, String> {
+    pub(super) fn needs<'a>(value: &'a str, name: &str) -> Result<&'a str, String> {
         if value.is_empty() {
             Err(format!("needs <{name}>"))
         } else {

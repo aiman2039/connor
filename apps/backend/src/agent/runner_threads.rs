@@ -645,7 +645,7 @@ impl AgentRunner<'_> {
     }
 
     /// The user's cost cap of this process (micro-USD); `None` = off.
-    fn cost_cap() -> Option<u64> {
+    pub fn cost_cap() -> Option<u64> {
         ThreadTools::cost_cap(LayeredSettings::var(COST_CAP_ENV).as_deref())
     }
 

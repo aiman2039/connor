@@ -1,0 +1,6 @@
+// Settings section for the user's schedules: list, add, edit, pause and delete timers that start a thread.
+{
+  "title": "connor-frontend-schedules",
+  "oneLiner": "Settings section for the user's schedules: list, add, edit, pause and delete timers that start a thread.",
+  "status": "draft"
+}

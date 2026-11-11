@@ -622,6 +622,15 @@ issue?: string,
 orchestrate?: boolean, };
 
 /**
+ * `POST /api/schedules/{id}/pause`.
+ */
+export type PauseScheduleBody = { 
+/**
+ * `true` pauses, `false` resumes (the next time counts from now).
+ */
+paused: boolean, };
+
+/**
  * `POST /api/agent/threads/{id}/model`.
  */
 export type AgentModelBody = { provider: string, model: string, };

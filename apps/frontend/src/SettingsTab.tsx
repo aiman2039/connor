@@ -1,12 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { HOOKS, RULES, SKILLS, type HarnessConfig, type ToggleDef } from './api/types.js';
+import { SchedulesSection } from './schedules/SchedulesSection.js';
 
 interface Props {
   config: HarnessConfig;
   setConfig: Dispatch<SetStateAction<HarnessConfig>>;
 }
 
-/** The Settings page: rule, skill and hook toggles. */
+/** The Settings page: rule, skill and hook toggles, and the schedules (#784). */
 export function SettingsTab({ config, setConfig }: Props) {
   const toggle = (kind: 'rules' | 'skills' | 'hooks', id: string, on: boolean) =>
     setConfig((c) => ({ ...c, [kind]: on ? [...c[kind], id] : c[kind].filter((x) => x !== id) }));
@@ -55,6 +56,7 @@ export function SettingsTab({ config, setConfig }: Props) {
           {toggleGroup('Hooks', 'Enforced around turns and writes', HOOKS, 'hooks')}
         </div>
       </div>
+      <SchedulesSection />
     </div>
   );
 }

@@ -133,6 +133,7 @@ mod tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
+            scheduled: None,
         }
     }
 

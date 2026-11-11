@@ -1,0 +1,6 @@
+// schedule_api component metadata (JSONC)
+{
+  "title": "schedule_api",
+  "oneLiner": "HTTP routes for the user's schedules, and the timer of connor serve that starts due runs.",
+  "status": "draft"
+}

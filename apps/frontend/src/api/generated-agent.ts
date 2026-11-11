@@ -385,6 +385,85 @@ issue?: ForgeLink | null,
  */
 pr?: ForgeLink | null, };
 
+export type OutcomeKind = "started" | "skipped" | "failed";
+
+/**
+ * A thread a schedule started.
+ */
+export type ScheduledRun = { thread: string, at_ms: number, };
+
+/**
+ * What one due time did.
+ */
+export type ScheduleOutcome = { at_ms: number, kind: OutcomeKind, 
+/**
+ * Why it was skipped or failed; empty when it started.
+ */
+detail: string, 
+/**
+ * The thread it started.
+ */
+thread?: string, };
+
+/**
+ * One schedule, as saved and as the API shows it.
+ */
+export type Schedule = { 
+/**
+ * 8 hex characters, made when the schedule is added.
+ */
+id: string, 
+/**
+ * Unique among the schedules; the goal of each thread it starts.
+ */
+name: string, 
+/**
+ * The folder (repo-relative) each run's thread is scoped to.
+ */
+scope: string, 
+/**
+ * The first message of each run's thread.
+ */
+prompt: string, 
+/**
+ * `None` = the server's default provider.
+ */
+provider?: string, 
+/**
+ * `None` = the provider's default model.
+ */
+model?: string, 
+/**
+ * `every 30m`, `daily 09:00` or `weekly mon 09:00` (local time).
+ */
+timer: string, 
+/**
+ * A paused schedule does not run; resuming counts the next time from then.
+ */
+paused: boolean, created_ms: number, 
+/**
+ * When it next comes due, in ms.
+ */
+next_ms: number, 
+/**
+ * The threads it started: the last 24 hours, and at least the newest few.
+ */
+runs: Array<ScheduledRun>, 
+/**
+ * What the last due time did.
+ */
+last?: ScheduleOutcome, 
+/**
+ * Due times skipped because `connor serve` was not running.
+ */
+missed: number, };
+
+/**
+ * What the user gives to add or replace a schedule (`POST`/`PUT /api/schedules`, the
+ * CLI and the TUI).
+ */
+export type ScheduleInput = { name: string, scope: string, prompt: string, provider?: string, model?: string, timer: string, };
+
 /**
  * A drafted pull request; the user edits it and confirms before anything is pushed.
  */
@@ -719,7 +798,12 @@ stalled_secs?: number,
  * A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657):
  * the saved wait waits for the user's Resume. A frontend with the run live clears it.
  */
-interrupted_wait?: boolean, id: string, 
+interrupted_wait?: boolean, 
+/**
+ * The name of the schedule that started this thread (#784); `None` = the user did.
+ * Set by the frontend from the schedules file, like `stalled_secs`.
+ */
+scheduled?: string, id: string, 
 /**
  * Re-sent to the model every turn (`/goal` changes it from the next model call).
  */

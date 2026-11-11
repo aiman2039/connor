@@ -625,6 +625,46 @@ A lead thread starts other threads and follows them. It is the in-app form of
   it"), and `r` there is its Resume (`AgentRunner::resume_wait`).
 - Later (#657): a wait that holds no run slot while it waits.
 
+## Scheduled runs (#784)
+
+User timers only. The user adds, edits, pauses and deletes schedules; nothing else
+makes one: no agent tool (the `toolbox` spec says `never apps/backend/src/agent/schedules`),
+no repo file, no webhook.
+
+- Where: the web Settings page (Schedules), `connor tui` `/schedule`
+  (`/schedule add <name> | <timer> | <prompt>` for the open thread's scope,
+  `/schedule edit <id|name> name|timer|scope|prompt <value>`, `/schedule pause|resume|rm <id|name>`),
+  and `connor schedule add|list|edit|pause|resume|rm` (`--name`, `--timer`, `--scope`,
+  `--provider`, `--model`, then the prompt; `list --json`). The API is
+  `GET|POST /api/schedules`, `PUT|DELETE /api/schedules/{id}` and
+  `POST /api/schedules/{id}/pause {"paused"}`.
+- A schedule: a unique name, a scope folder, a prompt, an optional provider and model
+  (default: the server's; a `cli:` instance is refused, it reports no tokens), and a timer:
+  `every <n>m|h` (15 minutes to one week), `daily HH:MM` or `weekly mon HH:MM`, in the local
+  time zone of the machine that runs `connor serve`.
+- Storage: `.connor-state/schedules.json` in the main checkout (git-ignored, this machine
+  only; changes go through a file lock). Never a repo spec or settings file, so a repo
+  cannot schedule model calls, and agent writes and sandboxed commands cannot write
+  `.connor-state/`. Deleting a schedule keeps its threads and their mark.
+- Runs: only while `connor serve` runs (it looks every 30 s); the CLI and the TUI only
+  edit the list. Each due run starts a **new thread** (goal = the schedule's name, first
+  message = the prompt, its own worktree when worktrees are on), like a thread the user
+  starts. Its row has `scheduled: <name>`, and Fleet (web card, `/fleet` line) shows
+  "scheduled". Approvals take the normal path (blocked state, notifications, Fleet).
+- Missed runs are **skipped**: a due time more than 2 minutes late (the server was down,
+  the machine slept) does not run; the schedule counts it in `missed` and notes
+  "missed" as its last outcome. The next time counts from now, so a restart never makes
+  a burst, and a start-up never calls a model for a past due time.
+- No overlap: a schedule whose last run still works or waits for the user skips the due time.
+- Cost cap: the user's `threads.costCap` (USD, default 10, `off`; see Lead threads) also
+  holds scheduled runs: once the threads that schedules started in the last 24 hours spent
+  it (estimated; a model with no price counts 0), every due run is skipped with
+  "cost cap reached".
+- Pausing keeps the schedule; resuming counts the next time from then, so the times
+  missed while paused never run. A changed timer also counts from now.
+- Code: `agent/schedules` (timer, file, due rules; tests use a fixed clock,
+  `ScheduleClock`) and `routes/schedule_api` (routes and the timer).
+
 ## Change requests
 
 For a change in another component (a folder with `.connor.jsonc` outside the scope), the

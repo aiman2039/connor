@@ -6255,3 +6255,33 @@ button.topbar-icon {
 .prompt-pin-row input {
   flex: 1;
 }
+/* Schedules (#784) on the Settings page. */
+.card.schedules {
+  margin-top: 16px;
+}
+.schedule-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.schedule-actions {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.schedule-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.schedule-field {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.schedule-error {
+  color: var(--danger);
+}
