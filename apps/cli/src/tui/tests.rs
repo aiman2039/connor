@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use connor_backend::agent::{Approval, ThreadStore};
+use connor_backend::agent::{Approval, ThreadQueue, ThreadStore};
 use connor_backend::llm::{ModelSettings, Provider};
 use serde_json::json;
 
@@ -264,7 +264,7 @@ fn ctrl(c: &mut Controller, ch: char) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn queued_message_waits_for_the_permission_and_is_sent_when_the_run_ends() {
+async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_end() {
     let root = repo();
     let mut c = scripted_controller(
         &root,
@@ -274,61 +274,83 @@ async fn queued_message_waits_for_the_permission_and_is_sent_when_the_run_ends()
               "stop": "tool_use" },
             reply("done"),
             reply("tests pass"),
+            reply("lint clean"),
         ]),
     );
     type_text(&mut c, "write it");
     press(&mut c, KeyCode::Enter);
     assert!(c.app.status.running);
 
-    // Enter during the run queues; a second message is added to the first.
+    // Enter during the run queues each message on the thread (the store keeps them).
     type_text(&mut c, "then test");
     press(&mut c, KeyCode::Enter);
     type_text(&mut c, "and lint");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.queue.text(), Some("then test\n\nand lint"));
+    let texts: Vec<_> = c.app.queue.iter().map(|q| q.text.as_str()).collect();
+    assert_eq!(texts, ["then test", "and lint"]);
+    let id = c.app.status.thread_id.clone().unwrap();
+    let store = ThreadStore::new(&root);
+    assert_eq!(ThreadQueue::open(&store).items(&id).unwrap().len(), 2);
     assert!(c.app.input.text().is_empty());
     type_text(&mut c, "/queue");
     press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Enter);
     assert!(c.app.transcript.entries.iter().any(|e| matches!(
         e,
-        Entry::Notice(n) if n.contains("queued (2 message(s)") && n.contains("and lint")
+        Entry::Notice(n) if n.contains("queued (2;") && n.contains("2. and lint")
     )));
 
     // The run pauses for a permission: the queue waits.
     settle(&mut c).await;
     assert!(c.app.modal.is_some());
-    assert!(c.app.queue.text().is_some());
+    assert_eq!(c.app.queue.len(), 2);
 
-    // Allow; the run ends; the queued message goes out as the next turn.
+    // Allow; the run ends; the queued messages go out as the next runs, one each.
     press(&mut c, KeyCode::Char('o'));
     settle(&mut c).await;
-    assert!(c.app.queue.text().is_none());
+    assert!(c.app.queue.is_empty());
     let entries = &c.app.transcript.entries;
-    assert!(entries.contains(&Entry::User("then test\n\nand lint".into())));
-    assert_eq!(entries.last(), Some(&Entry::Assistant("tests pass".into())));
+    assert!(entries.contains(&Entry::User("then test".into())));
+    assert!(entries.contains(&Entry::User("and lint".into())));
+    assert_eq!(entries.last(), Some(&Entry::Assistant("lint clean".into())));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cancel_puts_the_queued_message_back_and_queue_clear_drops_it() {
+async fn cancel_keeps_the_queue_for_the_user_and_drop_and_send_act_on_it() {
     let root = repo();
-    let mut c = scripted_controller(&root, json!([reply("one"), reply("two")]));
+    let mut c = scripted_controller(&root, json!([reply("one"), reply("two"), reply("three")]));
     type_text(&mut c, "first");
     press(&mut c, KeyCode::Enter);
     type_text(&mut c, "later");
     press(&mut c, KeyCode::Enter);
     type_text(&mut c, "/queue clear");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.flash.as_deref(), Some("dropped the queued message"));
-    assert!(c.app.queue.text().is_none());
+    assert_eq!(c.app.flash.as_deref(), Some("dropped 1 queued message(s)"));
+    assert!(c.app.queue.is_empty());
 
     type_text(&mut c, "again");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "and more");
     press(&mut c, KeyCode::Enter);
     press(&mut c, KeyCode::Esc);
     assert!(c.app.status.cancelling);
     settle(&mut c).await;
-    assert_eq!(c.app.input.text(), "again");
-    assert!(c.app.queue.text().is_none());
+    // A cancel does not drain the queue: it waits for the user.
+    assert_eq!(c.app.queue.len(), 2);
+    assert!(c.app.transcript.entries.iter().any(|e| matches!(
+        e,
+        Entry::Notice(n) if n.contains("2 queued message(s) kept")
+    )));
+    type_text(&mut c, "/queue drop 2");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.queue.len(), 1);
+    type_text(&mut c, "/queue send");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    assert!(c.app.queue.is_empty());
+    let entries = &c.app.transcript.entries;
+    assert!(entries.contains(&Entry::User("again".into())));
+    assert!(!entries.contains(&Entry::User("and more".into())));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -22,7 +22,8 @@ use crate::agent::store::{
     ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadStore, ThreadSummary,
 };
 use crate::agent::thread::ParkedWait;
-use crate::agent::thread_host::{ChildModel, ThreadHost, ThreadSpawn};
+use crate::agent::thread_host::{ChildModel, QueueOutcome, ThreadHost, ThreadSpawn};
+use crate::agent::threads::queue::ThreadQueue;
 use crate::config::LayeredSettings;
 use crate::llm::{Role, ToolSpec};
 
@@ -127,7 +128,7 @@ impl ThreadTools {
             ),
             spec(
                 "prompt_thread",
-                "Send a follow-up message to a thread you started that is done, idle or ended with an error: it runs again in the background with this message. Refused while the thread works or waits for the user's approval (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
+                "Send a follow-up message to a thread you started. A thread that is done, idle or ended with an error runs again in the background with this message. A thread that works or waits for the user's approval queues it: it runs when the current run ends done (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
                 json!({ "type": "object", "properties": {
                     "id": { "type": "string" },
                     "prompt": { "type": "string", "description": "The thread's next message" } },
@@ -755,8 +756,10 @@ impl AgentRunner<'_> {
         ))
     }
 
-    /// A follow-up message to a child that is done, idle or ended with an error. A working
-    /// or blocked child is refused: only the user answers a request (`POST …/decision`).
+    /// A follow-up message to a child. A child that is done, idle or ended with an error
+    /// runs it at once. A working or blocked child queues it (#781): it starts as the
+    /// child's next run when the current run ends done; a blocked child's request stays the
+    /// user's (`POST …/decision`).
     async fn prompt_thread(&self, thread: &AgentThread, call: &ToolCall) -> Result<String, String> {
         let Lead { host, .. } = self.lead(thread)?;
         let id = ThreadTools::text_arg(&call.input, "id")?;
@@ -768,8 +771,14 @@ impl AgentRunner<'_> {
                 "`{id}` is not a thread you started; see `list_threads`"
             ));
         };
-        // A replayed call (a restart) does not send the prompt twice.
-        if child.header.prompted_by_call.as_deref() == Some(call.id.as_str()) {
+        // A replayed call (a restart) does not send or queue the prompt twice.
+        let store = ThreadStore::for_thread_root(self.workspace_root);
+        let queued = ThreadQueue::open(&store).items(&id).unwrap_or_default();
+        if child.header.prompted_by_call.as_deref() == Some(call.id.as_str())
+            || queued
+                .iter()
+                .any(|q| q.call.as_deref() == Some(call.id.as_str()))
+        {
             return Ok(format!(
                 "this call already sent the prompt to thread `{id}`; see `list_threads`"
             ));
@@ -779,27 +788,30 @@ impl AgentRunner<'_> {
                 "thread `{id}` is archived; start a new thread instead"
             ));
         }
-        match child.status {
-            ThreadRunStatus::Working => {
-                return Err(format!(
-                    "thread `{id}` is working; call `wait_threads` and prompt it when it stops"
-                ));
-            }
-            ThreadRunStatus::Blocked => {
-                let store = ThreadStore::for_thread_root(self.workspace_root);
-                let asks = store
-                    .load(&id)
-                    .ok()
-                    .and_then(|(_, t, _)| t.pending.map(|p| ThreadTools::asks(p.approval())))
-                    .unwrap_or_else(|| "a request".to_string());
-                return Err(format!(
-                    "thread `{id}` waits for the user to allow {asks}; you cannot answer it. Tell the user, and prompt the thread after they decide"
-                ));
-            }
-            ThreadRunStatus::Idle | ThreadRunStatus::Done | ThreadRunStatus::Error => {}
-        }
         ThreadTools::turn_budget(thread, &call.id)?;
         ThreadTools::cost_budget(&children, Self::cost_cap())?;
+        if matches!(
+            child.status,
+            ThreadRunStatus::Working | ThreadRunStatus::Blocked
+        ) {
+            let blocked = child.status == ThreadRunStatus::Blocked;
+            return match host.queue(&id, &call.id, prompt).await? {
+                QueueOutcome::Started => Ok(Self::sent(&id)),
+                QueueOutcome::Queued { position } if blocked => {
+                    let asks = store
+                        .load(&id)
+                        .ok()
+                        .and_then(|(_, t, _)| t.pending.map(|p| ThreadTools::asks(p.approval())))
+                        .unwrap_or_else(|| "a request".to_string());
+                    Ok(format!(
+                        "thread `{id}` waits for the user to allow {asks}; you cannot answer it. Your prompt is queued (position {position}): it runs after the user decides and the run ends done. Tell the user"
+                    ))
+                }
+                QueueOutcome::Queued { position } => Ok(format!(
+                    "thread `{id}` is working; your prompt is queued (position {position}) and runs when its current run ends done (not after an error, a cancel or an approval pause). Call `wait_threads` to wait for it and `read_thread` for its reply."
+                )),
+            };
+        }
         ThreadTools::working_budget(&children, Some(&id))?;
         let store = ThreadStore::for_thread_root(self.workspace_root);
         let readers = ThreadTools::readers(&store, &children);
@@ -809,9 +821,13 @@ impl AgentRunner<'_> {
             ThreadTools::no_overlap(&children, &readers, scope, Some(&id))?;
         }
         host.prompt(&id, &call.id, prompt).await?;
-        Ok(format!(
+        Ok(Self::sent(&id))
+    }
+
+    fn sent(id: &str) -> String {
+        format!(
             "sent the prompt to thread `{id}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply."
-        ))
+        )
     }
 
     fn list_threads(&self, thread: &AgentThread) -> Result<String, String> {

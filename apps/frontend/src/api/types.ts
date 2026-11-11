@@ -79,6 +79,8 @@ export type {
   UsageReport,
   WorktreeDiff,
   WorktreeTerminal,
+  QueuedMessage,
+  AgentQueueReply,
 } from './generated';
 import type {
   AgentWorktree,
@@ -99,6 +101,7 @@ import type {
   EvidenceSummary,
   Freshness,
   ItemState,
+  QueuedMessage,
   RateLimit,
   RunPhaseView,
   SettingLock,
@@ -347,6 +350,8 @@ export interface AgentThreadView {
   todos?: TodoItem[];
   /** A lead's `wait_threads` that a server restart interrupted (#657); nothing runs until Resume. */
   interruptedWait?: { threads: number; remainingSecs: number } | null;
+  /** Messages queued on the thread (#781), oldest first; the first starts when a run ends done. */
+  queued?: QueuedMessage[];
   /** Parts of the system prompt turned off for this thread, and files pinned in it (#728). */
   promptParts?: { off: string[]; pins: string[] };
   /** Tool calls per tool and the pack sections they named (#728). */

@@ -55,6 +55,15 @@ pub struct SpawnedThread {
     pub model: String,
 }
 
+/// What [`ThreadHost::queue`] did with a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueOutcome {
+    /// The thread had no run and nothing queued: the message started a run at once.
+    Started,
+    /// The message waits in the thread's queue (#781) at `position` (1 = next).
+    Queued { position: usize },
+}
+
 /// The future of a [`ThreadHost`] call.
 pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -69,6 +78,17 @@ pub trait ThreadHost: Send + Sync {
     /// a replayed call is seen. The caller checked that the child is not working or
     /// blocked; a run that started since is refused. Returns once the run started.
     fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>>;
+
+    /// Queues `prompt` on the saved child `id` (#781), from the lead's `prompt_thread` call
+    /// `call`: it starts as the child's next run when the current run ends done. A child
+    /// with no run and an empty queue starts it at once (it stopped since the lead looked);
+    /// a child that waits for an approval keeps it queued.
+    fn queue(
+        &self,
+        id: &str,
+        call: &str,
+        prompt: String,
+    ) -> HostFuture<'_, Result<QueueOutcome, String>>;
 
     /// Thread list rows, with `working` and `stalled_secs` for the runs of this host.
     fn rows(&self) -> Result<Vec<ThreadSummary>, String>;

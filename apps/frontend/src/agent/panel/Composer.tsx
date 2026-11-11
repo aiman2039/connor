@@ -1,4 +1,4 @@
-import type { AgentThreadView, CommandSpec, PromptPreview } from '../../api/types.js';
+import type { AgentThreadView, CommandSpec, PromptPreview, QueuedMessage } from '../../api/types.js';
 import { contextChip } from '../../api/agentModels.js';
 import { CommandList } from '../../commands/CommandMenu.js';
 import { completion, moveSelection } from '../../commands/commands.js';
@@ -6,7 +6,7 @@ import { todoMark, todoSummary } from '../../commands/modeCommands.js';
 import type { AgentCenterTab } from '../AgentCenterView.js';
 import { carriesPin, PIN_MIME } from '../../api/pinDrag.js';
 import { promptWarning } from '../agentView.js';
-import type { QueuedMessage } from '../composerInput.js';
+import { queuedLine } from '../composerInput.js';
 import { HistorySearch } from '../HistorySearch.js';
 import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
 import { composerPlaceholder, isCommandLine } from './panelLogic.js';
@@ -27,8 +27,11 @@ interface Props {
   setContextBox: (update: { draft: string | null } | null | ((b: { draft: string | null } | null) => { draft: string | null } | null)) => void;
   saveContext: (text: string) => Promise<void>;
   composer: ComposerState;
-  queued: QueuedMessage | null;
-  setQueue: (next: QueuedMessage | null) => void;
+  /** The thread's queue as the server keeps it (#781). */
+  queued: QueuedMessage[];
+  dropQueued: (item: number) => Promise<void>;
+  /** Starts the first queued message now (no run in progress). */
+  sendQueue: () => void;
   setPlan: (on: boolean) => Promise<void>;
   stopRun: () => Promise<void>;
   submit: (text: string) => void;
@@ -42,7 +45,7 @@ interface Props {
  * budget, a warning that opens the context view (the full views: "Inspect prompt…" in the
  * thread menu). */
 export function Composer(p: Props) {
-  const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, setQueue, setPlan, stopRun, submit, pickCommand } = p;
+  const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, dropQueued, sendQueue, setPlan, stopRun, submit, pickCommand } = p;
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
   const warning = promptWarning(preview);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
@@ -278,17 +281,22 @@ export function Composer(p: Props) {
           }
         }}
       />
-      {queued && queued.thread === thread.id && (
-        <div className="agent-queued" aria-label="Queued message">
-          <span className="agent-queued-label">{queued.count > 1 ? `queued (${queued.count})` : 'queued'}</span>
-          <span className="agent-queued-text" title={queued.text}>
-            {queued.text}
+      {queued.map((item, i) => (
+        <div key={item.id} className="agent-queued" aria-label="Queued message">
+          <span className="agent-queued-label">{queued.length > 1 ? `queued ${i + 1}/${queued.length}` : 'queued'}</span>
+          <span className="agent-queued-text" title={item.text}>
+            {queuedLine(item)}
           </span>
-          <button className="sm agent-queued-drop" aria-label="Drop the queued message" title="Drop the queued message" onClick={() => setQueue(null)}>
+          {i === 0 && !running && (
+            <button className="sm" title="Start the first queued message now; nothing starts by itself after a restart, an error or a stop" onClick={sendQueue}>
+              Send now
+            </button>
+          )}
+          <button className="sm agent-queued-drop" aria-label="Drop the queued message" title="Drop the queued message" onClick={() => void dropQueued(item.id)}>
             ×
           </button>
         </div>
-      )}
+      ))}
       {hintsOpen && !running && <div className="agent-hints">Paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
       <div className="agent-input-bar">
         {thread.plan && (

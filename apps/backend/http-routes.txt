@@ -55,6 +55,10 @@ POST /api/agent/threads/{id}/queue/split
 POST /api/agent/threads/{id}/queue/stage
 POST /api/agent/threads/{id}/queue/submit
 POST /api/agent/threads/{id}/queue/widen
+GET /api/agent/threads/{id}/queued
+POST /api/agent/threads/{id}/queued
+POST /api/agent/threads/{id}/queued/send
+DELETE /api/agent/threads/{id}/queued/{item}
 POST /api/agent/threads/{id}/review
 GET /api/agent/threads/{id}/run
 POST /api/agent/threads/{id}/run/{name}

@@ -14,7 +14,7 @@ use super::{LiveRun, RunSlot};
 use crate::acp::client::{CliEvent, CliThreadTurn};
 use crate::agent::{
     AgentError, AgentEvent, AgentThread, Approval, CliStates, Decision, RunEnd, ThreadHeader,
-    ThreadLock, ThreadStore,
+    ThreadLock, ThreadQueue, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
@@ -156,10 +156,12 @@ impl RouteHelpers {
             .save(&mut thread, saved)
             .map(|_| ())
             .map_err(BackendError::from);
+        let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
         let response = Self::run_response(&root, &header, &thread, result, saved, &live);
         drop(slot);
         drop(writer);
-        drop(guard);
+        // The first queued message starts now with this lock, or the lock is released (#781).
+        Self::next_queued(&state, &header.id, drains, guard);
         let _ = done.send(response);
     }
 

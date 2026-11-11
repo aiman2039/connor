@@ -669,6 +669,29 @@ export type MentionSkip = { path: string,
 reason: string, };
 
 /**
+ * Who queued a message.
+ */
+export type QueuedFrom = "user" | "cli" | "lead";
+
+/**
+ * A message that waits for the thread's current run to end.
+ */
+export type QueuedMessage = { 
+/**
+ * Unique in the thread's queue; `DELETE …/queued/{id}` drops it.
+ */
+id: number, text: string, from: QueuedFrom, 
+/**
+ * The lead thread, when `from` is `lead`.
+ */
+lead?: string, 
+/**
+ * The lead's `prompt_thread` call: a replayed call does not queue twice, and the
+ * child's `prompted_by_call` gets it when the message starts.
+ */
+call?: string, queued_ms: number, };
+
+/**
  * The user's answer to a permission request (ACP: allow once / allow always / reject).
  */
 export type AgentDecision = "allow_once" | "allow_always" | "deny";

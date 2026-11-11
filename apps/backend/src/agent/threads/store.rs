@@ -473,6 +473,9 @@ pub enum StoreError {
     Locked { id: String },
     #[error("thread `{id}` not found")]
     NotFound { id: String },
+    /// A message the thread's queue does not take (#781): empty, or the queue is full.
+    #[error("not queued: {reason}")]
+    QueueRefused { reason: String },
 }
 
 /// The right to write one thread's log: at most one holder, across processes. It ends
@@ -655,8 +658,9 @@ impl ThreadStore {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
             _ => Self::io(&path, source),
         })?;
-        // Only the log counts; a lock file left behind is harmless.
+        // Only the log counts; a lock or queue file left behind is harmless.
         let _ = std::fs::remove_file(self.lock_path(id));
+        let _ = std::fs::remove_file(self.dir.join(format!("{id}.queue.json")));
         Ok(())
     }
 
@@ -1123,6 +1127,13 @@ impl ThreadStore {
 
     fn lock_path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.lock"))
+    }
+
+    /// The queued messages of a saved thread (#781, `threads/queue.rs`); `None` when no
+    /// thread `id` is saved.
+    pub(super) fn queue_path(&self, id: &str) -> Option<PathBuf> {
+        (Self::is_valid_id(id) && self.path(id).exists())
+            .then(|| self.dir.join(format!("{id}.queue.json")))
     }
 
     /// Keeps `.connor-state/` (thread logs, history, attachments, feedback) out of

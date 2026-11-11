@@ -9,5 +9,6 @@ pub(in crate::agent) mod fork;
 pub(in crate::agent) mod handoff;
 pub(in crate::agent) mod lifecycle;
 pub(in crate::agent) mod prune;
+pub(in crate::agent) mod queue;
 pub(in crate::agent) mod store;
 pub(in crate::agent) mod usage_report;

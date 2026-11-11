@@ -10,7 +10,8 @@ use tokio::sync::watch;
 use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    HostFuture, SpawnedThread, ThreadHost, ThreadOrigin, ThreadSpawn, ThreadStore, ThreadSummary,
+    HostFuture, NewQueued, QueueOutcome, QueuedFrom, SpawnedThread, ThreadHost, ThreadOrigin,
+    ThreadSpawn, ThreadStore, ThreadSummary,
 };
 use crate::error::BackendError;
 
@@ -95,6 +96,34 @@ impl ThreadHost for ServeThreads {
         let call = call.to_string();
         Box::pin(async move {
             self.follow_up(&id, &call, prompt)
+                .await
+                .map_err(|err| err.to_string())
+        })
+    }
+
+    fn queue(
+        &self,
+        id: &str,
+        call: &str,
+        prompt: String,
+    ) -> HostFuture<'_, Result<QueueOutcome, String>> {
+        let id = id.to_string();
+        let new = NewQueued {
+            lead: None,
+            call: Some(call.to_string()),
+            ..NewQueued::new(prompt, QueuedFrom::Lead)
+        };
+        Box::pin(async move {
+            let lead = ThreadStore::new(
+                &RouteHelpers::canonical_root(&self.state).map_err(|err| err.to_string())?,
+            )
+            .header(&id)
+            .map_err(|err| err.to_string())?
+            .origin
+            .parent()
+            .map(str::to_string);
+            let new = NewQueued { lead, ..new };
+            RouteHelpers::enqueue(&self.state, &id, new)
                 .await
                 .map_err(|err| err.to_string())
         })

@@ -313,6 +313,18 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
             .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
             .route(
+                "/agent/threads/{id}/queued",
+                get(Self::list_agent_queue).post(Self::queue_agent_message),
+            )
+            .route(
+                "/agent/threads/{id}/queued/{item}",
+                axum::routing::delete(Self::drop_queued_message),
+            )
+            .route(
+                "/agent/threads/{id}/queued/send",
+                post(Self::send_agent_queue),
+            )
+            .route(
                 "/agent/threads/{id}/start",
                 post(Self::start_agent_run)
                     .layer(axum::extract::DefaultBodyLimit::max(agent::SEND_BODY_LIMIT)),

@@ -24,6 +24,7 @@ Writes outside the folder, unlisted commands and MCP calls pause the run for an 
     connor thread list [--json] [--all]       # id, state, scope, name
     connor thread new "<prompt>" [--scope <folder>] [--no-worktree] [--orchestrate]   # prints the id
     connor thread prompt <id> "<text>"
+    connor thread prompt <id> "<text>" --queue   # a working thread: runs when its run ends done; exit 0
     # new/prompt with --wait [--until done|idle|blocked] [--timeout <secs>] [--json]:
     # start, wait and print the reply in one call (exit codes as `wait`)
     connor thread wait <id> [--until done|idle|blocked] [--timeout <secs>]

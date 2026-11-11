@@ -1,6 +1,6 @@
-// The agent composer's extras: input history (↑ ↓, Ctrl+R) and the message queued during
-// a run. Pure helpers; AgentPanel holds the state. Same rules as `connor tui`
-// (apps/cli/src/tui/history.rs, queue.rs).
+// The agent composer's extras: input history (↑ ↓, Ctrl+R) and the messages queued during
+// a run (kept by the server on the thread, #781). Pure helpers; AgentPanel holds the state.
+// Same rules as `connor tui` (apps/cli/src/tui/history.rs, queue.rs).
 
 import { safeStorage } from '../ui/safeStorage.js';
 
@@ -110,33 +110,25 @@ export function recallNewer(texts: string[], recall: Recall | null, input: strin
   return { recall: { pos, draft: recall.draft, shown: text }, text };
 }
 
-/** The message sent during a run; at most one (a second one is added to it). */
-export interface QueuedMessage {
-  thread: string;
-  text: string;
-  /** Messages joined into `text`. */
-  count: number;
-}
-
-/** Queues `text` for `thread`; added after a queued message of the same thread. */
-export function queuePush(queued: QueuedMessage | null, thread: string, text: string): QueuedMessage {
-  if (queued && queued.thread === thread) return { thread, text: `${queued.text}\n\n${text}`, count: queued.count + 1 };
-  return { thread, text, count: 1 };
-}
-
 /** How a run ended: `ended` (done or step limit), `paused` (permission), `stopped` (error). */
 export type RunOutcome = 'ended' | 'paused' | 'stopped';
 
-export type QueueStep =
-  | { kind: 'wait' }
-  | { kind: 'send'; thread: string; text: string }
-  | { kind: 'restore'; text: string };
+/**
+ * After a run, with the thread's server queue (#781): `follow` = the server starts the first
+ * queued message (follow that run); `kept` = a cancel or an error keeps the queue for the user;
+ * `wait` = nothing queued, or a pause for a permission.
+ */
+export function queueAfterRun(queued: number, outcome: RunOutcome): 'follow' | 'kept' | 'wait' {
+  if (!queued || outcome === 'paused') return 'wait';
+  return outcome === 'ended' ? 'follow' : 'kept';
+}
 
-/** After a run: send the queued message, keep it (paused), or put it back in the input. */
-export function queueAfterRun(queued: QueuedMessage | null, outcome: RunOutcome): QueueStep {
-  if (!queued || outcome === 'paused') return { kind: 'wait' };
-  if (outcome === 'ended') return { kind: 'send', thread: queued.thread, text: queued.text };
-  return { kind: 'restore', text: queued.text };
+/** One queued message as a short line: who queued it (when not the user) and its first line. */
+export function queuedLine(item: { text: string; from: string; lead?: string }): string {
+  const first = item.text.split('\n')[0] ?? '';
+  if (item.from === 'lead') return item.lead ? `lead ${item.lead}: ${first}` : `lead: ${first}`;
+  if (item.from === 'cli') return `cli: ${first}`;
+  return first;
 }
 
 /** The run's end for the queue. */

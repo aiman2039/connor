@@ -51,6 +51,7 @@ import type {
   UsageLogEntry,
 } from './types.js';
 import type {
+  AgentQueueReply,
   CompiledPrompt,
   ExpandReply,
   FactsApproved,
@@ -148,6 +149,14 @@ export const api = {
   agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
   /** `/plan`: plan mode on or off for the thread's next calls. */
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
+  /** Queues a message on the thread (#781): it starts when the run ends done, or at once
+   * (`started`) when the thread has no run and nothing queued. */
+  queueAgentMessage: (id: string, text: string) => post<AgentQueueReply>(`/api/agent/threads/${id}/queued`, { text }),
+  /** Drops one queued message. */
+  dropQueuedMessage: (id: string, item: number) =>
+    request<AgentQueueReply>(`/api/agent/threads/${id}/queued/${item}`, { method: 'DELETE' }),
+  /** Starts the first queued message now (a queue kept after a restart, an error or a cancel). */
+  sendAgentQueue: (id: string) => post<AgentRunStarted>(`/api/agent/threads/${id}/queued/send`, {}),
   /** Stops the run in progress; `cancelled` is false when the thread has none. */
   cancelAgent: (id: string) => post<{ cancelled: boolean }>(`/api/agent/threads/${id}/cancel`),
   replaceAgentContext: (id: string, text: string) =>

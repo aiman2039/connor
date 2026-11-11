@@ -461,7 +461,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
 | / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
 | ? | empty input | help: every command and key |
-| Enter | input, during a run | queue the message (shown under the input); it is sent when the run ends |
+| Enter | input, during a run | queue the message on the thread (shown under the input); it starts when the run ends done |
 | ↑ / ↓ | input (first / last line) | earlier / later messages and commands of this thread |
 | Ctrl+R | input | reverse history search: type to filter, Ctrl+R older, Enter use, Esc cancel |
 | Ctrl+G | input | edit the input in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the input |
@@ -471,13 +471,18 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | Ctrl+L | anywhere | draw the screen again |
 | Ctrl+Z | anywhere | suspend to the shell (Unix only); `fg` comes back |
 
-Queue: one queued message; a second one is added to it (blank line between). A run that
-pauses for a permission keeps the queue until the run ends after your decision. A
-cancelled or failed run puts the queued text back in the input. `/queue` shows it,
-`/queue clear` drops it. History: in memory and in `.connor-state/tui-history.jsonl`
-(git-ignored, last 500 entries, no repeats in a row). The web composer has the same
-queue (× drops it), ↑ / ↓ in a one-line input, and Ctrl+R (a search popup); its history
-is per browser (localStorage, last 200).
+Queue (#781; docs/agent.md "Message queue"): each message sent during a run waits in the
+thread's queue, which the thread store keeps (so the web, the TUI, a lead and
+`connor thread prompt --queue` see the same list, and it survives a reload or a restart).
+When a run ends done, the first queued message starts the next run. A pause for a
+permission keeps the queue until the run ends after your decision; a cancel, a hook
+block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
+labelled), `/queue send` starts the first message now, `/queue drop <n>` drops one,
+`/queue clear` drops all. History: in memory and in `.connor-state/tui-history.jsonl`
+(git-ignored, last 500 entries, no repeats in a row). The web composer shows the same
+queue under the input (× drops a message, Send now starts the first when no run is in
+progress), ↑ / ↓ in a one-line input, and Ctrl+R (a search popup); its history is per
+browser (localStorage, last 200).
 
 ### Slash commands
 
@@ -636,7 +641,9 @@ the same session token:
     connor thread wait "$id" --timeout 900 && connor thread read "$id"
 
 Commands: `list [--json] [--all]`, `new "<prompt>" [--scope] [--no-worktree] [--orchestrate]` (a lead thread, #657),
-`prompt <id> "<text>"`, `wait <id> [--until done|idle|blocked] [--timeout <secs>]`,
+`prompt <id> "<text>" [--queue]` (`--queue`: a working thread keeps the message in its queue
+and runs it when the current run ends done; exit 0, prints `queued <position>`, or
+`started` when the thread had no run and nothing queued), `wait <id> [--until done|idle|blocked] [--timeout <secs>]`,
 `read <id> [--last N] [--json]`, `approve <id> [--always]`, `deny <id>`, and `events`
 (one JSON line per state change, from `GET /api/agent/attention/events`).
 

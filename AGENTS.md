@@ -432,7 +432,7 @@
   gets `spawn_thread { component, goal, prompt, provider?, model? }`
   (another model for the child, checked by `LayeredSettings::model_conflict`; no `cli:` instance),
   `list_threads`, `read_thread { id, last? }`, `wait_threads { ids?, until, timeout_secs }`
-  and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; refused while it works or is blocked),
+  and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; queued for a working or blocked one, #781),
   in `connor serve` and `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `routes/thread_host.rs`; `AgentRunner::threads`).
 - Lead children: a child is a saved thread (`parent` = lead, `spawned_by_call`) on a component inside or equal to the lead's scope,
   with its own worktree from the lead's branch tip and the lead's model;
@@ -595,3 +595,7 @@
   The automatic fit may go down to 8 px titles; the footer counts the cards off-screen after each pan or zoom and offers "Fit all", which holds for the level.
 - API instance base URL (#609 §1, docs/agent.md "API instances"): an API instance in the user-level providers file may set `baseUrl` (http/https, no credentials; `ProviderInstance::refused_base_url`), which wins over the provider's `*_BASE_URL` for that instance only (`ModelSettings::overridden_var`); shown by `connor config show --origin` and as `baseUrl` in `GET /api/agent/providers`.
 - Spec Mermaid check marks (#135, docs/components.md "Render the specs"): `classDef finding` (red) on a component with a `violated` claim, `classDef open` (dashed) on one with only `open` claims; machine transitions read `event [guard] / updates`; `connor spec mermaid --plain` skips the check. A transitive C0010 names the path (`` `a` → `b` → `c` ``) before the hops.
+- Thread message queue (#781, docs/agent.md "Message queue"): messages sent during a run wait in `.connor-state/threads/<id>.queue.json` (`agent/threads/queue.rs`, `ThreadQueue`, at most 20; `QueuedMessage` names `user`, `cli` or `lead`); the thread view has `queued`; `GET`/`POST /api/agent/threads/{id}/queued`, `DELETE …/queued/{item}`, `POST …/queued/send` (`routes/agent_runs/queue.rs`).
+  A run that ends done or at the step limit hands its run lock to a run of the first queued message (`RouteHelpers::next_queued`, `TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel, a hook block or an error keep the queue.
+  `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check); `connor thread prompt --queue` queues from the CLI (exit 0).
+  Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.

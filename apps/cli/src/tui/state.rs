@@ -1,6 +1,6 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
-use connor_backend::agent::{Approval, PromptPreview, TodoItem};
+use connor_backend::agent::{Approval, PromptPreview, QueuedMessage, TodoItem};
 use connor_backend::commands::{
     CommandHelpers, CommandSpec, CustomCommand, CustomCommandSet, Surface,
 };
@@ -10,7 +10,6 @@ use super::editor::Editor;
 use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
 use super::mention::MentionPicker;
-use super::queue::MessageQueue;
 use super::transcript::Transcript;
 use super::tree::TreeRow;
 
@@ -268,8 +267,8 @@ pub struct App {
     /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
     pub flash: Option<String>,
     pub status: Status,
-    /// A message sent during a run, sent when the run ends.
-    pub queue: MessageQueue,
+    /// The open thread's queued messages, as the thread store has them (#781).
+    pub queue: Vec<QueuedMessage>,
     /// Ctrl+R reverse search, while open.
     pub search: Option<HistorySearch>,
     /// The `@` file picker, while the word at the cursor is a mention.

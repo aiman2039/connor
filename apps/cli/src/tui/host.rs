@@ -14,9 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, DecideInput, Decision, HostFuture, NewWorktree, RunCancel,
-    RunHeartbeat, RunLimits, SpawnedThread, ThreadHeader, ThreadHost, ThreadLock, ThreadRunStatus,
-    ThreadSaver, ThreadSpawn, ThreadStore, ThreadSummary, WorktreeHelpers,
+    AgentEvent, AgentRunner, DecideInput, Decision, HostFuture, NewQueued, NewWorktree,
+    QueueOutcome, QueuedFrom, RunCancel, RunHeartbeat, RunLimits, SpawnedThread, ThreadHeader,
+    ThreadHost, ThreadLock, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
+    ThreadSummary, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ApiAccount, ModelPool};
@@ -200,27 +201,71 @@ impl TuiThreads {
                     beat.note(&event, Instant::now());
                 }
             };
-            // The thread keeps how its run ended; the error itself shows when it opens.
-            let _ = match job {
-                ChildJob::Send(text) => {
-                    Box::pin(runner.send(&mut thread, &text, &mut on_event)).await
+            let mut job = job;
+            let mut lock = lock;
+            loop {
+                // The thread keeps how its run ended; the error itself shows when it opens.
+                let end = match job {
+                    ChildJob::Send(text) => {
+                        Box::pin(runner.send(&mut thread, &text, &mut on_event)).await
+                    }
+                    ChildJob::Decide(decision) => {
+                        let input = DecideInput {
+                            header: &header,
+                            thread: &mut thread,
+                            decision,
+                        };
+                        Box::pin(runner.decide(input, &mut on_event)).await
+                    }
+                };
+                let _ = saver.save(&mut thread);
+                let drains = matches!(&end, Ok(end) if ThreadQueue::drains_after(end));
+                match Self::next_queued(&root, &header.id, drains, lock, &runs) {
+                    Some((next, text)) => {
+                        lock = next;
+                        job = ChildJob::Send(text);
+                    }
+                    None => break,
                 }
-                ChildJob::Decide(decision) => {
-                    let input = DecideInput {
-                        header: &header,
-                        thread: &mut thread,
-                        decision,
-                    };
-                    Box::pin(runner.decide(input, &mut on_event)).await
-                }
-            };
-            let _ = saver.save(&mut thread);
-            // Off the list before the lock ends, so a new run never sees both.
-            runs.lock().remove(&header.id);
-            drop(lock);
+            }
             runs.bump();
         });
         Ok(())
+    }
+
+    /// The end of a child's run (#781): a run that `drains` goes on with the first queued
+    /// message (returns the lock and its text); else the child leaves the list and its
+    /// lock ends while the queue is held, so a message queued now starts a new run.
+    fn next_queued(
+        root: &std::path::Path,
+        id: &str,
+        drains: bool,
+        lock: ThreadLock,
+        runs: &Runs,
+    ) -> Option<(ThreadLock, String)> {
+        let store = ThreadStore::new(root);
+        let queue = ThreadQueue::open(&store);
+        let next = if drains {
+            queue.take_first(id).ok().flatten()
+        } else {
+            None
+        };
+        let Some(item) = next else {
+            // Off the list before the lock ends, so a new run never sees both.
+            runs.lock().remove(id);
+            drop(lock);
+            return None;
+        };
+        drop(queue);
+        if let Some(call) = item.call
+            && let Ok(header) = store.header(id)
+        {
+            let _ = store.set_header(&ThreadHeader {
+                prompted_by_call: Some(call),
+                ..header
+            });
+        }
+        Some((lock, item.text))
     }
 
     /// The child's provider and model: the lead's unless the call named others.
@@ -309,6 +354,39 @@ impl TuiThreads {
     }
 }
 
+impl TuiThreads {
+    /// A lead's prompt for a busy child (#781): queued, or started at once when the child
+    /// has no run anywhere, nothing queued and no request waiting for the user.
+    fn enqueue(&self, id: &str, call: &str, prompt: String) -> Result<QueueOutcome, String> {
+        let store = self.store();
+        let header = store.header(id).map_err(|err| err.to_string())?;
+        let new = NewQueued {
+            lead: header.origin.parent().map(str::to_string),
+            call: Some(call.to_string()),
+            ..NewQueued::new(prompt, QueuedFrom::Lead)
+        };
+        let queue = ThreadQueue::open(&store);
+        if let Ok(lock) = store.lock(id)
+            && queue.items(id).is_ok_and(|items| items.is_empty())
+            && store
+                .load(id)
+                .is_ok_and(|(_, thread, _)| thread.pending.is_none())
+        {
+            drop(queue);
+            let header = ThreadHeader {
+                prompted_by_call: Some(call.to_string()),
+                ..header
+            };
+            store.set_header(&header).map_err(|err| err.to_string())?;
+            self.launch(lock, header, ChildJob::Send(new.text))?;
+            return Ok(QueueOutcome::Started);
+        }
+        queue.push(id, new).map_err(|err| err.to_string())?;
+        let position = queue.items(id).map_err(|err| err.to_string())?.len();
+        Ok(QueueOutcome::Queued { position })
+    }
+}
+
 impl ThreadHost for TuiThreads {
     fn spawn(&self, spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>> {
         Box::pin(self.start(spawn))
@@ -316,6 +394,16 @@ impl ThreadHost for TuiThreads {
 
     fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
         let result = self.follow_up(id, call, prompt);
+        Box::pin(async move { result })
+    }
+
+    fn queue(
+        &self,
+        id: &str,
+        call: &str,
+        prompt: String,
+    ) -> HostFuture<'_, Result<QueueOutcome, String>> {
+        let result = self.enqueue(id, call, prompt);
         Box::pin(async move { result })
     }
 
