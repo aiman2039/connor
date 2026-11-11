@@ -77,7 +77,9 @@ opens the last file again.
   edges at each card (`elk.layered.mergeEdges`), so edges share trunks instead of one lane
   each. A widely used card (edges in from at least 6 cards and 30% of the level, e.g.
   `error`) shows `⇢N`: its N undeclared edges in are drawn only while you point at or
-  select a card, and the layout does not route them; declared edges always stay. The
+  select a card, and the layout does not route them; declared edges always stay. A card
+  whose spec says `shared` (#723) shows `shared ⇢N` on every level: all N of its edges
+  in, declared or not, are drawn on focus only, and the footer counts "N shared". The
   automatic fit does not zoom out below 8 px titles (11 px on other levels): when the
   level does not fit, it shows the most connected part, and the footer says
   "N cards off-screen · Fit all" (the count follows your pans and zooms); Fit all keeps

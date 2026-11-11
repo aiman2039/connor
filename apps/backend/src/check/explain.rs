@@ -463,8 +463,13 @@ the SCIP index to functions, types, constants, statics, and enum variants) and f
 the first component's `uses` list (or `declaredDeps` when there is no
 `.connor.md`).
 
-A component that uses code inside its own child folders does not need to declare it:
-the parent scope includes its children.
+Every component with a spec needs this, also one without a `uses` line. Three kinds of
+dependency need no entry:
+- code inside the component's own child folders: the parent scope includes its children;
+- a dependency on a component whose spec says `shared` (e.g. `error`, `config`): any
+  component may use it;
+- a dependency only test code has (tests, dev-dependencies). It still makes an entry
+  used (no C0005).
 
 Why it matters: the spec is the contract for which components may depend on which.
 An undeclared dependency is a coupling that nobody agreed to. Scoped agents and
@@ -494,8 +499,8 @@ Fix: when the dependency is intended, declare it:
 When it is not intended, remove the call, type use, constant use, or Cargo dependency.
 
 `connor check --fix --fix-uses` can fix this: it adds the folder to `uses` in
-`.connor.md`. This changes intent, so plain `--fix` does not do it. It never adds a
-folder that the spec lists under `never` (that is C0010).
+`.connor.md` and prints the diff. This changes intent, so plain `--fix` does not do it.
+It never adds a folder that the spec lists under `never` (that is C0010).
 
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
 `.connor.md`. The target is the folder it depends on. Use this only for an

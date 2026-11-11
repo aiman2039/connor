@@ -257,9 +257,9 @@ impl RenderHelpers {
         Self::pretty(&Self::json_value(report))
     }
 
-    /// `connor check --fix` text: the diff (dry run), one line per fix, a per-code
-    /// count, the follow-up work, then the remaining findings as usual and which of
-    /// them need a human.
+    /// `connor check --fix` text: the diff (dry run, or `--fix-uses`: a new `uses` entry
+    /// changes intent, so it is always shown), one line per fix, a per-code count, the
+    /// follow-up work, then the remaining findings as usual and which of them need a human.
     pub fn fix_text(report: &CheckReport, fix: &FixView<'_>) -> String {
         let FixView {
             plan,
@@ -268,7 +268,7 @@ impl RenderHelpers {
         } = fix;
         let verb = if *dry_run { "would fix" } else { "fixed" };
         let mut out = String::new();
-        if *dry_run {
+        if *dry_run || *add_uses {
             out.push_str(&FixHelpers::diff(plan));
         }
         for fixed in &plan.fixed {

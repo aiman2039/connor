@@ -46,7 +46,7 @@ import { findMachine, machineViewKey } from './machines/machineView.js';
 import { MachineDiagram } from './machines/MachineDiagram.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
-import { CHART_MAX, CHART_PAGE, edgeTypeFor, hubFanIn, offscreenCards, withoutHubFanIn, type OutsidePref, type View } from './chart/density.js';
+import { CHART_MAX, CHART_PAGE, edgeTypeFor, hubFanIn, offscreenCards, sharedCards, sharedFanIn, withoutHubFanIn, type OutsidePref, type View } from './chart/density.js';
 import { ClaimsPanel } from './claims/ClaimsPanel.js';
 import { ClaimsFooter } from './claims/CountLinks.js';
 import { coverageText } from './claims/coverage.js';
@@ -314,8 +314,16 @@ export default function App() {
   const edgeType = edgeTypeFor(edgeShape, false);
   // Dense levels: the undeclared fan-in of widely used cards is drawn on focus only and
   // left out of the layout, so it takes no lanes (#717).
-  const hubs = useMemo(() => (dense && overview ? hubFanIn(visibleEdges, visibleNodes.length) : new Map<string, number>()), [dense, overview, visibleEdges, visibleNodes.length]);
-  const layoutEdges = useMemo(() => withoutHubFanIn(visibleEdges, hubs), [visibleEdges, hubs]);
+  // Components whose spec says `shared` (#723): a badge on every level, not fan-in edges.
+  const sharedFolders = useMemo(() => new Set((checkData?.specs ?? []).filter((s) => s.shared != null).map((s) => s.component)), [checkData]);
+  const shared = useMemo(() => (overview ? sharedCards(visibleNodes, sharedFolders) : new Set<string>()), [overview, visibleNodes, sharedFolders]);
+  const hubs = useMemo(() => {
+    const out = dense && overview ? hubFanIn(visibleEdges, visibleNodes.length) : new Map<string, number>();
+    for (const id of shared) out.set(id, 0);
+    for (const [id, n] of sharedFanIn(visibleEdges, shared)) out.set(id, n);
+    return out;
+  }, [dense, overview, visibleEdges, visibleNodes.length, shared]);
+  const layoutEdges = useMemo(() => withoutHubFanIn(visibleEdges, hubs, null, shared), [visibleEdges, hubs, shared]);
   foldersRef.current = visibleFolders;
   const overlays = useChartOverlays({
     graphMode,
@@ -605,6 +613,7 @@ export default function App() {
     selectedId,
     visibleIds,
     hubs,
+    shared,
   });
   fitChartRef.current = (duration) =>
     fitChart(flowRef.current, paneRef.current?.getBoundingClientRect(), { ids: visibleNodes.map((n) => n.id), positions: elkPositions, card, degrees: nodeDegrees, duration, dense, all: fitAllRef.current });
@@ -643,6 +652,7 @@ export default function App() {
       nodeDetail,
       degrees: nodeDegrees,
       hubs,
+      shared,
       added: diffView?.addedNodes,
       inFlow: flowView?.nodes,
       overlayActive,
@@ -1067,7 +1077,8 @@ export default function App() {
                 fitAllRef.current = true;
                 fitChartRef.current(250);
               }}
-              hubs={hubs.size}
+              hubs={hubs.size - shared.size}
+              shared={shared.size}
               dirty={Boolean(graphSnapshot?.dirty)}
               checkStale={checkStale}
               threadText={threadView ? threadSummary(threadView) : null}

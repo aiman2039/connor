@@ -41,6 +41,8 @@ pub struct SpecParser {
     holds_tier: Option<RequiredTier>,
     entries: Vec<EntryPoint>,
     guards: Vec<Guard>,
+    /// `shared`: its line.
+    shared: Option<usize>,
     /// `holds` and `unverified` lines.
     statements: HoldsDraft,
 }
@@ -124,6 +126,7 @@ impl SpecParser {
             holds_tier: None,
             entries: Vec::new(),
             guards: Vec::new(),
+            shared: None,
             statements: HoldsDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
@@ -274,6 +277,9 @@ impl SpecParser {
                 Err(message) => self.error(line, rest_col, &message),
             },
             "stability" => self.stability(line, rest_col, rest),
+            "shared" if self.shared.is_some() => self.error(line, 1, "`shared` appears twice"),
+            "shared" if rest.is_empty() => self.shared = Some(line),
+            "shared" => self.error(line, rest_col, "expected `shared` alone on its line"),
             "require" => self.require(line, rest_col, rest),
             "entry" => match Self::endpoint(rest) {
                 Some(endpoint) if endpoint.symbol.is_some() => {
@@ -312,7 +318,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, guard, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, shared, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, guard, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -712,6 +718,7 @@ impl SpecParser {
                 holds_tier: self.holds_tier,
                 entries: self.entries,
                 guards: self.guards,
+                shared: self.shared,
                 holds: self.statements.holds,
                 unverified: self.statements.unverified,
             })
@@ -946,6 +953,17 @@ flow chat
         }
         let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x::9 -> a.y::\n", "a");
         assert!(errors.is_err(), "empty segment is rejected");
+    }
+
+    #[test]
+    fn shared_is_a_bare_line_written_once() {
+        let parse = |body: &str| SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a");
+        assert_eq!(parse("").unwrap().shared, None);
+        assert_eq!(parse("purpose \"P\"\nshared").unwrap().shared, Some(3));
+        let errors = parse("shared\nshared").unwrap_err();
+        assert_eq!(errors[0].message, "`shared` appears twice");
+        let errors = parse("shared yes").unwrap_err();
+        assert_eq!(errors[0].message, "expected `shared` alone on its line");
     }
 
     #[test]

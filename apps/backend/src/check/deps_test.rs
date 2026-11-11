@@ -42,6 +42,7 @@ fn edge(from: &str, to: &str) -> Edge {
         via: "calls `f()`".to_string(),
         to_id: "f".to_string(),
         to_name: "f".to_string(),
+        test: false,
     }
 }
 
@@ -219,4 +220,74 @@ fn manifest_line_finds_dependency() {
     assert_eq!(DependencyHelpers::manifest_line(text, "b-core"), Some(5));
     assert_eq!(DependencyHelpers::manifest_line(text, "zed"), Some(7));
     assert_eq!(DependencyHelpers::manifest_line(text, "nope"), None);
+}
+
+fn spec_component(folder: &str, body: &str) -> Component {
+    let text = format!("component {folder}\n{body}");
+    Component {
+        folder: folder.to_string(),
+        meta: None,
+        spec: Some(crate::spec::SpecParser::parse_dsl(&text, folder).expect("spec parses")),
+    }
+}
+
+#[test]
+fn a_spec_without_a_uses_line_still_needs_each_dependency() {
+    let components = [spec_component("a", ""), spec_component("b", "")];
+    let diagnostics = DependencyHelpers::check(&components, &[edge("a", "b")]);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, Code::C0004);
+    assert_eq!(
+        diagnostics[0].help.as_deref(),
+        Some("add `b` to `uses` in `a/.connor.md`")
+    );
+}
+
+#[test]
+fn a_shared_component_needs_no_uses_entry_but_never_still_applies() {
+    let components = [
+        spec_component("a", ""),
+        spec_component("b", "shared\n"),
+        spec_component("c", "never b\n"),
+    ];
+    let edges = [edge("a", "b"), edge("c", "b")];
+    let found: Vec<(Code, String)> = DependencyHelpers::check(&components, &edges)
+        .iter()
+        .map(|d| (d.code, d.component.clone().unwrap_or_default()))
+        .collect();
+    assert_eq!(found, [(Code::C0010, "c".to_string())]);
+    // A listed shared component is still checked for use.
+    let listed = [
+        spec_component("a", "uses b\n"),
+        spec_component("b", "shared\n"),
+    ];
+    assert_eq!(
+        codes(&DependencyHelpers::check(&listed, &[])),
+        [(
+            Code::C0005,
+            "declared dependency `b` is not used by `a`".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_test_only_dependency_needs_no_uses_entry_but_makes_one_used() {
+    let mut test_edge = edge("a", "b");
+    test_edge.test = true;
+    let bare = [spec_component("a", ""), spec_component("b", "")];
+    assert!(DependencyHelpers::check(&bare, std::slice::from_ref(&test_edge)).is_empty());
+    let listed = [spec_component("a", "uses b\n"), spec_component("b", "")];
+    assert!(DependencyHelpers::check(&listed, &[test_edge]).is_empty());
+}
+
+#[test]
+fn a_pair_is_test_only_when_all_its_evidence_is_test_code() {
+    let mut in_test = edge("a", "b");
+    in_test.test = true;
+    let mut later = edge("a", "b");
+    later.file = "a/src/z.rs".to_string();
+    let edges = DependencyHelpers::first_per_pair(vec![in_test.clone(), later.clone()]);
+    assert_eq!(edges, [later]);
+    let edges = DependencyHelpers::first_per_pair(vec![in_test.clone()]);
+    assert_eq!(edges, [in_test]);
 }

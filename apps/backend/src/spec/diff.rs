@@ -66,6 +66,12 @@ impl SpecDiff {
             &Self::layering(new),
             Direction::Tighten,
         );
+        // `shared` lets every component use this one without a `uses` entry.
+        match (old.shared.is_some(), new.shared.is_some()) {
+            (false, true) => diff.weakens.push("adds `shared`".to_string()),
+            (true, false) => diff.tightens.push("removes `shared`".to_string()),
+            _ => {}
+        }
         if old.acyclic && !new.acyclic {
             diff.weakens.push("acyclic off".to_string());
         } else if !old.acyclic && new.acyclic {
@@ -372,6 +378,7 @@ impl SpecDiff {
             holds_tier: None,
             entries: Vec::new(),
             guards: Vec::new(),
+            shared: None,
             holds: Vec::new(),
             unverified: Vec::new(),
         }
@@ -499,6 +506,15 @@ mod tests {
             diff.weakens,
             ["removes `machine s: compose n`", "machine s: bound 400"]
         );
+    }
+
+    #[test]
+    fn adding_shared_weakens_and_removing_it_tightens() {
+        let diff = SpecDiff::between(Some(&spec("uses b")), &spec("uses b\nshared"));
+        assert_eq!(diff.weakens, ["adds `shared`"]);
+        assert!(diff.tightens.is_empty());
+        let diff = SpecDiff::between(Some(&spec("shared")), &spec(""));
+        assert_eq!(diff.tightens, ["removes `shared`"]);
     }
 
     #[test]

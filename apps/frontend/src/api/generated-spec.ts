@@ -72,6 +72,11 @@ entries?: Array<SpecEntry>,
  */
 guards?: Array<SpecGuard>, 
 /**
+ * `shared`: its line. Every component may use this one without a `uses` entry
+ * (no C0004); `never` and the layer rules still apply.
+ */
+shared?: number, 
+/**
  * `holds "<text>"` statements with the tests that prove them.
  */
 holds?: Array<SpecHolds>, 

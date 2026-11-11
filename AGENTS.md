@@ -91,6 +91,12 @@
   No model is C0037 (error, not allowable) with a minimal unsatisfiable core as `.connor.md` lines.
   A `never` line the `layers`/`tag` rules already imply is C0039 (warning, allowable).
   An `allow` for C0004/C0005/C0010/C0011/C0022/C0023/C0024 takes its line out of the formula.
+- Declared `uses` everywhere (#723, docs/components.md): every component needs a `uses` entry for each non-test dependency (C0004), also without a `uses` line.
+  Test-only pairs (tests, dev-dependencies; `Edge::test`) need no entry but still make one used (no C0005).
+  A bare `shared` line marks a module any component may use without an entry (no C0004, no SAT `has no uses` clause); `never`, layers and `expose` still apply, and `require expose` covers it.
+  `connor check --fix --fix-uses` and `connor init` write the missing entries (`CheckHelpers::dependencies` skips test-only and shared pairs); `--fix-uses` prints the diff.
+  Adding `shared` weakens the spec diff, removing it tightens.
+  The chart shows a shared card with a `shared ⇢N` badge on every level; its edges in, declared or not, are drawn on focus only (`sharedFanIn`).
 
 ## Public API and HTTP contracts
 

@@ -56,6 +56,20 @@ fn expose_is_asked_only_of_components_used_from_outside_their_family() {
 }
 
 #[test]
+fn a_shared_component_is_asked_for_expose_though_no_uses_lists_it() {
+    let components = [
+        component(".", "component ."),
+        component("a", "component a"),
+        component("e", "component e\nshared"),
+    ];
+    let rules = CoverageHelpers::components(&components);
+    assert_eq!(
+        rule(&rules, "expose").totals.keys().collect::<Vec<_>>(),
+        ["e"]
+    );
+}
+
+#[test]
 fn require_boundary_fails_a_component_without_never() {
     let components = [
         component(".", "component .\nrequire boundary"),

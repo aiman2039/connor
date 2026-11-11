@@ -3220,6 +3220,9 @@ button.center-tab:disabled {
   border: 1px solid var(--line-2);
   white-space: nowrap;
 }
+.brief-shared {
+  border-style: dashed;
+}
 .brief-holds {
   font-size: var(--fs-sm);
   padding: 0 6px;

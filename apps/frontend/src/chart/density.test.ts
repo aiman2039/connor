@@ -8,7 +8,7 @@ import {
   neighborhood,
   readableWindow,
   showOutside, edgeTypeFor, capFunctions, readableZoom,
-  declaredStubs, hubFanIn, isDeclaredEdge, offscreenCards, withoutHubFanIn, HUB_MIN_IN } from './density.js';
+  declaredStubs, hubFanIn, isDeclaredEdge, offscreenCards, sharedCards, sharedFanIn, withoutHubFanIn, HUB_MIN_IN } from './density.js';
 import type { FlowEdge } from '../api/types.js';
 
 const e = (from: string, to: string, extra: Partial<FlowEdge> = {}): FlowEdge => ({ from, to, kind: 'imports', ...extra });
@@ -206,5 +206,17 @@ describe('hubFanIn', () => {
     expect(keys(withoutHubFanIn(edges, hubs))).toEqual(['b>hub:uses', 'hub>a:imports', 'a>hub:contains']);
     expect(keys(withoutHubFanIn(edges, hubs, 'c'))).toEqual(['b>hub:uses', 'c>hub:imports', 'hub>a:imports', 'a>hub:contains']);
     expect(withoutHubFanIn(edges, new Map())).toHaveLength(5);
+  });
+
+  it('a shared card is a badge: all its fan-in, declared or not, shows on focus only (#723)', () => {
+    const nodes = [{ id: 'n-err', folder: 'src/error' }, { id: 'n-a', folder: 'src/a' }];
+    const shared = sharedCards(nodes, new Set(['src/error', 'src/other']));
+    expect([...shared]).toEqual(['n-err']);
+    const edges = [e('a', 'n-err'), e('b', 'n-err', { kind: 'uses' }), e('b', 'n-err'), e('n-err', 'a'), e('a', 'n-err', { kind: 'contains' })];
+    const fanIn = sharedFanIn(edges, shared);
+    expect([...fanIn]).toEqual([['n-err', 2]]);
+    const keys = (list: FlowEdge[]) => list.map((x) => `${x.from}>${x.to}:${x.kind}`);
+    expect(keys(withoutHubFanIn(edges, fanIn, null, shared))).toEqual(['n-err>a:imports', 'a>n-err:contains']);
+    expect(keys(withoutHubFanIn(edges, fanIn, 'b', shared))).toEqual(['b>n-err:uses', 'b>n-err:imports', 'n-err>a:imports', 'a>n-err:contains']);
   });
 });

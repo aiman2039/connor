@@ -223,8 +223,9 @@ impl CheckHelpers {
         })
     }
 
-    /// Blocking: the real (from, to) dependencies between `folders`, as `connor check`
-    /// collects them (SCIP and `cargo metadata`). Sorted, one per pair.
+    /// Blocking: the real (from, to) dependencies between `folders` that need a `uses`
+    /// entry (C0004), as `connor check` collects them (SCIP and `cargo metadata`): non-test
+    /// code, to a component whose spec does not say `shared`. Sorted, one per pair.
     pub fn dependencies(
         workspace_root: &Path,
         scip: &ScipIndex,
@@ -232,7 +233,14 @@ impl CheckHelpers {
     ) -> Result<Vec<(String, String)>, BackendError> {
         let graph = DependencyHelpers::load_scip_partial(workspace_root, scip)?;
         let edges = DependencyHelpers::collect(workspace_root, &graph, folders)?;
-        Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
+        let loaded =
+            ComponentHelpers::load(workspace_root, &ComponentHelpers::scan(workspace_root)?)?;
+        let shared = DependencyHelpers::shared(&loaded.components);
+        Ok(edges
+            .into_iter()
+            .filter(|e| DependencyHelpers::needs_uses(e, &shared))
+            .map(|e| (e.from, e.to))
+            .collect())
     }
 
     /// Every component folder (no indexers).

@@ -1,6 +1,6 @@
 import { codeRank } from './componentLevel.js';
 import { edgeKey } from './chartView.js';
-import type { FlowEdge } from '../api/types.js';
+import type { FlowEdge, FlowNode } from '../api/types.js';
 
 /** A level with at least this many nodes is dense. */
 export const DENSE_NODES = 16;
@@ -258,17 +258,40 @@ export function hubFanIn(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' |
 }
 
 /** `edges` without the undeclared edges into a hub, except those touching `focusId`. A
- *  pair with any declared edge keeps all its edges (they are drawn as one). */
+ *  pair with any declared edge keeps all its edges (they are drawn as one), unless the hub
+ *  is in `shared`: a `shared` component's fan-in is a badge, declared or not (#723). */
 export function withoutHubFanIn<T extends Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>>(
   edges: readonly T[],
   hubs: ReadonlyMap<string, number>,
   focusId: string | null = null,
+  shared: ReadonlySet<string> = new Set(),
 ): T[] {
   if (hubs.size === 0) return [...edges];
   const declared = new Set(edges.filter(isDeclaredEdge).map(edgeKey));
   return edges.filter(
-    (e) => e.kind === 'contains' || !hubs.has(e.to) || declared.has(edgeKey(e)) || (focusId !== null && (e.from === focusId || e.to === focusId)),
+    (e) =>
+      e.kind === 'contains' ||
+      !hubs.has(e.to) ||
+      (!shared.has(e.to) && declared.has(edgeKey(e))) ||
+      (focusId !== null && (e.from === focusId || e.to === focusId)),
   );
+}
+
+/** The cards of `nodes` whose component's spec says `shared` (#723): any component may use
+ *  it without a `uses` entry, so the chart shows a badge instead of its fan-in edges. */
+export function sharedCards(nodes: readonly Pick<FlowNode, 'id' | 'folder'>[], sharedFolders: ReadonlySet<string>): Set<string> {
+  return new Set(nodes.filter((n) => sharedFolders.has(n.folder)).map((n) => n.id));
+}
+
+/** Each `shared` card with its number of incoming edges (each source once, declared or
+ *  not); a card nothing on the level uses is left out. */
+export function sharedFanIn(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind'>[], shared: ReadonlySet<string>): Map<string, number> {
+  const sources = new Map<string, Set<string>>();
+  for (const e of edges) {
+    if (e.kind === 'contains' || e.from === e.to || !shared.has(e.to)) continue;
+    sources.set(e.to, (sources.get(e.to) ?? new Set()).add(e.from));
+  }
+  return new Map([...sources].map(([id, from]) => [id, from.size]));
 }
 
 /** The arrow shape setting in the Layout menu. */

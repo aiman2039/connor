@@ -17,6 +17,8 @@ interface Props {
   onFitAll: () => void;
   /** Widely used cards whose undeclared incoming edges show on focus only. */
   hubs: number;
+  /** Cards of `shared` components on the level (#723). */
+  shared?: number;
   dirty: boolean;
   checkStale: boolean;
   /** Thread overlay summary, or null. */
@@ -31,7 +33,7 @@ interface Props {
 }
 
 /** The line under the chart: counts and state, the legend, and the canvas help. */
-export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
+export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className="canvas-foot">
@@ -57,6 +59,7 @@ export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outs
         )}
         {outsideHidden > 0 && ` · ${outsideHidden} outside hidden`}
         {hubs > 0 && ` · ${hubs} widely used (⇢: edges in on focus)`}
+        {shared > 0 && ` · ${shared} shared (edges in on focus)`}
         {denseHint && ' · point at a card to see its links'}
         {dirty && ' · uncommitted changes'}
         {checkStale && (

@@ -23,6 +23,9 @@ pub(super) struct Edge {
     pub to_id: String,
     /// Name of the used symbol or package.
     pub to_name: String,
+    /// Every evidence of the pair is test code (a test, a dev-dependency): no `uses`
+    /// entry is needed for it (no C0004), but it still makes an entry used (no C0005).
+    pub test: bool,
 }
 
 pub(super) struct DependencyHelpers;
@@ -70,10 +73,29 @@ impl DependencyHelpers {
         out
     }
 
+    /// The components whose spec says `shared`: any component may use them without a
+    /// `uses` entry.
+    pub(super) fn shared(components: &[Component]) -> BTreeSet<&str> {
+        components
+            .iter()
+            .filter(|c| c.spec.as_ref().is_some_and(|s| s.shared.is_some()))
+            .map(|c| c.folder.as_str())
+            .collect()
+    }
+
+    /// True when `edge` must be in its source's `uses` list (C0004): non-test code, and
+    /// a target that is not `shared`.
+    pub(super) fn needs_uses(edge: &Edge, shared: &BTreeSet<&str>) -> bool {
+        !edge.test && !shared.contains(edge.to.as_str())
+    }
+
     /// C0004, C0005, C0010 from each component's intent (`.connor.md` or `.connor.jsonc`)
-    /// and the real edges. Entries that are C0003 are skipped here.
+    /// and the real edges. Every component with an intent needs a `uses` entry for each
+    /// non-test dependency on a component that is not `shared` (C0004), also when it has
+    /// no `uses` line. Entries that are C0003 are skipped here.
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
         let folders = Self::folders(components);
+        let shared = Self::shared(components);
         let used: BTreeSet<(&str, &str)> = edges
             .iter()
             .map(|e| (e.from.as_str(), e.to.as_str()))
@@ -135,7 +157,7 @@ impl DependencyHelpers {
                     target: Some(edge.to.clone()),
                     stage: Stage::Dependencies,
                 });
-            } else if !allowed.contains(&edge.to) {
+            } else if !allowed.contains(&edge.to) && Self::needs_uses(edge, &shared) {
                 out.push(Diagnostic {
                     file: edge.file.clone(),
                     line: edge.line,
@@ -261,6 +283,7 @@ impl DependencyHelpers {
                     via,
                     to_id: r.to_id.clone(),
                     to_name: r.callee_name.clone(),
+                    test: r.from_test,
                 })
             })
             .collect();
@@ -364,6 +387,7 @@ impl DependencyHelpers {
                     continue;
                 };
                 if Self::counts(from, to) {
+                    let dev = dep.get("kind").and_then(Value::as_str) == Some("dev");
                     edges.push(Edge {
                         from: from.to_string(),
                         to: to.to_string(),
@@ -372,6 +396,7 @@ impl DependencyHelpers {
                         via: format!("Cargo dependency `{dep_name}`"),
                         to_id: dep_name.to_string(),
                         to_name: dep_name.to_string(),
+                        test: dev,
                     });
                 }
             }
@@ -406,14 +431,22 @@ impl DependencyHelpers {
         from != to && !ComponentHelpers::is_inside(to, from)
     }
 
-    /// Keeps the first edge per (from, to). SCIP edges come first, so code evidence
-    /// wins over the manifest.
+    /// Keeps the first edge per (from, to), and the first non-test one when the pair
+    /// has one (so `test` is true only when all of the pair's evidence is test code).
+    /// SCIP edges come first, so code evidence wins over the manifest.
     fn first_per_pair(edges: Vec<Edge>) -> Vec<Edge> {
         let mut by_pair: BTreeMap<(String, String), Edge> = BTreeMap::new();
         for edge in edges {
-            by_pair
-                .entry((edge.from.clone(), edge.to.clone()))
-                .or_insert(edge);
+            match by_pair.entry((edge.from.clone(), edge.to.clone())) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(edge);
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    if slot.get().test && !edge.test {
+                        slot.insert(edge);
+                    }
+                }
+            }
         }
         by_pair.into_values().collect()
     }

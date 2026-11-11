@@ -584,6 +584,8 @@ export interface SpecView {
   layers?: SpecNamed[];
   /** Root only: `tag a never tag b`. */
   tag_rules?: { from: string; to: string; line: number }[];
+  /** `shared`: its line. Any component may use this one without a `uses` entry (#723). */
+  shared?: number;
 }
 
 /** A set of components that depend on each other (C0015), not covered by an `allow`. */
