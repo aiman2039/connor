@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
 
 mod cli;
+pub(super) mod queue;
 
 pub(crate) use cli::CliAsks;
 use cli::CliRunTask;

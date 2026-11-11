@@ -15,13 +15,13 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OwnedMutexGuard;
 
-use super::agent::AgentInput;
-use super::agent_runs::AgentRunStarted;
-use super::{RouteHelpers, SharedState};
+use super::AgentRunStarted;
 use crate::agent::{
     NewQueued, QueueOutcome, QueuedFrom, QueuedMessage, ThreadHeader, ThreadQueue, ThreadStore,
 };
 use crate::error::BackendError;
+use crate::routes::agent::AgentInput;
+use crate::routes::{RouteHelpers, SharedState};
 
 /// `POST /api/agent/threads/{id}/queued`.
 #[derive(Deserialize)]
@@ -55,7 +55,7 @@ pub struct AgentQueueReply {
 }
 
 impl RouteHelpers {
-    pub(super) async fn list_agent_queue(
+    pub(in crate::routes) async fn list_agent_queue(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<Vec<QueuedMessage>>, BackendError> {
@@ -63,7 +63,7 @@ impl RouteHelpers {
         Ok(Json(ThreadQueue::open(&store).items(&id)?))
     }
 
-    pub(super) async fn queue_agent_message(
+    pub(in crate::routes) async fn queue_agent_message(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentQueueBody>,
@@ -80,7 +80,7 @@ impl RouteHelpers {
         }))
     }
 
-    pub(super) async fn drop_queued_message(
+    pub(in crate::routes) async fn drop_queued_message(
         State(state): State<Arc<SharedState>>,
         AxumPath((id, item)): AxumPath<(String, u64)>,
     ) -> Result<Json<AgentQueueReply>, BackendError> {
@@ -100,7 +100,7 @@ impl RouteHelpers {
     /// `POST …/queued/send`: the user starts the first queued message now (a queue kept
     /// after a restart, an error or a cancel). Refused during a run and while the thread
     /// waits for an approval.
-    pub(super) async fn send_agent_queue(
+    pub(in crate::routes) async fn send_agent_queue(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<(StatusCode, Json<AgentRunStarted>), BackendError> {
@@ -135,7 +135,7 @@ impl RouteHelpers {
 
     /// Queues `new` on thread `id`, or starts it at once when the thread has no run, no
     /// queued message and no request waiting for the user.
-    pub(super) async fn enqueue(
+    pub(in crate::routes) async fn enqueue(
         state: &Arc<SharedState>,
         id: &str,
         new: NewQueued,
@@ -213,7 +213,7 @@ impl RouteHelpers {
         id: &str,
         item: &QueuedMessage,
         guard: OwnedMutexGuard<()>,
-    ) -> Result<super::agent::AgentThreadView, BackendError> {
+    ) -> Result<crate::routes::agent::AgentThreadView, BackendError> {
         if let Some(call) = &item.call {
             let header = store.header(id)?;
             store.set_header(&ThreadHeader {
@@ -242,5 +242,5 @@ impl RouteHelpers {
 }
 
 #[cfg(test)]
-#[path = "tests.rs"]
+#[path = "queue_tests.rs"]
 mod tests;

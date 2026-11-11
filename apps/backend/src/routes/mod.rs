@@ -22,7 +22,6 @@ mod grants;
 mod index;
 mod input;
 mod inspect;
-mod message_queue;
 mod open_thread;
 mod os_notify;
 mod persist;
