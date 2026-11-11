@@ -707,7 +707,8 @@ A lead thread starts other threads and follows them. It is the in-app form of
   by itself: a note kept over the restart waits for the user, as an interrupted wait
   waits for Resume (#746). Turning the switch on starts a note that already waits, when
   the lead is ready. In `connor tui` the wake run starts when the lead is the open
-  thread; for another lead the note waits in its queue.
+  thread; for another lead the note waits in its queue. Under `connor serve` a lead on a
+  CLI instance (#783) wakes the same way: its wake run is a message to its CLI agent.
 - Later (#657): a wait that holds no run slot while it waits.
 
 ## Scheduled runs (#784)

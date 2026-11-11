@@ -470,7 +470,7 @@
   quitting stops the children and waits until they saved.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it (`/wake on|off` in the web and `connor tui`, the Fleet card, `POST /api/agent/threads/{id}/wake {"on"}`), never a tool.
   A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first, cost cap not reached), else a running lead takes it when its run ends done or it waits for the user.
-  After a restart the switch stays and nothing fires by itself; in `connor tui` the wake run starts only for the open lead.
+  After a restart the switch stays and nothing fires by itself; a CLI-instance lead under `connor serve` wakes the same way; in `connor tui` the wake run starts only for the open lead.
 
 ## Turn-end gate and checks
 
