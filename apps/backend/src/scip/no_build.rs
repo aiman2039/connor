@@ -43,6 +43,7 @@ impl NoBuild {
     /// only its member crates are indexed; crates of other packages under the folder
     /// (symlinks to the repo) are dependencies, not vendored code to index.
     pub(crate) fn rust_analyzer_project_argv(
+        program: &Path,
         project: &Path,
         config: &Path,
     ) -> Result<Vec<String>, String> {
@@ -52,7 +53,7 @@ impl NoBuild {
                 .ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
         };
         Ok(vec![
-            "rust-analyzer".to_string(),
+            utf8(program)?,
             "scip".to_string(),
             utf8(project)?,
             "--config-path".to_string(),
@@ -61,14 +62,20 @@ impl NoBuild {
         ])
     }
 
-    /// `rust-analyzer scip .` reading its config from `config`.
-    pub(crate) fn rust_analyzer_argv(config: &Path) -> Result<Vec<String>, String> {
-        let config = config
-            .to_str()
-            .ok_or_else(|| format!("path is not UTF-8: {}", config.display()))?;
-        Ok(["rust-analyzer", "scip", ".", "--config-path", config]
-            .map(String::from)
-            .to_vec())
+    /// `<program> scip .` reading its config from `config`.
+    pub(crate) fn rust_analyzer_argv(program: &Path, config: &Path) -> Result<Vec<String>, String> {
+        let utf8 = |path: &Path| {
+            path.to_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
+        };
+        Ok(vec![
+            utf8(program)?,
+            "scip".to_string(),
+            ".".to_string(),
+            "--config-path".to_string(),
+            utf8(config)?,
+        ])
     }
 }
 
@@ -133,7 +140,7 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             RUST_ANALYZER_CONFIG
         );
-        let argv = NoBuild::rust_analyzer_argv(&path).unwrap();
+        let argv = NoBuild::rust_analyzer_argv(Path::new("rust-analyzer"), &path).unwrap();
         assert_eq!(
             argv,
             [

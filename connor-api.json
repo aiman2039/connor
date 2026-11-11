@@ -19327,6 +19327,48 @@
         "signature": "pub fn extract(workspace_root: &Path, files: &[PathBuf]) -> Vec<RouteDef>"
       },
       {
+        "path": "connor_backend::scip::rust_analyzer",
+        "kind": "Constant",
+        "name": "RUST_ANALYZER",
+        "signature": "pub const RUST_ANALYZER: PinnedTool"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer",
+        "kind": "Struct",
+        "name": "RustAnalyzer",
+        "signature": "pub struct RustAnalyzer"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer",
+        "kind": "Struct",
+        "name": "RustAnalyzerProgram",
+        "signature": "pub struct RustAnalyzerProgram"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer::RustAnalyzer",
+        "kind": "StaticMethod",
+        "name": "lookup",
+        "signature": "pub fn lookup() -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer::RustAnalyzer",
+        "kind": "StaticMethod",
+        "name": "needs_fetch",
+        "signature": "pub fn needs_fetch(workspace_root: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer::RustAnalyzerProgram",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: PathBuf"
+      },
+      {
+        "path": "connor_backend::scip::rust_analyzer::RustAnalyzerProgram",
+        "kind": "Field",
+        "name": "version",
+        "signature": "pub version: String"
+      },
+      {
         "path": "connor_backend::scip::tools",
         "kind": "Constant",
         "name": "SCIP_TYPESCRIPT_PACKAGE",
@@ -19557,8 +19599,26 @@
       {
         "path": "connor_backend::scip::tools::ScipTools",
         "kind": "Method",
+        "name": "offer_pinned",
+        "signature": "pub fn offer_pinned( &self, tool: &PinnedTool, needed: Option<&str>, ask: &mut dyn FnMut(&str) -> bool, downloader: &dyn Downloader ) -> Option<FetchOutcome>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "pinned",
+        "signature": "pub fn pinned(&self, tool: &PinnedTool) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
         "name": "policy",
         "signature": "pub fn policy(&self) -> FetchPolicy"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "store",
+        "signature": "pub fn store(&self) -> ToolStore"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",

@@ -107,8 +107,8 @@ struct Cli {
     /// the same. Without trust, Connor runs no code from the repo.
     #[arg(long, global = true)]
     trust: bool,
-    /// Fetch the pinned scip-typescript into `~/.connor/tools` when a TypeScript project
-    /// has none, without asking. `tools.fetch: on` in `~/.connor/settings.jsonc` does the
+    /// Fetch the pinned indexers (rust-analyzer, scip-typescript) into `~/.connor/tools`
+    /// when the code needs one that is missing, without asking. `tools.fetch: on` in `~/.connor/settings.jsonc` does the
     /// same; without either, only a terminal prompt fetches.
     #[arg(long, global = true)]
     fetch_tools: bool,
