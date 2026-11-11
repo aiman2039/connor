@@ -1720,6 +1720,9 @@ async fn cli_lead_inner() {
         text.contains("tools=delegate,spawn_thread,list_threads,read_thread,wait_threads,prompt_thread,thread_options"),
         "{text}"
     );
+    for word in ["approve", "deny", "grant"] {
+        assert!(!text.contains(&format!("_{word}")), "{text}");
+    }
     assert!(text.contains("first=error=false started thread"), "{text}");
     assert!(
         text.contains("second=error=true CLI run cap reached: your threads on CLI instances ran 1 times, the user's cap is 1"),

@@ -164,17 +164,18 @@ mod tests {
     #[tokio::test]
     async fn a_cli_lead_gets_the_lead_tools_and_no_approval_tool() {
         let names: Vec<String> = tools().iter().map(|t| t.name.to_string()).collect();
-        assert_eq!(
-            names,
-            [
-                "spawn_thread",
-                "list_threads",
-                "read_thread",
-                "wait_threads",
-                "prompt_thread",
-                "thread_options"
-            ]
-        );
+        let api: Vec<String> = LeadCall::specs().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, api, "the API lead's tools");
+        for name in [
+            "spawn_thread",
+            "list_threads",
+            "read_thread",
+            "wait_threads",
+            "prompt_thread",
+            "thread_options",
+        ] {
+            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+        }
         assert!(
             !names
                 .iter()

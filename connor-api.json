@@ -2065,6 +2065,18 @@
         "signature": "pub prompt: PromptWrap"
       },
       {
+        "path": "connor_backend::agent::runner::thread_tools",
+        "kind": "Constant",
+        "name": "NOTHING_TO_WAIT",
+        "signature": "pub const NOTHING_TO_WAIT: &str"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools",
+        "kind": "Struct",
+        "name": "LeadCall",
+        "signature": "pub struct LeadCall<'a>"
+      },
+      {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
         "kind": "Method",
         "name": "resume_wait",
@@ -2081,6 +2093,96 @@
         "kind": "StaticMethod",
         "name": "parked_wait_of",
         "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "call_id",
+        "signature": "pub call_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "earlier_starts",
+        "signature": "pub earlier_starts: usize"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "host",
+        "signature": "pub host: &'a (dyn ThreadHost + 'static)"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: &'a Value"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "lead_id",
+        "signature": "pub lead_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "plan",
+        "signature": "pub plan: bool"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "Method",
+        "name": "new_wait",
+        "signature": "pub fn new_wait(&self) -> Result<Option<ParkedWait>, String>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub async fn run(&self) -> Result<String, String>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "StaticMethod",
+        "name": "is_tool",
+        "signature": "pub fn is_tool(name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "StaticMethod",
+        "name": "lead_header",
+        "signature": "pub fn lead_header(thread_root: &Path, id: &str) -> Result<ThreadHeader, String>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "StaticMethod",
+        "name": "specs",
+        "signature": "pub fn specs() -> Vec<ToolSpec>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "kind": "StaticMethod",
+        "name": "wait_on",
+        "signature": "pub async fn wait_on( host: &dyn ThreadHost, thread_root: &Path, wait: &ParkedWait, cancel: Option<&RunCancel>, on_waiting: &mut dyn FnMut(usize) + Send ) -> Result<String, String>"
       },
       {
         "path": "connor_backend::agent::scope_pack",
@@ -3599,6 +3701,12 @@
         "kind": "Method",
         "name": "pool",
         "signature": "pub fn pool(&self) -> Option<&ModelPool>"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadHost",
+        "kind": "Method",
+        "name": "runs_cli",
+        "signature": "pub fn runs_cli(&self) -> bool"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",
@@ -5537,8 +5645,26 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
         "kind": "Method",
+        "name": "cli_runs",
+        "signature": "pub fn cli_runs(&self, lead: &str) -> u32"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
         "name": "create",
         "signature": "pub fn create(&self, id: &str, instance: &str) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "give_back_cli_run",
+        "signature": "pub fn give_back_cli_run(&self, lead: &str)"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "lead_wait",
+        "signature": "pub fn lead_wait(&self, id: &str) -> Vec<String>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
@@ -5549,8 +5675,20 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
         "kind": "Method",
+        "name": "set_lead_wait",
+        "signature": "pub fn set_lead_wait(&self, id: &str, threads: &[String]) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
         "name": "set_waiting_children",
         "signature": "pub fn set_waiting_children(&self, id: &str, children: &[String]) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "take_cli_run",
+        "signature": "pub fn take_cli_run(&self, lead: &str, cap: u32) -> Result<u32, u32>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
