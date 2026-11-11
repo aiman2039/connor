@@ -1099,7 +1099,7 @@ first source that sets it, highest first:
 | `feedback` | `CONNOR_FEEDBACK` | `on` | yes |
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
-| `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned scip-typescript without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned indexers (rust-analyzer, scip-typescript, scip-python, scip-go) without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
