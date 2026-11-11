@@ -468,10 +468,11 @@ impl RustCrates {
 
     /// The `<dep> <surface>` lines of the surfaces of every package a package depends on.
     fn surface_lines(surfaces: &BTreeMap<String, String>) -> String {
-        surfaces
-            .iter()
-            .map(|(dep, surface)| format!("{dep} {surface}\n"))
-            .collect()
+        let mut lines = String::new();
+        for (dep, surface) in surfaces {
+            lines.push_str(&format!("{dep} {surface}\n"));
+        }
+        lines
     }
 
     /// The hash of the surfaces of every package a package depends on.
