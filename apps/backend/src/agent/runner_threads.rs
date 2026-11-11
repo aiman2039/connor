@@ -10,9 +10,10 @@
 //! lead). The cost cap on the children's model spend is user-level only
 //! (`threads.costCap`, [`COST_CAP_ENV`]; no repo file sets it).
 //!
-//! A `wait_threads` wait is saved in the lead (`AgentThread::parked_wait`), so a restarted
-//! `connor serve` waits again on the same threads for the time left
-//! ([`AgentRunner::resume_wait`]); no other call of that step runs again.
+//! A `wait_threads` wait is saved in the lead (`AgentThread::parked_wait`). After a
+//! restart of `connor serve` nothing runs by itself: the lead shows an interrupted wait,
+//! and the user's Resume ([`AgentRunner::resume_wait`]) waits again on the same threads
+//! for the time left; no other call of that step runs again.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -836,8 +837,9 @@ impl AgentRunner<'_> {
             .then_some(wait)
     }
 
-    /// Resumes a lead's saved `wait_threads` call after a restart of `connor serve` (#657):
-    /// waits again on the same threads until the saved deadline, then the model goes on.
+    /// The user's Resume of a lead's `wait_threads` call that a restart of `connor serve`
+    /// interrupted (#657): waits again on the same threads until the saved deadline, then
+    /// the model goes on. Never started without the user.
     /// The other calls of that step get the "interrupted" result: none runs again, so no
     /// spawn is repeated. A thread with no open wait is refused.
     pub async fn resume_wait(

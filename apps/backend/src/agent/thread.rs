@@ -92,7 +92,7 @@ pub struct AgentThread {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// A lead's `wait_threads` call in progress (#657). Saved when the wait starts and
-    /// cleared when it ends, so `connor serve` resumes the wait after a restart
+    /// cleared when it ends; after a restart the user may resume it
     /// (`AgentRunner::resume_wait`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked_wait: Option<ParkedWait>,

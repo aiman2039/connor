@@ -7,6 +7,7 @@ import { promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
 import type { RunActionsState } from '../RunOutput.js';
 import { Composer } from './Composer.js';
 import { ActionsMenu, StatusStrip } from './StatusStrip.js';
+import { InterruptedWaitBanner } from './ApprovalBanner.js';
 import { ThreadDialogs } from './ThreadDialogs.js';
 import { ThreadMenu } from './ThreadHeader.js';
 import type { ComposerState } from './useComposer.js';
@@ -232,5 +233,19 @@ describe('new thread dialog (#657)', () => {
     expect(off).not.toMatch(/<sel[e]ct/);
     expect(dialog(true)).toMatch(/role="switch" aria-checked="true" class="choice on"/);
     expect(dialog(true)).toContain('On: this thread may start threads');
+  });
+});
+
+describe('interrupted wait banner (#657)', () => {
+  it('asks to resume a lead whose wait a restart interrupted, and hides during a run', () => {
+    const banner = (over: Partial<AgentThreadView>) =>
+      renderToStaticMarkup(<InterruptedWaitBanner thread={thread(over)} busy="" resume={noop} />);
+    const html = banner({ interruptedWait: { threads: 2, remainingSecs: 300 } });
+    expect(html).toContain('Interrupted wait — Resume?');
+    expect(html).toContain('waited on 2 threads (5 min left)');
+    expect(html).toContain('>Resume</button>');
+    expect(banner({ interruptedWait: { threads: 1, remainingSecs: 0 } })).toContain('its time is up');
+    expect(banner({ interruptedWait: { threads: 1, remainingSecs: 9 }, running: true })).toBe('');
+    expect(banner({})).toBe('');
   });
 });

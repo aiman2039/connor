@@ -141,6 +141,7 @@ mod tests {
             status: ThreadRunStatus::Idle,
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),

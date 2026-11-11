@@ -295,6 +295,8 @@ export interface AgentThreadHeader {
   rate_limit?: RateLimit;
   /** Seconds a `working` run has sent no event, once past the server's stall limit. */
   stalled_secs?: number;
+  /** A lead whose `wait_threads` a server restart interrupted (#657): it waits for the user's Resume. */
+  interrupted_wait?: boolean;
   /** The thread's own git worktree and branch; absent = it works in the main tree. */
   worktree?: ThreadWorktree;
 }
@@ -335,6 +337,8 @@ export interface AgentThreadView {
   plan?: boolean;
   /** The model's todo list (`todo` tool); each call replaces it. */
   todos?: TodoItem[];
+  /** A lead's `wait_threads` that a server restart interrupted (#657); nothing runs until Resume. */
+  interruptedWait?: { threads: number; remainingSecs: number } | null;
 }
 
 /** POST /api/agent/threads/{id}/mentions: what `@path` mentions attached. */

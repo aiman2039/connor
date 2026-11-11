@@ -545,8 +545,11 @@ impl AgentRunner<'_> {
     /// Starts the run machine from the thread's state and checks `event` is legal.
     fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
         Self::recover(thread)?;
-        // A saved `wait_threads` that was not resumed is over: `recover` answered it.
-        thread.parked_wait = None;
+        // A saved `wait_threads` that the user did not resume is over: its call is
+        // answered "interrupted".
+        if thread.parked_wait.take().is_some() {
+            thread.close_interrupted();
+        }
         thread.rate_limit = None;
         thread.run.start(thread.pending.is_some());
         thread

@@ -564,15 +564,19 @@ A lead thread starts other threads and follows them. It is the in-app form of
   with the same "Stop children".
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
-- Restart: children are saved threads; their runs end with `connor serve` and do not
-  resume by themselves. A lead whose run stopped inside `wait_threads` (its saved wait
-  still has no result) is the one exception: when `connor serve` starts again, it runs
-  the lead again (`AgentRunner::resume_wait`, run event `resume_wait`) to wait on the same
-  threads until the saved deadline (a deadline that passed ends the wait at once), and
-  the model then goes on as after any `wait_threads`. The other calls of that step get
-  the "interrupted" result and never run again, so no spawn or prompt is repeated. Any
-  other open call of the lead is answered "interrupted" at its next run, which also drops
-  a saved wait.
+- Restart: children are saved threads; their runs end with `connor serve`, and nothing
+  resumes by itself: no model call is made until the user acts. A lead whose run stopped
+  inside `wait_threads` (its saved wait still has no result) shows an interrupted wait:
+  `interrupted_wait` on its thread row (`GET /api/agent/threads`; thread lists say
+  "interrupted wait"), a Fleet card with "Interrupted wait … Resume?" and a Resume
+  button, and in the web Agent panel the `interruptedWait { threads, remainingSecs }` of
+  the thread view as an "Interrupted wait — Resume?" banner. Resume (`POST
+  /api/agent/threads/{id}/start {"resume_wait": {}}`, `AgentRunner::resume_wait`, run
+  event `resume_wait`) waits again on the same threads until the saved deadline (one
+  that passed ends the wait at once), and the model then goes on as after any
+  `wait_threads`. The other calls of that step get the "interrupted" result and never run
+  again, so no spawn or prompt is repeated. A new message instead of Resume answers the
+  wait "interrupted" and drops it, like any other open call.
 - Later (#657): TUI hosting, and a wait that holds no run slot while it waits.
 
 ## Change requests

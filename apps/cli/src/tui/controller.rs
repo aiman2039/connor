@@ -1142,6 +1142,7 @@ mod notify_tests {
             cost: Default::default(),
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
         }
     }
 

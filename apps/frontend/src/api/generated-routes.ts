@@ -136,6 +136,20 @@ exists: boolean,
 setupFailed: boolean, };
 
 /**
+ * A lead's `wait_threads` that a restart of `connor serve` interrupted (#657). Nothing
+ * runs until the user resumes it (`{"resume_wait": {}}`).
+ */
+export type InterruptedWaitView = { 
+/**
+ * The threads it waits on.
+ */
+threads: number, 
+/**
+ * Seconds left before its deadline; `0` = the wait ends at once on resume.
+ */
+remainingSecs: number, };
+
+/**
  * What `POST …/apply` did, and the thread after it.
  */
 export type ApplyReply = { outcome: ApplyOutcome, thread: AgentThreadView, };
@@ -470,7 +484,12 @@ notices?: Array<string>,
 /**
  * A run is in progress on this server: follow it on `GET …/events`.
  */
-running: boolean, };
+running: boolean, 
+/**
+ * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it
+ * while `running` (a live wait is saved too).
+ */
+interruptedWait: InterruptedWaitView | null, };
 
 export type MentionsResponse = { 
 /**
@@ -520,9 +539,14 @@ export type AgentCompactBody = {
 focus?: string, };
 
 /**
+ * `{"resume_wait": {}}` of `POST /api/agent/threads/{id}/start`: no fields.
+ */
+export type AgentResumeWaitBody = Record<symbol, never>;
+
+/**
  * `POST /api/agent/threads/{id}/start`: starts a run without waiting for it.
  */
-export type AgentStartBody = { "message": AgentSendBody } | { "decision": AgentDecisionBody } | { "command": AgentCommandBody } | { "compact": AgentCompactBody };
+export type AgentStartBody = { "message": AgentSendBody } | { "decision": AgentDecisionBody } | { "command": AgentCommandBody } | { "compact": AgentCompactBody } | { "resume_wait": AgentResumeWaitBody };
 
 /**
  * `POST /api/agent/threads/{id}/fork`.

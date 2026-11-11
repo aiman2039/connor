@@ -98,6 +98,8 @@ impl RouteHelpers {
                 if row.status == ThreadRunStatus::Working {
                     row.stalled_secs = state.agent_runs.stalled_secs(&row.header.id);
                 }
+                // A live `wait_threads` saves its wait too; it is not interrupted.
+                row.interrupted_wait = false;
             }
         }
         Ok(rows)
@@ -187,6 +189,7 @@ mod tests {
             cost: Default::default(),
             rate_limit: None,
             stalled_secs: None,
+            interrupted_wait: false,
         }
     }
 

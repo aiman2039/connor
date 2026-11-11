@@ -298,6 +298,11 @@ pub struct ThreadSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub stalled_secs: Option<u64>,
+    /// A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657):
+    /// the saved wait waits for the user's Resume. A frontend with the run live clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub interrupted_wait: bool,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -361,6 +366,8 @@ struct StateBrief {
     #[serde(default)]
     usage: Usage,
     rate_limit: Option<RateLimit>,
+    #[serde(default)]
+    parked_wait: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -871,6 +878,8 @@ impl ThreadStore {
             .as_ref()
             .and_then(|s| s.rate_limit.clone())
             .filter(|limit| limit.is_active(Self::now_ms()));
+        // A saved wait outlives its run only when the run stopped inside it.
+        let interrupted_wait = state.as_ref().is_some_and(|s| s.parked_wait.is_some());
         ThreadSummary {
             last_ms: last_ms.max(header.created_ms),
             header,
@@ -881,6 +890,7 @@ impl ThreadStore {
             cost,
             rate_limit,
             stalled_secs: None,
+            interrupted_wait,
         }
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { describeApproval, threadTitle, timeAgo, lastActive } from '../agent/agentView.js';
+import { describeApproval, interruptedWait, threadTitle, timeAgo, lastActive } from '../agent/agentView.js';
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';
@@ -81,6 +81,20 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
     }
   }
 
+  /** Resumes a lead's interrupted wait (#657): the run waits again, then the model goes on. */
+  async function resume(id: string) {
+    setBusy(id);
+    setError('');
+    try {
+      await api.startAgent(id, { resume_wait: {} });
+      onChanged();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function decide(id: string, decision: AgentDecision) {
     setBusy(id);
     setError('');
@@ -128,6 +142,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
         <header className="fleet-card-head">
           <span className={`thread-state state-${status}`}>{status}</span>
           {t.stalled_secs ? <span className="thread-state state-error">{stalledText(t.stalled_secs)}</span> : null}
+          {interruptedWait(t) ? <span className="thread-state state-blocked">interrupted wait</span> : null}
           <span className="fleet-title" title={t.goal}>
             {child ? '└ ' : ''}
             {threadTitle(t)}
@@ -141,7 +156,13 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
         {status === 'blocked' && (
           <p className="fleet-pending">{d?.pending ? describeApproval(d.pending) : d ? 'Waits for a delegated thread’s request' : 'Loading the request…'}</p>
         )}
+        {interruptedWait(t) && <p className="fleet-pending">Interrupted wait: a server restart stopped its wait_threads. Resume?</p>}
         <div className="row fleet-actions">
+          {interruptedWait(t) && (
+            <button className="primary sm" disabled={busy === t.id} onClick={() => void resume(t.id)}>
+              Resume
+            </button>
+          )}
           {status === 'blocked' && (
             <>
               <button className="primary sm" disabled={busy === t.id} onClick={() => void decide(t.id, 'allow_once')}>

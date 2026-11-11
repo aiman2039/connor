@@ -126,3 +126,21 @@ describe('fleet stop children (#657)', () => {
     expect(html).toContain('Stop 1 working thread this lead started? The lead runs on.');
   });
 });
+
+describe('fleet interrupted wait (#657)', () => {
+  it('shows a lead whose wait a restart interrupted, with Resume', () => {
+    const threads = [t('lead', 'idle', { orchestrate: true, interrupted_wait: true }), t('quiet', 'idle')];
+    expect(fleetCards(threads).map((c) => c.thread.id)).toEqual(['lead']);
+    const html = renderToStaticMarkup(
+      <FleetBoard threads={threads} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} />,
+    );
+    expect(html).toContain('interrupted wait</span>');
+    expect(html).toContain('Resume?');
+    expect(html).toContain('>Resume</button>');
+    // A live run's saved wait is not interrupted.
+    expect(fleetCards([t('lead', 'working', { interrupted_wait: true })])[0].thread.id).toBe('lead');
+    expect(renderToStaticMarkup(
+      <FleetBoard threads={[t('lead', 'working', { interrupted_wait: true })]} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} />,
+    )).not.toContain('>Resume</button>');
+  });
+});

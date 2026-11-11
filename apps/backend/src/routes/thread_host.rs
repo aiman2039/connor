@@ -2,9 +2,6 @@
 //! with its own worktree, run in the background like any run started on this server
 //! (`launch_run`), so it outlives the lead's tool call. Its approvals take the normal
 //! paths (attention state, notifications, Fleet); this host cannot answer them.
-//!
-//! When the server starts, a lead whose run stopped inside `wait_threads` waits again
-//! on the same threads for the time left ([`ServeThreads::resume_parked`]).
 
 use std::sync::Arc;
 
@@ -13,8 +10,7 @@ use tokio::sync::watch;
 use super::agent::{AgentInput, RequestedModel};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentRunner, HostFuture, SpawnedThread, ThreadHost, ThreadOrigin, ThreadSpawn, ThreadStore,
-    ThreadSummary,
+    HostFuture, SpawnedThread, ThreadHost, ThreadSpawn, ThreadStore, ThreadSummary,
 };
 use crate::error::BackendError;
 
@@ -83,40 +79,6 @@ impl ServeThreads {
         };
         let _run = RouteHelpers::launch_run(&self.state, id, input, guard)?;
         Ok(())
-    }
-}
-
-impl ServeThreads {
-    /// At server start: each lead whose run stopped inside `wait_threads` (a saved wait
-    /// with no result) runs again to wait on the same threads for the time left, then
-    /// goes on. Nothing else resumes; no call of that step runs again.
-    pub(super) fn resume_parked(state: &Arc<SharedState>) {
-        let Ok(root) = RouteHelpers::canonical_root(state) else {
-            return;
-        };
-        let store = ThreadStore::new(&root);
-        let Ok(headers) = store.list() else {
-            return;
-        };
-        let leads = headers
-            .into_iter()
-            .filter(|h| h.orchestrate && h.origin == ThreadOrigin::Root && !h.archived)
-            .filter(|h| {
-                store
-                    .load(&h.id)
-                    .is_ok_and(|(_, thread, _)| AgentRunner::parked_wait_of(&thread).is_some())
-            });
-        for header in leads {
-            let state = Arc::clone(state);
-            tokio::spawn(async move {
-                let guard = state.agent_lock(&header.id).await.lock_owned().await;
-                let id = &header.id;
-                match RouteHelpers::launch_run(&state, id, AgentInput::ResumeWait, guard) {
-                    Ok(_run) => tracing::info!("lead thread {id}: waiting on its threads again"),
-                    Err(err) => tracing::warn!("lead thread {id}: cannot resume its wait: {err}"),
-                }
-            });
-        }
     }
 }
 

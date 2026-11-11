@@ -8,6 +8,27 @@ interface Props {
   open: (id: string) => Promise<void>;
 }
 
+/** A lead's `wait_threads` that a server restart interrupted (#657): nothing runs until Resume. */
+export function InterruptedWaitBanner({ thread, busy, resume }: { thread: AgentThreadView; busy: string; resume: () => void }) {
+  const wait = thread.interruptedWait;
+  if (!wait || thread.running) return null;
+  const left = wait.remainingSecs > 0 ? `${Math.ceil(wait.remainingSecs / 60)} min left` : 'its time is up';
+  return (
+    <div className="card approval-banner" role="status" aria-label="Interrupted wait">
+      <h3>Interrupted wait — Resume?</h3>
+      <p>
+        A server restart stopped this lead while it waited on {wait.threads} thread{wait.threads === 1 ? '' : 's'} ({left}). Nothing runs until you resume; Resume waits again
+        and then the lead goes on. A new message instead ends the wait.
+      </p>
+      <div className="row">
+        <button className="primary" disabled={!!busy} onClick={resume}>
+          Resume
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** The open thread's pending permission request: allow once, allow always, or deny. */
 export function ApprovalBanner({ thread, busy, decide, open }: Props) {
   if (!thread.pending) return null;

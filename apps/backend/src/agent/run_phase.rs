@@ -63,7 +63,7 @@ pub enum RunEvent {
     GateOverride,
     /// The next run found the previous one stopped mid-step (a server restart, a crash).
     Interrupted,
-    /// A restarted `connor serve` resumes a lead's saved `wait_threads` call (#657).
+    /// The user resumes a lead's `wait_threads` call that a restart interrupted (#657).
     ResumeWait,
 }
 

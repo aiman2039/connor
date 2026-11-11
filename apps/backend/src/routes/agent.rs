@@ -321,6 +321,25 @@ pub enum AgentStartBody {
     Decision(AgentDecisionBody),
     Command(AgentCommandBody),
     Compact(AgentCompactBody),
+    /// Resume a lead's interrupted `wait_threads` (#657): `{"resume_wait": {}}`.
+    ResumeWait(AgentResumeWaitBody),
+}
+
+/// `{"resume_wait": {}}` of `POST /api/agent/threads/{id}/start`: no fields.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AgentResumeWaitBody {}
+
+/// A lead's `wait_threads` that a restart of `connor serve` interrupted (#657). Nothing
+/// runs until the user resumes it (`{"resume_wait": {}}`).
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct InterruptedWaitView {
+    /// The threads it waits on.
+    pub threads: usize,
+    /// Seconds left before its deadline; `0` = the wait ends at once on resume.
+    pub remaining_secs: u64,
 }
 
 /// `POST /api/agent/threads/{id}/plan`.
@@ -419,6 +438,9 @@ pub struct AgentThreadView {
     pub notices: Vec<String>,
     /// A run is in progress on this server: follow it on `GET …/events`.
     pub running: bool,
+    /// A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it
+    /// while `running` (a live wait is saved too).
+    pub interrupted_wait: Option<InterruptedWaitView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -594,11 +616,16 @@ impl RouteHelpers {
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let (root, header, mut thread) = Self::read_thread(&state, &id)?;
         let running = state.agent_runs.is_running(&id);
-        if !running {
+        // An interrupted wait keeps its open call: the user resumes it (#657).
+        let interrupted = (!running)
+            .then(|| AgentRunner::parked_wait_of(&thread).map(Self::interrupted_view))
+            .flatten();
+        if !running && interrupted.is_none() {
             thread.close_interrupted();
         }
         let mut view = Self::view(&root, &header, &thread);
         view.running = running;
+        view.interrupted_wait = interrupted;
         if running && let Some(ask) = state.agent_runs.cli_asks.approval(&id) {
             view.pending = Some(ask);
         }
@@ -641,6 +668,7 @@ impl RouteHelpers {
             }
             AgentStartBody::Command(body) => Self::command_input(body),
             AgentStartBody::Compact(AgentCompactBody { focus }) => Ok(AgentInput::Compact(focus)),
+            AgentStartBody::ResumeWait(AgentResumeWaitBody {}) => Ok(AgentInput::ResumeWait),
         }
     }
 
@@ -1430,6 +1458,18 @@ impl RouteHelpers {
             }),
             notices: Vec::new(),
             running: false,
+            interrupted_wait: None,
+        }
+    }
+
+    /// The thread view's line for a lead's interrupted `wait_threads` (#657).
+    fn interrupted_view(wait: &crate::agent::ParkedWait) -> InterruptedWaitView {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        InterruptedWaitView {
+            threads: wait.ids.len(),
+            remaining_secs: wait.deadline_ms.saturating_sub(now) / 1000,
         }
     }
 }
@@ -1445,8 +1485,7 @@ pub(super) enum AgentInput {
     Compact(Option<String>),
     /// `!cmd`.
     Command(Vec<String>),
-    /// A lead's saved `wait_threads` call, resumed when `connor serve` starts (#657).
-    /// Never from a request.
+    /// The user's Resume of a lead's interrupted `wait_threads` call (#657).
     ResumeWait,
 }
 

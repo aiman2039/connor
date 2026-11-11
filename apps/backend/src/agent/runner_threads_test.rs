@@ -232,7 +232,7 @@ impl Lead {
         self.run(Some(host), Some(&saver), false).await.unwrap()
     }
 
-    /// [`AgentRunner::resume_wait`], as a restarted `connor serve` runs it.
+    /// [`AgentRunner::resume_wait`]: the user's Resume after a restart.
     async fn resume(&mut self, host: &dyn ThreadHost) -> Result<RunEnd, AgentError> {
         self.run(Some(host), None, true).await
     }
@@ -741,7 +741,7 @@ fn parked_lead(responses: Vec<ModelResponse>, deadline_in_ms: i64) -> Lead {
 }
 
 #[tokio::test]
-async fn a_saved_wait_resumes_after_a_restart_and_no_spawn_runs_again() {
+async fn resume_continues_a_saved_wait_and_no_spawn_runs_again() {
     let mut lead = parked_lead(vec![text("all done")], 60_000);
     assert_eq!(
         AgentRunner::parked_wait_of(&lead.thread).map(|w| w.ids.clone()),
@@ -782,6 +782,36 @@ async fn a_saved_wait_resumes_after_a_restart_and_no_spawn_runs_again() {
         e,
         AgentEvent::Phase(view) if view.last.is_some_and(|t| t.event == RunEvent::ResumeWait)
     )));
+}
+
+#[tokio::test]
+async fn a_restart_makes_no_model_call_and_a_message_instead_of_resume_ends_the_wait() {
+    let mut lead = parked_lead(vec![text("ok")], 60_000);
+    // Opened again after the restart: an interrupted wait, and no model call.
+    let rows = ThreadStore::new(&lead.root).summaries().unwrap();
+    let row = rows.iter().find(|r| r.header.id == "lead").unwrap();
+    assert!(row.interrupted_wait);
+    assert_ne!(row.status, ThreadRunStatus::Working);
+    assert!(lead.requests().is_empty());
+    // The user writes instead of resuming: the wait is answered "interrupted" and over.
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let started = Instant::now();
+    lead.send(Some(&*host)).await;
+    assert!(started.elapsed() < Duration::from_secs(2), "no wait");
+    assert!(lead.thread.parked_wait.is_none());
+    assert!(
+        !lead
+            .events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ThreadsWaiting { .. }))
+    );
+    let request = &lead.requests()[0];
+    assert!(
+        format!("{:?}", request.messages).contains("interrupted"),
+        "the open call has the interrupted result"
+    );
+    assert!(lead.children().iter().all(|h| h.id == "kid"));
 }
 
 #[tokio::test]

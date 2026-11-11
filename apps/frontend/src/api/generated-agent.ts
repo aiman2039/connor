@@ -683,7 +683,12 @@ rate_limit?: RateLimit,
  * Seconds a `working` run has gone without an event, once past the stall limit
  * (`RunHeartbeat`). Set by the frontend that runs it, like `working`.
  */
-stalled_secs?: number, id: string, 
+stalled_secs?: number, 
+/**
+ * A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657):
+ * the saved wait waits for the user's Resume. A frontend with the run live clears it.
+ */
+interrupted_wait?: boolean, id: string, 
 /**
  * Re-sent to the model every turn (`/goal` changes it from the next model call).
  */

@@ -1,5 +1,5 @@
 import type { AgentThreadHeader, AgentThreadStatus } from '../api/types.js';
-import { byAttention } from '../agent/agentView.js';
+import { byAttention, interruptedWait } from '../agent/agentView.js';
 
 /** The states the Fleet board shows: every thread that is not idle. */
 const ON_BOARD: ReadonlySet<AgentThreadStatus> = new Set(['blocked', 'error', 'done', 'working']);
@@ -11,10 +11,10 @@ export interface FleetCard {
 }
 
 /** The Fleet board's cards: the threads that need the user or work (not idle, not
- * archived), by attention then newest; a delegated or spawned child sits under its parent when the
+ * archived, or a lead's interrupted wait), by attention then newest; a delegated or spawned child sits under its parent when the
  * parent is a card, else it is a card of its own. */
 export function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[] {
-  const shown = byAttention(threads.filter((t) => !t.archived && ON_BOARD.has(t.status ?? 'idle')));
+  const shown = byAttention(threads.filter((t) => !t.archived && (ON_BOARD.has(t.status ?? 'idle') || interruptedWait(t))));
   const ids = new Set(shown.map((t) => t.id));
   const nested = (t: AgentThreadHeader) => Boolean((t.delegated_by_call ?? t.spawned_by_call) && t.parent && t.parent !== t.id && ids.has(t.parent));
   return shown
