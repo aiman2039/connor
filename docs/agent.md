@@ -41,7 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
-| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` | A lead thread only (in `connor serve` and `connor tui`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
+| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options` | A lead thread only (in `connor serve` and `connor tui`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
@@ -96,7 +96,7 @@ While it is on:
   `cargo clippy`, `cargo test`, `cargo build`, `cargo run`, `connor check` and the
   TypeScript verify commands (`tsc --noEmit`, `vitest run`, `eslint`) are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
-  `request_change`, `delegate`, `spawn_thread`, `prompt_thread`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
+  `request_change`, `delegate`, `spawn_thread` (except `plan: true`), `prompt_thread`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
   should propose a plan.
 - The system prompt gets a `plan mode` part: read, do not change, finish with a plan
@@ -535,6 +535,24 @@ A lead thread starts other threads and follows them. It is the in-app form of
     no tokens, so the cost cap cannot hold it); the provider needs a key. Its run starts
     in the background with `prompt` as the first message, and the call returns the id and
     model at once. A replayed call (same call id) does not make a second child.
+    `from: <child id>` (#782, dependent work): the worktree branches from that child's
+    branch tip instead of the lead's (the child's uncommitted changes are not carried, so
+    tell it to commit). Refused while that child works or waits for approval (its tip
+    would move), for a thread this lead did not start, and for a child with no branch.
+    `plan: true` (#782): a read-only child, for research or review. Its thread starts in
+    plan mode and stays in it (`plan_locked` in its state record): every run turns plan
+    mode back on, the model has no way out, and the user's `/plan off` (`POST …/plan`, the
+    TUI) is refused; fork it to change files. It still gets its own worktree. It writes
+    nothing, so it does not count for the no-overlap rule (as the new child or as an
+    active one); it does count toward the 5 working children and the cost cap.
+    `list_threads` marks it `read-only`.
+  - `thread_options {}` (#782): what `spawn_thread` accepts now: the lead's own
+    model (the default), each provider and API instance with a key and its models (the
+    short list `/model` shows; a managed `model.name` lock shows only that model), the
+    ones refused and why (a managed lock via `LayeredSettings::model_conflict_in`, no
+    key, CLI instances), the working children left of 5, and the spend against
+    `threads.costCap` (or "cost cap reached"). Keys come from the host's model pool
+    (`ThreadHost::pool`). Read-only; runs in plan mode.
   - `list_threads {}`: the lead's children: status, stall time, scope, branch, label,
     tokens, cost estimate, model calls, files written, and what a blocked child waits for.
   - `read_thread { id, last? }`: the child's last `last` replies (default 1, at most 5; up
@@ -577,8 +595,9 @@ A lead thread starts other threads and follows them. It is the in-app form of
   runs on. The lead has no approve, deny or grant tool, and "allow always" grants are per
   thread. `list_threads`, `read_thread` and `wait_threads` show a blocked child and its
   request, so the lead can tell the user what to approve.
-- Plan mode: `list_threads`, `read_thread` and `wait_threads` run; `spawn_thread` and
-  `prompt_thread` are refused.
+- Plan mode: `list_threads`, `read_thread`, `wait_threads` and `thread_options` run;
+  `prompt_thread` is refused, and `spawn_thread` runs only with `plan: true` (it never
+  widens: a lead in plan mode starts only read-only children).
 - Stop: Stop on the lead stops only the lead. The Fleet card of a lead with working
   children has "Stop children": after the user confirms, it cancels each working child
   the lead spawned (`POST …/cancel`); blocked children keep their requests, and the lead

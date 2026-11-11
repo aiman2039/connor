@@ -79,11 +79,12 @@ const PLAN_TOOLS: &[&str] = &[
     "load_rules",
     "todo",
     SCIP_TOOL,
-    // A lead thread's reads and its wait (#657); `spawn_thread` and `prompt_thread` are
-    // refused.
+    // A lead thread's reads and its wait (#657), and `thread_options` (#782);
+    // `prompt_thread` is refused, and `spawn_thread` runs only with `plan: true`.
     "list_threads",
     "read_thread",
     "wait_threads",
+    "thread_options",
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
@@ -290,7 +291,10 @@ impl ToolHelpers {
     /// [`PLAN_COMMANDS`].
     pub(in crate::agent) fn plan_refusal(name: &str, input: &Value) -> Option<String> {
         let refreshes = name == SCIP_TOOL && ScipToolHelpers::refreshes(input);
+        // A read-only child (#782) never widens plan mode: it runs in plan mode too.
+        let reader = name == "spawn_thread" && input.get("plan") == Some(&Value::Bool(true));
         if (PLAN_TOOLS.contains(&name) && !refreshes)
+            || reader
             || (name == "run_command" && Self::plan_allowed(&Self::argv(input)))
         {
             return None;

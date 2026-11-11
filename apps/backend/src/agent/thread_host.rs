@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use super::store::{ThreadHeader, ThreadSummary};
 use super::thread::AgentThread;
+use crate::llm::ModelPool;
 
 /// The provider and model a `spawn_thread` call asked for (#657); a `None` field keeps
 /// the lead's. The runner checked them against the managed locks.
@@ -37,8 +38,9 @@ pub struct ThreadSpawn {
     pub thread: AgentThread,
     /// The first message of the child's run.
     pub prompt: String,
-    /// The lead's branch: the child's worktree starts from its last commit. `None` = the
-    /// lead has no worktree; the child's worktree starts from `HEAD`.
+    /// The lead's branch, or the branch of the lead's child named in `from` (#782): the
+    /// child's worktree starts from its last commit. `None` = the lead has no worktree;
+    /// the child's worktree starts from `HEAD`.
     pub from_branch: Option<String>,
 }
 
@@ -73,4 +75,10 @@ pub trait ThreadHost: Send + Sync {
     /// Changes when a run of this host starts or ends or a thread is seen: the signal of
     /// `GET /api/agent/attention/events`. `wait_threads` also looks every 5 s.
     fn changes(&self) -> watch::Receiver<u64>;
+
+    /// The model pool the host builds children's clients from: `thread_options` (#782)
+    /// lists its providers that have a key. `None` = the host does not say.
+    fn pool(&self) -> Option<&ModelPool> {
+        None
+    }
 }

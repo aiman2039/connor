@@ -420,6 +420,8 @@ struct ThreadState {
     usage: Usage,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     plan: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan_locked: bool,
     /// Run transitions taken since the previous state record. Older logs have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transitions: Vec<RunTransition>,
@@ -711,6 +713,7 @@ impl ThreadStore {
             rewritten_messages,
             usage,
             plan,
+            plan_locked,
             transitions: _,
             todos,
             turn_gate,
@@ -749,7 +752,8 @@ impl ThreadStore {
         thread.context_use = context_use;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
-        thread.plan = plan;
+        thread.plan = plan || plan_locked;
+        thread.plan_locked = plan_locked;
         thread.todos = todos;
         thread.turn_gate = turn_gate;
         thread.handoff_seed = handoff_seed;
@@ -1025,6 +1029,7 @@ impl ThreadStore {
                 .collect(),
             usage: thread.usage,
             plan: thread.plan,
+            plan_locked: thread.plan_locked,
             transitions: thread.run.unsaved().to_vec(),
             todos: thread.todos.clone(),
             turn_gate: thread.turn_gate.clone(),

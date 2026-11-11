@@ -120,7 +120,11 @@ impl AgentRunner<'_> {
             ),
         ));
         if thread.plan {
-            parts.push(Part::plain("plan mode", PLAN_MODE_PROMPT.to_string()));
+            let mut text = PLAN_MODE_PROMPT.to_string();
+            if thread.plan_locked {
+                text = format!("{text} {PLAN_LOCKED_PROMPT}");
+            }
+            parts.push(Part::plain("plan mode", text));
         }
         for rule in ConfigHelpers::rules() {
             if config.rules.contains(&rule.id) {

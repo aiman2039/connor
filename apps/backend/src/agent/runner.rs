@@ -96,8 +96,10 @@ const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Added to the system prompt while the thread is in plan mode (`/plan`).
-const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread`, `prompt_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
+const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread` (except a read-only child with `plan: true`), `prompt_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
+/// Added after [`PLAN_MODE_PROMPT`] for a read-only child of a lead (#782).
+const PLAN_LOCKED_PROMPT: &str = "Your lead started you read-only: plan mode stays on for this thread. Investigate and report what you found; do not ask to turn plan mode off.";
 const CANCELLED: &str = "cancelled by the user";
 
 /// Where compaction cuts the history.
@@ -556,6 +558,8 @@ impl AgentRunner<'_> {
             thread.close_interrupted();
         }
         thread.rate_limit = None;
+        // A read-only child (#782) runs in plan mode whatever the thread was set to.
+        thread.plan |= thread.plan_locked;
         thread.run.start(thread.pending.is_some());
         thread
             .run
@@ -567,7 +571,7 @@ impl AgentRunner<'_> {
     /// Why plan mode refuses `call` on this thread; `None` when plan mode is off or the
     /// call only reads.
     fn plan_refusal(thread: &AgentThread, call: &ToolCall) -> Option<String> {
-        if !thread.plan {
+        if !thread.plan && !thread.plan_locked {
             return None;
         }
         ToolHelpers::plan_refusal(&call.name, &call.input)

@@ -104,4 +104,7 @@ impl ThreadHost for ServeThreads {
     fn changes(&self) -> watch::Receiver<u64> {
         self.state.agent_runs.attention_changes()
     }
+    fn pool(&self) -> Option<&crate::llm::ModelPool> {
+        Some(&self.state.models)
+    }
 }

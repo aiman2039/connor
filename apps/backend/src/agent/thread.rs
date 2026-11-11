@@ -82,6 +82,10 @@ pub struct AgentThread {
     /// not read-only are refused without asking.
     #[serde(default)]
     pub plan: bool,
+    /// A read-only child of a lead (`spawn_thread { plan: true }`, #782): plan mode stays
+    /// on for every run, and neither the model nor `/plan off` turns it off.
+    #[serde(default)]
+    pub plan_locked: bool,
     /// The model's checklist (`todo` tool); each call replaces it.
     #[serde(default)]
     pub todos: Vec<TodoItem>,
@@ -158,6 +162,7 @@ impl AgentThread {
             rewritten_messages: BTreeMap::new(),
             usage: Usage::default(),
             plan: false,
+            plan_locked: false,
             todos: Vec::new(),
             notices: Vec::new(),
             notices_saved: 0,
@@ -298,6 +303,21 @@ impl AgentThread {
                 raw: None,
             }),
         }
+    }
+}
+
+impl AgentThread {
+    /// The user's `/plan on|off`. A read-only child of a lead (`plan_locked`, #782) stays
+    /// in plan mode: turning it off is refused.
+    pub fn set_plan(&mut self, on: bool) -> Result<(), String> {
+        if self.plan_locked && !on {
+            return Err(
+                "this thread was started read-only by its lead (`spawn_thread` with `plan: true`): it stays in plan mode; fork it to change files"
+                    .to_string(),
+            );
+        }
+        self.plan = on;
+        Ok(())
     }
 }
 

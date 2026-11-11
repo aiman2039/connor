@@ -78,7 +78,7 @@ impl Controller {
         let on = on.unwrap_or(!self.app.status.plan);
         if let Some(open) = &mut self.open {
             let thread = open.run.thread_mut().ok_or("a run is in progress")?;
-            thread.plan = on;
+            thread.set_plan(on)?;
             open.saved = self
                 .store
                 .save(thread, open.saved)
