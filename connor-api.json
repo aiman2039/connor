@@ -8980,6 +8980,12 @@
       },
       {
         "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "vars",
+        "signature": "pub vars: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
         "kind": "Method",
         "name": "map",
         "signature": "pub fn map(&mut self, mapping: &str) -> Result<(), String>"
@@ -19029,6 +19035,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "CompareOp",
+        "signature": "pub enum CompareOp"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "EvidenceTest",
         "signature": "pub enum EvidenceTest"
       },
@@ -19061,6 +19073,12 @@
         "kind": "Enum",
         "name": "StepKind",
         "signature": "pub enum StepKind"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
+        "name": "UpdateOp",
+        "signature": "pub enum UpdateOp"
       },
       {
         "path": "connor_backend::spec",
@@ -19161,6 +19179,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "MachineVar",
+        "signature": "pub struct MachineVar"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Named",
         "signature": "pub struct Named"
       },
@@ -19231,6 +19255,18 @@
         "signature": "pub struct Unverified"
       },
       {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "VarTest",
+        "signature": "pub struct VarTest"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "VarUpdate",
+        "signature": "pub struct VarUpdate"
+      },
+      {
         "path": "connor_backend::spec::ClaimIds",
         "kind": "StaticMethod",
         "name": "expose",
@@ -19283,6 +19319,42 @@
         "kind": "StaticMethod",
         "name": "uses",
         "signature": "pub fn uses(component: &str, folder: &str) -> String"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Eq",
+        "signature": "Eq"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Ge",
+        "signature": "Ge"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Gt",
+        "signature": "Gt"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Le",
+        "signature": "Le"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Lt",
+        "signature": "Lt"
+      },
+      {
+        "path": "connor_backend::spec::CompareOp",
+        "kind": "EnumMember",
+        "name": "Ne",
+        "signature": "Ne"
       },
       {
         "path": "connor_backend::spec::Composition",
@@ -19699,6 +19771,12 @@
         "signature": "pub transitions: Vec<Transition, Global>"
       },
       {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "vars",
+        "signature": "pub vars: Vec<MachineVar, Global>"
+      },
+      {
         "path": "connor_backend::spec::MachineRef",
         "kind": "Field",
         "name": "folder",
@@ -19706,6 +19784,36 @@
       },
       {
         "path": "connor_backend::spec::MachineRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::MachineVar",
+        "kind": "Field",
+        "name": "initial",
+        "signature": "pub initial: i32"
+      },
+      {
+        "path": "connor_backend::spec::MachineVar",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::MachineVar",
+        "kind": "Field",
+        "name": "max",
+        "signature": "pub max: i32"
+      },
+      {
+        "path": "connor_backend::spec::MachineVar",
+        "kind": "Field",
+        "name": "min",
+        "signature": "pub min: i32"
+      },
+      {
+        "path": "connor_backend::spec::MachineVar",
         "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
@@ -20059,6 +20167,12 @@
         "signature": "pub state: String"
       },
       {
+        "path": "connor_backend::spec::StateAtom",
+        "kind": "Field",
+        "name": "test",
+        "signature": "pub test: Option<VarTest>"
+      },
+      {
         "path": "connor_backend::spec::StateProperty",
         "kind": "Field",
         "name": "any",
@@ -20139,6 +20253,12 @@
       {
         "path": "connor_backend::spec::Transition",
         "kind": "Field",
+        "name": "guard",
+        "signature": "pub guard: Vec<VarTest, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
         "name": "line",
         "signature": "pub line: usize"
       },
@@ -20147,6 +20267,12 @@
         "kind": "Field",
         "name": "to",
         "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
+        "name": "updates",
+        "signature": "pub updates: Vec<VarUpdate, Global>"
       },
       {
         "path": "connor_backend::spec::Unverified",
@@ -20165,6 +20291,60 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::spec::UpdateOp",
+        "kind": "EnumMember",
+        "name": "Add",
+        "signature": "Add"
+      },
+      {
+        "path": "connor_backend::spec::UpdateOp",
+        "kind": "EnumMember",
+        "name": "Set",
+        "signature": "Set"
+      },
+      {
+        "path": "connor_backend::spec::UpdateOp",
+        "kind": "EnumMember",
+        "name": "Sub",
+        "signature": "Sub"
+      },
+      {
+        "path": "connor_backend::spec::VarTest",
+        "kind": "Field",
+        "name": "op",
+        "signature": "pub op: CompareOp"
+      },
+      {
+        "path": "connor_backend::spec::VarTest",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: i32"
+      },
+      {
+        "path": "connor_backend::spec::VarTest",
+        "kind": "Field",
+        "name": "var",
+        "signature": "pub var: String"
+      },
+      {
+        "path": "connor_backend::spec::VarUpdate",
+        "kind": "Field",
+        "name": "op",
+        "signature": "pub op: UpdateOp"
+      },
+      {
+        "path": "connor_backend::spec::VarUpdate",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: i32"
+      },
+      {
+        "path": "connor_backend::spec::VarUpdate",
+        "kind": "Field",
+        "name": "var",
+        "signature": "pub var: String"
       },
       {
         "path": "connor_backend::spec::compose::Composition",
@@ -21083,6 +21263,72 @@
         "kind": "StaticMethod",
         "name": "set_purpose",
         "signature": "pub fn set_purpose(workspace_root: &Path, folder: &str, purpose: &str) -> Result<bool, BackendError>"
+      },
+      {
+        "path": "connor_backend::spec::vars::CompareOp",
+        "kind": "Method",
+        "name": "holds",
+        "signature": "pub fn holds(self, left: i64, right: i64) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::vars::CompareOp",
+        "kind": "Method",
+        "name": "symbol",
+        "signature": "pub fn symbol(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::vars::MachineVar",
+        "kind": "Constant",
+        "name": "MAX_VALUES",
+        "signature": "pub const MAX_VALUES: u64"
+      },
+      {
+        "path": "connor_backend::spec::vars::MachineVar",
+        "kind": "Method",
+        "name": "range",
+        "signature": "pub fn range(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::vars::MachineVar",
+        "kind": "Method",
+        "name": "size",
+        "signature": "pub fn size(&self) -> u64"
+      },
+      {
+        "path": "connor_backend::spec::vars::Transition",
+        "kind": "Method",
+        "name": "effects",
+        "signature": "pub fn effects(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::vars::UpdateOp",
+        "kind": "Method",
+        "name": "symbol",
+        "signature": "pub fn symbol(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::vars::VarTest",
+        "kind": "Method",
+        "name": "holds",
+        "signature": "pub fn holds(&self, value: i64) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::vars::VarTest",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::vars::VarUpdate",
+        "kind": "Method",
+        "name": "apply",
+        "signature": "pub fn apply(&self, value: i64) -> i64"
+      },
+      {
+        "path": "connor_backend::spec::vars::VarUpdate",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
       }
     ],
     "apps/backend/src/text": [
@@ -24079,6 +24325,12 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecCompareOp",
+        "signature": "type SpecCompareOp = \"eq\" | \"ne\" | \"lt\" | \"le\" | \"gt\" | \"ge\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecComposition",
         "signature": "type SpecComposition = { name: string, line: number, machines: Array<SpecMachineRef>, properties: Array<SpecStateProperty>, /** * `bound <n>`: the most states the check visits; [`Composition::DEFAULT_BOUND`] when * not written. */ bound?: number, }"
       },
@@ -24188,13 +24440,19 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecMachine",
-        "signature": "type SpecMachine = { name: string, line: number, /** * The code enum; states are its variants in snake_case. */ states_enum: SpecEndpoint, /** * The code table of `(From, Event, To)` entries. */ table: SpecEndpoint, initial: string, terminal: Array<string>, transitions: Array<SpecTransition>, invariants: Array<SpecInvariant>, }"
+        "signature": "type SpecMachine = { name: string, line: number, /** * The code enum; states are its variants in snake_case. */ states_enum: SpecEndpoint, /** * The code table of `(From, Event, To)` entries. */ table: SpecEndpoint, initial: string, terminal: Array<string>, transitions: Array<SpecTransition>, invariants: Array<SpecInvariant>, /** * `var <name> <min>..<max> [= <initial>]`: bounded integers that guards read and * updates write. */ vars?: Array<SpecMachineVar>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecMachineRef",
         "signature": "type SpecMachineRef = { folder?: string, name: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecMachineVar",
+        "signature": "type SpecMachineVar = { name: string, min: number, max: number, initial: number, line: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -24236,7 +24494,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecStateAtom",
-        "signature": "type SpecStateAtom = { machine: string, state: string, negated: boolean, }"
+        "signature": "type SpecStateAtom = { machine: string, state: string, negated: boolean, test?: SpecVarTest, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -24260,13 +24518,31 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecTransition",
-        "signature": "type SpecTransition = { from: string, to: string, event: string, line: number, }"
+        "signature": "type SpecTransition = { from: string, to: string, event: string, line: number, /** * `[<var> <op> <n> and …]`: the transition can happen only when every test is true * (on the values before it). */ guard?: Array<SpecVarTest>, /** * `/ <var> = | += | -= <n>, …`: applied together when the transition happens. */ updates?: Array<SpecVarUpdate>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecUnverified",
         "signature": "type SpecUnverified = { text: string, reason: string, line: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecUpdateOp",
+        "signature": "type SpecUpdateOp = \"set\" | \"add\" | \"sub\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecVarTest",
+        "signature": "type SpecVarTest = { var: string, op: SpecCompareOp, value: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecVarUpdate",
+        "signature": "type SpecVarUpdate = { var: string, op: SpecUpdateOp, value: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -31615,6 +31891,12 @@
         "kind": "Field",
         "name": "index",
         "signature": "index: number"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceState",
+        "kind": "Field",
+        "name": "vars",
+        "signature": "vars: Record<string, number>"
       },
       {
         "path": "apps/frontend/src/machines/counterexample::TraceState",
