@@ -27543,8 +27543,74 @@
       {
         "path": "apps/frontend/src/chart/FrameNode",
         "kind": "Function",
+        "name": "backdropNode",
+        "signature": "function backdropNode(b: Backdrop): Node"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode",
+        "kind": "Function",
         "name": "cycleHullNodes",
         "signature": "function cycleHullNodes( cycles: readonly CheckCycle[], cards: readonly Node[], size: { width: number; height: number }, ): Node[]"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode",
+        "kind": "Interface",
+        "name": "Backdrop",
+        "signature": "interface Backdrop"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "className",
+        "signature": "className?: string"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "data",
+        "signature": "data: Record<string, unknown>"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "height",
+        "signature": "height: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "id",
+        "signature": "id: string"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "type",
+        "signature": "type: string"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "width",
+        "signature": "width: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "x",
+        "signature": "x: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "y",
+        "signature": "y: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/FrameNode::Backdrop",
+        "kind": "Field",
+        "name": "zIndex",
+        "signature": "zIndex: number"
       },
       {
         "path": "apps/frontend/src/chart/HistoryControls",
