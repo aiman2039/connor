@@ -1,6 +1,5 @@
 // State machine diagrams of spec `machine` blocks, with verdicts and the live run phase.
 {
   "title": "connor-frontend-machines",
-  "oneLiner": "State machine diagrams of spec `machine` blocks, with verdicts and the live run phase.",
   "status": "draft"
 }
