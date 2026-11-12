@@ -140,7 +140,7 @@ export function ThreadDialogs(p: Props) {
               <textarea
                 className="agent-selection"
                 aria-label="Selection context"
-                rows={8}
+                rows={16}
                 value={selectionDraft.context}
                 onChange={(e) => setSelectionDraft({ ...selectionDraft, context: e.target.value })}
               />
