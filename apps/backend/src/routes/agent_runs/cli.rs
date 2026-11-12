@@ -19,7 +19,7 @@ use crate::agent::{
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
 use crate::routes::agent::AgentRunResponse;
-use crate::routes::cli_delegate::{DELEGATE_WAIT, DelegateServer, TurnDelegates};
+use crate::routes::cli_delegate::{DELEGATE_WAIT, DelegateServer, ProposedPlan, TurnDelegates};
 use crate::routes::thread_host::ServeThreads;
 use crate::routes::{RouteHelpers, SharedState};
 
@@ -104,6 +104,7 @@ impl RouteHelpers {
                 None => note,
             });
         }
+        let proposed: Arc<Mutex<Option<ProposedPlan>>> = Arc::default();
         let delegates = TurnDelegates {
             host: Arc::new(ServeThreads::new(Arc::clone(&state))),
             main_root: root.clone(),
@@ -115,6 +116,7 @@ impl RouteHelpers {
             calls: Mutex::default(),
             ended: tokio::sync::Notify::new(),
             lead: header.origin == ThreadOrigin::Root && header.orchestrate,
+            proposal: Arc::clone(&proposed),
         };
         let server = match DelegateServer::start(delegates).await {
             Ok(server) => Some(server),
@@ -138,6 +140,15 @@ impl RouteHelpers {
         let follow = Self::follow_cli(&state, &header.id, &live, rx);
         let (end, ()) = tokio::join!(turn, follow);
         drop(server);
+        // The turn's `propose_plan` call (#844): saved with the thread, shown at once.
+        let proposed = proposed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(ProposedPlan(proposal)) = proposed {
+            thread.proposal.clone_from(&proposal);
+            live.push(AgentEvent::Proposal { proposal });
+        }
         state.agent_runs.cli_asks.drop_ask(&header.id);
         let result = end
             .map(|end| {

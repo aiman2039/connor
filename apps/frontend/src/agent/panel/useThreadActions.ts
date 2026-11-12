@@ -564,7 +564,7 @@ export function useThreadActions(c: ActionInputs) {
     if (runningRef.current) return setError('A run is in progress; plan mode changes when it ends.');
     await guarded(async () => {
       applyThread(await api.setAgentPlan(thread.id, on));
-      setNotes([on ? 'Plan mode on: the agent reads and proposes; writes and other commands are refused.' : 'Plan mode off: the agent may change files again.']);
+      setNotes([on ? 'Plan mode on: the agent reads and proposes a plan; writes and other commands are refused. The chart shows the plan (Plan lens).' : 'Plan mode off: the agent may change files again.']);
     });
   }
 

@@ -4,6 +4,7 @@ import { api } from '../api/api.js';
 import { agoText, catalogRows, contextText, customModel, lockReason, sameModel } from '../api/agentModels.js';
 import type { ModelCatalogReply } from '../api/generated.js';
 import type { AgentModelChoice, AgentModels } from '../api/types.js';
+import { accountApi, type ProviderView } from '../commands/accountCommands.js';
 import { describeError } from '../ui/toasts.js';
 
 /** Rows drawn at once; a search narrows the rest. */
@@ -18,6 +19,8 @@ interface Props {
   onPick?: (choice: AgentModelChoice) => void;
   /** The catalog at first (tests); absent = loaded from the server. */
   initial?: ModelCatalogReply;
+  /** Every API provider with its key state at first (tests); absent = loaded from the server. */
+  accounts?: PickerAccount[];
   nowMs?: number;
 }
 
@@ -33,15 +36,38 @@ export interface PickerProvider {
   off: string | null;
 }
 
-/** The providers to choose from: each API account with a key, then each CLI instance. */
-export function pickerProviders(catalog: Pick<ModelCatalogReply, 'providers'> | null, models: Pick<AgentModels, 'instances'> | null): PickerProvider[] {
-  const api = (catalog?.providers ?? []).filter((p) => !p.provider.startsWith('cli:')).map((p) => ({
+/** What the picker needs of an API provider: its key variable and whether it has a key. */
+export type PickerAccount = Pick<ProviderView, 'provider' | 'keyVar' | 'available'>;
+
+/** How an API provider is paid for. */
+function apiBilling(provider: string): string {
+  return provider.startsWith('openrouter') ? 'OpenRouter API key, billed per token by OpenRouter' : `${provider.split(':')[0]} API key, billed per token`;
+}
+
+/** What to do to use an API provider that has no key. */
+export function noKeyHelp(account: PickerAccount): string {
+  const variable = account.keyVar ? `set ${account.keyVar} in the environment and start Connor again, or ` : '';
+  return `No key. To use ${account.provider}: ${variable}enter a key under Providers on the Providers page (or \`/login ${account.provider}\`).`;
+}
+
+/** The providers to choose from: each API account with a key, then each API provider
+ * without one (shown off, with what to do), then each CLI instance. */
+export function pickerProviders(
+  catalog: Pick<ModelCatalogReply, 'providers'> | null,
+  models: Pick<AgentModels, 'instances'> | null,
+  accounts: readonly PickerAccount[] = [],
+): PickerProvider[] {
+  const keyed = (catalog?.providers ?? []).filter((p) => !p.provider.startsWith('cli:')).map((p) => ({
     id: p.provider,
     label: p.provider,
-    billing: p.provider.startsWith('openrouter') ? 'OpenRouter API key, billed per token by OpenRouter' : `${p.provider.split(':')[0]} API key, billed per token`,
+    billing: apiBilling(p.provider),
     cli: false,
-    off: null,
+    off: null as string | null,
   }));
+  const noKey = accounts
+    .filter((a) => !a.available && !a.provider.startsWith('cli:') && !keyed.some((p) => p.id === a.provider))
+    .map((a) => ({ id: a.provider, label: a.provider, billing: apiBilling(a.provider), cli: false, off: noKeyHelp(a) }));
+  const api = [...keyed, ...noKey];
   const cli = (models?.instances ?? []).map((i) => ({
     id: `cli:${i.id}`,
     label: i.displayName,
@@ -55,8 +81,9 @@ export function pickerProviders(catalog: Pick<ModelCatalogReply, 'providers'> | 
 /** Pick a provider first (how the model is paid for), then one of its models. A provider's
  * models come from its own list, cached a day by the server; an id the list lacks can be
  * typed. A CLI instance has no list: it runs the model its CLI is set to. */
-export function ModelPicker({ current, models, locked, onPick, initial, nowMs = Date.now() }: Props) {
+export function ModelPicker({ current, models, locked, onPick, initial, accounts: initialAccounts, nowMs = Date.now() }: Props) {
   const [catalog, setCatalog] = useState<ModelCatalogReply | null>(initial ?? null);
+  const [accounts, setAccounts] = useState<PickerAccount[]>(initialAccounts ?? []);
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -94,8 +121,27 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A key set or forgotten changes `models`: read the key states and the lists again.
+  const keyed = (models?.providers ?? []).join(',');
+  useEffect(() => {
+    if (initial) return;
+    let live = true;
+    accountApi
+      .providers()
+      .then((view) => {
+        if (live) setAccounts(view.providers);
+      })
+      .catch(() => undefined);
+    if (catalog) void load(false);
+    return () => {
+      live = false;
+    };
+    // `catalog` and `load` are not dependencies: only a change of the keyed providers reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyed]);
+
   const browse = !onPick;
-  const providers = pickerProviders(catalog, models);
+  const providers = pickerProviders(catalog, models, accounts);
   const provider = providers.find((p) => p.id === (chosen ?? current.provider)) ?? providers[0] ?? null;
   const entry = catalog?.providers.find((p) => p.provider === provider?.id);
   const instance = provider?.cli ? (models?.instances ?? []).find((i) => `cli:${i.id}` === provider.id) : undefined;
@@ -153,14 +199,21 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
               }}
             >
               <span className="model-provider-name">{p.label}</span>
-              <span className="model-provider-billing">{p.off ? 'Unavailable: hover for why' : p.billing}</span>
+              <span className="model-provider-billing">{p.off ? (p.cli ? 'Unavailable: hover for why' : 'No key: select to see how to add one') : p.billing}</span>
             </button>
           );
         })}
         {providers.length === 0 && <p className="note">{loading ? 'Loading providers…' : 'No provider has a key or a CLI instance.'}</p>}
       </div>
 
-      {provider && !provider.cli && (
+      {provider && !provider.cli && provider.off && (
+        <>
+          <div className="model-step">2 · Add a key for {provider.label}</div>
+          <p className="note bad">{provider.off}</p>
+        </>
+      )}
+
+      {provider && !provider.cli && !provider.off && (
         <>
           <div className="model-step">2 · Model on {provider.label}</div>
           <div className="model-picker-bar">

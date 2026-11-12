@@ -383,6 +383,11 @@
   The Agent panel shows the plan above the composer (`agent/panel/PlanPanel.tsx`): a step click shows it on the chart;
   Approve and run = `POST /api/agent/threads/{id}/proposal/approve` (`ProposalHelpers::approve`: plan mode off, steps become pending todos) and then one message to the agent;
   Ask for changes fills the composer. The user never edits steps.
+  Turning plan mode on (the Plan button, `/plan`) switches the chart to the Plan lens.
+  CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
+  `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
+  the turn's MCP server (`routes/cli_delegate`) offers `propose_plan`, saved on the thread when the turn ends.
+- Model picker (`providers/ModelPicker.tsx`): an API provider without a key is listed too, off, and selecting it says how to add the key (its variable, or the Providers key field / `/login`).
 - `connor_check` tool: the model can run the same check as the turn-end gate on demand with the `connor_check {component?}` tool
   (findings of one component, in-process in the thread's checkout; no file changes, so it does not start the gate's baseline; refused in plan mode).
 - MCP servers: a `.connor.jsonc` may list `mcp` (`{ "docs": { "command": ["docs-mcp"], "env": {…}, "tools": ["search"] } }`), collected root → thread scope;

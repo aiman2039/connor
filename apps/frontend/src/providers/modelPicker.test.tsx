@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { agoText, catalogRows, contextText } from '../api/agentModels.js';
 import type { ModelCatalogReply } from '../api/generated.js';
-import { ModelPicker } from './ModelPicker.js';
+import { ModelPicker, noKeyHelp, pickerProviders } from './ModelPicker.js';
 
 const catalog: ModelCatalogReply = {
   providers: [
@@ -46,6 +46,22 @@ describe('model picker', () => {
     expect(html).toContain('128k');
     // Only the chosen provider's models: anthropic's are not listed.
     expect(html).not.toContain('claude-x');
+  });
+
+  it('shows an API provider without a key, off, and says how to add the key', () => {
+    const accounts = [
+      { provider: 'openrouter', keyVar: 'OPENROUTER_API_KEY', available: true },
+      { provider: 'openai', keyVar: 'OPENAI_API_KEY', available: false },
+    ];
+    expect(pickerProviders(catalog, null, accounts).map((p) => `${p.id}:${p.off ? 'off' : 'on'}`)).toEqual(['openrouter:on', 'anthropic:on', 'openai:off']);
+    expect(noKeyHelp(accounts[1]!)).toBe('No key. To use openai: set OPENAI_API_KEY in the environment and start Connor again, or enter a key under Providers on the Providers page (or `/login openai`).');
+    const html = renderToStaticMarkup(
+      <ModelPicker current={{ provider: 'openai', model: 'gpt-x' }} models={null} locked={false} onPick={() => undefined} initial={catalog} accounts={accounts} nowMs={0} />,
+    );
+    expect(html).toContain('No key: select to see how to add one');
+    expect(html).toContain('2 · Add a key for openai');
+    expect(html).toContain('set OPENAI_API_KEY in the environment');
+    expect(html).not.toContain('Search');
   });
 
   it('a CLI instance offers Load models, then lists what its session offers beside the CLI default', () => {

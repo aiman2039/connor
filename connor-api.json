@@ -318,6 +318,12 @@
       },
       {
         "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "Method",
+        "name": "in_plan_mode",
+        "signature": "pub fn in_plan_mode(self, on: bool) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliScope",
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(root: &Path, scope: &str) -> std::io::Result<Self>"
@@ -7313,6 +7319,24 @@
         "signature": "pub fn approve(thread: &mut AgentThread) -> Result<(), String>"
       },
       {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(input: &Value) -> Result<Option<PlanProposal>, String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
+        "name": "result",
+        "signature": "pub fn result(proposal: Option<&PlanProposal>) -> String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
+        "name": "spec",
+        "signature": "pub fn spec() -> ToolSpec"
+      },
+      {
         "path": "connor_backend::agent::toolbox::sandbox",
         "kind": "Enum",
         "name": "Sandbox",
@@ -7569,6 +7593,12 @@
         "kind": "StaticMethod",
         "name": "execute",
         "signature": "pub async fn execute(ctx: &ToolContext<'_>, name: &str, input: &Value, gate: Gate) -> ToolOutcome"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "plan_allows_line",
+        "signature": "pub fn plan_allows_line(command: &str) -> bool"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
@@ -35332,19 +35362,31 @@
         "path": "apps/frontend/src/providers/ModelPicker",
         "kind": "Function",
         "name": "ModelPicker",
-        "signature": "function ModelPicker({ current, models, locked, onPick, initial, nowMs = Date.now() }: Props)"
+        "signature": "function ModelPicker({ current, models, locked, onPick, initial, accounts: initialAccounts, nowMs = Date.now() }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker",
+        "kind": "Function",
+        "name": "noKeyHelp",
+        "signature": "function noKeyHelp(account: PickerAccount): string"
       },
       {
         "path": "apps/frontend/src/providers/ModelPicker",
         "kind": "Function",
         "name": "pickerProviders",
-        "signature": "function pickerProviders(catalog: Pick<ModelCatalogReply, 'providers'> | null, models: Pick<AgentModels, 'instances'> | null): PickerProvider[]"
+        "signature": "function pickerProviders( catalog: Pick<ModelCatalogReply, 'providers'> | null, models: Pick<AgentModels, 'instances'> | null, accounts: readonly PickerAccount[] = [], ): PickerProvider[]"
       },
       {
         "path": "apps/frontend/src/providers/ModelPicker",
         "kind": "Interface",
         "name": "PickerProvider",
         "signature": "interface PickerProvider"
+      },
+      {
+        "path": "apps/frontend/src/providers/ModelPicker",
+        "kind": "TypeAlias",
+        "name": "PickerAccount",
+        "signature": "type PickerAccount = Pick<ProviderView, 'provider' | 'keyVar' | 'available'>"
       },
       {
         "path": "apps/frontend/src/providers/ModelPicker::PickerProvider",

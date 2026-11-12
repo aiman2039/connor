@@ -42,8 +42,8 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::acp::client::CliMcp;
 use crate::agent::{
-    CliStates, DelegateInput, DelegateRules, RunCancel, ThreadHost, ThreadRunStatus, ThreadSpawn,
-    ThreadStore,
+    CliStates, DelegateInput, DelegateRules, PlanProposal, ProposalHelpers, RunCancel, ThreadHost,
+    ThreadRunStatus, ThreadSpawn, ThreadStore,
 };
 
 /// The longest a `delegate` call waits for its child.
@@ -71,7 +71,13 @@ pub(super) struct TurnDelegates {
     /// The caller is a lead (a root thread with `orchestrate`, #783): it gets the lead
     /// tools too.
     pub lead: bool,
+    /// The turn's last `propose_plan` call (#844); the run saves it on the thread when the
+    /// turn ends.
+    pub proposal: Arc<Mutex<Option<ProposedPlan>>>,
 }
+
+/// One `propose_plan` call of a CLI turn: the new plan, or `None` when it cleared the plan.
+pub(super) struct ProposedPlan(pub Option<PlanProposal>);
 
 /// The `delegate` calls of the turn so far.
 #[derive(Default)]
@@ -330,6 +336,34 @@ impl DelegateTool {
     }
 }
 
+impl DelegateTool {
+    /// The `propose_plan` tool (#844), with the schema API threads get.
+    fn plan_tool() -> Tool {
+        let spec = ProposalHelpers::spec();
+        let schema = match spec.input_schema {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        Tool::new(spec.name, spec.description, schema)
+    }
+
+    /// Keeps the plan for the run to save on the thread; a bad plan is an error result.
+    fn propose_plan(&self, input: &Value) -> CallToolResult {
+        match ProposalHelpers::parse(input) {
+            Ok(proposal) => {
+                let text = ProposalHelpers::result(proposal.as_ref());
+                *self
+                    .turn
+                    .proposal
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(ProposedPlan(proposal));
+                CallToolResult::success(vec![ContentBlock::text(text)])
+            }
+            Err(reason) => CallToolResult::error(vec![ContentBlock::text(reason)]),
+        }
+    }
+}
+
 impl ServerHandler for DelegateTool {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -340,7 +374,7 @@ impl ServerHandler for DelegateTool {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let mut tools = vec![Self::tool()];
+        let mut tools = vec![Self::tool(), Self::plan_tool()];
         if self.turn.lead {
             tools.extend(lead::tools());
         }
@@ -357,6 +391,10 @@ impl ServerHandler for DelegateTool {
             let stopped = context.ct.cancelled_owned();
             let reply = self.turn.lead_tool(&request.name, &input, stopped).await;
             return Ok(reply.into_result().into());
+        }
+        if request.name == "propose_plan" {
+            let input = Value::Object(request.arguments.unwrap_or_default());
+            return Ok(self.propose_plan(&input).into());
         }
         if request.name != "delegate" {
             return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
@@ -661,6 +699,7 @@ mod tests {
             calls: Mutex::default(),
             ended: Notify::new(),
             lead: false,
+            proposal: Arc::default(),
         })
     }
 
