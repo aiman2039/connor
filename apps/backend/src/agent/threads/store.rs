@@ -20,6 +20,7 @@ use super::attention::AttentionHelpers;
 use crate::agent::ContextUse;
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::prompt_parts::PromptParts;
+use crate::agent::proposal::PlanProposal;
 use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
@@ -439,6 +440,8 @@ struct ThreadState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     todos: Vec<TodoItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    proposal: Option<PlanProposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_gate: Option<crate::agent::TurnGateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
@@ -734,6 +737,7 @@ impl ThreadStore {
             plan_locked,
             transitions: _,
             todos,
+            proposal,
             turn_gate,
             handoff_seed,
             rate_limit,
@@ -773,6 +777,7 @@ impl ThreadStore {
         thread.plan = plan || plan_locked;
         thread.plan_locked = plan_locked;
         thread.todos = todos;
+        thread.proposal = proposal;
         thread.turn_gate = turn_gate;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
@@ -1051,6 +1056,7 @@ impl ThreadStore {
             plan_locked: thread.plan_locked,
             transitions: thread.run.unsaved().to_vec(),
             todos: thread.todos.clone(),
+            proposal: thread.proposal.clone(),
             turn_gate: thread.turn_gate.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),

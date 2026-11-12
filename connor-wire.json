@@ -468,6 +468,28 @@
         {
           "type": "object",
           "properties": {
+            "proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlanProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "proposal"
+            }
+          },
+          "required": [
+            "proposal",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "const": "usage"
             },
@@ -1229,6 +1251,16 @@
         "promptParts": {
           "$ref": "#/$defs/PromptPartsView"
         },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlanProposal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "provider": {
           "type": "string"
         },
@@ -1301,6 +1333,7 @@
         "pendingContext",
         "plan",
         "promptParts",
+        "proposal",
         "provider",
         "queued",
         "running",
@@ -4817,6 +4850,60 @@
         "paused"
       ],
       "x-direction": "request"
+    },
+    "PlanProposal": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "verify": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "steps",
+        "title",
+        "verify"
+      ],
+      "x-direction": "reply"
+    },
+    "PlanStep": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanStepKind"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "files",
+        "kind",
+        "text"
+      ],
+      "x-direction": "reply"
+    },
+    "PlanStepKind": {
+      "enum": [
+        "edit",
+        "create",
+        "delete"
+      ],
+      "x-direction": "reply"
     },
     "PrCheck": {
       "type": "object",

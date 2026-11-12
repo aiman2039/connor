@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
+use super::proposal::ProposalHelpers;
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
 use super::search::{GLOB_TOOL, GREP_TOOL, SearchToolHelpers};
@@ -69,7 +70,7 @@ const PLAN_COMMANDS: &[&[&str]] = &[
     &["cargo", "fmt", "--check"],
     &["cargo", "fmt", "--all", "--check"],
 ];
-/// Tools that only read (or keep the todo list), so plan mode runs them. `scip_query`
+/// Tools that only read (or keep the todo list or the plan), so plan mode runs them. `scip_query`
 /// only in its cached form: with `refresh` it runs indexers, and plan mode refuses it.
 const PLAN_TOOLS: &[&str] = &[
     "read_file",
@@ -78,6 +79,7 @@ const PLAN_TOOLS: &[&str] = &[
     GREP_TOOL,
     "load_rules",
     "todo",
+    "propose_plan",
     SCIP_TOOL,
     // A lead thread's reads and its wait (#657), `thread_options` (#782) and
     // `stop_thread` (#779: stopping a child's run writes no file); `prompt_thread` is
@@ -283,6 +285,7 @@ impl ToolHelpers {
                     "required": ["component", "task"], "additionalProperties": false }),
             ),
             TodoHelpers::spec(),
+            ProposalHelpers::spec(),
             CheckToolHelpers::spec(),
             ScipToolHelpers::spec(),
         ]
@@ -360,8 +363,8 @@ impl ToolHelpers {
             SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
-            "delegate" | "todo" | "spawn_thread" | "list_threads" | "read_thread"
-            | "wait_threads" | "prompt_thread" | "stop_thread" => {
+            "delegate" | "todo" | "propose_plan" | "spawn_thread" | "list_threads"
+            | "read_thread" | "wait_threads" | "prompt_thread" | "stop_thread" => {
                 Err(format!("`{name}` runs only inside the agent loop"))
             }
             other => Err(format!("unknown tool `{other}`")),

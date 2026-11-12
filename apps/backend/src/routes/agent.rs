@@ -15,7 +15,7 @@ use crate::acp::client::CliOneShot;
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
     Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput,
-    Gh, HandoffHelpers, ModelFallback, NewWorktree, PromptPreview, RunEnd, RunLimits,
+    Gh, HandoffHelpers, ModelFallback, NewWorktree, PlanProposal, PromptPreview, RunEnd, RunLimits,
     StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
@@ -465,6 +465,8 @@ pub struct AgentThreadView {
     pub plan: bool,
     /// The model's todo list (`todo` tool).
     pub todos: Vec<TodoItem>,
+    /// The model's plan (`propose_plan` tool); `null` = none.
+    pub proposal: Option<PlanProposal>,
     /// The thread's git worktree; `None` = it runs in the main tree.
     pub worktree: Option<WorktreeView>,
     /// Things the user should know about this response (e.g. what a fork did not carry over).
@@ -1566,6 +1568,7 @@ impl RouteHelpers {
             pending_context: thread.pending_context(),
             plan: thread.plan,
             todos: thread.todos.clone(),
+            proposal: thread.proposal.clone(),
             worktree: header.worktree.as_ref().map(|w| WorktreeView {
                 path: w.path.clone(),
                 branch: w.branch.clone(),

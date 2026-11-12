@@ -374,6 +374,10 @@
   A fixed list (`agent/toolbox/ts_verify.rs`, no setting): only each tool's listed flags, repo-relative paths, `DENIED_FLAGS` apply;
   writing flags (`--watch`, `-u`, `--coverage`, `--outputFile`, `--cache`, …) need approval.
   Untrusted repos and plan mode never run them.
+- Plan proposal (#844, docs/agent.md "Plan proposal"): the `propose_plan { title, steps: [{ text, files, kind? }], verify? }` tool (`agent/toolbox/proposal.rs`)
+  saves the model's plan on the thread (`AgentThread::proposal`, replace semantics, no steps = clear; `AgentEvent::Proposal`; thread view `proposal`).
+  It runs in plan mode without approval, and the plan-mode prompt asks for it.
+  A plan names files only: it never reads or changes Connor rules.
 - `connor_check` tool: the model can run the same check as the turn-end gate on demand with the `connor_check {component?}` tool
   (findings of one component, in-process in the thread's checkout; no file changes, so it does not start the gate's baseline; refused in plan mode).
 - MCP servers: a `.connor.jsonc` may list `mcp` (`{ "docs": { "command": ["docs-mcp"], "env": {…}, "tools": ["search"] } }`), collected root → thread scope;
