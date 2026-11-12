@@ -6,7 +6,7 @@ interface Props {
   tabs: CenterTab[];
   active: CenterView;
   onPick: (view: CenterView) => void;
-  /** The panel toggles at the ends (the chart toolbar is hidden while a view covers it). */
+  /** The left and right panel toggles at the ends. */
   left?: ReactNode;
   right?: ReactNode;
 }
@@ -19,7 +19,7 @@ function escapeTaken(e: KeyboardEvent): boolean {
   return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
 }
 
-/** The center pane's tab bar, shown while a view covers the chart: which view is open; Chart (or Esc) goes back. */
+/** The center pane's tab bar, on the chart and on every view that covers it: which view is open; Chart (or Esc) goes back. */
 export function CenterTabBar({ tabs, active, onPick, left, right }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

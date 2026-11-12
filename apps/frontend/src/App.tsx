@@ -413,7 +413,7 @@ export default function App() {
     if (level.kind === 'file') setLastFile(level.path);
   }, [level]);
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
-  const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
+  const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), file: atFile });
   const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
   /** A thread changed outside the Agent panel (its model, on the Providers page): it reloads it. */
   const [threadReload, setThreadReload] = useState<{ id: string; nonce: number } | null>(null);
@@ -459,6 +459,15 @@ export default function App() {
     if (view === 'fleet') return openFleet();
     if (view === 'chart' && atFile) void goToTrailIndex(trail, Math.max(0, trail.length - 2));
     if (view === 'editor' && !atFile && lastFile) openFileAt(lastFile, 1);
+  };
+
+  /** The plan canvas: the components chart with the Plan lens, whatever covered it
+   *  (a page, Fleet, an agent view, the matrix, a file, the files or functions view). */
+  const showPlanCanvas = (step: number | null) => {
+    setPlanStep(step);
+    setLens('plan');
+    pickCenter('chart');
+    if (graphMode !== 'components') void loadGraphMode('components');
   };
 
   /** A card's open action: files with no definitions go straight to the editor. */
@@ -829,7 +838,23 @@ export default function App() {
           />
 
           <section className="canvas-col">
-            {/* The chart's header and toolbar show only on the chart; a covering view has its tab row. */}
+            {/* The tab row shows on every view (the chart too); the chart's header and toolbar show only on the chart. */}
+            <CenterTabBar
+              tabs={centerTabList}
+              active={center}
+              onPick={pickCenter}
+              left={
+                <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
+                  <Icon name="panelLeft" />
+                </button>
+              }
+              right={
+                <button className={`icon ghost${dockOpen ? ' on' : ''}`} onClick={() => setDockOpen((open) => !open)} title={dockOpen ? 'Hide the right panel' : 'Show the right panel'} aria-label="Toggle right panel">
+                  <Icon name="panelRight" />
+                </button>
+              }
+            />
+
             {center === 'chart' && (
               <>
               <ChartHeader
@@ -847,12 +872,9 @@ export default function App() {
               />
               <div className="canvas-toolbar">
                 <ToolbarNav
-                  drawerOpen={drawerOpen}
-                  toggleDrawer={() => setDrawerOpen((open) => !open)}
                   trail={trail}
                   onHome={goHome}
                   onCrumb={(index) => void goToTrailIndex(trail, index)}
-                  graphMode={graphMode}
                   drill={selected && canDrill(selected) && !openFileSelected(selected) ? { label: openLabel(selected), onOpen: () => openCard(selected) } : null}
                 />
 
@@ -931,45 +953,11 @@ export default function App() {
                   />
                   <span className="toolbar-sep" aria-hidden="true" />
                   <LayoutPopover {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />
-                  <button
-                    className={`icon ghost keep${dockOpen ? ' on' : ''}`}
-                    onClick={() => setDockOpen((open) => !open)}
-                    title={dockOpen ? 'Hide the right panel (queue, agent, inspector)' : 'Show the right panel'}
-                    aria-label="Toggle right panel"
-                  >
-                    <Icon name="panelRight" />
-                  </button>
                 </div>
               </div>
               </>
             )}
 
-            {center === 'chart' && overview && !matrixOn && flowInstance !== null && (
-              <ZoomControls
-                value={zoom}
-                onFit={() => zoomBy((f) => f.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }))}
-                onIn={() => zoomBy((f) => f.zoomIn({ duration: 150 }))}
-                onOut={() => zoomBy((f) => f.zoomOut({ duration: 150 }))}
-                onReset={() => zoomBy((f) => f.zoomTo(1, { duration: 150 }))}
-              />
-            )}
-            {center !== 'chart' && (
-              <CenterTabBar
-                tabs={centerTabList}
-                active={center}
-                onPick={pickCenter}
-                left={
-                  <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
-                    <Icon name="panelLeft" />
-                  </button>
-                }
-                right={
-                  <button className={`icon ghost${dockOpen ? ' on' : ''}`} onClick={() => setDockOpen((open) => !open)} title={dockOpen ? 'Hide the right panel' : 'Show the right panel'} aria-label="Toggle right panel">
-                    <Icon name="panelRight" />
-                  </button>
-                }
-              />
-            )}
 
             <CanvasChips
               picking={Boolean(routeFrom)}
@@ -978,7 +966,7 @@ export default function App() {
               onClearRoute={() => setRoutePath(null)}
               traceShown={traceOrder.length > 0}
               onClearTrace={() => clearTrace()}
-              checking={checking && center === 'chart'}
+              checking={checking && center === 'chart' && !matrixOn}
               noSession={healthState === 'auth'}
             />
 
@@ -1113,10 +1101,21 @@ export default function App() {
                 onView={setViewport}
                 openCard={openCard}
                 openFileAt={openFileAt}
+                corner={
+                  overview && flowInstance !== null && (
+                  <ZoomControls
+                    value={zoom}
+                    onFit={() => zoomBy((f) => f.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }))}
+                    onIn={() => zoomBy((f) => f.zoomIn({ duration: 150 }))}
+                    onOut={() => zoomBy((f) => f.zoomOut({ duration: 150 }))}
+                    onReset={() => zoomBy((f) => f.zoomTo(1, { duration: 150 }))}
+                  />
+                  )
+                }
               />
             ))}
 
-            {graphMode === 'components' && overview && !agentCenterOpen && !machineCenter && !matrixOn && <MarkLegend />}
+            {graphMode === 'components' && overview && center === 'chart' && !matrixOn && <MarkLegend />}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 
@@ -1130,29 +1129,32 @@ export default function App() {
               />
             )}
 
-            <ChartFooter
-              text={footText}
-              noSubComponents={noSubComponents}
-              moreCount={canShowMore ? Math.min(CHART_PAGE, allLevelNodes.length - chartLimit) : null}
-              onShowMore={() => setChartLimit((limit) => Math.min(CHART_MAX, limit + CHART_PAGE))}
-              outsideHidden={hideOutside ? outsideCount : 0}
-              denseHint={dense && overview}
-              offscreen={offscreen}
-              onFitAll={() => {
-                fitAllRef.current = true;
-                fitChartRef.current(250);
-              }}
-              hubs={hubs.size - shared.size}
-              shared={shared.size}
-              dirty={Boolean(graphSnapshot?.dirty)}
-              checkStale={checkStale}
-              threadText={threadView ? threadSummary(threadView) : planView ? planSummary(planView) : null}
-              claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
-              coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
-              boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
-              legend={center === 'chart' && <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
-              selectedCount={selectedIds.size}
-            />
+            {/* The chart's footer counts the chart: not under the matrix or a view that covers it. */}
+            {((center === 'chart' && !matrixOn) || center === 'editor') && (
+              <ChartFooter
+                text={footText}
+                noSubComponents={noSubComponents}
+                moreCount={canShowMore ? Math.min(CHART_PAGE, allLevelNodes.length - chartLimit) : null}
+                onShowMore={() => setChartLimit((limit) => Math.min(CHART_MAX, limit + CHART_PAGE))}
+                outsideHidden={hideOutside ? outsideCount : 0}
+                denseHint={dense && overview}
+                offscreen={offscreen}
+                onFitAll={() => {
+                  fitAllRef.current = true;
+                  fitChartRef.current(250);
+                }}
+                hubs={hubs.size - shared.size}
+                shared={shared.size}
+                dirty={Boolean(graphSnapshot?.dirty)}
+                checkStale={checkStale}
+                threadText={threadView ? threadSummary(threadView) : planView ? planSummary(planView) : null}
+                claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
+                coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
+                boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
+                legend={center === 'chart' && <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
+                selectedCount={selectedIds.size}
+              />
+            )}
           </section>
 
           <Dock
@@ -1212,10 +1214,7 @@ export default function App() {
                   reloadThread={threadReload}
                   onActiveThread={setActiveThreadId}
                   planStep={planStep}
-                  onPlanStep={(step) => {
-                    setPlanStep(step);
-                    setLens('plan');
-                  }}
+                  onPlanStep={showPlanCanvas}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
                   onCenterChange={setAgentCenter}

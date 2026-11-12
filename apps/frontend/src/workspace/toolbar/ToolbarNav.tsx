@@ -8,28 +8,18 @@ export function modeLabel(mode: GraphMode): string {
 }
 
 interface Props {
-  drawerOpen: boolean;
-  toggleDrawer: () => void;
   trail: TrailEntry[];
   onHome: () => void;
   onCrumb: (index: number) => void;
-  graphMode: GraphMode;
   /** The selected card's open action (`Drill in`, `Open file`), or null. */
   drill: { label: string; onOpen: () => void } | null;
 }
 
-/** The left toolbar group: the drawer toggle, the breadcrumb and the drill-in button. */
-export function ToolbarNav({ drawerOpen, toggleDrawer, trail, onHome, onCrumb, graphMode, drill }: Props) {
+/** The left toolbar group: the breadcrumb and the drill-in button. (The panel toggles are
+ *  on the center tab bar.) */
+export function ToolbarNav({ trail, onHome, onCrumb, drill }: Props) {
   return (
     <div className="toolbar-group toolbar-nav">
-      <button
-        className={`icon ghost${drawerOpen ? ' on' : ''}`}
-        onClick={toggleDrawer}
-        title={drawerOpen ? 'Hide the left panel (files, threads, rules)' : 'Show the left panel'}
-        aria-label="Toggle sidebar"
-      >
-        <Icon name="panelLeft" />
-      </button>
       <nav className="crumbs" aria-label="Breadcrumb">
         <button
           className={`crumb crumb-home${trail.length === 1 ? ' active' : ''}`}
@@ -53,7 +43,6 @@ export function ToolbarNav({ drawerOpen, toggleDrawer, trail, onHome, onCrumb, g
           );
         })}
       </nav>
-      {trail.length === 1 && <span className="crumb-root wide-only">{modeLabel(graphMode)}</span>}
       {drill && (
         <button className="drill" title={drill.label} aria-label={drill.label} onClick={drill.onOpen}>
           <Icon name="drill" />

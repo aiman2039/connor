@@ -389,7 +389,7 @@
   The Agent panel shows the plan above the composer (`agent/panel/PlanPanel.tsx`): a step click shows it on the chart;
   Approve and run = `POST /api/agent/threads/{id}/proposal/approve` (`ProposalHelpers::approve`: plan mode off, steps become pending todos) and then one message to the agent;
   Ask for changes fills the composer. The user never edits steps.
-  Turning plan mode on (the Plan button, `/plan`) switches the chart to the Plan lens.
+  Turning plan mode on (the Plan button, `/plan`), a step click and Show on chart bring the components chart forward (from Matrix, Files, Functions, a file, Fleet, an agent view or a top-bar page) with the Plan lens (`showPlanCanvas` in `App.tsx`).
   CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
   `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
   the turn's MCP server (`routes/cli_delegate`) offers `propose_plan`, saved on the thread when the turn ends.

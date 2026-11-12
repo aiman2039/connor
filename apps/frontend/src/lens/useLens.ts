@@ -9,7 +9,7 @@ function typing(target: EventTarget | null): boolean {
   return Boolean(el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)));
 }
 
-/** The active lens, remembered in this browser. Keys `1`–`6` switch it while the canvas
+/** The active lens, remembered in this browser. Keys `1`–`8` switch it while the canvas
  *  (or nothing) has focus and `enabled` is true. */
 export function useLens(canvas: RefObject<HTMLElement | null>, enabled: boolean): [Lens, (lens: Lens) => void] {
   const [lens, setLensState] = useState<Lens>(() => readLens(readStored(LENS_KEY)));

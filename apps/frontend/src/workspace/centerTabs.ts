@@ -1,12 +1,12 @@
 import type { AgentCenterKind } from '../agent/agentView.js';
 
-/** What the center pane shows. */
 /** A top-bar page shown in the center pane. */
 export type CenterPage = 'providers' | 'usage' | 'settings';
 
-export type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix' | CenterPage;
+export type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
 
-/** The views that can cover the chart, as App holds them. */
+/** The views that can cover the chart, as App holds them. The matrix is not one: it is a
+ *  chart view (the toolbar's View), so the chart's header and toolbar stay. */
 export interface CenterState {
   /** A top-bar page (Providers, Usage, Settings); it covers every other view. */
   page?: CenterPage | null;
@@ -14,18 +14,17 @@ export interface CenterState {
   /** The agent panel's view in the center pane (`onCenterChange`). */
   agent: AgentCenterKind | null;
   machine: boolean;
-  matrix: boolean;
   /** The chart is at a file level: the file editor shows. */
   file: boolean;
 }
 
-/** The view the center pane shows; the same order as App renders them. */
+/** The view the center pane shows (`chart` also when the chart shows the matrix); the
+ *  same order as App renders them. */
 export function activeCenter(s: CenterState): CenterView {
   if (s.page) return s.page;
   if (s.fleet) return 'fleet';
   if (s.agent) return s.agent;
   if (s.machine) return 'machine';
-  if (s.matrix) return 'matrix';
   if (s.file) return 'editor';
   return 'chart';
 }
@@ -48,24 +47,23 @@ export interface CenterAvail {
   lastFile: string | null;
 }
 
-/** The center tab bar: Chart, Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine, Matrix). */
+/** The center tab bar: Chart, Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine, a top-bar page). */
 export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
   const tabs: CenterTab[] = [
-    { id: 'chart', label: 'Chart', title: 'Back to the chart (Esc)', off: null },
+    { id: 'chart', label: 'Chart', title: 'The architecture chart (Esc goes back to it)', off: null },
     {
       id: 'diff',
       label: 'Diff',
-      title: "The open thread's worktree diff (/diff)",
+      title: "What the open agent thread changed in its own copy of the repo (worktree): the diff (/diff)",
       off: !a.thread ? 'Open a thread first' : !a.worktree ? 'This thread has no worktree folder' : null,
     },
-    { id: 'editor', label: 'Editor', title: a.lastFile ? `Open ${a.lastFile}` : 'The file editor', off: active === 'editor' || a.lastFile ? null : 'Open a file first' },
-    { id: 'review', label: 'Review', title: "The open thread's review; runs /review the first time", off: a.thread ? null : 'Open a thread first' },
-    { id: 'fleet', label: 'Fleet', title: 'Every thread that needs you (/fleet)', off: null },
+    { id: 'editor', label: 'Editor', title: a.lastFile ? `Open ${a.lastFile} again` : 'The file editor', off: active === 'editor' || a.lastFile ? null : 'Open a file first' },
+    { id: 'review', label: 'Review', title: "A review of the open agent thread's changes; the first click runs /review", off: a.thread ? null : 'Open a thread first' },
+    { id: 'fleet', label: 'Fleet', title: 'All agent threads at a glance, and which ones need you (/fleet)', off: null },
   ];
   const extra: Partial<Record<CenterView, CenterTab>> = {
     agent: { id: 'agent', label: 'Agent', title: 'The agent view', off: null },
     machine: { id: 'machine', label: 'Machine', title: 'The state machine diagram', off: null },
-    matrix: { id: 'matrix', label: 'Matrix', title: 'The dependency matrix', off: null },
     providers: { id: 'providers', label: 'Providers', title: 'Providers and models', off: null },
     usage: { id: 'usage', label: 'Usage', title: 'Token use and cost', off: null },
     settings: { id: 'settings', label: 'Settings', title: 'Agent settings and schedules', off: null },

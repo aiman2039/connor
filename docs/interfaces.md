@@ -47,15 +47,15 @@ The page has three areas. Both side panels can be resized and hidden.
 
 ### Chart (center)
 
-The graph of the repo. "Graph view" switches between `components`, `files` and
+The graph of the repo. "View" switches between `components`, the matrix, `files` and
 `functions`.
 
-While another view covers the chart (Diff, Editor, Review, Fleet, an agent view, a state
-machine, the matrix, or a top-bar page: Providers, Usage, Settings, which open in the center
-between the left panel and the right panel), a tab bar on top names it: `Chart | Diff | Editor | Review | Fleet`
-(plus the open view when it is another one), with the left and right panel toggles at its
-ends; the chart header and toolbar are hidden meanwhile. The Chart tab or Esc
-returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
+A tab bar on top of the center pane names what it shows: `Chart | Diff | Editor | Review | Fleet`
+(plus the open view when it is another one: an agent view, a state machine, or a top-bar
+page: Providers, Usage, Settings, which open in the center between the left panel and the
+right panel), with the left and right panel toggles at its ends. It is the same row on the
+chart and on every other view. The chart header and toolbar show only on the chart (the
+matrix is a chart view, so they stay with it). The Chart tab or Esc returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
 the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
 opens the last file again.
 
@@ -105,8 +105,9 @@ opens the last file again.
   the pairs in code or seen at runtime that no `uses` declares; other views show the
   footer line), and the search. `Fit`, `−`, the zoom percent (click: 100%) and `+` float
   on the chart's bottom-left corner and replace the React Flow buttons.
-- **Graph view**: Components, Matrix, Files, Functions (Matrix is the dependency matrix
-  of the components view, below). **Edges**: Kinds (Deps, Data, Tree) and Show (Declared /
+- **View** (one dropdown, `View: …`, with a plain line per entry): Components, Matrix,
+  Files, Functions (Matrix is the dependency matrix of the components view, below).
+  The toolbar is: breadcrumb and Drill in, then View, Edges, Lens, Options, Layout. **Edges**: Kinds (Deps, Data, Tree) and Show (Declared /
   In code / Runtime: hides the edges known only from the marks that are off; a check
   finding is always drawn).
 - **Top bar** (#666): the brand in serif, the `repo / branch` button (the last folder of
@@ -117,8 +118,8 @@ opens the last file again.
   need the user (blocked, error, done; it opens the Threads panel) and a Settings icon.
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
   scans the repository again; so does `rescan` in the ⌘K palette.
-- **Lens** (components view): one segmented control (a themed Select on a narrow
-  toolbar) picks what the edge colors mean; exactly one lens is active, remembered in this
+- **Lens** (components view): one dropdown (`Lens: …`; each entry has a short plain line
+  and a tooltip) picks what the edge colors mean; exactly one lens is active, remembered in this
   browser (`connor.lens`, default Schematic). Keys `1`–`8` switch it while the canvas (or
   nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
   selection and the drill level.
@@ -400,7 +401,8 @@ The **Agent** tab:
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
 - The plan of the model (`propose_plan` tool) above the todo list: each step with its
-  files. A click on a step shows that step on the chart (it switches to the Plan lens);
+  files. A click on a step shows that step on the chart (it brings the components chart
+  forward, from any view that covers it, and switches to the Plan lens);
   a second click shows the whole plan. While plan mode is on: Approve and run, Ask for
   changes, Show on chart (see [agent.md](agent.md#plan-proposal)).
 - In the composer bar: the model chip (switch the thread's model; opens Model), the
