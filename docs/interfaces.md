@@ -182,7 +182,11 @@ opens the last file again.
     Options shows the plan's title and a step list: pick a step and the cards it does not
     touch fade ("All steps" shows the whole plan). The footer counts steps, touched cards
     and files off this level. The overlay draws no arrows and reads no rule: the plan
-    names files only. It reloads when the thread saves.
+    names files only. It reloads when the thread saves. While the Plan lens is on, a bar
+    under the toolbar names the plan canvas: the plan's title, its steps and how many
+    cards of this level it touches (or "No plan yet"), a button per step, how to add a
+    card, and "Go to the top level" when the plan has no card on the level shown. "Show
+    on chart" and "Show plan" flash the bar, so a click always shows.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
   - History: "Trend" draws a small line of findings per commit on each component card

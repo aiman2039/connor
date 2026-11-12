@@ -36455,6 +36455,12 @@
     ],
     "apps/frontend/src/threadmap": [
       {
+        "path": "apps/frontend/src/threadmap/PlanCanvasBar",
+        "kind": "Function",
+        "name": "PlanCanvasBar",
+        "signature": "function PlanCanvasBar({ map, hasThread, onStep, onTopLevel, flash }: Props)"
+      },
+      {
         "path": "apps/frontend/src/threadmap/PlanControls",
         "kind": "Function",
         "name": "PlanControls",
@@ -36493,6 +36499,12 @@
       {
         "path": "apps/frontend/src/threadmap/planMap",
         "kind": "Function",
+        "name": "planBarText",
+        "signature": "function planBarText(map: PlanMap | null, hasThread: boolean): { summary: string; hint: string }"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
         "name": "planDims",
         "signature": "function planDims(map: PlanMap, folder: string): boolean"
       },
@@ -36513,6 +36525,12 @@
         "kind": "Function",
         "name": "planMark",
         "signature": "function planMark(map: PlanMap, folder: string): PlanMark | undefined"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planOffLevel",
+        "signature": "function planOffLevel(map: PlanMap | null): boolean"
       },
       {
         "path": "apps/frontend/src/threadmap/planMap",
