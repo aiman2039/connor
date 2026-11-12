@@ -2646,18 +2646,22 @@ button.sm.agent-queued-drop {
 .fork-here:focus-visible {
   opacity: 1;
 }
+/* Agent dialogs (with selection, new thread, fork, rewind): centered over the whole
+   window, not inside the right panel. */
 .agent-dialog-bg {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 60;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 48px 12px 12px;
+  padding: 24px 16px;
   background: rgba(5, 8, 12, 0.6);
 }
 .agent-dialog {
-  width: 100%;
+  width: min(820px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
   display: grid;
   gap: 12px;
   padding: 14px;
@@ -3103,6 +3107,7 @@ button.pill.context.on {
 }
 textarea.agent-selection {
   width: 100%;
+  max-height: 50vh;
   resize: vertical;
 }
 
