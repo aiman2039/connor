@@ -3111,7 +3111,7 @@ textarea.agent-selection {
   resize: vertical;
 }
 
-/* The center tab bar (#658): shown while a view covers the chart. */
+/* The center tab bar (#658): the same row on the chart and on every view that covers it. */
 .center-tabs {
   flex: none;
   display: flex;
@@ -3705,11 +3705,7 @@ button.center-tab:disabled {
   min-width: calc(var(--ctl-h) + 4px);
 }
 
-/* Graph view: segmented on wide toolbars, a themed Select on narrow ones. */
-.select.graph-select {
-  display: none;
-}
-
+/* Graph view and lens: one labelled themed Select each, at every width. */
 .graph-select .select-button {
   background: var(--bg);
   border-color: transparent;
@@ -3726,15 +3722,6 @@ button.center-tab:disabled {
   .toolbar-tools {
     gap: 2px;
   }
-
-  .graph-seg {
-    display: none;
-  }
-
-  .select.graph-select {
-    display: inline-flex;
-  }
-
 }
 
 /* Very narrow canvas: icons only. */
@@ -3811,25 +3798,6 @@ button.center-tab:disabled {
   grid-column: 1 / -1;
   height: 1px;
   background: var(--line);
-}
-
-.lens-seg button {
-  padding: 3px 8px;
-}
-
-/* Lens: segmented on wide toolbars, a themed Select on narrower ones. */
-.select.lens-select {
-  display: none;
-}
-
-@container toolbar (max-width: 1100px) {
-  .lens-seg {
-    display: none;
-  }
-
-  .select.lens-select {
-    display: inline-flex;
-  }
 }
 
 .overlay-label {
@@ -5112,11 +5080,6 @@ button.evidence-row:hover {
 .toolbar-tools.chart-off > :not(.keep) {
   display: none;
 }
-.crumb-root {
-  color: var(--ink);
-  font-size: var(--fs);
-  font-weight: 500;
-}
 .canvas-chips {
   position: relative;
   height: 0;
@@ -5164,8 +5127,7 @@ button.evidence-row:hover {
   min-width: 0;
   overflow: hidden;
 }
-.toolbar-nav > button,
-.toolbar-nav > .crumb-root {
+.toolbar-nav > button {
   flex: none;
 }
 .canvas-toolbar > .toolbar-tools {
@@ -6207,6 +6169,13 @@ th.dsm-hot {
 .topbar-left > .brand {
   min-width: 0;
   flex: 0 1 auto;
+  overflow: hidden;
+}
+/* A narrow window: the logo only, so the page tabs never cover the brand. */
+@media (max-width: 1250px) {
+  .topbar-left > .brand > :not(.logo) {
+    display: none;
+  }
 }
 .topbar-left > .nav-tabs {
   flex: none;
@@ -6655,7 +6624,7 @@ button.topbar-icon {
 .canvas-zoom {
   position: absolute;
   left: 12px;
-  bottom: 76px;
+  bottom: 12px;
   z-index: 6;
   padding: 2px;
   border: 1px solid var(--line);

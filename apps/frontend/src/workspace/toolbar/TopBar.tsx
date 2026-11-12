@@ -40,7 +40,7 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
     <header className="topbar">
       <div className="topbar-left">
       <div className="brand">
-        <span className="logo">◈</span>
+        <span className="logo" title="Connor">◈</span>
         <span className="brand-name">Connor</span>
         <span className="brand-sep" aria-hidden="true">/</span>
         <button className="scope-switch" title={`${repo || 'Repository'}${scope ? ` · thread scope ${scope}` : ''}: open the Threads panel`} onClick={onScope}>

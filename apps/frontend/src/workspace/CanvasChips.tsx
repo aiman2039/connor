@@ -30,7 +30,7 @@ export function CanvasChips({ picking, onCancelPick, routeShown, onClearRoute, t
             Clear trace
           </button>
         )}
-        {checking && <span className="chip-text">Checking…</span>}
+        {checking && <span className="chip-text" title="connor check runs on the rules">Checking the rules…</span>}
       </div>
       {noSession && (
         <div className="empty-state chart-auth">

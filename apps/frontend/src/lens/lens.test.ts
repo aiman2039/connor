@@ -71,4 +71,11 @@ describe('layer view', () => {
   it('offers By layer in the Schematic and Code lenses only', () => {
     expect(LENSES.filter((l) => layerLens(l.id)).map((l) => l.id)).toEqual(['schematic', 'structure']);
   });
+  it('gives every lens a short plain line and a tooltip for the dropdown', () => {
+    for (const l of LENSES) {
+      expect(l.short.length).toBeGreaterThan(0);
+      expect(l.short.length).toBeLessThanOrEqual(24);
+      expect(l.hint.length).toBeGreaterThan(l.short.length);
+    }
+  });
 });

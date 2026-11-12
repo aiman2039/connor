@@ -21,8 +21,8 @@ interface Props {
   controls: LensControlsProps;
 }
 
-/** The lens selector (one segmented control) and the options panel: the active lens's
- *  controls, then the filters. */
+/** The lens selector (one labelled dropdown; keys `1`–`8` pick a lens) and the options
+ *  panel: the active lens's controls, then the filters. */
 export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props) {
   const active = [
     (filters.route.picking || filters.route.shown) && 'route',
@@ -33,26 +33,13 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
   const current = enabled ? lens : 'structure';
   return (
     <>
-      <div className="seg lens-seg" role="group" aria-label="Lens">
-        {LENSES.map((l, i) => (
-          <button
-            key={l.id}
-            className={current === l.id ? 'on' : ''}
-            aria-pressed={current === l.id}
-            disabled={!enabled && l.id !== 'structure'}
-            title={`${l.hint} (${i + 1})`}
-            onClick={() => onLens(l.id)}
-          >
-            {l.label}
-          </button>
-        ))}
-      </div>
       <Select<Lens>
         className="lens-select"
         value={current}
         aria-label="Lens"
+        title="Lens: what the lines and colors on the chart show (keys 1–8)"
         disabled={!enabled}
-        options={LENSES.map((l) => ({ value: l.id, label: `Lens: ${l.label}` }))}
+        options={LENSES.map((l, i) => ({ value: l.id, label: `Lens: ${l.label}`, detail: `${l.short} · ${i + 1}`, hint: l.hint }))}
         onChange={onLens}
       />
       <Popover

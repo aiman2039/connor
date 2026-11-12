@@ -1,4 +1,4 @@
-import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance, type Viewport } from '@xyflow/react';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 import { BriefNode } from '../chart/BriefNode.js';
@@ -61,6 +61,9 @@ interface Props {
   onView: (view: Viewport) => void;
   openCard: (node: FlowNode) => void;
   openFileAt: (path: string, line: number) => void;
+  /** Floats on the chart's bottom-left corner (the zoom controls); inside the chart, so the
+   *  legend below it never hides under it. */
+  corner?: ReactNode;
 }
 
 /** The React Flow chart and its pointer handlers. */
@@ -173,6 +176,7 @@ export function ChartCanvas(p: Props) {
       }}
       onPaneClick={p.clearSelection}
     >
+      {p.corner}
     </ReactFlow>
   );
 }

@@ -5,7 +5,7 @@ import { agentCenterKind } from '../agent/agentView.js';
 import { CenterTabBar } from './CenterTabBar.js';
 import { activeCenter, centerTabs, type CenterAvail, type CenterState } from './centerTabs.js';
 
-const none: CenterState = { fleet: false, agent: null, machine: false, matrix: false, file: false };
+const none: CenterState = { fleet: false, agent: null, machine: false, file: false };
 const avail: CenterAvail = { thread: true, worktree: true, lastFile: 'src/a.ts' };
 
 describe('center tab bar', () => {
@@ -14,12 +14,17 @@ describe('center tab bar', () => {
     expect(activeCenter({ ...none, file: true })).toBe('editor');
     expect(activeCenter({ ...none, file: true, agent: 'diff' })).toBe('diff');
     expect(activeCenter({ ...none, agent: 'review', fleet: true })).toBe('fleet');
-    expect(activeCenter({ ...none, machine: true, matrix: true })).toBe('machine');
+    expect(activeCenter({ ...none, machine: true, file: true })).toBe('machine');
   });
 
   it('lists Chart, Diff, Editor, Review and Fleet, plus the open view when it is another one', () => {
     expect(centerTabs('diff', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
     expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet', 'Machine']);
+  });
+
+  it('shows the same tabs on the chart, and the matrix is a chart view, not a tab', () => {
+    expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet', 'Settings']);
   });
 
   it('turns off the tabs that cannot open now and says why', () => {

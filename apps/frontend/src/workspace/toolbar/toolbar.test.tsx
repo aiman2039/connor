@@ -22,7 +22,9 @@ describe('canvas toolbar (#656)', () => {
     );
     expect(html).toContain('Edges');
     expect(html).not.toContain('Layers');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Matrix</);
+    // One labelled dropdown names the view: `View: Matrix`.
+    expect(html).toContain('View: Matrix');
+    expect(html).not.toContain('graph-seg');
   });
 
   it('names the settings tab Settings and makes the index badge a rescan button', () => {

@@ -15,6 +15,14 @@ export function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView {
   return matrixOn && graphMode === 'components' ? 'matrix' : graphMode;
 }
 
+/** One plain line per view, shown in the view dropdown. */
+const VIEW_DETAIL: Record<GraphView, string> = {
+  components: 'the main parts',
+  matrix: 'a table: who uses whom',
+  files: 'every file',
+  functions: 'every function',
+};
+
 export function viewLabel(view: GraphView): string {
   return view === 'matrix' ? 'Matrix' : modeLabel(view);
 }
@@ -32,7 +40,7 @@ interface Props {
   marks?: ReactNode;
 }
 
-/** The graph view (a select on narrow screens, buttons on wide ones) and the edge kinds. */
+/** The graph view (one labelled dropdown) and the edge kinds. */
 export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks }: Props) {
   return (
     <>
@@ -40,32 +48,20 @@ export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleD
         className="graph-select"
         value={view}
         aria-label="Graph view"
-        options={GRAPH_VIEWS.map((v) => ({ value: v, label: viewLabel(v) }))}
+        title="View: what the chart shows"
+        options={GRAPH_VIEWS.map((v) => ({ value: v, label: `View: ${viewLabel(v)}`, detail: VIEW_DETAIL[v] }))}
         onChange={onView}
       />
-      <div className="seg graph-seg" role="group" aria-label="Graph view">
-        {GRAPH_VIEWS.map((v) => (
-          <button
-            key={v}
-            className={view === v ? 'on' : ''}
-            aria-pressed={view === v}
-            title={v === 'matrix' ? 'Dependency matrix of all components' : undefined}
-            onClick={() => onView(v)}
-          >
-            {viewLabel(v)}
-          </button>
-        ))}
-      </div>
-      <Popover label="Edges" title="Edge kinds (dependencies, data flow, folder tree) and marks (declared, in code, runtime)">
+      <Popover label="Edges" title="Which links (edges) to draw: kinds (dependencies, data flow, folder tree) and marks (declared, in code, runtime)">
         <div className="popover-label">Kinds</div>
         <div className="seg" role="group" aria-label="Edge kinds">
-          <button className={deps ? 'on' : ''} aria-pressed={deps} onClick={toggleDeps}>
+          <button className={deps ? 'on' : ''} aria-pressed={deps} title="Dependencies: which part uses which" onClick={toggleDeps}>
             Deps
           </button>
-          <button className={data ? 'on' : ''} aria-pressed={data} onClick={toggleData}>
+          <button className={data ? 'on' : ''} aria-pressed={data} title="Data flow: where data goes" onClick={toggleData}>
             Data
           </button>
-          <button className={tree ? 'on' : ''} aria-pressed={tree} onClick={toggleTree}>
+          <button className={tree ? 'on' : ''} aria-pressed={tree} title="Folder tree: which folder holds which" onClick={toggleTree}>
             Tree
           </button>
         </div>

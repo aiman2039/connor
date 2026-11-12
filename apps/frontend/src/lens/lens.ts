@@ -9,16 +9,17 @@ import type { StepVerdict } from '../chart/chartView.js';
 /** What the chart's edge colors mean. Exactly one lens is active. */
 export type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread' | 'plan';
 
-/** The lenses in key order (`1`–`8`), with their toolbar label and tooltip. */
-export const LENSES: readonly { id: Lens; label: string; hint: string }[] = [
-  { id: 'schematic', label: 'Schematic', hint: 'The spec as the picture: bands from layers, edges from `uses` claims; only findings are red' },
-  { id: 'structure', label: 'Code', hint: 'Plain dependency edges from the code' },
-  { id: 'rules', label: 'Rules', hint: '`connor check` on the edges: declared, undeclared, forbidden, cycles; boundaries of the selected card' },
-  { id: 'flow', label: 'Flow', hint: 'One flow from a .connor.md, step by step' },
-  { id: 'change', label: 'Change', hint: 'Compare with a base revision, findings history, change heat, stale descriptions' },
-  { id: 'runtime', label: 'Runtime', hint: 'Calls seen in a runtime trace, and those not declared in `uses`' },
-  { id: 'thread', label: 'Thread', hint: 'What one agent thread touched, declared, requested and delegated' },
-  { id: 'plan', label: 'Plan', hint: 'The plan of the open agent thread: the cards each step touches' },
+/** The lenses in key order (`1`–`8`): the toolbar label, a short plain line for the
+ *  dropdown, and the tooltip. */
+export const LENSES: readonly { id: Lens; label: string; short: string; hint: string }[] = [
+  { id: 'schematic', label: 'Schematic', short: 'the planned design', hint: 'The design as the spec states it: parts in layers, and the links the rules allow. Only problems show in red.' },
+  { id: 'structure', label: 'Code', short: 'links in the code', hint: 'The links found in the code, with no rules on top.' },
+  { id: 'rules', label: 'Rules', short: 'rule check', hint: 'Checks each link against the rules (`connor check`): allowed, not declared, forbidden, loops. Select a card to see its boundaries.' },
+  { id: 'flow', label: 'Flow', short: 'one flow, step by step', hint: 'Walks one flow from a .connor.md, step by step.' },
+  { id: 'change', label: 'Change', short: 'compare versions', hint: 'Compares with an earlier version: what changed, the history of findings, where changes happen most, and descriptions that are out of date.' },
+  { id: 'runtime', label: 'Runtime', short: 'seen when it ran', hint: 'Calls seen while the program ran (a runtime trace), and the calls that the spec does not declare in `uses`.' },
+  { id: 'thread', label: 'Thread', short: "an agent's work", hint: 'What one agent thread read, changed, declared, asked for and handed to other threads.' },
+  { id: 'plan', label: 'Plan', short: "the agent's plan", hint: 'The plan of the open agent thread: the parts each step touches.' },
 ];
 
 export const LENS_KEY = 'connor.lens';
