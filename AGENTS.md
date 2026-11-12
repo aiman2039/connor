@@ -398,7 +398,7 @@
   the next message (`launch_run`, Connor's loop and CLI threads) starts with a `[plan]` note of the plan (`ProposalHelpers::take_user_note`). `planMap` puts a folder path on its card.
   The composer has a Plan mode on/off switch and, while no plan list shows, Show plan (the plan list, also empty, and the plan canvas).
   The center tab **Plan** (`CenterView` `plan`: the chart with the Plan lens; not in the Lens menu, key `8` opens it) shows the plan board beside the chart (`agent/panel/PlanBoard.tsx`, helpers in `planEdit.ts`): write steps from nothing, pick a step and click cards to add or take them out (`toggleStepFolder`), Approve and run or Ask the agent (App sends `planAction` to the Agent panel); the composer's plan list hides while the board shows.
-  Turning plan mode on (the switch, `/plan`), Show plan, a step click and Show on chart bring the components chart forward (from Matrix, Files, Functions, a file, Fleet, an agent view or a top-bar page) with the Plan lens (`showPlanCanvas` in `App.tsx`).
+  Turning plan mode on (the switch, `/plan`), Show plan, a step click and Show on chart bring the components chart forward (from Functions, a file, Fleet, an agent view or a top-bar page) with the Plan lens (`showPlanCanvas` in `App.tsx`).
   CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
   `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
   the turn's MCP server (`routes/cli_delegate`) offers `propose_plan`, saved on the thread when the turn ends.

@@ -5,8 +5,7 @@ export type CenterPage = 'providers' | 'usage' | 'settings';
 
 export type CenterView = 'chart' | 'plan' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
 
-/** The views that can cover the chart, as App holds them. The matrix is not one: it is a
- *  chart view (the toolbar's View), so the chart's header and toolbar stay. */
+/** The views that can cover the chart, as App holds them. */
 export interface CenterState {
   /** A top-bar page (Providers, Usage, Settings); it covers every other view. */
   page?: CenterPage | null;
@@ -18,7 +17,7 @@ export interface CenterState {
   file: boolean;
 }
 
-/** The view the center pane shows (`chart` also when the chart shows the matrix); the
+/** The view the center pane shows; the
  *  same order as App renders them. */
 export function activeCenter(s: CenterState): CenterView {
   if (s.page) return s.page;

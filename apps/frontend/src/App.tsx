@@ -44,7 +44,6 @@ import { UsagePage } from './providers/UsagePage.js';
 import { ProvidersTab } from './providers/ProvidersTab.js';
 import { InspectorTab, openLabel } from './InspectorTab.js';
 import { ScopedQueue } from './ScopedQueue.js';
-import { DsmView } from './dsm/DsmView.js';
 import { MachineList } from './machines/MachineList.js';
 import { findMachine, machineViewKey } from './machines/machineView.js';
 import { MachineDiagram } from './machines/MachineDiagram.js';
@@ -89,7 +88,7 @@ import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
 import { accountApi } from './commands/accountCommands.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
-import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
+import { ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
 import { ChartHeader, MarkToggles, ZoomControls } from './workspace/toolbar/ChartHeader.js';
 import { ALL_MARKS, attentionCount, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
@@ -118,8 +117,6 @@ export default function App() {
   const layoutState = useLayoutState();
   const { overviewLayoutData, elkPositions, setElkPositions, layoutVersion, draggedRef, setSavedPositions } = layoutState;
   const { checkData, setCheckData, checking, refreshCheck, graphSnapshot, setGraphSnapshot } = useCheck(notifyError);
-  /** The dependency matrix replaces the chart (Components view only). */
-  const [matrixOn, setMatrixOn] = useState(false);
   /** Layer view: components in bands by their spec `layer`. */
   const [byLayer, setByLayer] = useState(false);
   const layers = useMemo(() => layerModel(checkData?.specs ?? []), [checkData]);
@@ -270,21 +267,9 @@ export default function App() {
     if (!byLayer && !checkData && !checking) void refreshCheck();
   }
 
-  /** The graph view switch: a graph mode, or the matrix (it needs the components mode). */
+  /** The graph view switch: the components, or every function. */
   function pickView(view: GraphView) {
-    if (view === 'matrix') {
-      if (!matrixOn) toggleMatrix();
-      if (graphMode !== 'components') void loadGraphMode('components');
-      return;
-    }
-    if (matrixOn) setMatrixOn(false);
-    if (!(matrixOn && view === graphMode)) void loadGraphMode(view);
-  }
-
-  /** Shows or hides the dependency matrix; its cells are colored by a check run. */
-  function toggleMatrix() {
-    setMatrixOn((on) => !on);
-    if (!matrixOn && !checkData && !checking) void refreshCheck();
+    if (view !== graphMode) void loadGraphMode(view);
   }
 
   // The check overlay is on by default in the components view, so load its data once.
@@ -462,7 +447,6 @@ export default function App() {
     const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
     setFleetOpen(false);
     setOpenMachine(null);
-    setMatrixOn(false);
     if (view === 'diff' || view === 'review') {
       setRightTab('agent');
       setDockOpen(true);
@@ -475,7 +459,7 @@ export default function App() {
   };
 
   /** The plan canvas: the components chart with the Plan lens, whatever covered it
-   *  (a page, Fleet, an agent view, the matrix, a file, the files or functions view). */
+   *  (a page, Fleet, an agent view, a file, the functions view). */
   const showPlanCanvas = (step: number | null) => {
     if (lens !== 'plan') lensBeforePlan.current = lens;
     setPlanStep(step);
@@ -633,7 +617,7 @@ export default function App() {
   };
 
   /** The Plan tab: the components chart with the Plan lens and nothing over it. */
-  const planTab = activeTab === 'workspace' && center === 'chart' && lens === 'plan' && graphMode === 'components' && !matrixOn;
+  const planTab = activeTab === 'workspace' && center === 'chart' && lens === 'plan' && graphMode === 'components';
 
   /** A click on a card. On the Plan tab with a step picked, the card goes into that step
    *  (or out of it); else the card is selected as usual. */
@@ -933,7 +917,7 @@ export default function App() {
 
                 <div className={`toolbar-group toolbar-tools${overview && !agentCenterOpen ? '' : ' chart-off'}`}>
                   <ViewSwitch
-                    view={graphView(graphMode, matrixOn)}
+                    view={graphMode === 'functions' ? 'functions' : 'components'}
                     onView={pickView}
                     deps={showDependencyEdges}
                     data={showDataFlowEdges}
@@ -941,7 +925,7 @@ export default function App() {
                     toggleDeps={() => prefs.setShowDependencyEdges((v) => !v)}
                     toggleData={() => prefs.setShowDataFlowEdges((v) => !v)}
                     toggleTree={() => prefs.setShowHierarchyEdges((v) => !v)}
-                    marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview && !matrixOn} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
+                    marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
                   />
                   <ChartToolbar
                     lens={lens}
@@ -1019,7 +1003,7 @@ export default function App() {
               onClearRoute={() => setRoutePath(null)}
               traceShown={traceOrder.length > 0}
               onClearTrace={() => clearTrace()}
-              checking={checking && center === 'chart' && !matrixOn}
+              checking={checking && center === 'chart'}
               noSession={healthState === 'auth'}
             />
 
@@ -1063,23 +1047,7 @@ export default function App() {
               />
             ) : agentCenterOpen ? (
               <div ref={setAgentCenterSlot} className="agent-center-slot" />
-            ) : machineCenter ?? (matrixOn && graphMode === 'components' ? (
-              <DsmView
-                nodes={rootNodes}
-                edges={rootEdges}
-                check={checkData}
-                checking={checking}
-                onRunCheck={() => void refreshCheck()}
-                onOpenFile={(path, line) => {
-                  setMatrixOn(false);
-                  openFileAt(path, line);
-                }}
-                onOpenOnChart={(folder) => {
-                  setMatrixOn(false);
-                  openOnChart(folder);
-                }}
-              />
-            ) : level.kind === 'file' ? (
+            ) : machineCenter ?? (level.kind === 'file' ? (
               <Suspense fallback={<div className="empty-state">Loading editor…</div>}>
                 <FileEditor
                   path={level.path}
@@ -1125,7 +1093,6 @@ export default function App() {
                       fitView: () => void flowInstance?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }),
                       setLens,
                       toggleHeat: change.toggleHeat,
-                      toggleMatrix,
                       toggleCompare: change.toggleCompare,
                       refreshStale: () => void refreshDescriptions(),
                       exportArchify: () => void exportArchify(),
@@ -1186,7 +1153,7 @@ export default function App() {
               </div>
             ))}
 
-            {graphMode === 'components' && overview && center === 'chart' && !matrixOn && <MarkLegend />}
+            {graphMode === 'components' && overview && center === 'chart' && <MarkLegend />}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 
@@ -1200,8 +1167,8 @@ export default function App() {
               />
             )}
 
-            {/* The chart's footer counts the chart: not under the matrix or a view that covers it. */}
-            {((center === 'chart' && !matrixOn) || center === 'editor') && (
+            {/* The chart's footer counts the chart: not under a view that covers it. */}
+            {(center === 'chart' || center === 'editor') && (
               <ChartFooter
                 text={footText}
                 noSubComponents={noSubComponents}

@@ -170,7 +170,6 @@ export interface CanvasMenuContext {
   fitView: () => void;
   setLens: (lens: Lens) => void;
   toggleHeat: () => void;
-  toggleMatrix: () => void;
   toggleCompare: () => void;
   refreshStale: () => void;
   exportArchify: () => void;
@@ -186,7 +185,6 @@ export function canvasMenu(c: CanvasMenuContext): MenuItem[] {
     { separator: true },
     ...LENSES.map((l, i) => ({ label: `Lens: ${l.label}`, hint: `${i + 1}`, disabled: off || l.id === c.lens, onSelect: () => c.setLens(l.id) })),
     { label: `${c.heatOn ? 'Hide' : 'Show'} change heat`, disabled: off, onSelect: c.toggleHeat },
-    { label: 'Dependency matrix', disabled: off, onSelect: c.toggleMatrix },
     { label: `${c.compareOn ? 'Hide' : 'Show'} compare with ${c.compareBase}`, disabled: off, onSelect: c.toggleCompare },
     { label: `Refresh stale (${c.staleCount})`, disabled: c.staleCount === 0, onSelect: c.refreshStale },
     { separator: true },

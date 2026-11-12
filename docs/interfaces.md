@@ -47,16 +47,15 @@ The page has three areas. Both side panels can be resized and hidden.
 
 ### Chart (center)
 
-The graph of the repo. "View" switches between `components`, the matrix, `files` and
-`functions`.
+The graph of the repo. "View" switches between `components` and `functions`. Files are in
+the file explorer of the left panel, so the chart has no files view.
 
-A tab bar on top of the center pane names what it shows: `Chart | Diff | Editor | Review | Fleet`
+A tab bar on top of the center pane names what it shows: `Chart | Plan | Diff | Editor | Review | Fleet`
 (plus the open view when it is another one: an agent view, a state machine, or a top-bar
 page: Providers, Usage, Settings, which open in the center between the left panel and the
 right panel), with the left and right panel toggles at its ends. It is the same row on the
 chart and on every other workspace view; a top-bar page (Providers, Usage, Settings) has
-its tab in the top bar only, so the row is hidden there. The chart header and toolbar show only on the chart (the
-matrix is a chart view, so they stay with it). The Chart tab or Esc returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
+its tab in the top bar only, so the row is hidden there. The chart header and toolbar show only on the chart. The Chart tab or Esc returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
 the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
 opens the last file again.
 
@@ -106,8 +105,8 @@ opens the last file again.
   the pairs in code or seen at runtime that no `uses` declares; other views show the
   footer line), and the search. `Fit`, `−`, the zoom percent (click: 100%) and `+` float
   on the chart's bottom-left corner and replace the React Flow buttons.
-- **View** (one dropdown, the button reads `View: …`, with a plain line per entry): Components, Matrix,
-  Files, Functions (Matrix is the dependency matrix of the components view, below).
+- **View** (one dropdown, the button reads `View: …`, with a plain line per entry): Components,
+  Functions.
   The toolbar is: breadcrumb and Drill in, then View, Edges, Lens, Options, Layout. **Edges**: Kinds (Deps, Data, Tree) and Show (Declared /
   In code / Runtime: hides the edges known only from the marks that are off; a check
   finding is always drawn).
@@ -256,7 +255,7 @@ opens the last file again.
 - **Chart follows check**: only edges `connor check` counts (resolved SCIP references and
   manifest lines) can show a violation. Edges it does not count (an import name, an HTTP
   path, a model edge such as backend `serves` frontend, approved or not) are drawn faint and
-  dashed and never red, in the chart, the "By layer" view and the matrix.
+  dashed and never red, in the chart and the "By layer" view.
 - **Legend** (under the chart): what each edge color means, one group per overlay that
   draws something (Check, Flow, Compare, Runtime, Thread, the plain code edges, edges the
   check does not count, model proposals, edges that go up a layer, edge marks), listing
@@ -271,21 +270,6 @@ opens the last file again.
   dash (dotted: in code, not declared; `2 4`: declared only) and a runtime sighting is
   the runtime color; the legend's `Marks` group names them. Marks are not findings: never
   red, and an edge the check does not count keeps its faint dashed look.
-- **Matrix** (graph view switch or canvas menu "Dependency matrix", components view): a dependency
-  structure matrix of all components in place of the chart. Row uses column; a cell counts
-  the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells
-  are colored by `connor check` (run when the matrix opens): green = declared `uses`, red =
-  undeclared, bold red = forbidden by `never`, amber = declared but unused, allowed or
-  unchecked, red = part of a cycle, grey = code the check does not judge (a parent into its
-  own child), faint italic = an edge the check does not count (an import name, an HTTP
-  path or a model edge). Each row shows fan-in (In), fan-out (Out) and instability `Out / (In + Out)`
-  over the dependencies `connor check` counts; a declared but unused `uses`, a parent into
-  its own child and an edge the check does not count do not count. Row order:
-  dependencies first (the default; a cell above the diagonal is outlined and shows a cycle,
-  cycle members are last with red names), layer (bottom layer first from the spec layers,
-  so a cell above the diagonal goes up; off without layers), name, or instability. Click a cell for its
-  symbols and evidence; click a name to show the component on the chart. The data is the
-  components graph and `/api/check`; there is no backend part.
 - **State machines** (Inspector section of a component whose spec has a `machine` block;
   needs a check run): "Open" shows the machine as a state diagram in place of the chart.
   The initial state has a start dot and terminal states a double border. Transitions

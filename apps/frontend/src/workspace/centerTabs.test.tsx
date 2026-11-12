@@ -22,7 +22,7 @@ describe('center tab bar', () => {
     expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet', 'Machine']);
   });
 
-  it('shows the same tabs on the chart, and the matrix is a chart view, not a tab', () => {
+  it('shows the same tabs on the chart and on a top-bar page', () => {
     expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
     // A top-bar page has its tab in the top bar only, not a second one here.
     expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);

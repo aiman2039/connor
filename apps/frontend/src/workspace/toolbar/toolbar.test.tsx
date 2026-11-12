@@ -2,28 +2,25 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { TopBar } from './TopBar.js';
-import { GRAPH_VIEWS, graphView, ViewSwitch } from './ViewSwitch.js';
+import { GRAPH_VIEWS, ViewSwitch } from './ViewSwitch.js';
 import { paletteCommands, RESCAN_COMMAND } from '../usePreviews.js';
 import { attentionCount } from './headerModel.js';
 
 const noop = () => {};
 
 describe('canvas toolbar (#656)', () => {
-  it('puts the matrix in the graph view switch, on only in the components mode', () => {
-    expect(GRAPH_VIEWS).toEqual(['components', 'matrix', 'files', 'functions']);
-    expect(graphView('components', true)).toBe('matrix');
-    expect(graphView('components', false)).toBe('components');
-    expect(graphView('files', true)).toBe('files');
+  it('offers two views: the components and the functions (files are in the file explorer)', () => {
+    expect(GRAPH_VIEWS).toEqual(['components', 'functions']);
   });
 
   it('names the edge kinds popover Edges, not Layers', () => {
     const html = renderToStaticMarkup(
-      <ViewSwitch view="matrix" onView={noop} deps data={false} tree={false} toggleDeps={noop} toggleData={noop} toggleTree={noop} />,
+      <ViewSwitch view="functions" onView={noop} deps data={false} tree={false} toggleDeps={noop} toggleData={noop} toggleTree={noop} />,
     );
     expect(html).toContain('Edges');
     expect(html).not.toContain('Layers');
-    // One labelled dropdown names the view: `View: Matrix`.
-    expect(html).toContain('View: Matrix');
+    // One labelled dropdown names the view: `View: Functions`.
+    expect(html).toContain('View: Functions');
     expect(html).not.toContain('graph-seg');
   });
 

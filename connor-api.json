@@ -34015,200 +34015,6 @@
         "signature": "function uncountedOpacity(strong: boolean): number"
       }
     ],
-    "apps/frontend/src/dsm": [
-      {
-        "path": "apps/frontend/src/dsm/DsmView",
-        "kind": "Function",
-        "name": "DsmView",
-        "signature": "function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart }: Props)"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "buildDsm",
-        "signature": "function buildDsm( nodes: readonly Pick<FlowNode, 'id' | 'folder'>[], edges: readonly FlowEdge[], check: (Pick<CheckResponse, 'claims' | 'exceptions' | 'diagnostics' | 'cycles'> & Partial<Pick<CheckResponse, 'specs'>>) | null, order: DsmOrder = 'topological', ): Dsm"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "cellKey",
-        "signature": "const cellKey = (from: string, to: string)"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "dependencyOrder",
-        "signature": "function dependencyOrder( folders: readonly string[], cells: ReadonlyMap<string, Pick<DsmCell, 'from' | 'to' | 'count' | 'inferred'>>, ): { order: string[]; cyclic: Set<string> }"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "edgeCount",
-        "signature": "function edgeCount(edge: Pick<FlowEdge, 'label' | 'dataType' | 'inferred' | 'kind'>): number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "instabilityText",
-        "signature": "function instabilityText(m: DsmMetrics): string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "isDependency",
-        "signature": "function isDependency(c: Pick<DsmCell, 'from' | 'to' | 'count' | 'inferred'>): boolean"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "legendKey",
-        "signature": "function legendKey(c: Pick<DsmCell, 'state' | 'inferred'>): LegendKey"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "rowNames",
-        "signature": "function rowNames(folders: readonly string[]): Map<string, string>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "shortName",
-        "signature": "function shortName(folder: string): string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "stateCounts",
-        "signature": "function stateCounts(dsm: Pick<Dsm, 'cells'>): Map<LegendKey, number>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "summaryCount",
-        "signature": "function summaryCount(summary: string | null | undefined): number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "Dsm",
-        "signature": "interface Dsm"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "DsmCell",
-        "signature": "interface DsmCell"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "DsmMetrics",
-        "signature": "interface DsmMetrics"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "CellState",
-        "signature": "type CellState = OverlayStatus | 'code'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "DsmOrder",
-        "signature": "type DsmOrder = 'topological' | 'layer' | 'name' | 'instability'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "LegendKey",
-        "signature": "type LegendKey = CellState | 'inferred'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "cells",
-        "signature": "cells: Map<string, DsmCell>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "cyclic",
-        "signature": "cyclic: Set<string>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "folders",
-        "signature": "folders: string[]"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "metrics",
-        "signature": "metrics: Map<string, DsmMetrics>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "count",
-        "signature": "count: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "evidence",
-        "signature": "evidence: string | null"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "from",
-        "signature": "from: string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "inferred",
-        "signature": "inferred: boolean"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "labels",
-        "signature": "labels: string[]"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "state",
-        "signature": "state: CellState"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "to",
-        "signature": "to: string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "fanIn",
-        "signature": "fanIn: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "fanOut",
-        "signature": "fanOut: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "instability",
-        "signature": "instability: number"
-      }
-    ],
     "apps/frontend/src/files": [
       {
         "path": "apps/frontend/src/files/FileEditor",
@@ -37731,12 +37537,6 @@
         "signature": "toggleHeat: () => void"
       },
       {
-        "path": "apps/frontend/src/workspace/chartMenus::CanvasMenuContext",
-        "kind": "Field",
-        "name": "toggleMatrix",
-        "signature": "toggleMatrix: () => void"
-      },
-      {
         "path": "apps/frontend/src/workspace/chartMenus::ClaimActionContext",
         "kind": "Field",
         "name": "center",
@@ -38599,12 +38399,6 @@
       {
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
         "kind": "Function",
-        "name": "graphView",
-        "signature": "function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView"
-      },
-      {
-        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
-        "kind": "Function",
         "name": "viewLabel",
         "signature": "function viewLabel(view: GraphView): string"
       },
@@ -38612,7 +38406,7 @@
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
         "kind": "TypeAlias",
         "name": "GraphView",
-        "signature": "type GraphView = GraphMode | 'matrix'"
+        "signature": "type GraphView = Extract<GraphMode, 'components' | 'functions'>"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/headerModel",

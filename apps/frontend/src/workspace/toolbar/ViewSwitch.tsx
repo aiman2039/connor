@@ -5,26 +5,20 @@ import { Popover } from '../../ui/Popover.js';
 import { Select } from '../../ui/Select.js';
 import { modeLabel } from './ToolbarNav.js';
 
-/** A graph view: a graph mode, or the dependency matrix (it replaces the chart). */
-export type GraphView = GraphMode | 'matrix';
+/** A graph view the user can pick. Files are in the file explorer (the left panel), so
+ *  the chart has no files view. */
+export type GraphView = Extract<GraphMode, 'components' | 'functions'>;
 
-export const GRAPH_VIEWS: readonly GraphView[] = ['components', 'matrix', 'files', 'functions'];
-
-/** The view shown: the matrix is on only in the components mode. */
-export function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView {
-  return matrixOn && graphMode === 'components' ? 'matrix' : graphMode;
-}
+export const GRAPH_VIEWS: readonly GraphView[] = ['components', 'functions'];
 
 /** One plain line per view, shown in the view dropdown. */
 const VIEW_DETAIL: Record<GraphView, string> = {
   components: 'the main parts',
-  matrix: 'a table: who uses whom',
-  files: 'every file',
   functions: 'every function',
 };
 
 export function viewLabel(view: GraphView): string {
-  return view === 'matrix' ? 'Matrix' : modeLabel(view);
+  return modeLabel(view);
 }
 
 interface Props {
