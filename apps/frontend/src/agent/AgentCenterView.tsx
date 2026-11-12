@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
 import { countRows } from './panel/contextTransfer.js';
-import { partKind } from './panel/ScopePreview.js';
+import { partKind, ToolList } from './panel/ScopePreview.js';
 import { keyedProviders, modelLabel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersTab } from '../providers/ProvidersTab.js';
@@ -202,6 +202,17 @@ function ContextView({
         <PinnedFiles pins={parts.pins} busy={!!busy} onPins={(pins) => onPromptParts(parts.off, pins)} />
         <h3>Full text</h3>
         <pre className="agent-center-pre">{preview.system}</pre>
+      </section>
+    );
+  }
+  if (tab === 'tools') {
+    return (
+      <section className="agent-center-section">
+        <h2>Tools · {preview.tools.length} · ~{preview.toolsTokens} tokens</h2>
+        <p className="muted">
+          Sent with every model call, beside the system prompt. MCP servers' tools are added when their servers start, so they are not listed here.
+        </p>
+        <ToolList tools={preview.tools} />
       </section>
     );
   }

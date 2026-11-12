@@ -162,6 +162,24 @@ pub struct PromptPreview {
     /// The scope context pack in the system prompt (#724); empty when the repo has no
     /// component.
     pub pack: String,
+    /// The tool definitions sent with every call: the built-in tools, and the lead tools
+    /// on a lead thread. MCP tools are added once their servers start, so they are not
+    /// listed here.
+    pub tools: Vec<ToolView>,
+    /// Their estimated size; not part of `total_tokens` (the system prompt).
+    pub tools_tokens: u64,
+}
+
+/// One tool definition as the model gets it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ToolView {
+    pub name: String,
+    pub description: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub input_schema: Value,
+    pub tokens: u64,
 }
 
 /// A folder's prompt wrap, for the preview.
@@ -1304,6 +1322,23 @@ impl AgentRunner<'_> {
         let (system, items) = Self::build_system(workspace_root, &mut probe, &wrap);
         let total_tokens = Self::sent_tokens(&items);
         let (hooks, _) = HookHelpers::collect(workspace_root, &thread.scope);
+        let mut specs = ToolHelpers::specs();
+        if LeadCall::lead_header(workspace_root, &thread.id).is_ok() {
+            specs.extend(ThreadTools::specs());
+        }
+        let tools: Vec<ToolView> = specs
+            .into_iter()
+            .map(|spec| {
+                let sent = json!({ "name": spec.name, "description": spec.description, "input_schema": spec.input_schema });
+                ToolView {
+                    tokens: Self::estimate_tokens(&sent.to_string()),
+                    name: spec.name,
+                    description: spec.description,
+                    input_schema: spec.input_schema,
+                }
+            })
+            .collect();
+        let tools_tokens = tools.iter().map(|t| t.tokens).sum();
         PromptPreview {
             user_message: wrap.wrap_user(text),
             system,
@@ -1323,6 +1358,8 @@ impl AgentRunner<'_> {
                 .as_ref()
                 .map(ScopePack::text)
                 .unwrap_or_default(),
+            tools,
+            tools_tokens,
         }
     }
 }

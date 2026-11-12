@@ -612,7 +612,22 @@ promptHooks: Array<string>,
  * The scope context pack in the system prompt (#724); empty when the repo has no
  * component.
  */
-pack: string, };
+pack: string, 
+/**
+ * The tool definitions sent with every call: the built-in tools, and the lead tools
+ * on a lead thread. MCP tools are added once their servers start, so they are not
+ * listed here.
+ */
+tools: Array<ToolView>, 
+/**
+ * Their estimated size; not part of `total_tokens` (the system prompt).
+ */
+toolsTokens: number, };
+
+/**
+ * One tool definition as the model gets it.
+ */
+export type ToolView = { name: string, description: string, inputSchema: unknown, tokens: number, };
 
 /**
  * Result of one check command.

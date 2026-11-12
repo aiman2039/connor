@@ -1917,6 +1917,12 @@
       {
         "path": "connor_backend::agent::runner",
         "kind": "Struct",
+        "name": "ToolView",
+        "signature": "pub struct ToolView"
+      },
+      {
+        "path": "connor_backend::agent::runner",
+        "kind": "Struct",
         "name": "WrapSource",
         "signature": "pub struct WrapSource"
       },
@@ -2049,6 +2055,18 @@
       {
         "path": "connor_backend::agent::runner::PromptPreview",
         "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<ToolView, Global>"
+      },
+      {
+        "path": "connor_backend::agent::runner::PromptPreview",
+        "kind": "Field",
+        "name": "tools_tokens",
+        "signature": "pub tools_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::runner::PromptPreview",
+        "kind": "Field",
         "name": "total_tokens",
         "signature": "pub total_tokens: u64"
       },
@@ -2063,6 +2081,30 @@
         "kind": "Field",
         "name": "wraps",
         "signature": "pub wraps: Vec<WrapSource, Global>"
+      },
+      {
+        "path": "connor_backend::agent::runner::ToolView",
+        "kind": "Field",
+        "name": "description",
+        "signature": "pub description: String"
+      },
+      {
+        "path": "connor_backend::agent::runner::ToolView",
+        "kind": "Field",
+        "name": "input_schema",
+        "signature": "pub input_schema: Value"
+      },
+      {
+        "path": "connor_backend::agent::runner::ToolView",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::runner::ToolView",
+        "kind": "Field",
+        "name": "tokens",
+        "signature": "pub tokens: u64"
       },
       {
         "path": "connor_backend::agent::runner::WrapSource",
@@ -23848,7 +23890,7 @@
         "path": "apps/frontend/src/agent/agentView",
         "kind": "Function",
         "name": "contextTabs",
-        "signature": "function contextTabs( preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null, history: { messages: number; contextTokens: number; summary: string | null }, ): { id: ContextTab; label: string; title: string }[]"
+        "signature": "function contextTabs( preview: (Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> & Partial<Pick<PromptPreview, 'tools' | 'toolsTokens'>>) | null, history: { messages: number; contextTokens: number; summary: string | null }, ): { id: ContextTab; label: string; title: string }[]"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -24076,7 +24118,7 @@
         "path": "apps/frontend/src/agent/agentView",
         "kind": "TypeAlias",
         "name": "ContextTab",
-        "signature": "type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'history'"
+        "signature": "type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'tools' | 'history'"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -24803,6 +24845,12 @@
       {
         "path": "apps/frontend/src/agent/panel/ScopePreview",
         "kind": "Function",
+        "name": "ToolList",
+        "signature": "function ToolList({ tools }: { tools: PromptPreview['tools'] })"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/ScopePreview",
+        "kind": "Function",
         "name": "partKind",
         "signature": "function partKind(item: PromptPreview['items'][number]): string"
       },
@@ -24810,7 +24858,7 @@
         "path": "apps/frontend/src/agent/panel/ScopePreview",
         "kind": "Function",
         "name": "previewSummary",
-        "signature": "function previewSummary(preview: Pick<PromptPreview, 'items' | 'totalTokens'>): string"
+        "signature": "function previewSummary(preview: Pick<PromptPreview, 'items' | 'totalTokens'> & Partial<Pick<PromptPreview, 'tools' | 'toolsTokens'>>): string"
       },
       {
         "path": "apps/frontend/src/agent/panel/StatusStrip",
@@ -25594,7 +25642,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "PromptPreview",
-        "signature": "type PromptPreview = { /** * The user message as it would be sent (prefix + text + suffix). */ userMessage: string, system: string, items: Array<ContextItem>, totalTokens: number, /** * Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first. */ wraps: Array<WrapSource>, /** * `user_prompt_submit` hooks that run on send and may block or add context. */ promptHooks: Array<string>, /** * The scope context pack in the system prompt (#724); empty when the repo has no * component. */ pack: string, }"
+        "signature": "type PromptPreview = { /** * The user message as it would be sent (prefix + text + suffix). */ userMessage: string, system: string, items: Array<ContextItem>, totalTokens: number, /** * Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first. */ wraps: Array<WrapSource>, /** * `user_prompt_submit` hooks that run on send and may block or add context. */ promptHooks: Array<string>, /** * The scope context pack in the system prompt (#724); empty when the repo has no * component. */ pack: string, /** * The tool definitions sent with every call: the built-in tools, and the lead tools * on a lead thread. MCP tools are added once their servers start, so they are not * listed here. */ tools: Array<ToolView>, /** * Their estimated size; not part of `total_tokens` (the system prompt). */ toolsTokens: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -25727,6 +25775,12 @@
         "kind": "TypeAlias",
         "name": "TodoStatus",
         "signature": "type TodoStatus = \"pending\" | \"in_progress\" | \"done\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "ToolView",
+        "signature": "type ToolView = { name: string, description: string, inputSchema: unknown, tokens: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",

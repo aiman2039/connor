@@ -422,11 +422,11 @@ export function mergeCommand(branch: string): string {
   return `git merge ${branch}`;
 }
 
-export type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'history';
+export type ContextTab = 'message' | 'system' | 'pack' | 'wraps' | 'rules' | 'tools' | 'history';
 
 /** Labels for the composer's context buttons, with sizes (tokens, counts). */
 export function contextTabs(
-  preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null,
+  preview: (Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> & Partial<Pick<PromptPreview, 'tools' | 'toolsTokens'>>) | null,
   history: { messages: number; contextTokens: number; summary: string | null },
 ): { id: ContextTab; label: string; title: string }[] {
   const wraps = preview ? wrapChip(preview) : null;
@@ -451,6 +451,11 @@ export function contextTabs(
       id: 'rules',
       label: preview ? `Rules ~${ruleTokens(preview)}` : 'Rules',
       title: 'AGENTS.md files and rule toggles re-sent on every model call',
+    },
+    {
+      id: 'tools',
+      label: preview?.tools?.length ? `Tools ~${preview.toolsTokens ?? 0}` : 'Tools',
+      title: 'The tool definitions (name, description, input schema) sent with every model call',
     },
     {
       id: 'history',

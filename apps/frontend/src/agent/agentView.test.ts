@@ -273,6 +273,8 @@ describe('contextTabs', () => {
         { source: 'pack: edges', tokens: 49, rule: false, pack: true, pin: false, off: false },
       ],
       wraps: [{ folder: '.', prompt: { userPrefix: 'Be brief.' } }],
+      tools: [{ name: 'read_file', description: 'Read', inputSchema: {}, tokens: 40 }],
+      toolsTokens: 40,
     };
     expect(contextTabs(preview, { messages: 4, contextTokens: 3200, summary: 'x' }).map((t) => t.label)).toEqual([
       'Message',
@@ -280,6 +282,7 @@ describe('contextTabs', () => {
       'Pack ~109',
       'Prefix/suffix · 1',
       'Rules ~470',
+      'Tools ~40',
       'History · 4 + summary',
     ]);
     expect(contextTabs(null, { messages: 0, contextTokens: 0, summary: null }).map((t) => t.label)).toEqual([
@@ -288,6 +291,7 @@ describe('contextTabs', () => {
       'Pack',
       'Prefix/suffix',
       'Rules',
+      'Tools',
       'History',
     ]);
   });

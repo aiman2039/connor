@@ -49,7 +49,7 @@ const prState = (over: Partial<PrState> = {}): PrState => ({
   ...over,
 });
 
-const preview = (over: Partial<PromptPreview> = {}): PromptPreview => ({ userMessage: '', system: '', items: [], totalTokens: 0, wraps: [], promptHooks: [], pack: '', ...over });
+const preview = (over: Partial<PromptPreview> = {}): PromptPreview => ({ userMessage: '', system: '', items: [], totalTokens: 0, wraps: [], promptHooks: [], pack: '', tools: [], toolsTokens: 0, ...over });
 
 function strip(t: AgentThreadView) {
   return renderToStaticMarkup(
