@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planAskText, planHeader, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planAskText, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -61,3 +61,15 @@ describe('no model', () => {
     expect(noModelError(new Error('/api/agent/threads failed (500): boom'))).toBe(false);
   });
 });
+
+describe('main thread', () => {
+  it('reuses the newest main thread at the repo root, never an archived one, a child or another scope', () => {
+    const t = (id: string, extra: Partial<AgentThreadHeader> = {}) => ({ id, goal: 'Main', scope: '.', last_ms: 1, ...extra }) as AgentThreadHeader;
+    expect(reusableMain([])).toBeNull();
+    expect(reusableMain([t('old'), t('new', { last_ms: 9 }), t('mid', { last_ms: 5 })])).toBe('new');
+    expect(reusableMain([t('a', { archived: true }), t('b', { parent: 'p' }), t('c', { scope: 'apps/cli' }), t('d', { goal: 'Fix it' })])).toBeNull();
+    // A thread saved before `scope` was in the header counts as the repo root.
+    expect(reusableMain([t('e', { scope: undefined })])).toBe('e');
+  });
+});
+
