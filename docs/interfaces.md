@@ -119,7 +119,7 @@ opens the last file again.
   scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one segmented control (a themed Select on a narrow
   toolbar) picks what the edge colors mean; exactly one lens is active, remembered in this
-  browser (`connor.lens`, default Schematic). Keys `1`–`7` switch it while the canvas (or
+  browser (`connor.lens`, default Schematic). Keys `1`–`8` switch it while the canvas (or
   nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
   selection and the drill level.
   - Schematic (the default): the picture is the spec. A card's band is its spec `layer`
@@ -144,6 +144,7 @@ opens the last file again.
   - Change: Compare, History (Trend), Heat and Stale.
   - Runtime: Load trace, Undeclared.
   - Thread: the thread overlay.
+  - Plan: the plan overlay.
   Data a lens loaded (a trace, a compare, a picked flow) stays when you switch away and
   shows again when you switch back. **Options** shows the controls of the active lens and
   the filters that work in every lens: Route, Role, Outside, Trace.
@@ -166,6 +167,14 @@ opens the last file again.
     dotted = its delegated sub-agents (`delegate`). The footer counts them. A thread in
     the main tree (no worktree) shows only its scope, requests and sub-agents. The
     overlay reloads when the thread saves.
+  - Plan: show the plan of the open agent thread (`propose_plan`, see
+    [agent.md](agent.md#plan-proposal)). Each card with a file of a plan step gets a blue
+    border and the step numbers; a card with a plan file outside the thread's scope is
+    dashed amber (the agent asks before it writes there); the scope card gets a ring.
+    Options shows the plan's title and a step list: pick a step and the cards it does not
+    touch fade ("All steps" shows the whole plan). The footer counts steps, touched cards
+    and files off this level. The overlay draws no arrows and reads no rule: the plan
+    names files only. It reloads when the thread saves.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
   - History: "Trend" draws a small line of findings per commit on each component card

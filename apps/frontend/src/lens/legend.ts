@@ -2,6 +2,7 @@ import { OVERLAY_STYLE, type OverlayStatus } from '../chart/claims.js';
 import type { StepVerdict } from '../chart/chartView.js';
 import { RUNTIME_STYLE, runtimeKind } from '../chart/runtimeView.js';
 import { MARK_STYLE, type MarkKey } from './marks.js';
+import { PLAN_STYLE, type PlanKind } from '../threadmap/planMap.js';
 import { THREAD_EDGE_STYLE, threadKindsDrawn, type ThreadEdge } from '../threadmap/threadMap.js';
 
 /** One line of the legend: a stroke sample and what it means. */
@@ -68,6 +69,8 @@ export interface LegendInputs {
   compare: readonly { change: CompareChange }[] | null;
   runtime: readonly { undeclared: readonly string[] }[] | null;
   thread: readonly Pick<ThreadEdge, 'kind'>[] | null;
+  /** The card marks of the plan overlay on screen. */
+  plan?: readonly PlanKind[] | null;
   /** Plain dependency edges are drawn. */
   code: boolean;
   proposals: number;
@@ -88,6 +91,7 @@ export function chartLegend(inputs: LegendInputs): LegendGroup[] {
     { title: 'Compare', rows: legendRows(COMPARE_STYLE, (inputs.compare ?? []).map((e) => e.change)) },
     { title: 'Runtime', rows: legendRows(RUNTIME_STYLE, (inputs.runtime ?? []).map(runtimeKind)) },
     { title: 'Thread', rows: legendRows(THREAD_EDGE_STYLE, threadKindsDrawn(inputs.thread ?? [])) },
+    { title: 'Plan', rows: legendRows(PLAN_STYLE, inputs.plan ?? []) },
     { title: 'Code', rows: inputs.code ? legendRows(STRUCTURE_STYLE, ['out', 'in', 'other'] as const) : [] },
     { title: 'Marks', rows: legendRows(MARK_STYLE, inputs.marks ?? []) },
     {

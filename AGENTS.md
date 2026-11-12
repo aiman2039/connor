@@ -378,6 +378,8 @@
   saves the model's plan on the thread (`AgentThread::proposal`, replace semantics, no steps = clear; `AgentEvent::Proposal`; thread view `proposal`).
   It runs in plan mode without approval, and the plan-mode prompt asks for it.
   A plan names files only: it never reads or changes Connor rules.
+  The Plan lens (key `8`, `threadmap/planMap.ts`, docs/interfaces.md) draws the open thread's plan on the chart: step numbers on the cards that own the steps' files,
+  dashed amber for a file outside the thread's scope, a step list in Options that fades the other cards; no arrows.
 - `connor_check` tool: the model can run the same check as the turn-end gate on demand with the `connor_check {component?}` tool
   (findings of one component, in-process in the thread's checkout; no file changes, so it does not start the gate's baseline; refused in plan mode).
 - MCP servers: a `.connor.jsonc` may list `mcp` (`{ "docs": { "command": ["docs-mcp"], "env": {…}, "tools": ["search"] } }`), collected root → thread scope;

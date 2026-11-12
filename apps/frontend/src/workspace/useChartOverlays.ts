@@ -10,6 +10,8 @@ import { playbackSteps } from '../flowplay/playback.js';
 import { layerPartitions, type LayerModel } from '../layers/layers.js';
 import { lensView, type Lens } from '../lens/lens.js';
 import { schematicView, shownEdges } from '../schematic/schematic.js';
+import { usePlanMapData } from '../threadmap/PlanControls.js';
+import { planMap } from '../threadmap/planMap.js';
 import { useThreadMapData } from '../threadmap/ThreadControls.js';
 import { threadMap } from '../threadmap/threadMap.js';
 
@@ -27,6 +29,9 @@ interface OverlayInputs {
   byLayer: boolean;
   selectedFlow: string;
   overlayThread: string;
+  /** The thread whose plan the plan lens draws ('' = none), and the picked step. */
+  overlayPlan: string;
+  planStep: number | null;
   agentThreads: AgentThreadHeader[];
   notifyError: (e: unknown) => void;
   diffData: GraphDiff | null;
@@ -77,6 +82,11 @@ export function useChartOverlays(i: OverlayInputs) {
     () => (threadData && components ? threadMap(threadData, visibleFolders) : null),
     [threadData, graphMode, visibleFolders],
   );
+  const planData = usePlanMapData(i.overlayPlan, i.agentThreads);
+  const planAll = useMemo(
+    () => (planData && components ? planMap(planData, visibleFolders, i.planStep) : null),
+    [planData, graphMode, visibleFolders, i.planStep],
+  );
   const diffAll = useMemo(
     () => (i.diffData && components ? compareOverlay(i.diffData, visibleFolders) : null),
     [i.diffData, graphMode, visibleFolders],
@@ -95,6 +105,7 @@ export function useChartOverlays(i: OverlayInputs) {
     compare: diffAll,
     runtime: runtimeAll,
     thread: threadAll,
+    plan: planAll,
   });
   // Schematic: bands, model order and edges come from the rules, not from the code.
   const schematic = useMemo(
@@ -152,6 +163,8 @@ export function useChartOverlays(i: OverlayInputs) {
 
   return {
     view,
+    /** The loaded plan of the plan lens's thread; `null` = none. */
+    planProposal: planData?.proposal ?? null,
     /** The imported trace's edges on the visible cards, whatever the lens (edge marks). */
     runtimeAll,
     layerParts,

@@ -29943,6 +29943,12 @@
       {
         "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
         "kind": "Field",
+        "name": "plan",
+        "signature": "plan?: { steps: number[]; scope: boolean; outside: boolean }"
+      },
+      {
+        "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
+        "kind": "Field",
         "name": "reviewed",
         "signature": "reviewed?: boolean"
       },
@@ -34445,6 +34451,12 @@
       {
         "path": "apps/frontend/src/lens/LensControls::LensControlsProps",
         "kind": "Field",
+        "name": "plan",
+        "signature": "plan: { proposal: PlanProposal | null; step: number | null; onStep: (step: number | null) => void }"
+      },
+      {
+        "path": "apps/frontend/src/lens/LensControls::LensControlsProps",
+        "kind": "Field",
         "name": "rules",
         "signature": "rules: { checking: boolean; onRecheck: () => void; boundariesOn: boolean; boundariesEnabled: boolean; onBoundaries: () => void; }"
       },
@@ -34595,6 +34607,12 @@
       {
         "path": "apps/frontend/src/lens/legend::LegendInputs",
         "kind": "Field",
+        "name": "plan",
+        "signature": "plan?: readonly PlanKind[] | null"
+      },
+      {
+        "path": "apps/frontend/src/lens/legend::LegendInputs",
+        "kind": "Field",
         "name": "proposals",
         "signature": "proposals: number"
       },
@@ -34710,7 +34728,7 @@
         "path": "apps/frontend/src/lens/lens",
         "kind": "TypeAlias",
         "name": "Lens",
-        "signature": "type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread'"
+        "signature": "type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread' | 'plan'"
       },
       {
         "path": "apps/frontend/src/lens/lens::LensInputs",
@@ -34729,6 +34747,12 @@
         "kind": "Field",
         "name": "flow",
         "signature": "flow: F | null"
+      },
+      {
+        "path": "apps/frontend/src/lens/lens::LensInputs",
+        "kind": "Field",
+        "name": "plan",
+        "signature": "plan: PlanMap | null"
       },
       {
         "path": "apps/frontend/src/lens/lens::LensInputs",
@@ -35769,6 +35793,18 @@
     ],
     "apps/frontend/src/threadmap": [
       {
+        "path": "apps/frontend/src/threadmap/PlanControls",
+        "kind": "Function",
+        "name": "PlanControls",
+        "signature": "function PlanControls({ proposal, step, onStep }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/PlanControls",
+        "kind": "Function",
+        "name": "usePlanMapData",
+        "signature": "function usePlanMapData(id: string, threads: readonly AgentThreadHeader[]): PlanMapData | null"
+      },
+      {
         "path": "apps/frontend/src/threadmap/ThreadControls",
         "kind": "Function",
         "name": "ThreadControls",
@@ -35781,10 +35817,154 @@
         "signature": "function useThreadMapData(id: string, threads: readonly AgentThreadHeader[], onError: (e: unknown) => void): ThreadMapData | null"
       },
       {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Constant",
+        "name": "PLAN_STYLE",
+        "signature": "const PLAN_STYLE: Record<PlanKind, { color: string; dash?: string; label: string }>"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planDims",
+        "signature": "function planDims(map: PlanMap, folder: string): boolean"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planKindsDrawn",
+        "signature": "function planKindsDrawn(map: PlanMap): PlanKind[]"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planMap",
+        "signature": "function planMap(data: PlanMapData, visible: readonly string[], selected: number | null): PlanMap"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planMark",
+        "signature": "function planMark(map: PlanMap, folder: string): PlanMark | undefined"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planStepOptions",
+        "signature": "function planStepOptions(proposal: PlanProposal): { value: string; label: string; hint?: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "planSummary",
+        "signature": "function planSummary(map: PlanMap): string"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Interface",
+        "name": "PlanMap",
+        "signature": "interface PlanMap"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Interface",
+        "name": "PlanMapData",
+        "signature": "interface PlanMapData"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Interface",
+        "name": "PlanMark",
+        "signature": "interface PlanMark"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "TypeAlias",
+        "name": "PlanKind",
+        "signature": "type PlanKind = 'touched' | 'outside' | 'scope'"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "hiddenFiles",
+        "signature": "hiddenFiles: number"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "outside",
+        "signature": "outside: Set<string>"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "scope: string | null"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "selected: number | null"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "stepCount",
+        "signature": "stepCount: number"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "steps",
+        "signature": "steps: Map<string, number[]>"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMap",
+        "kind": "Field",
+        "name": "title",
+        "signature": "title: string"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMapData",
+        "kind": "Field",
+        "name": "proposal",
+        "signature": "proposal: PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMapData",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "scope: string | null"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMark",
+        "kind": "Field",
+        "name": "outside",
+        "signature": "outside: boolean"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMark",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "scope: boolean"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap::PlanMark",
+        "kind": "Field",
+        "name": "steps",
+        "signature": "steps: number[]"
+      },
+      {
         "path": "apps/frontend/src/threadmap/threadMap",
         "kind": "Constant",
         "name": "THREAD_EDGE_STYLE",
         "signature": "const THREAD_EDGE_STYLE: Record<ThreadEdgeKind, { color: string; dash?: string; label: string }>"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/threadMap",
+        "kind": "Function",
+        "name": "folderOf",
+        "signature": "function folderOf(file: string): string"
       },
       {
         "path": "apps/frontend/src/threadmap/threadMap",
@@ -37211,6 +37391,12 @@
         "kind": "Field",
         "name": "overlayActive",
         "signature": "overlayActive: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartNodes::CardContext",
+        "kind": "Field",
+        "name": "plan",
+        "signature": "plan: PlanMap | null"
       },
       {
         "path": "apps/frontend/src/workspace/chartNodes::CardContext",
