@@ -917,6 +917,8 @@ impl AgentRunner<'_> {
                 break 'run match ProposalHelpers::parse(&call.input) {
                     Ok(proposal) => {
                         let content = ProposalHelpers::result(proposal.as_ref());
+                        let proposal =
+                            ProposalHelpers::keep_positions(proposal, thread.proposal.as_ref());
                         thread.proposal.clone_from(&proposal);
                         on_event(AgentEvent::Proposal { proposal });
                         (content, false, false)

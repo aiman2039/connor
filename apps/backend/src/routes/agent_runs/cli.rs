@@ -13,8 +13,8 @@ use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 use super::{LiveRun, RunSlot};
 use crate::acp::client::{CliEvent, CliThreadTurn};
 use crate::agent::{
-    AgentError, AgentEvent, AgentThread, Approval, ChildEnd, CliStates, Decision, RunEnd,
-    ThreadHeader, ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore, TodoItem,
+    AgentError, AgentEvent, AgentThread, Approval, ChildEnd, CliStates, Decision, ProposalHelpers,
+    RunEnd, ThreadHeader, ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore, TodoItem,
 };
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
@@ -148,6 +148,7 @@ impl RouteHelpers {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(ProposedPlan(proposal)) = proposed {
+            let proposal = ProposalHelpers::keep_positions(proposal, thread.proposal.as_ref());
             thread.proposal.clone_from(&proposal);
             live.push(AgentEvent::Proposal { proposal });
         }

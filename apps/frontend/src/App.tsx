@@ -25,6 +25,7 @@ import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { PlanBoard } from './agent/panel/PlanBoard.js';
 import { PlanCanvas, PlanModeSwitch } from './agent/panel/PlanCanvas.js';
+import { PlanPreviewDialog } from './agent/panel/PlanPreviewDialog.js';
 import { planOffLevel, planSummary } from './threadmap/planMap.js';
 import { toggleStepFolder } from './agent/panel/planEdit.js';
 import { threadSummary } from './threadmap/threadMap.js';
@@ -141,6 +142,8 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** Plan lens: the picked step of the active thread's plan (1-based); `null` = all. */
   const [planStep, setPlanStep] = useState<number | null>(null);
+  /** Preview plan: the dialog with what approving passes to the agent. */
+  const [planPreview, setPlanPreview] = useState(false);
   /** The Plan tab shows the plan on the components chart instead of its own canvas. */
   const [planOnChart, setPlanOnChart] = useState(false);
   /** The chart's legend (marks, line kinds) under the chart: closed by default, remembered. */
@@ -1107,6 +1110,7 @@ export default function App() {
                 onSave={saveCanvasPlan}
                 locked={planLocked}
                 onMenu={setMenu}
+                onPreview={() => setPlanPreview(true)}
                 onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
                 onAsk={() => {
                   setRightTab('agent');
@@ -1198,6 +1202,15 @@ export default function App() {
             {legendOpen && graphMode === 'components' && overview && center === 'chart' && !planCanvas && <MarkLegend />}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
+            {planPreview && activeThreadId && (
+              <PlanPreviewDialog
+                threadId={activeThreadId}
+                proposal={overlays.planProposal}
+                locked={planLocked}
+                onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
+                onClose={() => setPlanPreview(false)}
+              />
+            )}
 
             {flowView && (
               <FlowPlayback
@@ -1295,6 +1308,7 @@ export default function App() {
                   step={planStep}
                   onStep={setPlanStep}
                   onSave={saveCanvasPlan}
+                  onPreview={() => setPlanPreview(true)}
                   onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
                   onAsk={() => {
                     setRightTab('agent');

@@ -17,7 +17,7 @@ import { NO_LIVE_REPLY, childLineStep, clip, isStreamPiece, liveReplySaved, live
 import { queueAfterRun, queuedLine, runOutcome, type RunOutcome } from '../composerInput.js';
 import { imageBodies } from '../imageAttach.js';
 import { parseMentions } from '../mentions.js';
-import { keyOf, messageBody, PLAN_APPROVED_MESSAGE, type ForkDraft } from './panelLogic.js';
+import { approvalMessage, keyOf, messageBody, type ForkDraft } from './panelLogic.js';
 import { MAIN_KEY, type AgentThreadState } from './useAgentThread.js';
 import type { CenterViews } from './useCenterViews.js';
 import type { ComposerState } from './useComposer.js';
@@ -578,7 +578,7 @@ export function useThreadActions(c: ActionInputs) {
       applyThread(await api.approveAgentProposal(thread.id));
       approved = true;
     });
-    if (approved) send(PLAN_APPROVED_MESSAGE);
+    if (approved) send(approvalMessage(thread.proposal));
   }
 
   function decide(decision: AgentDecision) {

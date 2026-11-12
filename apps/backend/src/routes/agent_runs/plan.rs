@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::super::agent::{AgentInput, AgentThreadView};
 use super::super::{RouteHelpers, SharedState};
-use crate::agent::{AgentThread, ProposalHelpers};
+use crate::agent::{AgentThread, PlanPreview, ProposalHelpers};
 use crate::error::BackendError;
 
 impl RouteHelpers {
@@ -29,6 +29,22 @@ impl RouteHelpers {
         open.thread.proposal = proposal;
         open.store.save(&mut open.thread, open.saved)?;
         Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
+    }
+
+    /// The plan part of what approving passes to the agent: the plan as it reads it, and the
+    /// note the approval message starts with (when the user changed the plan).
+    pub(in crate::routes) async fn preview_agent_proposal(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<PlanPreview>, BackendError> {
+        let (_, _, thread) = Self::read_thread(&state, &id)?;
+        let proposal = thread
+            .proposal
+            .as_ref()
+            .ok_or_else(|| BackendError::BadRequest {
+                reason: "this thread has no plan".to_string(),
+            })?;
+        Ok(Json(ProposalHelpers::preview(proposal)))
     }
 
     /// A message to the agent after the user changed the plan starts with the plan.

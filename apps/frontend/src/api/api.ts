@@ -17,6 +17,7 @@ import type {
   AgentStartBody,
   AgentThreadHeader,
   AgentThreadView,
+  PlanPreview,
   PlanProposal,
   AgentForkBody,
   AgentModelChoice,
@@ -156,6 +157,8 @@ export const api = {
   /** `/plan`: plan mode on or off for the thread's next calls. */
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
   /** Approve of the plan (`propose_plan`): plan mode off, its steps become the todo list. */
+  /** What approving the plan passes to the agent: the plan as it reads it, the note the approval starts with, the todos. */
+  previewAgentProposal: (id: string) => get<PlanPreview>(`/api/agent/threads/${id}/proposal/preview`),
   approveAgentProposal: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/proposal/approve`, {}),
   /** Saves the plan the user wrote or changed (a step may name no file, or a folder); no steps clears it. The next message to the agent carries it. */
   saveAgentProposal: (id: string, proposal: PlanProposal) => put<AgentThreadView>(`/api/agent/threads/${id}/proposal`, proposal),

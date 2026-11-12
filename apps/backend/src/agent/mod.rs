@@ -65,7 +65,9 @@ pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
-pub use proposal::{PlanLink, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
+pub use proposal::{
+    PlanLink, PlanPos, PlanPreview, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers,
+};
 pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,

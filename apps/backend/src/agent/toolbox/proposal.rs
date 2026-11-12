@@ -51,6 +51,15 @@ impl PlanStepKind {
     }
 }
 
+/// Where the user put a step's card on the plan canvas (canvas pixels).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct PlanPos {
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
@@ -60,6 +69,37 @@ pub struct PlanStep {
     pub files: Vec<String>,
     #[serde(default)]
     pub kind: PlanStepKind,
+    /// The card's place on the plan canvas; none = laid out automatically. Only the UI
+    /// sets it; the model never sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub pos: Option<PlanPos>,
+    /// The earlier steps (1-based) this one waits for; none = the step before it (plain
+    /// order), empty = it starts at once. Steps that do not wait on each other may run in
+    /// parallel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub after: Option<Vec<usize>>,
+}
+
+impl PlanStep {
+    /// Plain order: step `number` waits for the one before it.
+    fn default_after(number: usize) -> Vec<usize> {
+        if number > 1 {
+            vec![number - 1]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The steps step `number` waits for: `after`, else the step before it.
+    pub fn waits_for(&self, number: usize) -> Vec<usize> {
+        match &self.after {
+            Some(after) => after.clone(),
+            None if number > 1 => vec![number - 1],
+            None => Vec::new(),
+        }
+    }
 }
 
 /// An arrow between two steps (1-based) with a note: a loop back (`4 → 2: repeat until
@@ -116,18 +156,42 @@ pub struct PlanProposal {
 }
 
 impl PlanProposal {
-    /// The plan as text lines: the title, one numbered line per step with its kind and
-    /// files, and the `verify` line when there is one.
+    /// True when some steps do not wait on each other in a single line: they may run in
+    /// parallel.
+    pub fn parallel(&self) -> bool {
+        self.steps.iter().enumerate().any(|(index, step)| {
+            step.after.is_some() && step.waits_for(index + 1) != PlanStep::default_after(index + 1)
+        })
+    }
+
+    /// The plan as text lines: the title, one numbered line per step with its text and
+    /// parts (and what it waits for, when that is not the step before), the arrows, and the
+    /// `verify` line when there is one.
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!("Plan: {}", self.title)];
         for (index, step) in self.steps.iter().enumerate() {
-            lines.push(format!(
-                "{}. {} ({}: {})",
-                index + 1,
-                step.text,
-                step.kind.label(),
-                step.files.join(", ")
-            ));
+            let number = index + 1;
+            let waits = step.waits_for(number);
+            let order = if step.after.is_none() || waits == PlanStep::default_after(number) {
+                String::new()
+            } else if waits.is_empty() {
+                " [starts at once]".to_string()
+            } else {
+                let list: Vec<String> = waits.iter().map(ToString::to_string).collect();
+                format!(" [after {}]", list.join(", "))
+            };
+            let parts = if step.files.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", step.files.join(", "))
+            };
+            lines.push(format!("{number}. {}{parts}{order}", step.text));
+        }
+        if self.parallel() {
+            lines.push(
+                "Parallel: steps that do not wait on each other may run at the same time (e.g. one `delegate` child per branch)."
+                    .to_string(),
+            );
         }
         lines.extend(self.links.iter().map(PlanLink::line));
         if !self.verify.is_empty() {
@@ -135,6 +199,17 @@ impl PlanProposal {
         }
         lines
     }
+}
+
+/// What approving the plan passes to the agent (`GET …/proposal/preview`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlanPreview {
+    /// The plan as the agent reads it, one line each.
+    pub plan: Vec<String>,
+    /// The note the approval message starts with: the plan again, when the user changed it
+    /// since the agent last saw it; `null` when the agent already has it.
+    pub note: Option<String>,
 }
 
 pub struct ProposalHelpers;
@@ -169,7 +244,8 @@ impl ProposalHelpers {
                 "steps": { "type": "array", "items": { "type": "object", "properties": {
                     "text": { "type": "string", "description": "One line: what the step does" },
                     "files": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative files the step touches" },
-                    "kind": { "type": "string", "enum": ["edit", "create", "delete"] } },
+                    "kind": { "type": "string", "enum": ["edit", "create", "delete"] },
+                    "after": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Optional: the earlier steps (1-based) this step waits for. Leave out to wait for the step before; [] starts at once. Steps that do not wait on each other may run in parallel." } },
                     "required": ["text", "files"], "additionalProperties": false } },
                 "verify": { "type": "string", "description": "How to verify the result" },
                 "links": { "type": "array", "description": "Optional arrows between steps (1-based), e.g. a loop: from 4 to 2 with note 'repeat until the tests pass'", "items": { "type": "object", "properties": {
@@ -202,12 +278,30 @@ impl ProposalHelpers {
     /// The note that starts the next message after the user changed the plan, and clears
     /// the mark; `None` when the agent already knows the plan.
     pub fn take_user_note(thread: &mut AgentThread) -> Option<String> {
-        let proposal = thread.proposal.as_mut().filter(|p| p.edited_by_user)?;
-        proposal.edited_by_user = false;
-        Some(format!(
-            "[plan] The user wrote or changed the plan; this is the plan now (a path may be a folder):\n{}",
-            proposal.lines().join("\n")
-        ))
+        let note = Self::user_note(thread.proposal.as_ref()?);
+        if let Some(proposal) = thread.proposal.as_mut() {
+            proposal.edited_by_user = false;
+        }
+        note
+    }
+
+    /// The note the next message will start with, without clearing the mark; `None` when
+    /// the agent already knows the plan.
+    pub fn user_note(proposal: &PlanProposal) -> Option<String> {
+        proposal.edited_by_user.then(|| {
+            format!(
+                "[plan] The user wrote or changed the plan; this is the plan now (a path may be a folder):\n{}",
+                proposal.lines().join("\n")
+            )
+        })
+    }
+
+    /// The plan part of what approving passes to the agent, for the UI to show first.
+    pub fn preview(proposal: &PlanProposal) -> PlanPreview {
+        PlanPreview {
+            plan: proposal.lines(),
+            note: Self::user_note(proposal),
+        }
     }
 
     fn parse_with(input: &Value, files_required: bool) -> Result<Option<PlanProposal>, String> {
@@ -251,7 +345,13 @@ impl ProposalHelpers {
     }
 
     fn step(number: usize, step: PlanStep, files_required: bool) -> Result<PlanStep, String> {
-        let PlanStep { text, files, kind } = step;
+        let PlanStep {
+            text,
+            files,
+            kind,
+            pos,
+            after,
+        } = step;
         let text = Self::text(&format!("step {number}"), &text, MAX_TEXT_CHARS)?;
         if files.is_empty() && files_required {
             return Err(format!("step {number} names no file"));
@@ -266,7 +366,25 @@ impl ProposalHelpers {
             .iter()
             .map(|file| Self::file(number, file))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(PlanStep { text, files, kind })
+        let after = after
+            .map(|mut after| {
+                after.sort_unstable();
+                after.dedup();
+                match after.iter().find(|&&n| n == 0 || n >= number) {
+                    Some(bad) => Err(format!(
+                        "step {number} waits for step {bad}; a step may wait only for earlier steps"
+                    )),
+                    None => Ok(after),
+                }
+            })
+            .transpose()?;
+        Ok(PlanStep {
+            text,
+            files,
+            kind,
+            pos,
+            after,
+        })
     }
 
     /// Arrows with both ends on a step and a trimmed note; a self-arrow is refused.
@@ -329,6 +447,28 @@ impl ProposalHelpers {
         Ok(file.to_string())
     }
 
+    /// A new plan from the model keeps the canvas places the user gave its steps: a step
+    /// with the same text as an old one gets that one's place.
+    pub fn keep_positions(
+        new: Option<PlanProposal>,
+        old: Option<&PlanProposal>,
+    ) -> Option<PlanProposal> {
+        let mut new = new?;
+        let Some(old) = old else {
+            return Some(new);
+        };
+        for step in &mut new.steps {
+            if step.pos.is_none() {
+                step.pos = old
+                    .steps
+                    .iter()
+                    .find(|o| o.text == step.text)
+                    .and_then(|o| o.pos);
+            }
+        }
+        Some(new)
+    }
+
     /// The tool result: the plan as the user sees it.
     pub fn result(proposal: Option<&PlanProposal>) -> String {
         match proposal {
@@ -368,14 +508,101 @@ mod tests {
             ProposalHelpers::result(Some(&plan)),
             "plan saved (2 steps); the user reviews it\n\
              Plan: Rate-limit the agent API\n\
-             1. add the limiter (create: apps/backend/src/routes/ratelimit.rs)\n\
-             2. call it (edit: apps/backend/src/routes/agent.rs)\n\
+             1. add the limiter (apps/backend/src/routes/ratelimit.rs)\n\
+             2. call it (apps/backend/src/routes/agent.rs)\n\
              Verify: cargo nextest run"
         );
 
         let cleared = ProposalHelpers::parse(&json!({ "title": "", "steps": [] })).unwrap();
         assert_eq!(cleared, None);
         assert_eq!(ProposalHelpers::result(None), "plan cleared");
+    }
+
+    #[test]
+    fn a_new_model_plan_keeps_the_places_of_unchanged_steps() {
+        let mut old = ProposalHelpers::parse_user(&json!({
+            "title": "t",
+            "steps": [{ "text": "write", "files": [], "pos": { "x": 10, "y": 20 } }, { "text": "test", "files": [] }],
+        }))
+        .unwrap()
+        .unwrap();
+        old.steps[1].pos = Some(PlanPos { x: 1, y: 2 });
+        let new = ProposalHelpers::parse(&json!({
+            "title": "t",
+            "steps": [{ "text": "test", "files": ["a.rs"] }, { "text": "ship", "files": ["a.rs"] }],
+        }))
+        .unwrap();
+        let kept = ProposalHelpers::keep_positions(new, Some(&old)).unwrap();
+        assert_eq!(kept.steps[0].pos, Some(PlanPos { x: 1, y: 2 }));
+        assert_eq!(kept.steps[1].pos, None);
+        assert_eq!(ProposalHelpers::keep_positions(None, Some(&old)), None);
+        // Positions never reach the model's view of the plan.
+        assert_eq!(
+            kept.lines(),
+            ["Plan: t", "1. test (a.rs)", "2. ship (a.rs)"]
+        );
+    }
+
+    #[test]
+    fn steps_may_wait_for_earlier_steps_and_run_in_parallel() {
+        let plan = ProposalHelpers::parse(&json!({
+            "title": "t",
+            "steps": [
+                { "text": "base", "files": ["a.rs"] },
+                { "text": "left", "files": ["b.rs"] },
+                { "text": "right", "files": ["c.rs"], "after": [1, 1] },
+                { "text": "join", "files": ["d.rs"], "after": [3, 2] },
+            ],
+        }))
+        .unwrap()
+        .unwrap();
+        assert!(plan.parallel());
+        assert_eq!(plan.steps[3].after, Some(vec![2, 3]));
+        assert_eq!(
+            &plan.lines()[1..],
+            [
+                "1. base (a.rs)",
+                "2. left (b.rs)",
+                "3. right (c.rs) [after 1]",
+                "4. join (d.rs) [after 2, 3]",
+                "Parallel: steps that do not wait on each other may run at the same time (e.g. one `delegate` child per branch).",
+            ]
+        );
+        // The step before, written out, is plain order.
+        let plain = ProposalHelpers::parse(&json!({
+            "title": "t",
+            "steps": [{ "text": "a", "files": ["a.rs"] }, { "text": "b", "files": ["a.rs"], "after": [1] }],
+        }))
+        .unwrap()
+        .unwrap();
+        assert!(!plain.parallel());
+        assert_eq!(plain.lines()[2], "2. b (a.rs)");
+        for after in [json!([2]), json!([0]), json!([3])] {
+            let err = ProposalHelpers::parse(&json!({
+                "title": "t",
+                "steps": [{ "text": "a", "files": ["a.rs"] }, { "text": "b", "files": ["a.rs"], "after": after }],
+            }))
+            .unwrap_err();
+            assert!(err.contains("only for earlier steps"), "{err}");
+        }
+    }
+
+    #[test]
+    fn the_preview_shows_the_plan_and_the_note_only_when_the_agent_has_not_seen_it() {
+        let plan = ProposalHelpers::parse_user(&json!({
+            "title": "t",
+            "steps": [{ "text": "write", "files": [] }, { "text": "test", "files": [] }],
+        }))
+        .unwrap()
+        .unwrap();
+        let shown = ProposalHelpers::preview(&plan);
+        assert_eq!(shown.plan, ["Plan: t", "1. write", "2. test"]);
+        assert!(shown.note.unwrap().starts_with("[plan] The user wrote"));
+        let seen = PlanProposal {
+            edited_by_user: false,
+            ..plan
+        };
+        assert_eq!(ProposalHelpers::preview(&seen).note, None);
     }
 
     #[test]
@@ -463,6 +690,8 @@ mod tests {
         assert!(thread.plan, "a refused approval changes nothing");
 
         let step = |text: &str| PlanStep {
+            pos: None,
+            after: None,
             text: text.to_string(),
             files: vec!["a/src/lib.rs".to_string()],
             kind: PlanStepKind::Edit,
@@ -526,7 +755,7 @@ mod tests {
         thread.proposal = Some(plan);
         let note = ProposalHelpers::take_user_note(&mut thread).unwrap();
         assert!(note.starts_with("[plan] The user wrote or changed the plan"));
-        assert!(note.contains("1. look at the backend (edit: apps/backend)"));
+        assert!(note.contains("1. look at the backend (apps/backend)"));
         assert_eq!(
             ProposalHelpers::take_user_note(&mut thread),
             None,

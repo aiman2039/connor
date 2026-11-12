@@ -1,4 +1,4 @@
-import type { PlanLink, PlanProposal, PlanStep, PlanStepKind } from '../../api/types.js';
+import type { PlanLink, PlanProposal, PlanStep } from '../../api/types.js';
 
 /** The title of a plan the user starts by hand. */
 export const NEW_PLAN_TITLE = 'My plan';
@@ -10,10 +10,89 @@ function base(plan: PlanProposal | null | undefined): PlanProposal {
   const links = (plan?.links ?? []).map((l) => ({ ...l }));
   return {
     title: plan?.title || NEW_PLAN_TITLE,
-    steps: plan ? plan.steps.map((s) => ({ ...s, files: [...s.files] })) : [],
+    steps: plan ? plan.steps.map((s) => ({ ...s, files: [...s.files], ...(s.after ? { after: [...s.after] } : {}) })) : [],
     verify: plan?.verify ?? '',
     ...(links.length > 0 ? { links } : {}),
   };
+}
+
+/** The earlier steps step `number` (1-based) waits for: its `after`, else the step before. */
+export function waitsFor(step: PlanStep, number: number): number[] {
+  return step.after ?? (number > 1 ? [number - 1] : []);
+}
+
+/** True when step `number` waits for something other than the step before it. */
+export function ownOrder(step: PlanStep, number: number): boolean {
+  const waits = waitsFor(step, number);
+  return step.after !== undefined && step.after !== null && !(number > 1 ? waits.length === 1 && waits[0] === number - 1 : waits.length === 0);
+}
+
+/** True when some steps do not wait on each other in one line: they may run in parallel. */
+export function planParallel(plan: PlanProposal | null | undefined): boolean {
+  return Boolean(plan?.steps.some((s, i) => ownOrder(s, i + 1)));
+}
+
+/** Renumbers what the steps wait for with `map` (old step → new step(s)); a step keeps only
+ *  earlier steps, sorted and once each. Plain order (no `after`) is left as it is. */
+function remapAfter(steps: PlanStep[], map: (n: number) => number[]): void {
+  steps.forEach((step, i) => {
+    if (!step.after) return;
+    step.after = [...new Set(step.after.flatMap(map))].filter((n) => n >= 1 && n < i + 1).sort((a, b) => a - b);
+  });
+}
+
+/** Sets what step `number` waits for: earlier steps, `[]` = starts at once, `null` = the
+ *  step before it (plain order). */
+export function setAfter(plan: PlanProposal, number: number, after: number[] | null): PlanProposal {
+  const next = base(plan);
+  const step = next.steps[number - 1];
+  if (!step) return next;
+  if (after === null) delete step.after;
+  else step.after = [...new Set(after)].filter((n) => n >= 1 && n < number).sort((a, b) => a - b);
+  return next;
+}
+
+/** Makes the later of steps `a` and `b` wait for the earlier one too. */
+export function addWait(plan: PlanProposal, a: number, b: number): PlanProposal {
+  const [from, to] = a < b ? [a, b] : [b, a];
+  const step = plan.steps[to - 1];
+  if (!step || from === to || from < 1) return base(plan);
+  return setAfter(plan, to, [...waitsFor(step, to), from]);
+}
+
+/** Step `to` no longer waits for step `from`; with nothing left to wait for it starts at once. */
+export function removeWait(plan: PlanProposal, from: number, to: number): PlanProposal {
+  const step = plan.steps[to - 1];
+  if (!step) return base(plan);
+  return setAfter(plan, to, waitsFor(step, to).filter((n) => n !== from));
+}
+
+/** Step `number` runs alongside the step before it: it waits for what that step waits for. */
+export function runAlongside(plan: PlanProposal, number: number): PlanProposal {
+  const before = plan.steps[number - 2];
+  if (!before) return base(plan);
+  return setAfter(plan, number, waitsFor(before, number - 1));
+}
+
+/** Adds a step beside step `number`: it waits for what that step waits for, so the two run
+ *  in parallel; the step that followed `number` in plain order then waits for both. The
+ *  new step is `number + 1`. */
+export function addParallelStep(plan: PlanProposal, number: number, text = NEW_STEP_TEXT): PlanProposal {
+  const step = plan.steps[number - 1];
+  if (!step) return addStep(plan, text);
+  const follower = plan.steps[number];
+  const followerWaits = follower ? waitsFor(follower, number + 1) : [];
+  let next = setAfter(insertStep(plan, number + 1, text), number + 1, waitsFor(step, number));
+  // The step that waited for `number` now waits for the new one too (the branches join).
+  if (followerWaits.includes(number)) next = setAfter(next, number + 2, [...followerWaits, number + 1]);
+  return next;
+}
+
+/** Moves arrow `index` to new ends, keeping its note; a self-arrow or a missing step is refused. */
+export function moveLink(plan: PlanProposal, index: number, from: number, to: number): PlanProposal {
+  const link = plan.links?.[index];
+  if (!link || from === to) return base(plan);
+  return addLink(removeLink(plan, index), from, to, link.note);
 }
 
 /** Renumbers the arrows' ends with `map` (old step → new step, `null` = gone); an arrow
@@ -39,22 +118,19 @@ export function insertStep(plan: PlanProposal | null | undefined, at: number, te
   const next = base(plan);
   const index = Math.max(0, Math.min(at - 1, next.steps.length));
   next.steps.splice(index, 0, { text, files: [], kind: 'edit' });
+  remapAfter(next.steps, (n) => [n >= index + 1 ? n + 1 : n]);
   if (next.links) next.links = renumber(next.links, (n) => (n >= index + 1 ? n + 1 : n));
-  return next;
-}
-
-/** Sets what step `number` does to its files (edit, create, delete). */
-export function setStepKind(plan: PlanProposal, number: number, kind: PlanStepKind): PlanProposal {
-  const next = base(plan);
-  const step = next.steps[number - 1];
-  if (step) step.kind = kind;
   return next;
 }
 
 /** Removes step `number` (1-based). */
 export function removeStep(plan: PlanProposal, number: number): PlanProposal {
   const next = base(plan);
+  const gone = next.steps[number - 1];
+  const inherited = gone ? waitsFor(gone, number) : [];
   next.steps.splice(number - 1, 1);
+  // A step that waited for the removed one now waits for what that one waited for.
+  remapAfter(next.steps, (n) => (n === number ? inherited : [n > number ? n - 1 : n]));
   if (next.links) next.links = renumber(next.links, (n) => (n === number ? null : n > number ? n - 1 : n));
   return next;
 }
@@ -67,6 +143,7 @@ export function moveStep(plan: PlanProposal, number: number, by: -1 | 1): PlanPr
   if (from < 0 || to < 0 || from >= next.steps.length || to >= next.steps.length) return next;
   const [step] = next.steps.splice(from, 1) as [PlanStep];
   next.steps.splice(to, 0, step);
+  remapAfter(next.steps, (n) => [n === number ? number + by : n === number + by ? number : n]);
   // The arrows follow their steps: the two swapped numbers trade places.
   if (next.links) next.links = renumber(next.links, (n) => (n === number ? number + by : n === number + by ? number : n));
   return next;
@@ -144,9 +221,9 @@ export function planNames(plan: PlanProposal | null | undefined, folder: string)
   return Boolean(plan?.steps.some((s) => s.files.some((f) => underFolder(f, folder))));
 }
 
-/** The step's files line: `edit: a.rs, b.rs`, or a hint when it names none yet. */
+/** The step's files line: `a.rs, b.rs`, or a hint when it names none yet. */
 export function stepFilesText(step: PlanStep): string {
-  return step.files.length ? `${step.kind}: ${step.files.join(', ')}` : 'No parts yet: right-click a card on the chart, then Add to plan.';
+  return step.files.length ? step.files.join(', ') : 'No parts yet: right-click a card on the chart, then Add to plan.';
 }
 
 /** Sets how to verify the plan; blank clears it. */

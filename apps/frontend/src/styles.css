@@ -5724,18 +5724,7 @@ button.show-more {
   display: none;
 }
 
-.plan-kind {
-  font-size: 11px;
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--accent-bg);
-  color: var(--info);
-  align-self: center;
-}
 
-.plan-kind.kind-create {
-  color: var(--ok, var(--info));
-}
 
 .plan-board h3 {
   margin: 0;
@@ -7030,9 +7019,6 @@ button.topbar-icon {
 .chip.permission-deny {
   color: var(--danger);
 }
-.plan-kind.kind-delete {
-  color: var(--danger, var(--notspec));
-}
 
 /* The Plan tab's own canvas: the steps in order, each with the parts it touches. */
 .canvas-row {
@@ -7104,25 +7090,6 @@ button.topbar-icon {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  cursor: grab;
-  touch-action: none;
-}
-.plan-canvas-body.panning {
-  cursor: grabbing;
-}
-/* The steps and arrows, panned and zoomed as one. */
-.plan-stage {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-}
-.plan-stage .plan-flow-wrap {
-  width: 820px;
-  margin: 0;
-}
-.plan-stage .plan-flow-card {
-  cursor: pointer;
 }
 
 .plan-canvas-empty {
@@ -7133,61 +7100,13 @@ button.topbar-icon {
   line-height: 1.6;
 }
 
-.plan-flow {
-  list-style: none;
-  margin: 0 auto;
-  padding: 0;
-  max-width: 560px;
-  display: flex;
-  flex-direction: column;
-}
 
-/* The arrow from one step to the next. */
-.plan-flow-step + .plan-flow-step::before {
-  content: '';
-  display: block;
-  width: 2px;
-  height: 22px;
-  margin: 0 0 0 31px;
-  background: var(--line-2);
-}
 
-.plan-flow-step {
-  display: flex;
-  flex-direction: column;
-  transition: opacity 0.15s;
-}
 
-.plan-flow-step.off {
-  opacity: 0.45;
-}
 
-.plan-flow-card {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--panel);
-  cursor: pointer;
-}
 
-.plan-flow-card:hover {
-  border-color: var(--info);
-}
 
-.plan-flow-card:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 
-.plan-flow-step.on .plan-flow-card {
-  border-color: var(--info);
-  box-shadow: 0 0 0 1px var(--info);
-}
 
 .plan-flow-num {
   flex: none;
@@ -7235,11 +7154,6 @@ button.topbar-icon {
   font-size: var(--fs-sm);
 }
 
-.plan-flow-actions {
-  align-self: flex-start;
-  margin: 4px 0 0 46px;
-  font-size: var(--fs-sm);
-}
 
 .plan-board .linkish.plan-board-hint {
   padding: 0;
@@ -7282,81 +7196,17 @@ button.topbar-icon {
   margin-left: 0;
 }
 
-.plan-flow-actions {
-  display: flex;
-  gap: 4px;
-}
 
-/* Arrows between steps: loops back and jumps ahead, each in its own lane right of the steps. */
-.plan-flow-wrap {
-  position: relative;
-  max-width: 860px;
-  margin: 0 auto;
-  padding-right: 260px;
-}
 
-.plan-flow-wrap .plan-flow {
-  margin: 0;
-}
 
-.plan-flow-wrap.linking .plan-flow-card {
-  cursor: crosshair;
-}
 
-.plan-flow-wrap.linking .plan-flow-card:hover {
-  border-color: var(--warn);
-}
 
-.plan-flow-step.link-from .plan-flow-card {
-  border-color: var(--warn);
-  box-shadow: 0 0 0 1px var(--warn);
-}
 
-.plan-links {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
 
-.plan-links path {
-  fill: none;
-  stroke: var(--info);
-  stroke-width: 1.6;
-}
 
-.plan-links path.back {
-  stroke: var(--warn);
-  stroke-dasharray: 5 4;
-}
 
-.plan-links marker path {
-  fill: var(--muted);
-  stroke: none;
-}
 
-.plan-link-note {
-  position: absolute;
-  transform: translateY(-50%);
-  max-width: 220px;
-  min-height: 0;
-  padding: 2px 8px;
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-  text-align: left;
-  white-space: normal;
-  border: 1px solid var(--info);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--ink);
-  cursor: pointer;
-}
 
-.plan-link-note.back {
-  border-color: var(--warn);
-}
 
 .plan-canvas-bar {
   display: flex;
@@ -7546,4 +7396,318 @@ button.topbar-icon {
   font-weight: 600;
   width: 100%;
   min-width: 0;
+}
+
+/* The plan canvas on React Flow: step cards, the order lines, and the arrows. */
+.plan-canvas .react-flow {
+  background: transparent;
+}
+.plan-canvas .react-flow__background {
+  color: var(--line-2);
+}
+.plan-node {
+  box-sizing: border-box;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+  transition: opacity 0.15s, border-color 0.12s;
+}
+.plan-node:hover {
+  border-color: var(--info);
+}
+.react-flow__node.selected .plan-node,
+.plan-node.on {
+  border-color: var(--info);
+  box-shadow: 0 0 0 1px var(--info);
+}
+.plan-node.off {
+  opacity: 0.5;
+}
+.plan-node.link-from {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+.plan-canvas-body.linking .plan-node {
+  cursor: crosshair;
+}
+.plan-canvas .plan-handle-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The dot on a card's right: drag it to another card to draw an arrow. */
+.plan-canvas .plan-handle {
+  width: 10px;
+  height: 10px;
+  background: var(--panel);
+  border: 2px solid var(--info);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.plan-canvas .react-flow__node:hover .plan-handle,
+.plan-canvas .react-flow__node.selected .plan-handle {
+  opacity: 1;
+}
+.plan-canvas .plan-edge-then .react-flow__edge-path {
+  stroke: var(--line-2);
+  stroke-width: 1.6;
+}
+.plan-canvas .plan-edge-ahead .react-flow__edge-path {
+  stroke: var(--info);
+  stroke-width: 1.6;
+}
+.plan-canvas .plan-edge-back .react-flow__edge-path {
+  stroke: var(--warn);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+.plan-canvas .react-flow__edge-text {
+  fill: var(--ink);
+  font-size: 12px;
+}
+.plan-canvas .react-flow__edge-textbg {
+  fill: var(--panel);
+  stroke: var(--line-2);
+}
+.plan-canvas .plan-edge-back .react-flow__edge-textbg {
+  stroke: var(--warn);
+}
+.plan-canvas .plan-edge-ahead .react-flow__edge-textbg {
+  stroke: var(--info);
+}
+
+/* What a step waits for, when it is not just the step before (parallel steps). */
+.plan-node-order,
+.plan-board-order {
+  font-size: 11px;
+  color: var(--info);
+}
+/* The order dots (top and bottom): drag bottom → another card to make it wait. */
+.plan-canvas .plan-handle-order {
+  border-color: var(--muted);
+}
+
+.plan-canvas-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* An edge's ends can be dragged to other steps (reconnect). */
+.plan-canvas .react-flow__edgeupdater {
+  cursor: move;
+}
+
+/* A clicked line: thicker, above the cards, with a dot at each end to drag to another step. */
+.plan-canvas .react-flow__edge.picked .react-flow__edge-path {
+  stroke-width: 2.6;
+}
+.plan-canvas .react-flow__edge.picked .react-flow__edgeupdater {
+  fill: var(--panel);
+  stroke: var(--info);
+  stroke-width: 2;
+  r: 7;
+}
+
+/* While a line is dragged, a card's dot covers the whole card: drop anywhere on it. */
+.plan-canvas .react-flow__handle.plan-handle-cover {
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transform: none;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  opacity: 1;
+}
+.plan-canvas .react-flow__handle.plan-handle-cover.connectingto,
+.plan-canvas .react-flow__handle.plan-handle-cover:hover {
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  outline: 2px solid var(--info);
+}
+
+/* Picking an arrow's target: a floating hint, so the canvas does not move. */
+.plan-canvas-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: var(--fs-sm);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* An arrow's note: a dialog in the middle of the canvas. */
+.plan-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.plan-modal {
+  width: min(480px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+.plan-modal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.plan-modal-sub {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.plan-modal input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.plan-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Approve and run across the top; Preview and Improve under it. */
+.plan-board-actions .plan-action.primary {
+  grid-column: 1 / -1;
+}
+
+/* Preview plan: what approving passes to the agent. */
+.plan-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.plan-preview {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(85vh, 900px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.plan-preview-head,
+.plan-preview-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.plan-preview-head {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line-2);
+}
+.plan-preview-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.plan-preview-foot {
+  border-top: 1px solid var(--line-2);
+}
+.plan-preview-gap {
+  flex: 1;
+}
+.plan-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+}
+.plan-preview-body h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+.plan-preview-text {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.plan-preview-hint {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.plan-preview-more {
+  margin-top: 8px;
+}
+.plan-preview-more > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.plan-preview-more > pre,
+.plan-preview-more > .tool-list {
+  margin-top: 6px;
+}
+.plan-preview-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+.plan-preview-items li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+.plan-preview-items li.off {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.plan-preview-kind {
+  color: var(--info);
+  font-size: 11px;
+}
+.plan-preview-tokens {
+  margin-left: auto;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }

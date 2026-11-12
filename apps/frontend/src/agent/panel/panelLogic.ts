@@ -1,5 +1,6 @@
 import { modelKey } from '../../api/agentModels.js';
 import type { AgentModelChoice, AgentThreadHeader, ImageBody, PlanProposal } from '../../api/types.js';
+import { planParallel } from './planEdit.js';
 
 /** The fork dialog's values. */
 export interface ForkDraft {
@@ -76,6 +77,14 @@ export function planAskText(step: number | null): string {
 
 /** The message that starts the work after the user approved the plan. */
 export const PLAN_APPROVED_MESSAGE = 'The plan is approved. Carry it out step by step, keep the todo list up to date, and verify as the plan says.';
+
+/** The message approving `plan` sends (after the plan note, when the user changed it). */
+export function approvalMessage(plan: PlanProposal | null | undefined): string {
+  return PLAN_APPROVED_MESSAGE + (planParallel(plan) ? PLAN_PARALLEL_NOTE : '');
+}
+
+/** Added to the approval when some steps do not wait on each other. */
+export const PLAN_PARALLEL_NOTE = ' Steps that do not wait on each other may run in parallel: hand each independent branch to a `delegate` child when it fits one component, else do them in order.';
 
 /** True when a failed request says no model can run: a 503 `model unavailable` (no API key). */
 export function noModelError(error: unknown): boolean {

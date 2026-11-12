@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanProposal } from '../../api/types.js';
-import { addFolder, addLink, addStep, boardSummary, insertStep, linkText, moveStep, NEW_PLAN_TITLE, planNames, removeFolder, removeLink, removeStep, removeStepPath, setStepKind, setStepText, setTitle, setVerify, stepFilesText, toggleStepFolder } from './planEdit.js';
+import { addFolder, addLink, addParallelStep, addStep, addWait, boardSummary, insertStep, linkText, moveLink, moveStep, NEW_PLAN_TITLE, planNames, planParallel, removeFolder, removeLink, removeStep, removeStepPath, removeWait, runAlongside, setAfter, setStepText, setTitle, setVerify, stepFilesText, toggleStepFolder } from './planEdit.js';
 
 const plan: PlanProposal = {
   title: 'Fix',
@@ -49,7 +49,7 @@ describe('plan editing by the user', () => {
   });
 
   it('says how to add files to a step that names none', () => {
-    expect(stepFilesText(plan.steps[1]!)).toBe('create: apps/frontend');
+    expect(stepFilesText(plan.steps[1]!)).toBe('apps/frontend');
     expect(stepFilesText({ text: 'x', files: [], kind: 'edit' })).toMatch(/Add to plan/);
   });
 
@@ -110,6 +110,33 @@ describe('plan arrows', () => {
     expect(next.steps.map((s) => s.text)).toEqual(['a', 'New step', 'b', 'c']);
     expect(next.links).toEqual([{ from: 4, to: 1, note: 'loop' }]);
     expect(insertStep(three, 99).steps.at(-1)?.text).toBe('New step');
-    expect(setStepKind(three, 2, 'create').steps[1]?.kind).toBe('create');
+  });
+
+  it('lets steps wait for earlier steps, run alongside, and keeps that through edits', () => {
+    expect(planParallel(three)).toBe(false);
+    const fork = runAlongside(three, 3);
+    expect(fork.steps[2]!.after).toEqual([1]);
+    expect(planParallel(fork)).toBe(true);
+    // Drawn either way, the later step waits for the earlier one.
+    expect(addWait(fork, 3, 2).steps[2]!.after).toEqual([1, 2]);
+    expect(removeWait(fork, 1, 3).steps[2]!.after).toEqual([]);
+    expect(setAfter(fork, 3, null).steps[2]!.after).toBeUndefined();
+    expect(setAfter(three, 2, [2, 5]).steps[1]!.after).toEqual([]);
+    // Removing a step: what waited for it waits for what it waited for.
+    const chain = setAfter(setAfter(three, 3, [2]), 2, [1]);
+    expect(removeStep(chain, 2).steps[1]!.after).toEqual([1]);
+    // Inserting before shifts the numbers.
+    expect(insertStep(fork, 1).steps[3]!.after).toEqual([2]);
+  });
+
+  it('adds a parallel step beside another, and the next step waits for both', () => {
+    const next = addParallelStep(three, 2);
+    expect(next.steps.map((s) => s.text)).toEqual(['a', 'b', 'New step', 'c']);
+    expect(next.steps[2]!.after).toEqual([1]);
+    expect(next.steps[3]!.after).toEqual([2, 3]);
+    expect(planParallel(next)).toBe(true);
+    // An arrow moves to new ends with its note.
+    const moved = moveLink(addLink(three, 3, 1, 'loop'), 0, 2, 1);
+    expect(moved.links).toEqual([{ from: 2, to: 1, note: 'loop' }]);
   });
 });

@@ -330,6 +330,10 @@ impl RouteHelpers {
                 "/agent/threads/{id}/proposal/approve",
                 post(Self::approve_agent_proposal),
             )
+            .route(
+                "/agent/threads/{id}/proposal/preview",
+                get(Self::preview_agent_proposal),
+            )
             .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
             .route(
                 "/agent/threads/{id}/cancel-tree",

@@ -33,11 +33,41 @@ export type PlanLink = { from: number, to: number,
  */
 note: string, };
 
+/**
+ * Where the user put a step's card on the plan canvas (canvas pixels).
+ */
+export type PlanPos = { x: number, y: number, };
+
+/**
+ * What approving the plan passes to the agent (`GET …/proposal/preview`).
+ */
+export type PlanPreview = { 
+/**
+ * The plan as the agent reads it, one line each.
+ */
+plan: Array<string>, 
+/**
+ * The note the approval message starts with: the plan again, when the user changed it
+ * since the agent last saw it; `null` when the agent already has it.
+ */
+note: string | null, };
+
 export type PlanStep = { text: string, 
 /**
  * Repo-relative files the step touches.
  */
-files: Array<string>, kind: PlanStepKind, };
+files: Array<string>, kind: PlanStepKind, 
+/**
+ * The card's place on the plan canvas; none = laid out automatically. Only the UI
+ * sets it; the model never sees it.
+ */
+pos?: PlanPos, 
+/**
+ * The earlier steps (1-based) this one waits for; none = the step before it (plain
+ * order), empty = it starts at once. Steps that do not wait on each other may run in
+ * parallel.
+ */
+after?: Array<number>, };
 
 /**
  * The plan of the thread: the model's (`propose_plan` tool; each call replaces it) or

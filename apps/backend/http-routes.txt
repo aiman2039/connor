@@ -57,6 +57,7 @@ POST /api/agent/threads/{id}/preview
 PUT /api/agent/threads/{id}/prompt-parts
 PUT /api/agent/threads/{id}/proposal
 POST /api/agent/threads/{id}/proposal/approve
+GET /api/agent/threads/{id}/proposal/preview
 GET /api/agent/threads/{id}/queue
 POST /api/agent/threads/{id}/queue/items
 POST /api/agent/threads/{id}/queue/reopen

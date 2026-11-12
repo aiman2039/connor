@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { PlanProposal } from '../../api/types.js';
-import { addStep, boardSummary, linkText, moveStep, removeLink, removeStep, removeStepPath, setStepText, setTitle, setVerify } from './planEdit.js';
+import { addParallelStep, addStep, boardSummary, linkText, moveStep, ownOrder, removeLink, removeStep, removeStepPath, setStepText, setTitle, setVerify, waitsFor } from './planEdit.js';
 
 interface Props {
   /** The open thread's plan; `null` = none yet. */
@@ -15,6 +15,8 @@ interface Props {
   onSave: (next: PlanProposal, done?: string) => void;
   /** Turns plan mode off and tells the agent to carry out the plan. */
   onApprove: () => void;
+  /** Shows what approving passes to the agent. */
+  onPreview: () => void;
   /** Puts a request to improve the plan in the composer. */
   onAsk: () => void;
   /** The plan names paths but none is on the level of the chart shown: go to the top. */
@@ -28,7 +30,7 @@ interface Props {
 /** The plan board beside the plan canvas (the Plan tab): write a plan from nothing. Type a
  * step, pick it, and click the cards it touches on the chart; then Approve and run, or ask
  * the agent to improve it. The agent's own plan (`propose_plan`) shows here too. */
-export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onAsk, onTopLevel, locked, onPickParts = null }: Props) {
+export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onPreview, onAsk, onTopLevel, locked, onPickParts = null }: Props) {
   const [draft, setDraft] = useState('');
   const [title, setTitleDraft] = useState(proposal?.title ?? '');
   const [verify, setVerifyDraft] = useState(proposal?.verify ?? '');
@@ -38,8 +40,10 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
   if (!hasThread) {
     return (
       <aside className="plan-board" aria-label="Plan">
-        <h3>Plan</h3>
-        <p className="plan-board-empty">Open or start an agent thread first. A plan belongs to a thread.</p>
+        <div className="plan-board-top">
+          <h3>Plan</h3>
+          <p className="plan-board-empty">Open or start an agent thread first. A plan belongs to a thread.</p>
+        </div>
       </aside>
     );
   }
@@ -93,6 +97,9 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
               </button>
               <div className="plan-board-body">
                 <StepText text={item.text} disabled={locked} label={`Step ${number}`} onSave={(text) => onSave(setStepText(proposal as PlanProposal, number, text))} />
+                {ownOrder(item, number) && (
+                  <span className="plan-board-order">{waitsFor(item, number).length ? `after ${waitsFor(item, number).join(', ')}` : 'starts at once'}</span>
+                )}
                 <div className="plan-board-paths">
                   {item.files.map((path) => (
                     <span key={path} className="plan-path" title={path}>
@@ -102,7 +109,6 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
                       </button>
                     </span>
                   ))}
-                  {item.files.length > 0 && <span className={`plan-kind kind-${item.kind}`}>{item.kind === 'create' ? 'new file' : item.kind}</span>}
                   {item.files.length === 0 &&
                     (onPickParts ? (
                       <button type="button" className="linkish plan-board-hint" onClick={() => onPickParts(number)}>
@@ -114,6 +120,19 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
                 </div>
               </div>
               <span className="plan-board-row-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  aria-label={`Add a step parallel with step ${number}`}
+                  title="Add a parallel step: runs beside this one"
+                  disabled={locked}
+                  onClick={() => {
+                    onSave(addParallelStep(proposal as PlanProposal, number), `Added step ${number + 1}, parallel with step ${number}`);
+                    onStep(number + 1);
+                  }}
+                >
+                  ∥
+                </button>
                 <button type="button" className="ghost" aria-label={`Move step ${number} up`} title="Move up" disabled={locked || number === 1} onClick={() => onSave(moveStep(proposal as PlanProposal, number, -1))}>
                   ↑
                 </button>
@@ -190,6 +209,9 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
           <div className="plan-board-actions">
             <button type="button" className="plan-action primary" disabled={locked} title="Tell the agent to carry out this plan" onClick={onApprove}>
               <span aria-hidden="true">▶</span> Approve and run
+            </button>
+            <button type="button" className="plan-action" title="See exactly what the agent gets when you approve" onClick={onPreview}>
+              <span aria-hidden="true">◎</span> Preview
             </button>
             <button type="button" className="plan-action" disabled={locked} title="Ask the agent to check and improve this plan before it runs" onClick={onAsk}>
               <span aria-hidden="true">✦</span> Improve with agent
