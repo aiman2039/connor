@@ -51,7 +51,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 `functions`.
 
 While another view covers the chart (Diff, Editor, Review, Fleet, an agent view, a state
-machine or the matrix), a tab bar on top names it: `Chart | Diff | Editor | Review | Fleet`
+machine, the matrix, or a top-bar page: Providers, Usage, Settings, which open in the center
+between the left panel and the right panel), a tab bar on top names it: `Chart | Diff | Editor | Review | Fleet`
 (plus the open view when it is another one), with the left and right panel toggles at its
 ends; the chart header and toolbar are hidden meanwhile. The Chart tab or Esc
 returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and

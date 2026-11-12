@@ -1,10 +1,15 @@
 import type { AgentCenterKind } from '../agent/agentView.js';
 
 /** What the center pane shows. */
-export type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix';
+/** A top-bar page shown in the center pane. */
+export type CenterPage = 'providers' | 'usage' | 'settings';
+
+export type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix' | CenterPage;
 
 /** The views that can cover the chart, as App holds them. */
 export interface CenterState {
+  /** A top-bar page (Providers, Usage, Settings); it covers every other view. */
+  page?: CenterPage | null;
   fleet: boolean;
   /** The agent panel's view in the center pane (`onCenterChange`). */
   agent: AgentCenterKind | null;
@@ -16,6 +21,7 @@ export interface CenterState {
 
 /** The view the center pane shows; the same order as App renders them. */
 export function activeCenter(s: CenterState): CenterView {
+  if (s.page) return s.page;
   if (s.fleet) return 'fleet';
   if (s.agent) return s.agent;
   if (s.machine) return 'machine';
@@ -60,6 +66,9 @@ export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
     agent: { id: 'agent', label: 'Agent', title: 'The agent view', off: null },
     machine: { id: 'machine', label: 'Machine', title: 'The state machine diagram', off: null },
     matrix: { id: 'matrix', label: 'Matrix', title: 'The dependency matrix', off: null },
+    providers: { id: 'providers', label: 'Providers', title: 'Providers and models', off: null },
+    usage: { id: 'usage', label: 'Usage', title: 'Token use and cost', off: null },
+    settings: { id: 'settings', label: 'Settings', title: 'Agent settings and schedules', off: null },
   };
   const more = extra[active];
   return more ? [...tabs, more] : tabs;

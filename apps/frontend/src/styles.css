@@ -6549,3 +6549,12 @@ button.topbar-icon {
 .popover-label:first-child {
   margin-top: 0;
 }
+
+/* A top-bar page (Providers, Usage, Settings) in the center pane, between the rail and the dock. */
+.center-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
