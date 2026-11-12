@@ -5801,6 +5801,66 @@ th.dsm-hot {
   white-space: nowrap;
 }
 
+/* The bar over the chart while the Plan lens is on (#844): it names the plan canvas. */
+.plan-canvas-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--info-line);
+}
+
+.plan-canvas-bar b {
+  color: var(--info);
+}
+
+.plan-canvas-bar .plan-canvas-hint {
+  flex-basis: 100%;
+  color: var(--faint);
+}
+
+.plan-canvas-bar .plan-canvas-steps {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.plan-canvas-bar .plan-canvas-steps button {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+  border-radius: 10px;
+}
+
+.plan-canvas-bar .plan-canvas-steps button.on {
+  background: var(--info);
+  color: var(--bg);
+}
+
+.plan-canvas-bar.flash {
+  animation: plan-canvas-flash 0.9s ease-out 1;
+}
+
+@keyframes plan-canvas-flash {
+  from {
+    background: var(--info-line);
+  }
+  to {
+    background: var(--panel-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-canvas-bar.flash {
+    animation: none;
+  }
+}
+
 /* ---------- Chart mockup (#655): canvas ---------- */
 .canvas-col .react-flow {
   background: var(--panel);

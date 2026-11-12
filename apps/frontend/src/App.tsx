@@ -23,7 +23,8 @@ import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
 import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
-import { planSummary } from './threadmap/planMap.js';
+import { PlanCanvasBar } from './threadmap/PlanCanvasBar.js';
+import { planOffLevel, planSummary } from './threadmap/planMap.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -142,6 +143,8 @@ export default function App() {
   const [planStep, setPlanStep] = useState<number | null>(null);
   /** Bumped when the user saved the plan (the panel or a card's menu): the Plan lens reloads it. */
   const [planNonce, setPlanNonce] = useState(0);
+  /** Counts the "Show on chart" clicks: the plan canvas bar flashes on each. */
+  const [planFlash, setPlanFlash] = useState(0);
   useEffect(() => setPlanStep(null), [activeThreadId]);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
@@ -468,6 +471,7 @@ export default function App() {
   /** The plan canvas: the components chart with the Plan lens, whatever covered it
    *  (a page, Fleet, an agent view, the matrix, a file, the files or functions view). */
   const showPlanCanvas = (step: number | null) => {
+    setPlanFlash((n) => n + 1);
     setPlanStep(step);
     setLens('plan');
     pickCenter('chart');
@@ -988,6 +992,16 @@ export default function App() {
               </>
             )}
 
+
+            {lens === 'plan' && graphMode === 'components' && activeTab === 'workspace' && center === 'chart' && !matrixOn && (
+              <PlanCanvasBar
+                map={planView}
+                hasThread={activeThreadId !== null}
+                onStep={setPlanStep}
+                onTopLevel={planOffLevel(planView) ? () => void goToTrailIndex([ROOT_TRAIL], 0) : null}
+                flash={planFlash}
+              />
+            )}
 
             <CanvasChips
               picking={Boolean(routeFrom)}
