@@ -43,7 +43,7 @@ export interface ThreadMap {
 export type ThreadMark = 'scope' | 'touched' | 'both';
 
 /** The parent folder of a repo-relative file; `.` for a file at the root. */
-function folderOf(file: string): string {
+export function folderOf(file: string): string {
   const cut = file.lastIndexOf('/');
   return cut > 0 ? file.slice(0, cut) : '.';
 }

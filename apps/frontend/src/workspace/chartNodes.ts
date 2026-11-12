@@ -11,6 +11,7 @@ import { type NodeUi, freshUi } from '../chart/nodeUi.js';
 import { frameBoxes, type GridCard, type OverviewLayout } from '../chart/overviewLayout.js';
 import type { TrendSeries } from '../chart/trend.js';
 import { hasNoBoundary } from '../claims/coverage.js';
+import { planDims, planMark, type PlanMap } from '../threadmap/planMap.js';
 import { threadMark, type ThreadMap } from '../threadmap/threadMap.js';
 
 type Point = { x: number; y: number };
@@ -82,6 +83,7 @@ export interface CardContext {
   /** Folders of the components with a `.connor.md` block; null before a check ran. */
   specFolders: ReadonlySet<string> | null;
   thread: ThreadMap | null;
+  plan: PlanMap | null;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn: (n: FlowNode) => void;
 }
@@ -114,7 +116,7 @@ export function cardRfNode(n: FlowNode, c: CardContext): Node {
       upstream: c.focus?.incoming.has(n.id) ?? false,
       onRoute: c.routeNodes.has(n.id),
       ...staleBadge(n, components),
-      dimmed: (components && dimmedForStale(n, c.staleShade)) || (c.dense && c.focus !== null && !c.focus.nodes.has(n.id) && !c.boundaries.has(n.folder)) || (c.searchDim !== null && !c.searchDim.has(n.id)),
+      dimmed: (components && dimmedForStale(n, c.staleShade)) || (c.dense && c.focus !== null && !c.focus.nodes.has(n.id) && !c.boundaries.has(n.folder)) || (c.searchDim !== null && !c.searchDim.has(n.id)) || (c.plan !== null && planDims(c.plan, n.folder)),
       dense: c.nodeDetail !== 'full',
       cardSize: { width: c.card.width, height: c.card.height },
       fanIn: c.degrees.get(n.id)?.in ?? 0,
@@ -135,6 +137,7 @@ export function cardRfNode(n: FlowNode, c: CardContext): Node {
           : undefined,
       noBoundary: c.overlayActive && components && n.folder !== '.' && hasNoBoundary(c.coverage, n.folder),
       thread: c.thread ? threadMark(c.thread, n.folder) : undefined,
+      plan: c.plan ? planMark(c.plan, n.folder) : undefined,
       direction: c.direction,
       detail: c.nodeDetail,
       onDrillIn: () => c.onDrillIn(n),

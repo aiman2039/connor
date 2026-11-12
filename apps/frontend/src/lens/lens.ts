@@ -1,14 +1,15 @@
 import type { OverlayEdge } from '../chart/claims.js';
 import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
+import { planKindsDrawn, type PlanMap } from '../threadmap/planMap.js';
 import type { ThreadEdge } from '../threadmap/threadMap.js';
 import type { MarkKey } from './marks.js';
 import { chartLegend, type CompareChange, type LegendGroup } from './legend.js';
 import type { StepVerdict } from '../chart/chartView.js';
 
 /** What the chart's edge colors mean. Exactly one lens is active. */
-export type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread';
+export type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread' | 'plan';
 
-/** The lenses in key order (`1`–`7`), with their toolbar label and tooltip. */
+/** The lenses in key order (`1`–`8`), with their toolbar label and tooltip. */
 export const LENSES: readonly { id: Lens; label: string; hint: string }[] = [
   { id: 'schematic', label: 'Schematic', hint: 'The spec as the picture: bands from layers, edges from `uses` claims; only findings are red' },
   { id: 'structure', label: 'Code', hint: 'Plain dependency edges from the code' },
@@ -17,6 +18,7 @@ export const LENSES: readonly { id: Lens; label: string; hint: string }[] = [
   { id: 'change', label: 'Change', hint: 'Compare with a base revision, findings history, change heat, stale descriptions' },
   { id: 'runtime', label: 'Runtime', hint: 'Calls seen in a runtime trace, and those not declared in `uses`' },
   { id: 'thread', label: 'Thread', hint: 'What one agent thread touched, declared, requested and delegated' },
+  { id: 'plan', label: 'Plan', hint: 'The plan of the open agent thread: the cards each step touches' },
 ];
 
 export const LENS_KEY = 'connor.lens';
@@ -26,9 +28,9 @@ export function readLens(stored: string | null): Lens {
   return LENSES.find((l) => l.id === stored)?.id ?? 'schematic';
 }
 
-/** The lens of key `1`–`7`, or null for any other key. */
+/** The lens of key `1`–`8`, or null for any other key. */
 export function lensForKey(key: string): Lens | null {
-  const index = '1234567'.indexOf(key);
+  const index = '12345678'.indexOf(key);
   return key.length === 1 && index >= 0 ? LENSES[index]!.id : null;
 }
 
@@ -49,6 +51,7 @@ export interface LensInputs<F, C, T> {
   compare: C | null;
   runtime: readonly RuntimeOverlayEdge[] | null;
   thread: T | null;
+  plan: PlanMap | null;
 }
 
 /** The overlays the active lens draws; the others are `null`. `shade` = change marks on
@@ -67,6 +70,7 @@ export function lensView<F, C, T>(lens: Lens, inputs: LensInputs<F, C, T>): Lens
     compare: lens === 'change' ? inputs.compare : null,
     runtime: lens === 'runtime' ? inputs.runtime : null,
     thread: lens === 'thread' ? inputs.thread : null,
+    plan: lens === 'plan' ? inputs.plan : null,
     shade: lens === 'change',
     schematic: lens === 'schematic',
   };
@@ -87,6 +91,7 @@ export function lensLegend(
     compare: view.compare?.edges ?? null,
     runtime: view.runtime,
     thread: view.thread?.edges ?? null,
+    plan: view.plan ? planKindsDrawn(view.plan) : null,
     ...extras,
   });
 }

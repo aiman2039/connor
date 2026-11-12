@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 
-import type { AgentThreadHeader, FindingsTrend } from '../api/types.js';
+import type { AgentThreadHeader, FindingsTrend, PlanProposal } from '../api/types.js';
 import { HistoryControls } from '../chart/HistoryControls.js';
+import { PlanControls } from '../threadmap/PlanControls.js';
 import { ThreadControls } from '../threadmap/ThreadControls.js';
 import { Select } from '../ui/Select.js';
 import type { Lens } from './lens.js';
@@ -32,6 +33,8 @@ export interface LensControlsProps {
     onChange: (id: string) => void;
     onRefresh: () => void;
   };
+  /** The plan of the open thread and the picked step (1-based; `null` = all). */
+  plan: { proposal: PlanProposal | null; step: number | null; onStep: (step: number | null) => void };
   change: {
     base: string;
     onBase: (base: string) => void;
@@ -116,6 +119,8 @@ export function LensControls({ lens, ...props }: LensControlsProps & { lens: Len
       return <RuntimeControls {...props.runtime} />;
     case 'thread':
       return <ThreadControls {...props.thread} disabled={false} />;
+    case 'plan':
+      return <PlanControls {...props.plan} />;
   }
 }
 

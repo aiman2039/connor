@@ -5654,6 +5654,54 @@ th.dsm-hot {
   border-color: var(--warn);
 }
 
+/* Plan overlay (#844): cards a plan step touches, with the step numbers; a card with a
+ * plan file outside the thread's scope is dashed amber (the agent asks before it writes). */
+.brief-node.plan-scope {
+  box-shadow: 0 0 0 3px var(--accent-line);
+}
+
+.brief-node.plan-touched {
+  border-color: var(--info);
+}
+
+.brief-node.plan-outside {
+  border-color: var(--notspec);
+  border-style: dashed;
+}
+
+.brief-plan {
+  display: inline-flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.brief-plan .plan-step {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--info);
+  color: var(--bg);
+}
+
+.brief-node.plan-outside .plan-step {
+  background: var(--notspec);
+}
+
+.overlay-note {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- Chart mockup (#655): canvas ---------- */
 .canvas-col .react-flow {
   background: var(--panel);

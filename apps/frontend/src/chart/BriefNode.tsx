@@ -41,6 +41,9 @@ export interface BriefNodeData {
   noBoundary?: boolean;
   /** Thread overlay: holds the thread's scope, has files its worktree changed, or both. */
   thread?: 'scope' | 'touched' | 'both';
+  /** Plan overlay: the plan steps that touch this card, whether it holds the thread's
+   *  scope, and whether a plan file under it is outside that scope. */
+  plan?: { steps: number[]; scope: boolean; outside: boolean };
   /** The selected node depends on this one (focus). */
   upstream: boolean;
   /** On the highlighted route. */
@@ -161,7 +164,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
         ...(d.cardSize ? { width: d.cardSize.width, height: d.cardSize.height, overflow: 'hidden' } : {}),
       }}
-      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''}${face ? ' face' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''}${face ? ' face' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.plan?.scope ? ' plan-scope' : ''}${d.plan && d.plan.steps.length > 0 ? (d.plan.outside ? ' plan-outside' : ' plan-touched') : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
     >
       <Handle type="target" position={targetPos} />
       {face && (
@@ -177,6 +180,15 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           {d.title}
         </h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
+        {d.plan && d.plan.steps.length > 0 && (
+          <span className="brief-plan" title={`Plan step${d.plan.steps.length === 1 ? '' : 's'} ${d.plan.steps.join(', ')}${d.plan.outside ? ': outside the thread scope, the agent asks first' : ''}`}>
+            {d.plan.steps.map((step) => (
+              <span key={step} className="plan-step">
+                {step}
+              </span>
+            ))}
+          </span>
+        )}
         {d.commentCount > 0 && <span className="brief-count">{d.commentCount}</span>}
         {d.findings.length > 0 && (
           <span className="brief-findings" title={findingsTitle(d.findings)}>

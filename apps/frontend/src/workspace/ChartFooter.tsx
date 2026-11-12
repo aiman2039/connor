@@ -22,6 +22,7 @@ interface Props {
   dirty: boolean;
   checkStale: boolean;
   /** Thread overlay summary, or null. */
+  /** Summary of the thread overlay, or of the plan overlay. */
   threadText: string | null;
   /** The claim counts (links to the Claims tab), or null. */
   claims: ReactNode;

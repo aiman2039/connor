@@ -23,6 +23,7 @@ import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
 import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
+import { planSummary } from './threadmap/planMap.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -136,6 +137,9 @@ export default function App() {
   /** The one active agent thread: the Threads drawer, the Agent tab, the Queue tab and
    * the Thread lens all show it; null before the first thread is known. */
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  /** Plan lens: the picked step of the active thread's plan (1-based); `null` = all. */
+  const [planStep, setPlanStep] = useState<number | null>(null);
+  useEffect(() => setPlanStep(null), [activeThreadId]);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   /** The visible folders of the latest render, for the change loaders' messages. */
@@ -340,6 +344,9 @@ export default function App() {
     selectedFlow,
     // The thread lens draws the active thread; its diff loads only while the lens shows.
     overlayThread: lens === 'thread' ? (activeThreadId ?? '') : '',
+    // The plan lens draws the active thread's plan; it loads only while the lens shows.
+    overlayPlan: lens === 'plan' ? (activeThreadId ?? '') : '',
+    planStep,
     agentThreads,
     notifyError,
     diffData,
@@ -355,7 +362,7 @@ export default function App() {
   const { view, layerParts, schematic, layoutParts, shown, overlayEdges, folderById, proposals, boundariesOn, boundaryOf, claimPlacements } = overlays;
   // Narrowed here, so `checkData` is known when the overlay shows.
   const overlayActive = view.check !== null && checkData !== null;
-  const { flow: flowView, compare: diffView, runtime: runtimeView, thread: threadView } = view;
+  const { flow: flowView, compare: diffView, runtime: runtimeView, thread: threadView, plan: planView } = view;
   const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
   const claimCount = checkData?.claims.length ?? 0;
   const [claimsFilter, setClaimsFilter] = useClaimsFilter();
@@ -692,6 +699,7 @@ export default function App() {
       specFolders,
       icons: specIcons,
       thread: threadView,
+      plan: planView,
       direction: layoutDir,
       onDrillIn: openCard,
     }),
@@ -892,6 +900,7 @@ export default function App() {
                         },
                       },
                       thread: { threads: agentThreads, value: activeThreadId ?? '', onChange: setActiveThreadId, onRefresh: () => void refreshAgentThreads() },
+                      plan: { proposal: overlays.planProposal, step: planStep, onStep: setPlanStep },
                       change: {
                         base: compareBase,
                         onBase: change.setCompareBase,
@@ -1137,7 +1146,7 @@ export default function App() {
               shared={shared.size}
               dirty={Boolean(graphSnapshot?.dirty)}
               checkStale={checkStale}
-              threadText={threadView ? threadSummary(threadView) : null}
+              threadText={threadView ? threadSummary(threadView) : planView ? planSummary(planView) : null}
               claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
               coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
               boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
