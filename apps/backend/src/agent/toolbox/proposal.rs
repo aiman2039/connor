@@ -413,7 +413,11 @@ mod tests {
         let note = ProposalHelpers::take_user_note(&mut thread).unwrap();
         assert!(note.starts_with("[plan] The user wrote or changed the plan"));
         assert!(note.contains("1. look at the backend (edit: apps/backend)"));
-        assert_eq!(ProposalHelpers::take_user_note(&mut thread), None, "only once");
+        assert_eq!(
+            ProposalHelpers::take_user_note(&mut thread),
+            None,
+            "only once"
+        );
         assert!(!thread.proposal.unwrap().edited_by_user);
     }
 }
