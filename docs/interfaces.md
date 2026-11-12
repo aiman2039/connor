@@ -116,7 +116,8 @@ opens the last file again.
   when HEAD is detached; with the open thread's scope when it is not the root; it opens
   the Threads panel), the page tabs, a search field that opens the ⌘K palette, the
   health, gate and index badges, the graph commit, a bell with the count of threads that
-  need the user (blocked, error, done; it opens the Threads panel) and a Settings icon.
+  need the user (blocked, error, done; it opens the Threads panel). Settings is the page tab
+  only (no gear icon).
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
   scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one dropdown (`Lens: …`; each entry has a short plain line
@@ -395,16 +396,19 @@ The **Agent** tab:
   run event such as a compaction, a check or a hook), so a reopened thread shows the same
   lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
-- Above the transcript, two rows: the thread header (name, state, Switch, fork, new, **⋯**)
+- Above the transcript, two rows: the thread header (name, state, Switch, fork, new)
   and one status strip: the branch (or the scope, without a worktree), the token count, the
   issue and pull request links, each running run action, the requests button when agents
-  filed change requests (Accept or Dismiss), and **Actions ▾**: **Show diff** (what the
+  filed change requests (Accept or Dismiss), and **Actions ▾**, the thread's one menu. Its
+  Worktree part (only with a worktree folder): **Show diff** (what the
   thread changed), **Copy cd** and **Open in terminal** (macOS Terminal; elsewhere it copies
   the `cd`), **Copy merge
   command** (`git merge connor/<id>`; Connor never merges), **Apply to main checkout…**,
   start or stop each run action and show its output, **Draft PR…** / **Push…** and
-  **Checks**. **Remove worktree…** is in the thread's **⋯** menu (deletes the worktree
-  folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
+  **Checks**. Its Thread part: **Inspect prompt…**, **Save lessons to .connor.md…**,
+  **Compact history**, **Hand off to a fresh thread**, **Archive thread**, show or hide
+  archived threads, **Remove worktree…** (deletes the worktree folder; the branch stays;
+  asks "Discard and remove" when there are uncommitted changes) and **Delete thread…**.
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
 - The plan (the model's `propose_plan`, or the user's) above the todo list: each step with
@@ -419,11 +423,13 @@ The **Agent** tab:
   **Plan mode: on / off** switch, and **Show plan** while no plan list shows (it shows the
   list and the plan canvas) (see [agent.md](agent.md#plan-mode)). The bar wraps on a narrow
   panel.
-- With no model that can run (no server default with a key and no other model with a key),
-  the panel does not create the main thread: it says "Choose a model to start" with a
-  button to the Providers page. A line that starts with `!` runs a command
+- This browser's main thread starts on the server default; when it has no key, on the
+  first model with a key; with no key at all, on a signed-in, available CLI instance
+  (`model.provider` when it names one, else Claude, then Codex, then another; an unavailable
+  instance is never used), and a note says which. With no usable provider the panel does
+  not create it: it says "Choose a model to start" with a button to the Providers page. A line that starts with `!` runs a command
   ([`!cmd`](agent.md#cmd)); its output goes with the next message.
-- **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message,
+- **Inspect prompt…** in the thread's **Actions ▾** menu opens a center view with tabs Message,
   System, Prefix/suffix, Rules, History, Model. Esc goes back to the chart. The composer
   bar shows a warning (it opens the tab) when a prefix or suffix wraps the prompt or the
   rules are over their budget (32k tokens).
@@ -561,7 +567,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/providers` | anthropic, openai, openrouter: where the key comes from (environment variable, `/login` key, none), the curated models, which one has the default model. Keys are never shown. TUI overlay; web: Settings → Providers. API: `GET /api/agent/providers` |
 | `/login <provider>` | set an API key for this Connor process only (see [agent.md](agent.md#login-keys)). TUI: a masked prompt (dots; Enter saves, Esc cancels); web: the password field in Settings → Providers. Threads use it from their next request. API: `POST /api/agent/providers/{provider}/key {key}` |
 | `/logout <provider>` | forget the `/login` key. An environment key stays (unset it and restart). API: `DELETE /api/agent/providers/{provider}/key` |
-| `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed. Web: also in the thread menu (⋯). API: `POST /api/agent/threads/{id}/archive {archived}` |
+| `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed. Web: also in the thread's Actions ▾ menu. API: `POST /api/agent/threads/{id}/archive {archived}` |
 | `/delete [--force]` | delete the open thread after a confirm: the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree). Web: the confirm says when it is your main thread. API: `POST /api/agent/threads/{id}/delete {force}` |
 | `/terminal-setup` | TUI only: find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |

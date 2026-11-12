@@ -2391,6 +2391,10 @@ button.sm.prompt-warn {
 .agent-input-bar .agent-model-chip {
   flex: 0 1 auto;
   display: block;
+  /* A short model name stays readable (the full name is the tooltip); with less room the
+     bar wraps instead of cutting the chip to one letter. */
+  min-width: 7em;
+  max-width: 16em;
 }
 /* The composer never grows past the panel: the hint and the model chip shrink. */
 .agent-input,
@@ -5207,6 +5211,19 @@ button.evidence-row:hover {
   flex: 0 1 auto;
   overflow: visible;
   white-space: normal;
+}
+/* A narrow chart (1100 px with the panels open): the legend goes to its own line instead of
+   running under the help button, which keeps its place at the right end. */
+.canvas-foot {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.canvas-foot > .chart-legend {
+  min-width: min(100%, 420px);
+}
+.canvas-foot > span.canvas-foot-right {
+  flex: none;
+  margin-left: auto;
 }
 
 /* Tighter toolbar: the breadcrumb keeps its room. */

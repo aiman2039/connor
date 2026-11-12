@@ -1127,7 +1127,7 @@ Before you send, see exactly what the model gets:
 
       ≡ context ~225 tokens: instructions 119, AGENTS.md 412, ...
 
-- Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
+- Web UI: **Inspect prompt…** in the thread's **Actions ▾** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
   Pack (the scope context pack: its sections, their sizes, and its full text),
   Prefix/suffix, Rules, Tools (each tool definition sent with every call: name, description,
@@ -1176,7 +1176,7 @@ apply (`api/pinDrag.ts`, drag type `application/x-connor-pin`).
 
 ### Save lessons, measure use (#728)
 
-- **Save lessons to .connor.md…** (thread **⋯** menu) puts a message in the composer that
+- **Save lessons to .connor.md…** (thread **Actions ▾** menu) puts a message in the composer that
   asks the agent to add what the thread learned as prose under `## Lessons` in the
   component's `.connor.md`, without changing the ```` ```connor ```` block. You send it. The
   write is a spec write, so it waits for your approval with the spec diff

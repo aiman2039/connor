@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextChip, customModel, groupModels, initialModel, keyedProviders, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, quotaText, sameModel, serverModelLabel } from './agentModels.js';
+import { contextChip, customModel, groupModels, initialModel, keyedProviders, lockReason, mainThreadStart, modelKey, modelLabel, modelOptions, parseModelKey, quotaText, sameModel, serverModelLabel } from './agentModels.js';
 import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
@@ -125,5 +125,25 @@ describe('lockReason', () => {
     );
     expect(lockReason({ locks: [{ key: 'model.effort', value: 'low', reason: 'r' }] }, { provider: 'openai', model: 'x' })).toBeNull();
     expect(lockReason(models, { provider: 'openai', model: 'x' })).toBeNull();
+  });
+});
+
+describe('main thread start', () => {
+  const cli = (id: string, driver: 'claude-cli' | 'codex-cli' | 'opencode-cli', available: boolean) => ({ id, driver, displayName: id, available, reason: available ? null : 'not signed in', adapter: null, configDir: '' });
+  const keyless = { default: null, available: [], defaultProvider: 'openrouter' };
+  it('uses the server default or a keyed model when there is one', () => {
+    expect(mainThreadStart(null)).toEqual({ kind: 'default' });
+    expect(mainThreadStart({ ...keyless, default: { provider: 'anthropic', model: 'm' }, instances: [] }).kind).toBe('default');
+    expect(mainThreadStart({ ...keyless, available: [{ provider: 'openai', model: 'gpt' } as never], instances: [] })).toEqual({ kind: 'pick', choice: { provider: 'openai', model: 'gpt' } });
+  });
+
+  it('starts on a signed-in CLI when no model has a key, never on an unavailable one', () => {
+    expect(mainThreadStart({ ...keyless, instances: [cli('oc', 'opencode-cli', true), cli('cx', 'codex-cli', true), cli('cl', 'claude-cli', false)] })).toEqual({
+      kind: 'cli',
+      choice: { provider: 'cli:cx', model: 'codex-cli' },
+      name: 'cx',
+    });
+    expect(mainThreadStart({ ...keyless, defaultProvider: 'cli:oc', instances: [cli('oc', 'opencode-cli', true), cli('cl', 'claude-cli', true)] }).kind === 'cli' && mainThreadStart({ ...keyless, defaultProvider: 'cli:oc', instances: [cli('oc', 'opencode-cli', true), cli('cl', 'claude-cli', true)] })).toMatchObject({ choice: { provider: 'cli:oc' } });
+    expect(mainThreadStart({ ...keyless, instances: [cli('cl', 'claude-cli', false)] })).toEqual({ kind: 'none' });
   });
 });

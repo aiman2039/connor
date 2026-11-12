@@ -29,6 +29,8 @@ interface Props {
   requestsLabel: string | null;
   requestsOpen: boolean;
   toggleRequests: () => void;
+  /** The thread's actions (`ThreadMenu`), the second part of the one Actions menu. */
+  threadMenu?: (close: () => void) => ReactNode;
 }
 
 /** The one status row under the thread header: scope, tokens, branch, GitHub links, live
@@ -84,10 +86,10 @@ export function StatusStrip(p: Props) {
           </button>
         )}
         <span className="agent-strip-gap" />
-        {wt?.exists && (
-          <>
-            <ActionsButton>
-              {(close) => (
+        <ActionsButton worktree={!!wt?.exists}>
+          {(close) => (
+            <div className="agent-menu" role="menu" aria-label="Thread actions">
+              {wt?.exists && (
                 <ActionsMenu
                   applying={applying}
                   run={run}
@@ -105,9 +107,11 @@ export function StatusStrip(p: Props) {
                   onApply={() => setApplying((a) => !a)}
                 />
               )}
-            </ActionsButton>
-          </>
-        )}
+              {wt?.exists && p.threadMenu && <div className="agent-menu-label">Thread</div>}
+              {p.threadMenu?.(close)}
+            </div>
+          )}
+        </ActionsButton>
       </div>
 
       {removing === 'confirm' && (
@@ -151,8 +155,9 @@ export function StatusStrip(p: Props) {
   );
 }
 
-/** `Actions ▾`: a menu under the button. Closes on a pick, Escape or an outside click. */
-function ActionsButton({ children }: { children: (close: () => void) => ReactNode }) {
+/** `Actions ▾`: the thread's one menu (worktree actions, then the thread's), under the
+ *  button. Closes on a pick, Escape or an outside click. */
+function ActionsButton({ children, worktree }: { children: (close: () => void) => ReactNode; worktree: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -172,7 +177,7 @@ function ActionsButton({ children }: { children: (close: () => void) => ReactNod
   }, [open]);
   return (
     <div className="agent-menu-wrap" ref={ref}>
-      <button className={`sm ghost${open ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open} title="Merge, apply, run actions, pull request and checks" onClick={() => setOpen((o) => !o)}>
+      <button className={`sm ghost${open ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open} title={worktree ? 'Thread actions: diff, merge, apply, run actions, pull request, checks, then inspect, compact, hand off, archive, delete' : 'Thread actions: inspect, compact, hand off, archive, delete'} onClick={() => setOpen((o) => !o)}>
         Actions ▾
       </button>
       {open && children(() => setOpen(false))}
@@ -196,14 +201,15 @@ interface MenuProps {
 }
 
 /** The worktree's actions: merge and apply, each run action (start or stop, output), and
- *  the pull request (draft or push, checks). */
+ *  the pull request (draft or push, checks). The first part of the Actions menu. */
 export function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopyCd, onTerminal, onCopyMerge, onApply }: MenuProps) {
   const pick = (action: () => void) => () => {
     close();
     action();
   };
   return (
-    <div className="agent-menu" role="menu" aria-label="Worktree actions">
+    <>
+      <div className="agent-menu-label">Worktree</div>
       <button role="menuitem" className={diffOpen ? 'on' : ''} title="What the thread changed in its worktree" onClick={pick(onDiff)}>
         {diffOpen ? 'Hide diff' : 'Show diff'}
       </button>
@@ -240,6 +246,6 @@ export function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopy
           Checks
         </button>
       )}
-    </div>
+    </>
   );
 }

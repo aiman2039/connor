@@ -1055,7 +1055,6 @@ export default function App() {
                   setMatrixOn(false);
                   openOnChart(folder);
                 }}
-                onClose={() => setMatrixOn(false)}
               />
             ) : level.kind === 'file' ? (
               <Suspense fallback={<div className="empty-state">Loading editor…</div>}>

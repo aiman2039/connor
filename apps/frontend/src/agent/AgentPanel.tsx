@@ -7,7 +7,7 @@ import { ConnorCenterView } from './ConnorCenterView.js';
 import { InspectCenterView } from './InspectCenterView.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { InitProposalView } from './InitProposalView.js';
-import { initialModel, modelLabel } from '../api/agentModels.js';
+import { initialModel, mainThreadStart, modelLabel } from '../api/agentModels.js';
 import { api } from '../api/api.js';
 import type { CommandCatalog, CommandSpec, PromptPreview } from '../api/types.js';
 import { commandBlocked, completion, needsArgs, parseCommandLine } from '../commands/commands.js';
@@ -23,7 +23,7 @@ import { Composer } from './panel/Composer.js';
 import { keyOf, noModelError, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
 import { StatusStrip } from './panel/StatusStrip.js';
-import { ThreadHeader } from './panel/ThreadHeader.js';
+import { ThreadHeader, ThreadMenu } from './panel/ThreadHeader.js';
 import { lessonsMessage, MAX_PINS, withPin } from './panel/contextTransfer.js';
 import { Transcript } from './panel/Transcript.js';
 import { MAIN_KEY, useAgentThread } from './panel/useAgentThread.js';
@@ -226,13 +226,16 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     }
     void (async () => {
       try {
-        // The server default; when it has no key, the first model that has one.
-        const m = await refreshModels();
-        if (m && !m.default && m.available.length === 0) {
+        // The server default; when it has no key, the first model that has one; with no
+        // key at all, a signed-in CLI (Claude, Codex); else the choose-a-model state.
+        const start = mainThreadStart(await refreshModels());
+        if (start.kind === 'none') {
           setNoModel(true);
           return;
         }
-        const created = await api.createAgentThread('.', 'Main', m?.default ? undefined : m?.available[0]);
+        const created = await api.createAgentThread('.', 'Main', start.kind === 'default' ? undefined : start.choice);
+        if (start.kind === 'cli')
+          setNotes([`No model has an API key, so this thread runs on your ${start.name} login (${start.choice.provider}). Change it with the model chip below.`]);
         writeStored(MAIN_KEY, created.id);
         setMainId(created.id);
         // The user may have opened or started a thread while this was in flight.
@@ -377,39 +380,42 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
 
   const labelContext = { nowMs: Date.now(), scope: thread?.scope ?? null, mainId };
 
+  /** The thread header's inputs; the status row's Actions menu shows its thread actions too. */
+  const headerProps = {
+    thread,
+    threads,
+    threadPicker,
+    showArchived,
+    setShowArchived,
+    mainId,
+    labelContext,
+    busy,
+    models,
+    threadModel,
+    removing,
+    setRemoving,
+    open,
+    setForkDraft,
+    setNewDraft,
+    refreshModels,
+    run,
+    setThread,
+    setNotes,
+    refreshList,
+    showError,
+    archiveThread,
+    onDelete: () => commandHandlers.delete!([]),
+    onInspectPrompt: () => setCenter(() => 'message'),
+    onSaveLessons: () => {
+      if (!thread) return;
+      setInput(lessonsMessage(thread.scope));
+      composerRef.current?.focus();
+    },
+  };
+
   return (
     <div className="agent-panel">
-      <ThreadHeader
-        thread={thread}
-        threads={threads}
-        threadPicker={threadPicker}
-        showArchived={showArchived}
-        setShowArchived={setShowArchived}
-        mainId={mainId}
-        labelContext={labelContext}
-        busy={busy}
-        models={models}
-        threadModel={threadModel}
-        removing={removing}
-        setRemoving={setRemoving}
-        open={open}
-        setForkDraft={setForkDraft}
-        setNewDraft={setNewDraft}
-        refreshModels={refreshModels}
-        run={run}
-        setThread={setThread}
-        setNotes={setNotes}
-        refreshList={refreshList}
-        showError={showError}
-        archiveThread={archiveThread}
-        onDelete={() => commandHandlers.delete!([])}
-        onInspectPrompt={() => setCenter(() => 'message')}
-        onSaveLessons={() => {
-          if (!thread) return;
-          setInput(lessonsMessage(thread.scope));
-          composerRef.current?.focus();
-        }}
-      />
+      <ThreadHeader {...headerProps} />
 
       {!thread && noModel && (
         <div className="empty-state agent-no-model">
@@ -453,6 +459,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             requestsLabel={requestsLabel(requests) || null}
             requestsOpen={requestsOpen}
             toggleRequests={() => setRequestsOpen((o) => !o)}
+            threadMenu={(close) => <ThreadMenu {...headerProps} thread={thread} close={close} />}
           />
 
           <div className="agent-scroll">

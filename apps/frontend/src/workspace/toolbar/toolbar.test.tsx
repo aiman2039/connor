@@ -59,7 +59,7 @@ describe('canvas toolbar (#656)', () => {
     expect(paletteCommands([RESCAN_COMMAND]).map((c) => c.name)).toEqual(['rescan']);
   });
 
-  it('shows the serif brand, repo / branch, the search field, the bell count and Settings (#666)', () => {
+  it('shows the serif brand, repo / branch, the search field and the bell count; Settings is a page tab only (#666)', () => {
     const html = renderToStaticMarkup(
       <TopBar
         activeTab="workspace"
@@ -86,7 +86,9 @@ describe('canvas toolbar (#656)', () => {
     expect(html).toContain('Search or run a command…');
     expect(html).toContain('<kbd>⌘K</kbd>');
     expect(html).toContain('aria-label="Notifications: 2"');
-    expect(html).toContain('aria-label="Settings"');
+    // One place for Settings: the page tab, no gear icon beside the bell.
+    expect(html).not.toContain('aria-label="Settings"');
+    expect(html.match(/>Settings</g)).toHaveLength(1);
     expect(html).toContain('Folder scan only');
     expect(attentionCount([{ status: 'blocked' }, { status: 'done' }, { status: 'working' }, { status: 'idle' }, { status: 'error' }])).toBe(3);
   });

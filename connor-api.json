@@ -25941,6 +25941,12 @@
       {
         "path": "apps/frontend/src/api/agentModels",
         "kind": "Function",
+        "name": "mainThreadStart",
+        "signature": "function mainThreadStart(models: Pick<AgentModels, 'default' | 'available' | 'defaultProvider' | 'instances'> | null): MainStart"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Function",
         "name": "modelKey",
         "signature": "function modelKey(choice: AgentModelChoice): string"
       },
@@ -25991,6 +25997,12 @@
         "kind": "Interface",
         "name": "ModelGroup",
         "signature": "interface ModelGroup"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "TypeAlias",
+        "name": "MainStart",
+        "signature": "type MainStart = | { kind: 'default' } | { kind: 'pick'; choice: AgentModelChoice } | { kind: 'cli'; choice: AgentModelChoice; name: string } | { kind: 'none' }"
       },
       {
         "path": "apps/frontend/src/api/agentModels::CatalogRow",
@@ -33930,7 +33942,7 @@
         "path": "apps/frontend/src/dsm/DsmView",
         "kind": "Function",
         "name": "DsmView",
-        "signature": "function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart, onClose }: Props)"
+        "signature": "function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart }: Props)"
       },
       {
         "path": "apps/frontend/src/dsm/dsm",
