@@ -322,6 +322,10 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
+            .route(
+                "/agent/threads/{id}/proposal/approve",
+                post(Self::approve_agent_proposal),
+            )
             .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
             .route(
                 "/agent/threads/{id}/cancel-tree",

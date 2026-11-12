@@ -399,6 +399,10 @@ The **Agent** tab:
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
+- The plan of the model (`propose_plan` tool) above the todo list: each step with its
+  files. A click on a step shows that step on the chart (it switches to the Plan lens);
+  a second click shows the whole plan. While plan mode is on: Approve and run, Ask for
+  changes, Show on chart (see [agent.md](agent.md#plan-proposal)).
 - In the composer bar: the model chip (switch the thread's model; opens Model), the
   **Plan** toggle and a **PLAN** badge while plan mode is on
   (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command

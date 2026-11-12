@@ -380,6 +380,9 @@
   A plan names files only: it never reads or changes Connor rules.
   The Plan lens (key `8`, `threadmap/planMap.ts`, docs/interfaces.md) draws the open thread's plan on the chart: step numbers on the cards that own the steps' files,
   dashed amber for a file outside the thread's scope, a step list in Options that fades the other cards; no arrows.
+  The Agent panel shows the plan above the composer (`agent/panel/PlanPanel.tsx`): a step click shows it on the chart;
+  Approve and run = `POST /api/agent/threads/{id}/proposal/approve` (`ProposalHelpers::approve`: plan mode off, steps become pending todos) and then one message to the agent;
+  Ask for changes fills the composer. The user never edits steps.
 - `connor_check` tool: the model can run the same check as the turn-end gate on demand with the `connor_check {component?}` tool
   (findings of one component, in-process in the thread's checkout; no file changes, so it does not start the gate's baseline; refused in plan mode).
 - MCP servers: a `.connor.jsonc` may list `mcp` (`{ "docs": { "command": ["docs-mcp"], "env": {…}, "tools": ["search"] } }`), collected root → thread scope;

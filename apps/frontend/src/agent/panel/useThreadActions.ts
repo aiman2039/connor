@@ -17,7 +17,7 @@ import { NO_LIVE_REPLY, childLineStep, clip, isStreamPiece, liveReplySaved, live
 import { queueAfterRun, queuedLine, runOutcome, type RunOutcome } from '../composerInput.js';
 import { imageBodies } from '../imageAttach.js';
 import { parseMentions } from '../mentions.js';
-import { keyOf, messageBody, type ForkDraft } from './panelLogic.js';
+import { keyOf, messageBody, PLAN_APPROVED_MESSAGE, type ForkDraft } from './panelLogic.js';
 import { MAIN_KEY, type AgentThreadState } from './useAgentThread.js';
 import type { CenterViews } from './useCenterViews.js';
 import type { ComposerState } from './useComposer.js';
@@ -568,6 +568,19 @@ export function useThreadActions(c: ActionInputs) {
     });
   }
 
+  /** Approves the thread's plan: plan mode off, its steps become the todo list, and the
+   * agent is told to carry it out. */
+  async function approvePlan() {
+    if (!thread) return;
+    if (runningRef.current) return setError('A run is in progress; approve the plan when it ends.');
+    let approved = false;
+    await guarded(async () => {
+      applyThread(await api.approveAgentProposal(thread.id));
+      approved = true;
+    });
+    if (approved) send(PLAN_APPROVED_MESSAGE);
+  }
+
   function decide(decision: AgentDecision) {
     if (!thread) return;
     if (thread.running) {
@@ -635,6 +648,7 @@ export function useThreadActions(c: ActionInputs) {
     forgetThread,
     showInspect,
     setPlan,
+    approvePlan,
     decide,
   };
 }

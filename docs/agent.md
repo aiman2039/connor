@@ -143,6 +143,18 @@ an `AgentEvent::Proposal { proposal }`. The TUI shows the plan as a notice, `con
 prints it, ACP shows it as a thought. The thread view (`GET /api/agent/threads/{id}`) has
 `proposal` (`null` = none).
 
+In the web UI the plan shows above the composer (steps with their files) and on the chart
+(the Plan lens, see [interfaces.md](interfaces.md)). While plan mode is on it has:
+
+- **Approve and run**: `POST /api/agent/threads/{id}/proposal/approve` turns plan mode off
+  and makes the steps the todo list (all pending); the plan stays on the thread. The UI
+  then sends one message that tells the agent to carry out the plan. Refused with no plan
+  (400), for a read-only child of a lead, and during a run (409).
+- **Ask for changes**: puts `Change the plan: ` (or `Change step N of the plan: `) in the
+  composer; the agent answers with a new `propose_plan` call.
+
+To change a plan you ask the agent; the user does not edit steps.
+
 ## Trust
 
 Hooks, checks and MCP servers from `.connor.jsonc` run outside the sandbox. Connor runs

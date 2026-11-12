@@ -409,6 +409,13 @@ async fn agent_plan_and_bang_command_routes() {
     .unwrap()
     .0;
     assert!(planned.plan);
+    // No plan was proposed, so there is nothing to approve; plan mode stays on.
+    let no_plan =
+        RouteHelpers::approve_agent_proposal(State(Arc::clone(&state)), AxumPath(id.clone())).await;
+    assert!(
+        matches!(no_plan, Err(BackendError::BadRequest { .. })),
+        "{no_plan:?}"
+    );
     let refused = RouteHelpers::run_agent_command(
         State(Arc::clone(&state)),
         AxumPath(id.clone()),

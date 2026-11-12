@@ -1211,6 +1211,11 @@ export default function App() {
                   deletedThread={deletedThread}
                   reloadThread={threadReload}
                   onActiveThread={setActiveThreadId}
+                  planStep={planStep}
+                  onPlanStep={(step) => {
+                    setPlanStep(step);
+                    setLens('plan');
+                  }}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
                   onCenterChange={setAgentCenter}

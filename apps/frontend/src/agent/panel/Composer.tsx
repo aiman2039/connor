@@ -12,6 +12,7 @@ import { queuedLine } from '../composerInput.js';
 import { HistorySearch } from '../HistorySearch.js';
 import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
 import { composerPlaceholder, isCommandLine } from './panelLogic.js';
+import { PlanPanel } from './PlanPanel.js';
 import type { ComposerState } from './useComposer.js';
 
 interface Props {
@@ -35,6 +36,8 @@ interface Props {
   /** Starts the first queued message now (no run in progress). */
   sendQueue: () => void;
   setPlan: (on: boolean) => Promise<void>;
+  /** The plan above the composer (#844): the picked step, shown on the chart, and Approve. */
+  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void };
   stopRun: () => Promise<void>;
   /** A lead's "Stop lead and children" (#779); absent on other threads. */
   stopTree?: () => Promise<void>;
@@ -55,6 +58,20 @@ export function Composer(p: Props) {
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
   return (
     <>
+    {thread.proposal && (
+      <PlanPanel
+        proposal={thread.proposal}
+        waiting={!!thread.plan}
+        locked={!!busy || running || !!thread.pending}
+        step={p.plan.step}
+        onStep={p.plan.onStep}
+        onApprove={p.plan.onApprove}
+        onAsk={(text) => {
+          setInput(text);
+          composerRef.current?.focus();
+        }}
+      />
+    )}
     {thread.todos && thread.todos.length > 0 && (
       <details className="agent-todos" open>
         <summary>{todoSummary(thread.todos)}</summary>

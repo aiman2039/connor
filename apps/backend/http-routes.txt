@@ -53,6 +53,7 @@ GET /api/agent/threads/{id}/pr/checks/{check}/prompt
 GET /api/agent/threads/{id}/pr/draft
 POST /api/agent/threads/{id}/preview
 PUT /api/agent/threads/{id}/prompt-parts
+POST /api/agent/threads/{id}/proposal/approve
 GET /api/agent/threads/{id}/queue
 POST /api/agent/threads/{id}/queue/items
 POST /api/agent/threads/{id}/queue/reopen
