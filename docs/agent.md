@@ -104,6 +104,21 @@ While it is on:
   `propose_plan` call (steps, files, how to verify).
 - `!cmd` follows the same rule.
 
+On a thread that runs on a CLI instance the CLI calls its own tools, so plan mode works
+through Connor's permission gate (`acp/client/gate.rs`) and a note at the start of the
+prompt:
+
+- Reads and searches run as usual. A command runs only when it is one read-only command
+  of the list above with no shell operator, substitution or redirect (`rg -n foo apps`
+  runs; `rg foo | head`, `grep …` and `cargo test` do not).
+- Every other request (an edit, another command, a fetch, an MCP tool) is refused
+  **without asking**, with a notice; the only tool that runs is Connor's `propose_plan`.
+- The prompt tells the agent to read, not to change, and to finish with `propose_plan`
+  (under `connor serve`, where the turn has Connor's MCP server; elsewhere with a plan
+  as text).
+- This rests on the same thing as the scope check: the instance's pinned `mode` makes the
+  CLI ask before it writes or runs a command.
+
 ## `!cmd`
 
 A message that starts with `!` runs the rest as a command for the thread, in the TUI input
@@ -154,6 +169,9 @@ In the web UI the plan shows above the composer (steps with their files) and on 
   composer; the agent answers with a new `propose_plan` call.
 
 To change a plan you ask the agent; the user does not edit steps.
+
+A CLI thread gets the same `propose_plan` tool from the turn's MCP server (`connor serve`,
+beside `delegate`); the plan is saved on the thread when the turn ends.
 
 ## Trust
 
@@ -682,8 +700,8 @@ A lead thread starts other threads and follows them. It is the in-app form of
   the user) gets the six tools under `connor serve` from its turn's MCP server (see
   "CLI instances": `delegate` over MCP), beside `delegate`. The implementation is the one
   of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits, cost
-  cap and CLI run cap; its children default to the lead's CLI instance. Plan mode does not
-  apply to CLI threads. `wait_threads` waits inside the MCP call (the adapter's own MCP
+  cap and CLI run cap; its children default to the lead's CLI instance. In plan mode
+  the permission gate refuses the lead tools (see [Plan mode](#plan-mode)). `wait_threads` waits inside the MCP call (the adapter's own MCP
   timeout may end it sooner; pass a shorter `timeout_secs`); a stopped turn or a
   cancelled call ends it. Approvals stay with the user as above: no MCP tool approves,
   denies or grants. After a restart nothing runs by itself: the adapter process and its
@@ -1248,7 +1266,9 @@ Without `--model`, OpenAI and OpenRouter fail:
 `/login` key, or none), its curated models, and which one has the default model. The
 web model picker (the Providers page, also opened by the model chip; it picks for the open thread) asks for the provider first, each named with how
 it bills (an API key per token, or a CLI instance's own login or subscription), so the same
-model is not run through the wrong account by mistake; then it lists every model that
+model is not run through the wrong account by mistake (an API provider without a key is
+listed too, off: selecting it says which variable to set, or to enter a key under
+Providers); then it lists every model that
 provider offers, from the provider's own `GET /models`, cached a day in
 `.connor-state/model-catalog.json` (↻ fetches again; a failed fetch keeps the last list,
 else the curated ids). API: `GET /api/agent/models/catalog[?refresh=true]`. A CLI instance's

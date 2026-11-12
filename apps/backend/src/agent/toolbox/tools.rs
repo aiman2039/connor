@@ -851,6 +851,14 @@ impl ToolHelpers {
         Self::matches(PLAN_COMMANDS, argv)
     }
 
+    /// `true` when plan mode runs the shell line `command` of a CLI agent: one read-only
+    /// command on [`PLAN_COMMANDS`] with no shell operator, substitution or redirect.
+    pub fn plan_allows_line(command: &str) -> bool {
+        const SHELL_CHARS: &[char] = &[';', '|', '&', '<', '>', '$', '`', '(', ')', '{', '}', '\n'];
+        !command.contains(SHELL_CHARS)
+            && shlex::split(command).is_some_and(|argv| Self::plan_allowed(&argv))
+    }
+
     /// `argv` starts with one of `prefixes` and has no [`DENIED_FLAGS`].
     fn matches(prefixes: &[&[&str]], argv: &[String]) -> bool {
         let prefix_ok = prefixes.iter().any(|prefix| {

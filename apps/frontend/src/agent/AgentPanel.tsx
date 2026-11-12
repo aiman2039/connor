@@ -151,6 +151,18 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     void refreshRequests();
   }, [thread?.id, refreshRequests]);
 
+  // Plan mode turned on for the open thread (the Plan button, `/plan`): the chart shows
+  // the plan canvas (the Plan lens). Opening a thread that is already in plan mode does not.
+  const planSeen = useRef<{ id: string; plan: boolean } | null>(null);
+  useEffect(() => {
+    if (!thread) return;
+    const before = planSeen.current;
+    planSeen.current = { id: thread.id, plan: !!thread.plan };
+    if (before && before.id === thread.id && !before.plan && thread.plan) onPlanStep?.(null);
+    // `onPlanStep` is not a dependency: only a change of the thread's plan mode shows the canvas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread?.id, thread?.plan]);
+
   // The preview drives the composer chips; refresh it (debounced) while the panel shows it.
   const threadId = thread?.id;
   useEffect(() => {

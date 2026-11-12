@@ -111,7 +111,7 @@ impl ProposalHelpers {
         Ok(())
     }
 
-    pub(in crate::agent) fn spec() -> ToolSpec {
+    pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "propose_plan".to_string(),
             description: "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the steps on the component chart. A plan with no steps clears it.".to_string(),
@@ -130,7 +130,7 @@ impl ProposalHelpers {
     /// The new plan from a `propose_plan` call, or `None` for a plan with no steps (it
     /// clears the saved one). Texts are trimmed; a step needs a text and at least one
     /// repo-relative file.
-    pub(in crate::agent) fn parse(input: &Value) -> Result<Option<PlanProposal>, String> {
+    pub fn parse(input: &Value) -> Result<Option<PlanProposal>, String> {
         let PlanProposal {
             title,
             steps,
@@ -211,7 +211,7 @@ impl ProposalHelpers {
     }
 
     /// The tool result: the plan as the user sees it.
-    pub(in crate::agent) fn result(proposal: Option<&PlanProposal>) -> String {
+    pub fn result(proposal: Option<&PlanProposal>) -> String {
         match proposal {
             None => "plan cleared".to_string(),
             Some(proposal) => format!(

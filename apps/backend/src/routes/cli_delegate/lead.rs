@@ -77,7 +77,7 @@ impl TurnDelegates {
             thread_root: &self.thread_root,
             lead_id: &self.parent_id,
             scope: &self.parent_scope,
-            // Plan mode does not apply to CLI threads.
+            // In plan mode the CLI gate refuses the lead tools before they get here.
             plan: false,
             name,
             call_id: &call_id,

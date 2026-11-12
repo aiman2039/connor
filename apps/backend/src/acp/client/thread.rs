@@ -9,8 +9,9 @@
 //! - The gate sends the agent back once with the `[gate]` note. If the findings remain,
 //!   they are a notice: a CLI turn does not pause on the gate, because the agent session
 //!   cannot wait for a decision once its turn has ended.
-//! - `pre_tool` / `post_tool` hooks, component checks, `!cmd`, `/compact` and plan mode do
-//!   not apply: the agent's own tools run inside the CLI. `delegate` comes over MCP when
+//! - `pre_tool` / `post_tool` hooks, component checks, `!cmd` and `/compact` do not apply:
+//!   the agent's own tools run inside the CLI. Plan mode applies through the permission
+//!   gate ([`CliScope::in_plan_mode`]) and a note at the start of the prompt. `delegate` comes over MCP when
 //!   the frontend passes [`CliThreadTurn::mcp`] (#670, `connor serve`).
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,13 @@ use crate::agent::{
 };
 use crate::llm::{ContentBlock, InstanceHost, Message, ProviderInstances, RateLimit, Role};
 use crate::scip::ScipIndex;
+
+/// Starts the prompt of a CLI turn in plan mode.
+const PLAN_NOTE: &str = "[plan mode] Connor's plan mode is on. Read and investigate, but do not change anything: Connor refuses edits, commands that are not a single read-only command (`rg`, `ls`, `git status`, `git diff`, `git log`, `git show`), fetches and other tools without asking the user. Use your read and search tools.";
+/// With Connor's MCP server in the session: the plan goes to the `propose_plan` tool.
+const PLAN_WITH_TOOL: &str = "Finish by calling the `propose_plan` tool of the `connor` MCP server with a title, the steps in order, the repo-relative files each step touches, and how to verify; then say in one or two lines what the plan does. The user reviews the plan in Connor and approves it there.";
+/// Without it: the plan is the reply.
+const PLAN_AS_TEXT: &str = "Finish with a plan: the steps, the files to change, and how to verify.";
 
 /// One message to a CLI thread. The caller holds the thread's writer lock and saves the
 /// thread afterwards.
@@ -63,7 +71,8 @@ impl CliThreadTurn<'_> {
             launch.model = Some(self.header.model.clone());
         }
         let scope = CliScope::new(self.thread_root, &self.thread.scope)
-            .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?;
+            .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
+            .in_plan_mode(self.thread.plan);
         let states = CliStates::new(self.workspace_root);
         if states.load(&self.header.id).is_none() {
             states
@@ -106,6 +115,17 @@ impl CliThreadTurn<'_> {
         let prompt = match &seed {
             Some(seed) => format!("{seed}\n\n{}", self.text),
             None => self.text.to_string(),
+        };
+        // Plan mode: the gate refuses changes, and the agent is told what to do instead.
+        let prompt = if self.thread.plan {
+            let finish = if self.mcp.is_some() {
+                PLAN_WITH_TOOL
+            } else {
+                PLAN_AS_TEXT
+            };
+            format!("{PLAN_NOTE} {finish}\n\n{prompt}")
+        } else {
+            prompt
         };
         let mut end = pass.run(self.thread, &prompt).await;
         if end.is_err()

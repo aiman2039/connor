@@ -10,7 +10,7 @@ use agent_client_protocol::schema::v1::ToolKind;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::agent::Approval;
+use crate::agent::{Approval, ToolHelpers};
 use crate::api::BASELINE_FILE;
 use crate::check::EvidenceGuard;
 use crate::scope::{META_FILE, ScopeHelpers};
@@ -88,6 +88,9 @@ pub struct CliScope {
     label: String,
     /// A one-shot ask ([`super::CliOneShot`]): every permission request is refused.
     read_only: bool,
+    /// Plan mode (`/plan`): reads, read-only commands and `propose_plan` run; every other
+    /// request is refused without asking.
+    plan: bool,
 }
 
 impl CliScope {
@@ -105,6 +108,7 @@ impl CliScope {
             scope: scope_dir,
             label: scope.to_string(),
             read_only: false,
+            plan: false,
         })
     }
 
@@ -117,6 +121,13 @@ impl CliScope {
         })
     }
 
+    /// The scope with plan mode on or off (the thread's `/plan`).
+    #[must_use]
+    pub fn in_plan_mode(mut self, on: bool) -> Self {
+        self.plan = on;
+        self
+    }
+
     /// Where the adapter runs: the scope folder.
     pub fn cwd(&self) -> &Path {
         &self.scope
@@ -127,6 +138,11 @@ impl CliScope {
             return Verdict::Deny("a one-shot ask is read-only: no tools".to_string());
         }
         let kind = info.kind.unwrap_or(ToolKind::Other);
+        if self.plan
+            && let Some(verdict) = Self::plan_verdict(kind, info)
+        {
+            return verdict;
+        }
         let paths: Vec<PathBuf> = info.paths.iter().map(|p| self.absolute(p)).collect();
         let inside = |dir: &Path| paths.iter().all(|p| p.starts_with(dir));
         let reason = match kind {
@@ -164,21 +180,49 @@ impl CliScope {
             kind: Self::kind_name(kind).to_string(),
             title: info.title.clone(),
             paths: paths.iter().map(|p| self.shown(p)).collect(),
-            command: info
-                .raw_input
-                .as_ref()
-                .and_then(|input| input.get("command"))
-                .map(|c| match c {
-                    Value::String(s) => s.clone(),
-                    Value::Array(parts) => parts
-                        .iter()
-                        .map(|p| p.as_str().map_or_else(|| p.to_string(), str::to_string))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    other => other.to_string(),
-                }),
+            command: Self::command_of(info),
             reason,
         })
+    }
+
+    /// The command line of a tool call, when the agent sent one.
+    fn command_of(info: &ToolInfo) -> Option<String> {
+        info.raw_input
+            .as_ref()
+            .and_then(|input| input.get("command"))
+            .map(|c| match c {
+                Value::String(s) => s.clone(),
+                Value::Array(parts) => parts
+                    .iter()
+                    .map(|p| p.as_str().map_or_else(|| p.to_string(), str::to_string))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                other => other.to_string(),
+            })
+    }
+
+    /// Plan mode's verdict, or `None` for a request the usual rules judge (reads, a mode
+    /// switch). A read-only command and Connor's `propose_plan` tool run; an edit, any
+    /// other command, a fetch and any other tool are refused without asking.
+    fn plan_verdict(kind: ToolKind, info: &ToolInfo) -> Option<Verdict> {
+        let refused = |what: &str| {
+            Some(Verdict::Deny(format!(
+                "plan mode is on: {what} does not run. Read and search, then call `propose_plan`; the user turns plan mode off to let you change files"
+            )))
+        };
+        match kind {
+            ToolKind::Read | ToolKind::Search | ToolKind::Think | ToolKind::SwitchMode => None,
+            ToolKind::Execute => match Self::command_of(info) {
+                Some(command) if ToolHelpers::plan_allows_line(&command) => Some(Verdict::Allow),
+                _ => refused(
+                    "a command that is not a single read-only command (`rg`, `ls`, `git status|diff|log|show`)",
+                ),
+            },
+            ToolKind::Edit | ToolKind::Delete | ToolKind::Move => refused("an edit"),
+            ToolKind::Fetch => refused("a fetch"),
+            _ if info.title.contains("propose_plan") => Some(Verdict::Allow),
+            _ => refused("this tool"),
+        }
     }
 
     /// The rules Connor's own write tool applies inside the scope too: a component's
@@ -381,6 +425,63 @@ mod tests {
             "{ \"status\": \"approved\" }".to_string(),
         )];
         assert!(matches!(scope.judge("c2", &meta), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn plan_mode_runs_reads_and_read_only_commands_and_refuses_the_rest_without_asking() {
+        let (repo, scope) = scope();
+        let scope = scope.in_plan_mode(true);
+        let root = repo.canonicalize().unwrap();
+        let inside = root.join("a/f.txt");
+        let command = |line: &str| ToolInfo {
+            raw_input: Some(json!({ "command": line })),
+            ..info(ToolKind::Execute, &[])
+        };
+        // Reads follow the usual rules; an edit inside the scope is refused, not asked.
+        for kind in [ToolKind::Read, ToolKind::Search, ToolKind::Think] {
+            let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&inside)));
+            assert_eq!(verdict, Verdict::Allow, "{kind:?}");
+        }
+        for kind in [
+            ToolKind::Edit,
+            ToolKind::Delete,
+            ToolKind::Move,
+            ToolKind::Fetch,
+            ToolKind::Other,
+        ] {
+            let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&inside)));
+            assert!(
+                matches!(&verdict, Verdict::Deny(why) if why.contains("plan mode is on")),
+                "{kind:?}: {verdict:?}"
+            );
+        }
+        // One read-only command runs; a shell operator, or any other command, does not.
+        for line in ["rg -n foo apps", "git status", "ls -la"] {
+            assert_eq!(scope.judge("c1", &command(line)), Verdict::Allow, "{line}");
+        }
+        for line in [
+            "rg foo; rm -rf a",
+            "git status && touch x",
+            "ls > out.txt",
+            "rg $(cat secret)",
+            "grep -rn foo .",
+            "cargo test",
+        ] {
+            let verdict = scope.judge("c1", &command(line));
+            assert!(matches!(verdict, Verdict::Deny(_)), "{line}: {verdict:?}");
+        }
+        // Connor's own plan tool runs.
+        let plan = ToolInfo {
+            title: "mcp__connor__propose_plan".to_string(),
+            ..info(ToolKind::Other, &[])
+        };
+        assert_eq!(scope.judge("c1", &plan), Verdict::Allow);
+        // Plan mode off: the same edit inside the scope passes again.
+        let off = scope.in_plan_mode(false);
+        assert_eq!(
+            off.judge("c1", &info(ToolKind::Edit, std::slice::from_ref(&inside))),
+            Verdict::Allow
+        );
     }
 
     #[test]
