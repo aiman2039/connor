@@ -229,6 +229,9 @@ is the same as without a stream. A cancel closes the stream at once.
 
 - Web UI: the Agent panel shows the reasoning (its end) and the reply as they grow, until
   the transcript has the full reply.
+  The saved reasoning stays in the transcript as a collapsed **Thinking** section before
+  each reply (from the turn's raw output: Anthropic thinking text, OpenAI reasoning
+  summaries; encrypted reasoning cannot be read, so it shows none).
 - `connor tui`: the same, under the transcript (`thinking ›`, then `connor ›`).
 - `connor chat`: reasoning lines start with `~ `; the reply is written as it comes.
 - `connor acp`: `agent_message_chunk` and `agent_thought_chunk` updates per piece; the

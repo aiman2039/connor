@@ -6590,3 +6590,19 @@ button.topbar-icon {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+
+/* The model's saved reasoning, collapsed above its reply. */
+.agent-thinking {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.agent-thinking > summary {
+  cursor: pointer;
+  color: var(--faint);
+}
+.agent-thinking-text {
+  margin: 4px 0 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  white-space: pre-wrap;
+}

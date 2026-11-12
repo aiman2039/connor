@@ -142,6 +142,43 @@ pub struct RawTurn {
     pub items: Vec<Value>,
 }
 
+impl RawTurn {
+    /// The readable reasoning of the turn: Anthropic `thinking` text, or OpenAI
+    /// `reasoning` summaries and reasoning text. Encrypted reasoning cannot be read, so a
+    /// turn with only that has none.
+    pub fn reasoning_text(&self) -> Option<String> {
+        let texts = |list: Option<&Value>| -> Vec<String> {
+            list.and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        };
+        let parts: Vec<String> = self
+            .items
+            .iter()
+            .flat_map(|item| match item.get("type").and_then(Value::as_str) {
+                Some("thinking") => item
+                    .get("thinking")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .into_iter()
+                    .collect(),
+                Some("reasoning") => {
+                    let mut out = texts(item.get("summary"));
+                    out.extend(texts(item.get("content")));
+                    out
+                }
+                _ => Vec::new(),
+            })
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
@@ -415,6 +452,33 @@ impl HttpHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reasoning_text_reads_thinking_and_summaries_not_encrypted() {
+        use serde_json::json;
+        let anthropic = RawTurn {
+            provider: Provider::Anthropic,
+            items: vec![
+                json!({ "type": "thinking", "thinking": "Look at a.rs first.", "signature": "sig" }),
+                json!({ "type": "text", "text": "Done." }),
+            ],
+        };
+        assert_eq!(
+            anthropic.reasoning_text().as_deref(),
+            Some("Look at a.rs first.")
+        );
+        let openai = RawTurn {
+            provider: Provider::OpenAi,
+            items: vec![json!({ "type": "reasoning", "encrypted_content": "e",
+                "summary": [{ "type": "summary_text", "text": "Plan." }, { "type": "summary_text", "text": "Read." }] })],
+        };
+        assert_eq!(openai.reasoning_text().as_deref(), Some("Plan.\n\nRead."));
+        let hidden = RawTurn {
+            provider: Provider::OpenAi,
+            items: vec![json!({ "type": "reasoning", "encrypted_content": "e", "summary": [] })],
+        };
+        assert_eq!(hidden.reasoning_text(), None);
+    }
 
     fn request_with(content: Vec<ContentBlock>) -> Vec<Message> {
         vec![Message {

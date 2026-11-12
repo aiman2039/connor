@@ -14689,6 +14689,12 @@
         "signature": "pub provider: Provider"
       },
       {
+        "path": "connor_backend::llm::RawTurn",
+        "kind": "Method",
+        "name": "reasoning_text",
+        "signature": "pub fn reasoning_text(&self) -> Option<String>"
+      },
+      {
         "path": "connor_backend::llm::Role",
         "kind": "EnumMember",
         "name": "Assistant",
@@ -26776,7 +26782,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "TranscriptEntry",
-        "signature": "type TranscriptEntry = { \"kind\": \"user\", text: string, } | { \"kind\": \"assistant\", text: string, /** * Set on the last text of a finished turn: pass it as `keep` to fork here. */ fork_at?: number, } | { \"kind\": \"tool_call\", id: string, name: string, input: unknown, } | { \"kind\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"kind\": \"notice\", text: string, } | { \"kind\": \"event\", event: AgentEvent, } | { \"kind\": \"image\", sha256: string, media_type: string, name: string | null, width: number | null, height: number | null, bytes: number, }"
+        "signature": "type TranscriptEntry = { \"kind\": \"user\", text: string, } | { \"kind\": \"assistant\", text: string, /** * Set on the last text of a finished turn: pass it as `keep` to fork here. */ fork_at?: number, } | { \"kind\": \"tool_call\", id: string, name: string, input: unknown, } | { \"kind\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"kind\": \"notice\", text: string, } | { \"kind\": \"event\", event: AgentEvent, } | { \"kind\": \"reasoning\", text: string, } | { \"kind\": \"image\", sha256: string, media_type: string, name: string | null, width: number | null, height: number | null, bytes: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -27532,7 +27538,7 @@
         "path": "apps/frontend/src/api/types",
         "kind": "TypeAlias",
         "name": "TranscriptEntry",
-        "signature": "type TranscriptEntry = | { kind: 'user'; text: string } | { kind: 'assistant'; text: string; fork_at?: number } | { kind: 'tool_call'; id: string; name: string; input: unknown } | { kind: 'tool_result'; id: string; content: string; is_error: boolean } /** What `@path` mentions attached, e.g. `attached: 1 file (a.rs)`. */ | { kind: 'notice'; text: string } /** A logged run event shown as a notice line (compaction, a check, a hook, …); see `eventNote`. */ | { kind: 'event'; event: AgentEvent } /** An attached image; the file is at `GET …/attachments/{sha256}`. */ | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number }"
+        "signature": "type TranscriptEntry = | { kind: 'user'; text: string } | { kind: 'assistant'; text: string; fork_at?: number } | { kind: 'tool_call'; id: string; name: string; input: unknown } | { kind: 'tool_result'; id: string; content: string; is_error: boolean } /** What `@path` mentions attached, e.g. `attached: 1 file (a.rs)`. */ | { kind: 'notice'; text: string } /** The model's readable reasoning for the assistant turn that follows (thinking, or reasoning summaries). */ | { kind: 'reasoning'; text: string } /** A logged run event shown as a notice line (compaction, a check, a hook, …); see `eventNote`. */ | { kind: 'event'; event: AgentEvent } /** An attached image; the file is at `GET …/attachments/{sha256}`. */ | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number }"
       },
       {
         "path": "apps/frontend/src/api/types::AgentCliInstance",

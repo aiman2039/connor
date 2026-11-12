@@ -420,6 +420,11 @@ pub enum TranscriptEntry {
     Event {
         event: AgentEvent,
     },
+    /// The model's readable reasoning for the assistant turn that follows (saved in the
+    /// turn's raw output: Anthropic thinking text, OpenAI reasoning summaries).
+    Reasoning {
+        text: String,
+    },
     /// An attached image; the file is at `GET …/attachments/{sha256}`.
     Image {
         sha256: String,
@@ -1442,6 +1447,7 @@ impl RouteHelpers {
     fn transcript(thread: &AgentThread) -> Vec<TranscriptEntry> {
         let points = ForkHelpers::fork_points(thread);
         let mut transcript = Vec::new();
+        let mut reasoned: Option<usize> = None;
         for item in DisplayHelpers::items(thread) {
             match item {
                 DisplayItem::Block {
@@ -1450,6 +1456,17 @@ impl RouteHelpers {
                     role,
                     block,
                 } => {
+                    // The turn's reasoning comes before its first shown block.
+                    if role == Role::Assistant && reasoned != Some(message) {
+                        reasoned = Some(message);
+                        if let Some(text) = thread.messages[message]
+                            .raw
+                            .as_ref()
+                            .and_then(crate::llm::RawTurn::reasoning_text)
+                        {
+                            transcript.push(TranscriptEntry::Reasoning { text });
+                        }
+                    }
                     // The last text of a finished turn is a fork point.
                     let last_text = thread.messages[message]
                         .content
