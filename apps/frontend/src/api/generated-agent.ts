@@ -747,6 +747,50 @@ pack?: { [key in string]: number }, };
 export type GrantKind = "path" | "command" | "unsandboxed" | "mcp";
 
 /**
+ * What a matching rule does.
+ */
+export type RuleAction = "allow" | "ask" | "deny";
+
+/**
+ * One command rule.
+ */
+export type CommandRule = { 
+/**
+ * The argv prefix as words, such as `git push`.
+ */
+match: string, action: RuleAction, };
+
+/**
+ * Where the mode comes from.
+ */
+export type ModeSource = "managed" | "env" | "file" | "settings" | "default";
+
+/**
+ * `GET /api/agent/permissions`.
+ */
+export type PermissionsView = { 
+/**
+ * `auto` or `ask`: the mode in force.
+ */
+mode: string, modeSource: ModeSource, 
+/**
+ * The file or variable the mode comes from.
+ */
+modeDetail: string, 
+/**
+ * Why a change to the mode here does not apply; `null` = it applies.
+ */
+modeOverridden: string | null, rules: Array<CommandRule>, 
+/**
+ * The permissions file.
+ */
+file: string, 
+/**
+ * Why the file could not be read (every command asks until it is fixed).
+ */
+error: string | null, };
+
+/**
  * Where a thread works. Stored in the thread header.
  */
 export type ThreadWorktree = { 

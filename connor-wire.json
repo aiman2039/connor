@@ -2552,6 +2552,22 @@
       ],
       "x-direction": "reply"
     },
+    "CommandRule": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/RuleAction"
+        },
+        "match": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "match"
+      ],
+      "x-direction": "both"
+    },
     "CommandSpec": {
       "type": "object",
       "properties": {
@@ -4595,6 +4611,16 @@
       ],
       "x-direction": "reply"
     },
+    "ModeSource": {
+      "enum": [
+        "managed",
+        "env",
+        "file",
+        "settings",
+        "default"
+      ],
+      "x-direction": "reply"
+    },
     "ModelCatalogReply": {
       "type": "object",
       "properties": {
@@ -4854,6 +4880,75 @@
         "paused"
       ],
       "x-direction": "request"
+    },
+    "PermissionsBody": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandRule"
+          }
+        }
+      },
+      "required": [],
+      "x-direction": "request"
+    },
+    "PermissionsView": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "modeDetail": {
+          "type": "string"
+        },
+        "modeOverridden": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modeSource": {
+          "$ref": "#/$defs/ModeSource"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandRule"
+          }
+        }
+      },
+      "required": [
+        "error",
+        "file",
+        "mode",
+        "modeDetail",
+        "modeOverridden",
+        "modeSource",
+        "rules"
+      ],
+      "x-direction": "reply"
     },
     "PlanProposal": {
       "type": "object",
@@ -5910,6 +6005,14 @@
         "value"
       ],
       "x-direction": "request"
+    },
+    "RuleAction": {
+      "enum": [
+        "allow",
+        "ask",
+        "deny"
+      ],
+      "x-direction": "both"
     },
     "RunActionBody": {
       "type": "object",

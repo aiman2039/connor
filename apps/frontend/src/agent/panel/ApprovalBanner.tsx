@@ -1,4 +1,9 @@
+import { useState } from 'react';
+
 import type { AgentDecision, AgentThreadView } from '../../api/types.js';
+import type { RuleAction } from '../../api/generated.js';
+import { addRule, ruleMatchFor } from '../../permissions/permissions.js';
+import { describeError } from '../../ui/toasts.js';
 import { alwaysLabel, describeApproval } from '../agentView.js';
 
 interface Props {
@@ -29,9 +34,28 @@ export function InterruptedWaitBanner({ thread, busy, resume }: { thread: AgentT
   );
 }
 
-/** The open thread's pending permission request: allow once, allow always, or deny. */
+/** The open thread's pending permission request: allow once, allow always (this thread), or
+ * deny. A command also gets "Always allow" / "Always deny", which save a rule for every
+ * thread (#848, Settings > Permissions) and answer this request. */
 export function ApprovalBanner({ thread, busy, decide, open }: Props) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   if (!thread.pending) return null;
+  const match = ruleMatchFor(thread.pending);
+  const disabled = (!!busy && !thread.running) || saving;
+  const always = async (action: RuleAction) => {
+    if (!match) return;
+    setSaving(true);
+    setError('');
+    try {
+      await addRule({ match, action });
+      decide(action === 'allow' ? 'allow_once' : 'deny');
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="card approval-banner">
       <h3>Permission needed</h3>
@@ -46,16 +70,28 @@ export function ApprovalBanner({ thread, busy, decide, open }: Props) {
         </p>
       )}
       <div className="row">
-        <button className="primary" disabled={!!busy && !thread.running} onClick={() => decide('allow_once')}>
+        <button className="primary" disabled={disabled} onClick={() => decide('allow_once')}>
           Allow once
         </button>
-        <button disabled={!!busy && !thread.running} onClick={() => decide('allow_always')}>
+        <button disabled={disabled} onClick={() => decide('allow_always')}>
           {alwaysLabel(thread.pending)}
         </button>
-        <button className="danger" disabled={!!busy && !thread.running} onClick={() => decide('deny')}>
+        {match && (
+          <button disabled={disabled} title={`Save a rule: run \`${match}\` without asking, in every thread`} onClick={() => void always('allow')}>
+            Always allow
+          </button>
+        )}
+        <button className="danger" disabled={disabled} onClick={() => decide('deny')}>
           Deny
         </button>
+        {match && (
+          <button className="danger" disabled={disabled} title={`Save a rule: never run \`${match}\`, in every thread`} onClick={() => void always('deny')}>
+            Always deny
+          </button>
+        )}
       </div>
+      {match && <p className="muted">Always allow and Always deny save a rule for every thread; change it in Settings → Permissions.</p>}
+      {error && <p className="schedule-error">{error}</p>}
     </div>
   );
 }

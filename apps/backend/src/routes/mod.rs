@@ -420,6 +420,10 @@ impl RouteHelpers {
                 "/agent/threads/{id}/grants",
                 get(Self::agent_thread_grants).delete(Self::revoke_agent_grant),
             )
+            .route(
+                "/agent/permissions",
+                get(Self::get_permissions).put(Self::save_permissions),
+            )
             .route("/files", get(Self::list_files))
             .route("/search", get(Self::search_repo))
             .route("/agent/threads/{id}/mentions", post(Self::attach_mentions))

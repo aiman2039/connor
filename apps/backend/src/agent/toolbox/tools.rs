@@ -4,8 +4,9 @@
 //! - Writes: inside the active scope; elsewhere, or to a spec file or the API baseline,
 //!   they need approval. `.git/`, `.connor-state/` and `.connor-cache/` are never writable. Paths cannot
 //!   escape the repo (`..`, absolute paths, symlinks).
-//! - Commands: an argv array, never a shell string. Allowlisted verify commands run
-//!   directly; anything else needs approval.
+//! - Commands: an argv array, never a shell string. The user's command rules decide
+//!   first (`rules.rs`); then allowlisted verify commands run directly; anything else
+//!   needs approval.
 //! - Change requests: `request_change` files a request for another component in Connor
 //!   state (no repo file changes, no approval); the user decides.
 
@@ -19,6 +20,7 @@ use serde_json::{Value, json};
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
 use super::permissions::OUTSIDE_SCOPE;
 use super::proposal::ProposalHelpers;
+use super::rules::{CommandRules, CommandStep};
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
 use super::search::{GLOB_TOOL, GREP_TOOL, SearchToolHelpers};
@@ -729,8 +731,14 @@ impl ToolHelpers {
         let Some(program) = argv.first() else {
             return Err("`argv` must be a non-empty array of strings".to_string());
         };
-        if gate == Gate::Check && !Self::auto_allowed(ctx.workspace_root, &argv) {
-            return Ok(ToolOutcome::NeedsApproval(Approval::Command { argv }));
+        // Plan mode refused before this; then a rule, the allowlist, the default (#848).
+        let step = CommandRules::current().step(&argv, gate == Gate::Check, || {
+            Self::auto_allowed(ctx.workspace_root, &argv)
+        });
+        match step {
+            CommandStep::Run => {}
+            CommandStep::Ask => return Ok(ToolOutcome::NeedsApproval(Approval::Command { argv })),
+            CommandStep::Deny(reason) => return Err(reason),
         }
         let sandbox = if gate == Gate::Unsandboxed {
             Sandbox::None

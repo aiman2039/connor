@@ -17,7 +17,7 @@ describe('agent view helpers', () => {
     expect(describeApproval(write)).toBe('Write b/x.rs: outside scope `a`');
     expect(describeApproval(command)).toBe('Run `cargo fmt` (not on the verify allowlist)');
     expect(alwaysLabel(write)).toBe('Widen scope');
-    expect(alwaysLabel(command)).toBe('Always allow this command');
+    expect(alwaysLabel(command)).toBe('Allow in this thread');
   });
 
   it('clips tool calls', () => {

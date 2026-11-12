@@ -330,6 +330,12 @@
       },
       {
         "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "Method",
+        "name": "with_rules",
+        "signature": "pub fn with_rules(self, rules: CommandRules) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliScope",
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(root: &Path, scope: &str) -> std::io::Result<Self>"
@@ -7397,6 +7403,252 @@
         "signature": "pub fn spec() -> ToolSpec"
       },
       {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Enum",
+        "name": "ModeSource",
+        "signature": "pub enum ModeSource"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Enum",
+        "name": "RuleAction",
+        "signature": "pub enum RuleAction"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "CommandRule",
+        "signature": "pub struct CommandRule"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "CommandRules",
+        "signature": "pub struct CommandRules"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "PermissionFile",
+        "signature": "pub struct PermissionFile"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "PermissionStore",
+        "signature": "pub struct PermissionStore"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "PermissionsView",
+        "signature": "pub struct PermissionsView"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules",
+        "kind": "Struct",
+        "name": "RuleHit",
+        "signature": "pub struct RuleHit"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRule",
+        "kind": "Field",
+        "name": "action",
+        "signature": "pub action: RuleAction"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRule",
+        "kind": "Field",
+        "name": "prefix",
+        "signature": "pub prefix: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "Method",
+        "name": "decide",
+        "signature": "pub fn decide(&self, argv: &[String]) -> Option<RuleHit>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "Method",
+        "name": "decide_line",
+        "signature": "pub fn decide_line(&self, line: &str) -> Option<RuleHit>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "StaticMethod",
+        "name": "current",
+        "signature": "pub fn current() -> Self"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "StaticMethod",
+        "name": "denial",
+        "signature": "pub fn denial(prefix: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(rules: Vec<CommandRule>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::ModeSource",
+        "kind": "EnumMember",
+        "name": "Default",
+        "signature": "Default"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::ModeSource",
+        "kind": "EnumMember",
+        "name": "Env",
+        "signature": "Env"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::ModeSource",
+        "kind": "EnumMember",
+        "name": "File",
+        "signature": "File"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::ModeSource",
+        "kind": "EnumMember",
+        "name": "Managed",
+        "signature": "Managed"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::ModeSource",
+        "kind": "EnumMember",
+        "name": "Settings",
+        "signature": "Settings"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionFile",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionFile",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "pub rules: Vec<CommandRule, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionStore",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self) -> Result<PermissionFile, String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionStore",
+        "kind": "Method",
+        "name": "path",
+        "signature": "pub fn path(&self) -> &Path"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionStore",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, file: &PermissionFile) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(home: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionStore",
+        "kind": "StaticMethod",
+        "name": "user",
+        "signature": "pub fn user() -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "mode_detail",
+        "signature": "pub mode_detail: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "mode_overridden",
+        "signature": "pub mode_overridden: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "mode_source",
+        "signature": "pub mode_source: ModeSource"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "pub rules: Vec<CommandRule, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Method",
+        "name": "lines",
+        "signature": "pub fn lines(&self) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of(store: &PermissionStore) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::RuleAction",
+        "kind": "EnumMember",
+        "name": "Allow",
+        "signature": "Allow"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::RuleAction",
+        "kind": "EnumMember",
+        "name": "Ask",
+        "signature": "Ask"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::RuleAction",
+        "kind": "EnumMember",
+        "name": "Deny",
+        "signature": "Deny"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::RuleHit",
+        "kind": "Field",
+        "name": "action",
+        "signature": "pub action: RuleAction"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::RuleHit",
+        "kind": "Field",
+        "name": "prefix",
+        "signature": "pub prefix: String"
+      },
+      {
         "path": "connor_backend::agent::toolbox::sandbox",
         "kind": "Enum",
         "name": "Sandbox",
@@ -12243,6 +12495,12 @@
         "kind": "Field",
         "name": "value",
         "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "home",
+        "signature": "pub fn home(&self) -> Option<&Path>"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
@@ -23834,7 +24092,7 @@
         "path": "apps/frontend/src/SettingsTab",
         "kind": "Function",
         "name": "SettingsTab",
-        "signature": "function SettingsTab()"
+        "signature": "function SettingsTab({ threadId }: { threadId?: string | null })"
       }
     ],
     "apps/frontend/src/agent": [
@@ -25791,6 +26049,12 @@
       {
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
+        "name": "CommandRule",
+        "signature": "type CommandRule = { /** * The argv prefix as words, such as `git push`. */ match: string, action: RuleAction, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
         "name": "ContextItem",
         "signature": "type ContextItem = { /** * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`. */ source: string, /** * Estimated tokens (characters / 4, rounded up). */ tokens: number, /** * True for rule files, which count against the rules budget. */ rule: boolean, /** * True for a section of the scope context pack (`pack: spec`, `pack: edges`, …). */ pack: boolean, /** * True for a file the user pinned into this thread's prompt (`pin: <path>`). */ pin: boolean, /** * True when the user turned this part off for the thread: it is not in the prompt, * and `tokens` is what it would cost. */ off: boolean, }"
       },
@@ -25845,8 +26109,20 @@
       {
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
+        "name": "ModeSource",
+        "signature": "type ModeSource = \"managed\" | \"env\" | \"file\" | \"settings\" | \"default\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
         "name": "OutcomeKind",
         "signature": "type OutcomeKind = \"started\" | \"skipped\" | \"failed\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "PermissionsView",
+        "signature": "type PermissionsView = { /** * `auto` or `ask`: the mode in force. */ mode: string, modeSource: ModeSource, /** * The file or variable the mode comes from. */ modeDetail: string, /** * Why a change to the mode here does not apply; `null` = it applies. */ modeOverridden: string | null, rules: Array<CommandRule>, /** * The permissions file. */ file: string, /** * Why the file could not be read (every command asks until it is fixed). */ error: string | null, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -25913,6 +26189,12 @@
         "kind": "TypeAlias",
         "name": "RequestState",
         "signature": "type RequestState = { \"status\": \"open\" } | { \"status\": \"accepted\", /** * The thread opened from the request. */ thread_id: string, at_ms: number, } | { \"status\": \"dismissed\", at_ms: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "RuleAction",
+        "signature": "type RuleAction = \"allow\" | \"ask\" | \"deny\""
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -26831,6 +27113,12 @@
         "kind": "TypeAlias",
         "name": "PauseScheduleBody",
         "signature": "type PauseScheduleBody = { /** * `true` pauses, `false` resumes (the next time counts from now). */ paused: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "PermissionsBody",
+        "signature": "type PermissionsBody = { /** * `auto` or `ask`. */ mode?: string, /** * The whole list, first match wins; it replaces the saved list. */ rules?: Array<CommandRule>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -35421,6 +35709,80 @@
         "kind": "Field",
         "name": "terminal",
         "signature": "terminal: boolean"
+      }
+    ],
+    "apps/frontend/src/permissions": [
+      {
+        "path": "apps/frontend/src/permissions/PermissionsSection",
+        "kind": "Function",
+        "name": "PermissionsSection",
+        "signature": "function PermissionsSection({ threadId, initial, initialGrants }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Constant",
+        "name": "ACTION_LABELS",
+        "signature": "const ACTION_LABELS: Record<RuleAction, string>"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Constant",
+        "name": "permissionsApi",
+        "signature": "const permissionsApi"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "addRule",
+        "signature": "async function addRule(rule: CommandRule): Promise<PermissionsView>"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "matchOf",
+        "signature": "function matchOf(argv: readonly string[]): string"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "modeSourceText",
+        "signature": "function modeSourceText(view: PermissionsView): string"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "moveRule",
+        "signature": "function moveRule(rules: readonly CommandRule[], index: number, by: -1 | 1): CommandRule[]"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "quoteWord",
+        "signature": "function quoteWord(word: string): string"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "replaceRule",
+        "signature": "function replaceRule(rules: readonly CommandRule[], index: number, rule: CommandRule | null): CommandRule[]"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "ruleMatchFor",
+        "signature": "function ruleMatchFor(approval: Approval): string | null"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "ruleProblem",
+        "signature": "function ruleProblem(rules: readonly CommandRule[], match: string, index: number | null): string | null"
+      },
+      {
+        "path": "apps/frontend/src/permissions/permissions",
+        "kind": "Function",
+        "name": "withRule",
+        "signature": "function withRule(rules: readonly CommandRule[], rule: CommandRule): CommandRule[]"
       }
     ],
     "apps/frontend/src/providers": [

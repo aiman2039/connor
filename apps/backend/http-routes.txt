@@ -8,6 +8,8 @@ GET /api/agent/models
 GET /api/agent/models/catalog
 POST /api/agent/models/cli/{id}/refresh
 GET /api/agent/notify
+GET /api/agent/permissions
+PUT /api/agent/permissions
 POST /api/agent/preview
 GET /api/agent/providers
 DELETE /api/agent/providers/{provider}/key

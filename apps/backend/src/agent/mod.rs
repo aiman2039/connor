@@ -31,7 +31,7 @@ use threads::{
     attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
     usage_report, wake,
 };
-use toolbox::{evidence, mcp, permissions, proposal, sandbox, todo, tools};
+use toolbox::{evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;
 
 pub use attachments::{
@@ -70,6 +70,10 @@ pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
     RequestStatus, RequestStore,
+};
+pub use rules::{
+    CommandRule, CommandRules, ModeSource, PermissionFile, PermissionStore, PermissionsView,
+    RuleAction, RuleHit,
 };
 pub use run_phase::{
     IllegalTransition, RUN_PHASE_ENUM, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine,

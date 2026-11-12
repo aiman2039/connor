@@ -7,8 +7,8 @@
 //! statement), a command the sandbox stopped (it would run without the sandbox), and the
 //! turn-end gate.
 
+use super::rules::{CommandRules, ModeSetting, RuleAction};
 use super::tools::Approval;
-use crate::config::LayeredSettings;
 
 /// The variable of the `permissions` setting. Read from the managed file, the variable
 /// and the user file only: a repo cannot give itself `auto`.
@@ -48,17 +48,27 @@ impl PermissionMode {
         }
     }
 
-    /// The mode of this process.
+    /// The mode of this process: the managed file, the variable, `~/.connor/permissions.jsonc`,
+    /// then `~/.connor/settings.jsonc` ([`ModeSetting::resolve`]).
     pub fn current() -> Self {
-        Self::of(LayeredSettings::var(PERMISSIONS_ENV).as_deref())
+        ModeSetting::resolve().mode
     }
 
-    /// `true` when `approval` runs without asking: in `Auto`, a command, an MCP tool call
-    /// or a write whose only reason is that the file is outside the scope.
+    /// `true` when `approval` runs without asking: in `Auto`, a command no `ask` rule
+    /// matches, an MCP tool call or a write whose only reason is that the file is outside
+    /// the scope.
     pub fn allows(self, approval: &Approval) -> bool {
+        self.allows_with(approval, CommandRules::current)
+    }
+
+    /// [`Self::allows`] with the command rules from `rules` (read only for a command).
+    fn allows_with(self, approval: &Approval, rules: impl FnOnce() -> CommandRules) -> bool {
         self == Self::Auto
             && match approval {
-                Approval::Command { .. } | Approval::Mcp { .. } => true,
+                Approval::Command { argv } => {
+                    rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
+                }
+                Approval::Mcp { .. } => true,
                 Approval::Write { reason, .. } => reason.contains(OUTSIDE_SCOPE),
                 Approval::Unsandboxed { .. } | Approval::TurnGate { .. } => false,
             }
@@ -68,6 +78,7 @@ impl PermissionMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::toolbox::rules::CommandRule;
     use serde_json::json;
 
     #[test]
@@ -121,5 +132,21 @@ mod tests {
         for approval in [&command, &mcp, &outside] {
             assert!(!PermissionMode::Ask.allows(approval), "{approval:?}");
         }
+    }
+
+    #[test]
+    fn an_ask_rule_keeps_a_command_asking_in_auto() {
+        let rules = || {
+            CommandRules::new(vec![CommandRule {
+                prefix: "git push".to_string(),
+                action: RuleAction::Ask,
+            }])
+        };
+        let command = |words: &[&str]| Approval::Command {
+            argv: words.iter().map(|w| (*w).to_string()).collect(),
+        };
+        let auto = PermissionMode::Auto;
+        assert!(!auto.allows_with(&command(&["git", "push", "origin"]), rules));
+        assert!(auto.allows_with(&command(&["git", "fetch"]), rules));
     }
 }

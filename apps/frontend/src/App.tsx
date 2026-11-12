@@ -997,7 +997,7 @@ export default function App() {
                   />
                 )}
                 {activeTab === 'usage' && <UsagePage totals={usageTotals} logs={usageLogs} threads={usageThreads} />}
-                {activeTab === 'settings' && <SettingsTab />}
+                {activeTab === 'settings' && <SettingsTab threadId={activeThreadId} />}
               </div>
             ) : fleetOpen ? (
               <FleetBoard

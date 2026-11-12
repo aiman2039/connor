@@ -36,8 +36,48 @@ decides what happens to a call that needs approval:
 These hold in both modes: plan mode stays read-only; the rule files above ask; a command
 the sandbox stopped asks before it runs without the sandbox; the turn-end gate holds the
 turn; agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
-runs. The setting is read from the managed file, the variable and `~/.connor/settings.jsonc`
-only, so a repo cannot give itself `auto`.
+runs. The setting is read from the managed file, the variable, `~/.connor/permissions.jsonc`
+and `~/.connor/settings.jsonc` only, so a repo cannot give itself `auto`.
+
+#### Command rules
+
+Your command rules (#848) decide a command before the default. A rule is
+`{ "match": "git push", "action": "allow" | "ask" | "deny" }`; `match` is an argv prefix
+written as words (quote a word that has spaces: `rg 'a b'`). The first rule that matches
+decides. The order for a command:
+
+1. plan mode refuses a command that is not read-only;
+2. the first matching rule: `allow` runs it (in the sandbox), `ask` stops and asks (also
+   with `auto`, and also for a command on the allowlist), `deny` refuses it without
+   asking: the model gets an error that names the rule;
+3. the fixed allowlist (below) runs it;
+4. the `permissions` default: `auto` runs it, `ask` asks.
+
+A `deny` rule also stops a command that "allow always" allowed in the thread. An "allow
+always" grant of the thread runs its exact argv before an `ask` rule. CLI threads: the gate
+applies the rules to a command line with no shell operator, substitution or redirect
+(`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets); any other line goes to the default.
+
+The rules and the mode you pick in the web UI are in `~/.connor/permissions.jsonc`, a file
+of the user, never of the repo, so a cloned repo cannot give itself a rule. Connor reads
+it again at each decision, so a change applies to the next command (the mode: to the next
+run). Connor writes the whole file (comments are not kept). A file that does not parse
+makes every command ask until you fix it.
+
+    // ~/.connor/permissions.jsonc
+    { "mode": "auto", "rules": [ { "match": "git push", "action": "deny" },
+                                 { "match": "npm test", "action": "allow" } ] }
+
+Where to change them: the web UI Settings → Permissions (the default as "Run without
+asking" / "Ask me first", the rules with add, edit, remove and reorder, and the open
+thread's "allow always" grants with Revoke); on a command's permission prompt, "Always
+allow" or "Always deny" saves a rule for the whole command line as the first rule and
+answers the prompt. `connor tui` `/permissions` lists the mode and the rules. API:
+`GET /api/agent/permissions` (`mode`, `modeSource`: `managed` | `env` | `file` | `settings`
+| `default`, `modeDetail`, `modeOverridden`, `rules`, `file`, `error`) and
+`PUT /api/agent/permissions {mode?, rules?}` (an absent field keeps its value; the rules
+replace the list). The managed file and `CONNOR_PERMISSIONS` win over the mode in the
+file; the reply's `modeOverridden` says so. Code: `agent/toolbox/rules.rs`.
 
 CLI threads follow the same setting through Connor's permission gate: the CLI stays in its
 pinned mode and asks Connor, and with `auto` Connor answers at once (an edit of a rule
@@ -49,8 +89,9 @@ You answer each request with one of:
 | Choice | Effect |
 | --- | --- |
 | allow once | This one call. |
-| allow always | Widen the scope (writes) or allow it for the rest of the thread (commands, MCP tools). |
+| allow always | Widen the scope (writes) or allow it for the rest of the thread (commands, MCP tools). The web UI says "Allow in this thread" for a command. |
 | deny | The model gets the denial. For another component, it is told to use `request_change`. |
+| Always allow / Always deny | Web UI, a command only: save a [command rule](#command-rules) for every thread, then allow once or deny. |
 
 In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 
@@ -1180,7 +1221,7 @@ first source that sets it, highest first:
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned indexers (rust-analyzer, scip-typescript, scip-python, scip-go) without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
-| `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only; the `mode` of `~/.connor/permissions.jsonc` (web Settings → Permissions) comes after the variable and before `~/.connor/settings.jsonc` |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
