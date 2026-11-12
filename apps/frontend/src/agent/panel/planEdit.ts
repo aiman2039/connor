@@ -84,3 +84,38 @@ export function planNames(plan: PlanProposal | null | undefined, folder: string)
 export function stepFilesText(step: PlanStep): string {
   return step.files.length ? `${step.kind}: ${step.files.join(', ')}` : 'No parts yet: right-click a card on the chart, then Add to plan.';
 }
+
+/** Sets how to verify the plan; blank clears it. */
+export function setVerify(plan: PlanProposal, verify: string): PlanProposal {
+  const next = base(plan);
+  next.verify = verify.trim();
+  return next;
+}
+
+/** Takes `path` out of step `number` (1-based) only; the step stays. */
+export function removeStepPath(plan: PlanProposal, number: number, path: string): PlanProposal {
+  const next = base(plan);
+  const step = next.steps[number - 1];
+  if (step) step.files = step.files.filter((f) => f !== path);
+  return next;
+}
+
+/** A click on the card of `folder` while step `number` is picked: the step gets the folder,
+ *  or loses it (and every path under it) when it names it already. */
+export function toggleStepFolder(plan: PlanProposal, number: number, folder: string): { plan: PlanProposal; added: boolean } {
+  const next = base(plan);
+  const step = next.steps[number - 1];
+  if (!step) return { plan: next, added: false };
+  const named = step.files.some((f) => underFolder(f, folder));
+  step.files = named ? step.files.filter((f) => !underFolder(f, folder)) : [...step.files, folder];
+  return { plan: next, added: !named };
+}
+
+/** The plan board's count line: `3 steps · 4 parts`, or `No steps yet`. */
+export function boardSummary(plan: PlanProposal | null | undefined): string {
+  const steps = plan?.steps.length ?? 0;
+  if (steps === 0) return 'No steps yet';
+  const parts = new Set(plan?.steps.flatMap((s) => s.files)).size;
+  return `${steps} step${steps === 1 ? '' : 's'} · ${parts} part${parts === 1 ? '' : 's'}`;
+}
+

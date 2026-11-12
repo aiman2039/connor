@@ -24178,7 +24178,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders, planAction = null, planBoardOpen = false }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -25359,6 +25359,12 @@
         "signature": "function StopTreeButton({ stopTree, asking = false }: { stopTree: () => Promise<void>; asking?: boolean })"
       },
       {
+        "path": "apps/frontend/src/agent/panel/PlanBoard",
+        "kind": "Function",
+        "name": "PlanBoard",
+        "signature": "function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onAsk, onTopLevel, locked }: Props)"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/PlanPanel",
         "kind": "Function",
         "name": "PlanPanel",
@@ -25727,6 +25733,12 @@
       {
         "path": "apps/frontend/src/agent/panel/planEdit",
         "kind": "Function",
+        "name": "boardSummary",
+        "signature": "function boardSummary(plan: PlanProposal | null | undefined): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
         "name": "moveStep",
         "signature": "function moveStep(plan: PlanProposal, number: number, by: -1 | 1): PlanProposal"
       },
@@ -25751,6 +25763,12 @@
       {
         "path": "apps/frontend/src/agent/panel/planEdit",
         "kind": "Function",
+        "name": "removeStepPath",
+        "signature": "function removeStepPath(plan: PlanProposal, number: number, path: string): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
         "name": "setStepText",
         "signature": "function setStepText(plan: PlanProposal, number: number, text: string): PlanProposal"
       },
@@ -25763,8 +25781,20 @@
       {
         "path": "apps/frontend/src/agent/panel/planEdit",
         "kind": "Function",
+        "name": "setVerify",
+        "signature": "function setVerify(plan: PlanProposal, verify: string): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
         "name": "stepFilesText",
         "signature": "function stepFilesText(step: PlanStep): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "toggleStepFolder",
+        "signature": "function toggleStepFolder(plan: PlanProposal, number: number, folder: string): { plan: PlanProposal; added: boolean }"
       },
       {
         "path": "apps/frontend/src/agent/panel/planEdit",
@@ -33985,200 +34015,6 @@
         "signature": "function uncountedOpacity(strong: boolean): number"
       }
     ],
-    "apps/frontend/src/dsm": [
-      {
-        "path": "apps/frontend/src/dsm/DsmView",
-        "kind": "Function",
-        "name": "DsmView",
-        "signature": "function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart }: Props)"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "buildDsm",
-        "signature": "function buildDsm( nodes: readonly Pick<FlowNode, 'id' | 'folder'>[], edges: readonly FlowEdge[], check: (Pick<CheckResponse, 'claims' | 'exceptions' | 'diagnostics' | 'cycles'> & Partial<Pick<CheckResponse, 'specs'>>) | null, order: DsmOrder = 'topological', ): Dsm"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "cellKey",
-        "signature": "const cellKey = (from: string, to: string)"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "dependencyOrder",
-        "signature": "function dependencyOrder( folders: readonly string[], cells: ReadonlyMap<string, Pick<DsmCell, 'from' | 'to' | 'count' | 'inferred'>>, ): { order: string[]; cyclic: Set<string> }"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "edgeCount",
-        "signature": "function edgeCount(edge: Pick<FlowEdge, 'label' | 'dataType' | 'inferred' | 'kind'>): number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "instabilityText",
-        "signature": "function instabilityText(m: DsmMetrics): string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "isDependency",
-        "signature": "function isDependency(c: Pick<DsmCell, 'from' | 'to' | 'count' | 'inferred'>): boolean"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "legendKey",
-        "signature": "function legendKey(c: Pick<DsmCell, 'state' | 'inferred'>): LegendKey"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "rowNames",
-        "signature": "function rowNames(folders: readonly string[]): Map<string, string>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "shortName",
-        "signature": "function shortName(folder: string): string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "stateCounts",
-        "signature": "function stateCounts(dsm: Pick<Dsm, 'cells'>): Map<LegendKey, number>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Function",
-        "name": "summaryCount",
-        "signature": "function summaryCount(summary: string | null | undefined): number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "Dsm",
-        "signature": "interface Dsm"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "DsmCell",
-        "signature": "interface DsmCell"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "Interface",
-        "name": "DsmMetrics",
-        "signature": "interface DsmMetrics"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "CellState",
-        "signature": "type CellState = OverlayStatus | 'code'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "DsmOrder",
-        "signature": "type DsmOrder = 'topological' | 'layer' | 'name' | 'instability'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm",
-        "kind": "TypeAlias",
-        "name": "LegendKey",
-        "signature": "type LegendKey = CellState | 'inferred'"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "cells",
-        "signature": "cells: Map<string, DsmCell>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "cyclic",
-        "signature": "cyclic: Set<string>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "folders",
-        "signature": "folders: string[]"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::Dsm",
-        "kind": "Field",
-        "name": "metrics",
-        "signature": "metrics: Map<string, DsmMetrics>"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "count",
-        "signature": "count: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "evidence",
-        "signature": "evidence: string | null"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "from",
-        "signature": "from: string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "inferred",
-        "signature": "inferred: boolean"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "labels",
-        "signature": "labels: string[]"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "state",
-        "signature": "state: CellState"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmCell",
-        "kind": "Field",
-        "name": "to",
-        "signature": "to: string"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "fanIn",
-        "signature": "fanIn: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "fanOut",
-        "signature": "fanOut: number"
-      },
-      {
-        "path": "apps/frontend/src/dsm/dsm::DsmMetrics",
-        "kind": "Field",
-        "name": "instability",
-        "signature": "instability: number"
-      }
-    ],
     "apps/frontend/src/files": [
       {
         "path": "apps/frontend/src/files/FileEditor",
@@ -36455,12 +36291,6 @@
     ],
     "apps/frontend/src/threadmap": [
       {
-        "path": "apps/frontend/src/threadmap/PlanCanvasBar",
-        "kind": "Function",
-        "name": "PlanCanvasBar",
-        "signature": "function PlanCanvasBar({ map, hasThread, onStep, onTopLevel, flash }: Props)"
-      },
-      {
         "path": "apps/frontend/src/threadmap/PlanControls",
         "kind": "Function",
         "name": "PlanControls",
@@ -36495,12 +36325,6 @@
         "kind": "Function",
         "name": "pathOwner",
         "signature": "function pathOwner(path: string, visible: readonly string[]): string | null"
-      },
-      {
-        "path": "apps/frontend/src/threadmap/planMap",
-        "kind": "Function",
-        "name": "planBarText",
-        "signature": "function planBarText(map: PlanMap | null, hasThread: boolean): { summary: string; hint: string }"
       },
       {
         "path": "apps/frontend/src/threadmap/planMap",
@@ -36946,7 +36770,7 @@
         "path": "apps/frontend/src/ui/Select",
         "kind": "Function",
         "name": "Select",
-        "signature": "function Select<T extends string = string>({ value, options, onChange, placeholder = 'Select…', disabled, title, 'aria-label': ariaLabel, className, onFocus, openSignal, }: SelectProps<T>)"
+        "signature": "function Select<T extends string = string>({ value, options, onChange, placeholder = 'Select…', disabled, title, 'aria-label': ariaLabel, className, prefix, onFocus, openSignal, }: SelectProps<T>)"
       },
       {
         "path": "apps/frontend/src/ui/Select",
@@ -37037,6 +36861,12 @@
         "kind": "Field",
         "name": "placeholder",
         "signature": "placeholder?: string"
+      },
+      {
+        "path": "apps/frontend/src/ui/Select::SelectProps",
+        "kind": "Field",
+        "name": "prefix",
+        "signature": "prefix?: string"
       },
       {
         "path": "apps/frontend/src/ui/Select::SelectProps",
@@ -37362,7 +37192,7 @@
         "path": "apps/frontend/src/workspace/centerTabs",
         "kind": "TypeAlias",
         "name": "CenterView",
-        "signature": "type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage"
+        "signature": "type CenterView = 'chart' | 'plan' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage"
       },
       {
         "path": "apps/frontend/src/workspace/centerTabs::CenterAvail",
@@ -37705,12 +37535,6 @@
         "kind": "Field",
         "name": "toggleHeat",
         "signature": "toggleHeat: () => void"
-      },
-      {
-        "path": "apps/frontend/src/workspace/chartMenus::CanvasMenuContext",
-        "kind": "Field",
-        "name": "toggleMatrix",
-        "signature": "toggleMatrix: () => void"
       },
       {
         "path": "apps/frontend/src/workspace/chartMenus::ClaimActionContext",
@@ -38575,12 +38399,6 @@
       {
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
         "kind": "Function",
-        "name": "graphView",
-        "signature": "function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView"
-      },
-      {
-        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
-        "kind": "Function",
         "name": "viewLabel",
         "signature": "function viewLabel(view: GraphView): string"
       },
@@ -38588,7 +38406,7 @@
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
         "kind": "TypeAlias",
         "name": "GraphView",
-        "signature": "type GraphView = GraphMode | 'matrix'"
+        "signature": "type GraphView = Extract<GraphMode, 'components' | 'functions'>"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/headerModel",

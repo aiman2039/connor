@@ -23,6 +23,8 @@ export interface SelectProps<T extends string = string> {
   title?: string;
   'aria-label'?: string;
   className?: string;
+  /** Text before the picked label on the button only (`Lens: `), so the list rows do not repeat it. */
+  prefix?: string;
   /** Runs when the button gets focus (for lazy option loading). */
   onFocus?: () => void;
   /** Each new non-zero value opens the list and focuses the button (e.g. `/threads`). */
@@ -54,6 +56,7 @@ export function Select<T extends string = string>({
   title,
   'aria-label': ariaLabel,
   className,
+  prefix,
   onFocus,
   openSignal,
 }: SelectProps<T>) {
@@ -208,7 +211,7 @@ export function Select<T extends string = string>({
         onKeyDown={onKeyDown}
       >
         <span className={`select-value${selected ? '' : ' placeholder'}`}>
-          {selected ? selected.label : placeholder}
+          {selected ? `${prefix ?? ''}${selected.label}` : placeholder}
         </span>
         <Icon name="chevronDown" size={12} className="select-caret" />
       </button>

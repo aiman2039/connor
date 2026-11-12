@@ -1,6 +1,0 @@
-// Dependency structure matrix of the components, with fan-in, fan-out and instability.
-{
-  "title": "connor-frontend-dsm",
-  "oneLiner": "Dependency structure matrix of the components, with fan-in, fan-out and instability.",
-  "status": "approved"
-}

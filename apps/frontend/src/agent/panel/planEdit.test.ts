@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanProposal } from '../../api/types.js';
-import { addFolder, addStep, moveStep, NEW_PLAN_TITLE, planNames, removeFolder, removeStep, setStepText, setTitle, stepFilesText } from './planEdit.js';
+import { addFolder, addStep, boardSummary, moveStep, NEW_PLAN_TITLE, planNames, removeFolder, removeStep, removeStepPath, setStepText, setTitle, setVerify, stepFilesText, toggleStepFolder } from './planEdit.js';
 
 const plan: PlanProposal = {
   title: 'Fix',
@@ -51,5 +51,27 @@ describe('plan editing by the user', () => {
   it('says how to add files to a step that names none', () => {
     expect(stepFilesText(plan.steps[1]!)).toBe('create: apps/frontend');
     expect(stepFilesText({ text: 'x', files: [], kind: 'edit' })).toMatch(/Add to plan/);
+  });
+
+  it('puts a clicked card into the picked step, or takes it out', () => {
+    const plan: PlanProposal = { title: 'T', steps: [{ text: 'a', files: [], kind: 'edit' }, { text: 'b', files: ['apps/cli/src/x.rs'], kind: 'edit' }], verify: '' };
+    const added = toggleStepFolder(plan, 1, 'apps/backend');
+    expect(added.added).toBe(true);
+    expect(added.plan.steps[0]!.files).toEqual(['apps/backend']);
+    // A second click takes it out; a path under the folder goes too.
+    expect(toggleStepFolder(added.plan, 1, 'apps/backend')).toEqual({ plan, added: false });
+    expect(toggleStepFolder(plan, 2, 'apps/cli').plan.steps[1]!.files).toEqual([]);
+    // No such step: nothing changes.
+    expect(toggleStepFolder(plan, 9, 'apps/cli')).toEqual({ plan, added: false });
+    expect(plan.steps[0]!.files).toEqual([]);
+  });
+
+  it('removes one path of one step, sets the check, and counts steps and parts', () => {
+    const plan: PlanProposal = { title: 'T', steps: [{ text: 'a', files: ['x', 'y'], kind: 'edit' }, { text: 'b', files: ['x'], kind: 'edit' }], verify: '' };
+    expect(removeStepPath(plan, 1, 'x').steps.map((s) => s.files)).toEqual([['y'], ['x']]);
+    expect(setVerify(plan, ' run the tests ').verify).toBe('run the tests');
+    expect(boardSummary(plan)).toBe('2 steps · 2 parts');
+    expect(boardSummary(null)).toBe('No steps yet');
+    expect(boardSummary({ title: 'T', steps: [{ text: 'a', files: [], kind: 'edit' }], verify: '' })).toBe('1 step · 0 parts');
   });
 });

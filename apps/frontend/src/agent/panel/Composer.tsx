@@ -38,7 +38,7 @@ interface Props {
   setPlan: (on: boolean) => Promise<void>;
   /** The plan above the composer (#844): the picked step, shown on the chart, Approve,
    *  the user's edits (`onSave`), and `open` = shown also with no plan (Show plan). */
-  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void; onSave: (next: PlanProposal | null) => Promise<void>; open: boolean; onShow: () => void };
+  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void; onSave: (next: PlanProposal | null) => Promise<void>; open: boolean; onShow: () => void; /** The plan board shows beside the chart (the Plan tab): no second plan list here. */ onBoard?: boolean };
   stopRun: () => Promise<void>;
   /** A lead's "Stop lead and children" (#779); absent on other threads. */
   stopTree?: () => Promise<void>;
@@ -57,7 +57,7 @@ export function Composer(p: Props) {
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
   const warning = promptWarning(preview);
   /** The plan list shows: a plan, plan mode on, or Show plan clicked. */
-  const planShown = Boolean(thread.proposal || thread.plan || p.plan.open);
+  const planShown = !p.plan.onBoard && Boolean(thread.proposal || thread.plan || p.plan.open);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
   return (
     <>

@@ -31,6 +31,8 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
     filters.trace.shown && 'trace',
   ].filter((x): x is string => Boolean(x));
   const current = enabled ? lens : 'structure';
+  // The plan has its own tab (Plan, beside Chart): its board replaces the lens controls.
+  if (enabled && lens === 'plan') return null;
   return (
     <>
       <Select<Lens>
@@ -39,7 +41,8 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
         aria-label="Lens"
         title="Lens: what the lines and colors on the chart show (keys 1–8)"
         disabled={!enabled}
-        options={LENSES.map((l, i) => ({ value: l.id, label: `Lens: ${l.label}`, detail: `${l.short} · ${i + 1}`, hint: l.hint }))}
+        prefix="Lens: "
+        options={LENSES.filter((l) => l.id !== 'plan').map((l, i) => ({ value: l.id, label: l.label, detail: `${l.short} · key ${i + 1}`, hint: l.hint }))}
         onChange={onLens}
       />
       <Popover
