@@ -36303,8 +36303,14 @@
       {
         "path": "apps/frontend/src/workspace/centerTabs",
         "kind": "TypeAlias",
+        "name": "CenterPage",
+        "signature": "type CenterPage = 'providers' | 'usage' | 'settings'"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "TypeAlias",
         "name": "CenterView",
-        "signature": "type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix'"
+        "signature": "type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix' | CenterPage"
       },
       {
         "path": "apps/frontend/src/workspace/centerTabs::CenterAvail",
@@ -36353,6 +36359,12 @@
         "kind": "Field",
         "name": "matrix",
         "signature": "matrix: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "page",
+        "signature": "page?: CenterPage | null"
       },
       {
         "path": "apps/frontend/src/workspace/centerTabs::CenterTab",

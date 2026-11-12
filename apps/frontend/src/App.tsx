@@ -406,7 +406,7 @@ export default function App() {
     if (level.kind === 'file') setLastFile(level.path);
   }, [level]);
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
-  const center = activeCenter({ fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
+  const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
   const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
   /** A thread changed outside the Agent panel (its model, on the Providers page): it reloads it. */
   const [threadReload, setThreadReload] = useState<{ id: string; nonce: number } | null>(null);
@@ -436,6 +436,9 @@ export default function App() {
   };
 
   const pickCenter = (view: CenterView) => {
+    if (view === 'providers' || view === 'usage' || view === 'settings') return setActiveTab(view);
+    // Any other tab leaves a top-bar page.
+    setActiveTab('workspace');
     const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
     setFleetOpen(false);
     setOpenMachine(null);
@@ -769,16 +772,11 @@ export default function App() {
         busy={Boolean(busy)}
       />
 
-      {activeTab !== 'workspace' && (
-        <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="page" />
-      )}
-
       {paletteOpen && (
         <CommandPalette commands={paletteCommands(commandCatalog?.commands ?? [])} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
       )}
 
-      {activeTab === 'workspace' && (
-        <main
+      <main
           className={`workspace${drawerOpen ? ' with-drawer' : ''}`}
           style={{
             gridTemplateColumns: `${drawerOpen ? `${drawerW}px ` : ''}minmax(0, 1fr)${dockOpen ? ` ${dockW}px` : ''}`,
@@ -975,7 +973,36 @@ export default function App() {
               noSession={healthState === 'auth'}
             />
 
-            {fleetOpen ? (
+            {activeTab !== 'workspace' ? (
+              <div className="center-page">
+                {activeTab === 'providers' && (
+                  <ProvidersTab
+                    models={queueModels}
+                    onChanged={() => void refreshUsage()}
+                    thread={(() => {
+                      const open = agentThreads.find((t) => t.id === activeThreadId);
+                      if (!open) return null;
+                      return {
+                        title: open.title || open.goal || open.id,
+                        current: { provider: open.provider, model: open.model },
+                        locked: open.status === 'blocked' ? 'Answer the permission request first.' : open.status === 'working' ? 'A run is in progress.' : null,
+                        onPick: (choice) =>
+                          void api
+                            .setAgentModel(open.id, choice)
+                            .then(() => {
+                              setThreadReload({ id: open.id, nonce: Date.now() });
+                              notify(`${open.title || open.goal || open.id} now runs on ${choice.provider} · ${choice.model}`);
+                              return refreshAgentThreads();
+                            })
+                            .catch((e) => notifyError(e)),
+                      };
+                    })()}
+                  />
+                )}
+                {activeTab === 'usage' && <UsagePage totals={usageTotals} logs={usageLogs} threads={usageThreads} />}
+                {activeTab === 'settings' && <SettingsTab />}
+              </div>
+            ) : fleetOpen ? (
               <FleetBoard
                 threads={agentThreads}
                 activeId={activeThreadId}
@@ -1114,7 +1141,7 @@ export default function App() {
               claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
               coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
               boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
-              legend={<ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
+              legend={center === 'chart' && <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
               selectedCount={selectedIds.size}
             />
           </section>
@@ -1233,40 +1260,7 @@ export default function App() {
               )}
           </Dock>
         </main>
-      )}
 
-      {activeTab === 'providers' && (
-        <ProvidersTab
-          models={queueModels}
-          onChanged={() => void refreshUsage()}
-          thread={(() => {
-            const open = agentThreads.find((t) => t.id === activeThreadId);
-            if (!open) return null;
-            return {
-              title: open.title || open.goal || open.id,
-              current: { provider: open.provider, model: open.model },
-              locked: open.status === 'blocked' ? 'Answer the permission request first.' : open.status === 'working' ? 'A run is in progress.' : null,
-              onPick: (choice) =>
-                void api
-                  .setAgentModel(open.id, choice)
-                  .then(() => {
-                    setThreadReload({ id: open.id, nonce: Date.now() });
-                    notify(`${open.title || open.goal || open.id} now runs on ${choice.provider} · ${choice.model}`);
-                    return refreshAgentThreads();
-                  })
-                  .catch((e) => notifyError(e)),
-            };
-          })()}
-        />
-      )}
-
-      {activeTab === 'usage' && (
-        <UsagePage totals={usageTotals} logs={usageLogs} threads={usageThreads} />
-      )}
-
-      {activeTab === 'settings' && (
-        <SettingsTab />
-      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
     {specDraft && <SpecEditDialog draft={specDraft} onClose={() => setSpecDraft(null)} onApplied={(file) => { notify(`Wrote ${file}`); void refreshCheck(); }} />}
