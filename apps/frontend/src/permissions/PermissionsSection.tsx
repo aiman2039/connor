@@ -104,6 +104,12 @@ export function PermissionsSection({ threadId, initial, initialGrants }: Props) 
         <b>Your rules</b>
         <p className="muted">The first rule that matches a command decides, before the default. A rule matches a command that starts with its words.</p>
         {view.error && <p className="schedule-error">{view.error}. Until it is fixed, every command asks.</p>}
+        {view.builtinAsk.length > 0 && (
+          <p className="muted" title={view.builtinAsk.join(', ')}>
+            Built in: installing packages always asks first ({view.builtinAsk.slice(0, 3).join(', ')} and {view.builtinAsk.length - 3} more), because it downloads code. An “Allow” rule for the command
+            turns that off.
+          </p>
+        )}
         {rules.length === 0 && <p className="muted">No rules yet. “Always allow” or “Always deny” on a permission prompt adds one.</p>}
         {rules.length > 0 && (
           <ol className="permission-rules" aria-label="Command rules">

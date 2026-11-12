@@ -122,13 +122,56 @@ impl CommandRules {
                 action: rule.action,
                 prefix: rule.prefix.clone(),
             })
+            .or_else(|| Self::install(argv))
+    }
+
+    /// The built-in rule: a package install asks, also in `permissions: auto`, because it
+    /// downloads and runs code from the network. A user rule for the same command comes
+    /// first, so `allow npm install` turns it off for that command.
+    fn install(argv: &[String]) -> Option<RuleHit> {
+        INSTALL_COMMANDS
+            .iter()
+            .find(|words| argv.len() >= words.len() && words.iter().zip(argv).all(|(a, b)| *a == b))
+            .map(|words| RuleHit {
+                action: RuleAction::Ask,
+                prefix: format!("{} (built-in: package installs ask)", words.join(" ")),
+            })
+    }
+
+    /// The built-in install rule for one part of a shell line (`cd app && npm install`):
+    /// the part's words after any `NAME=value` settings.
+    fn install_in_line(line: &str) -> Option<RuleHit> {
+        line.split(SHELL_CHARS).find_map(|part| {
+            let words = shlex::split(part)?;
+            let start = words
+                .iter()
+                .position(|word| !Self::is_assignment(word))
+                .unwrap_or(words.len());
+            Self::install(words.get(start..)?)
+        })
+    }
+
+    /// `NAME=value` before a command.
+    fn is_assignment(word: &str) -> bool {
+        word.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+    }
+
+    /// The built-in rules as the UIs list them: `npm install`, `pip install`, ...
+    pub fn builtin_ask() -> Vec<String> {
+        INSTALL_COMMANDS
+            .iter()
+            .map(|words| words.join(" "))
+            .collect()
     }
 
     /// [`Self::decide`] for a CLI agent's shell line. A line with a shell operator,
-    /// substitution or redirect matches no rule: the default decides.
+    /// substitution or redirect matches no user rule: the default decides, except that a
+    /// package install in any part of the line still asks.
     pub fn decide_line(&self, line: &str) -> Option<RuleHit> {
         if line.contains(SHELL_CHARS) {
-            return None;
+            return Self::install_in_line(line);
         }
         self.decide(&shlex::split(line)?)
     }
@@ -166,6 +209,32 @@ impl CommandRules {
         )
     }
 }
+
+/// Commands that install packages: they ask, also in `permissions: auto`, unless a user
+/// rule for the command says otherwise.
+const INSTALL_COMMANDS: &[&[&str]] = &[
+    &["npm", "install"],
+    &["npm", "i"],
+    &["npm", "ci"],
+    &["npm", "add"],
+    &["pnpm", "install"],
+    &["pnpm", "i"],
+    &["pnpm", "add"],
+    &["yarn", "install"],
+    &["yarn", "add"],
+    &["bun", "install"],
+    &["bun", "add"],
+    &["pip", "install"],
+    &["pip3", "install"],
+    &["uv", "add"],
+    &["uv", "pip", "install"],
+    &["cargo", "install"],
+    &["go", "install"],
+    &["gem", "install"],
+    &["brew", "install"],
+    &["apt", "install"],
+    &["apt-get", "install"],
+];
 
 /// Characters that make a shell line more than one plain command.
 const SHELL_CHARS: &[char] = &[';', '|', '&', '<', '>', '$', '`', '(', ')', '{', '}', '\n'];
@@ -343,6 +412,9 @@ pub struct PermissionsView {
     /// Why a change to the mode here does not apply; `null` = it applies.
     pub mode_overridden: Option<String>,
     pub rules: Vec<CommandRule>,
+    /// Built-in rules: commands that ask whatever the default is (package installs),
+    /// unless one of `rules` matches first.
+    pub builtin_ask: Vec<String>,
     /// The permissions file.
     pub file: String,
     /// Why the file could not be read (every command asks until it is fixed).
@@ -363,6 +435,7 @@ impl PermissionsView {
             mode_detail: setting.detail.clone(),
             mode_overridden: setting.overridden(),
             rules,
+            builtin_ask: CommandRules::builtin_ask(),
             file: store.path().display().to_string(),
             error,
         }
@@ -401,6 +474,10 @@ impl PermissionsView {
                 out.push(format!("  {}. {action:<5} {}", n + 1, rule.prefix));
             }
         }
+        out.push(format!(
+            "built-in: package installs ask ({}); an allow rule for the command turns that off",
+            self.builtin_ask.join(", ")
+        ));
         out.push(format!("file: {}", self.file));
         out.push(
             "Always asked or refused: plan mode, rule files (.connor.md, .connor.jsonc, API snapshots), a command without the sandbox, the turn-end gate.".to_string(),
@@ -433,6 +510,42 @@ mod tests {
             rule("cargo test", RuleAction::Deny),
             rule("npm 'run lint'", RuleAction::Allow),
         ])
+    }
+
+    #[test]
+    fn a_package_install_asks_unless_a_user_rule_matches_first() {
+        let none = CommandRules::default();
+        let action = |rules: &CommandRules, line: &str| rules.decide(&argv(line)).map(|h| h.action);
+        for line in [
+            "npm install",
+            "pnpm add left-pad",
+            "pip install x",
+            "cargo install ripgrep",
+        ] {
+            assert_eq!(action(&none, line), Some(RuleAction::Ask), "{line}");
+        }
+        for line in ["npm test", "cargo build", "pip list", "installer --help"] {
+            assert_eq!(action(&none, line), None, "{line}");
+        }
+        let hit = none.decide(&argv("npm install")).unwrap();
+        assert!(hit.prefix.contains("built-in"), "{}", hit.prefix);
+        // The user's rule comes first.
+        let allowed = CommandRules::new(vec![rule("npm install", RuleAction::Allow)]);
+        assert_eq!(action(&allowed, "npm install"), Some(RuleAction::Allow));
+        assert_eq!(action(&allowed, "pnpm install"), Some(RuleAction::Ask));
+        // A shell line: an install in any part asks; other compound lines match nothing.
+        let line = |text: &str| none.decide_line(text).map(|h| h.action);
+        assert_eq!(
+            line("cd apps/frontend && pnpm install"),
+            Some(RuleAction::Ask)
+        );
+        assert_eq!(
+            line("CI=1 npm ci --silent | tail -3"),
+            Some(RuleAction::Ask)
+        );
+        assert_eq!(line("cd apps && ls | head"), None);
+        assert_eq!(line("pnpm install"), Some(RuleAction::Ask));
+        assert!(CommandRules::builtin_ask().contains(&"npm install".to_string()));
     }
 
     #[test]
@@ -559,6 +672,7 @@ mod tests {
             mode_detail: PERMISSIONS_ENV.to_string(),
             mode_overridden: Some("set by the variable".to_string()),
             rules: vec![rule("git push", RuleAction::Deny)],
+            builtin_ask: CommandRules::builtin_ask(),
             file: "/h/.connor/permissions.jsonc".to_string(),
             error: None,
         };
@@ -569,5 +683,9 @@ mod tests {
         );
         assert!(text.contains("1. deny  git push"), "{text}");
         assert!(text.contains("/h/.connor/permissions.jsonc"), "{text}");
+        assert!(
+            text.contains("built-in: package installs ask (npm install"),
+            "{text}"
+        );
     }
 }

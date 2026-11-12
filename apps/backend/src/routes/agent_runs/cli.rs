@@ -14,7 +14,7 @@ use super::{LiveRun, RunSlot};
 use crate::acp::client::{CliEvent, CliThreadTurn};
 use crate::agent::{
     AgentError, AgentEvent, AgentThread, Approval, ChildEnd, CliStates, Decision, RunEnd,
-    ThreadHeader, ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore,
+    ThreadHeader, ThreadLock, ThreadOrigin, ThreadQueue, ThreadStore, TodoItem,
 };
 use crate::error::BackendError;
 use crate::llm::{LlmError, SystemHost};
@@ -105,6 +105,7 @@ impl RouteHelpers {
             });
         }
         let proposed: Arc<Mutex<Option<ProposedPlan>>> = Arc::default();
+        let listed: Arc<Mutex<Option<Vec<TodoItem>>>> = Arc::default();
         let delegates = TurnDelegates {
             host: Arc::new(ServeThreads::new(Arc::clone(&state))),
             main_root: root.clone(),
@@ -117,6 +118,7 @@ impl RouteHelpers {
             ended: tokio::sync::Notify::new(),
             lead: header.origin == ThreadOrigin::Root && header.orchestrate,
             proposal: Arc::clone(&proposed),
+            todos: Arc::clone(&listed),
         };
         let server = match DelegateServer::start(delegates).await {
             Ok(server) => Some(server),
@@ -148,6 +150,12 @@ impl RouteHelpers {
         if let Some(ProposedPlan(proposal)) = proposed {
             thread.proposal.clone_from(&proposal);
             live.push(AgentEvent::Proposal { proposal });
+        }
+        // The turn's `todo` calls: the last list is the thread's checklist.
+        let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(items) = listed {
+            thread.todos.clone_from(&items);
+            live.push(AgentEvent::Todo { items });
         }
         state.agent_runs.cli_asks.drop_ask(&header.id);
         let result = end

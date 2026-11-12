@@ -7495,6 +7495,12 @@
       {
         "path": "connor_backend::agent::toolbox::rules::CommandRules",
         "kind": "StaticMethod",
+        "name": "builtin_ask",
+        "signature": "pub fn builtin_ask() -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::CommandRules",
+        "kind": "StaticMethod",
         "name": "current",
         "signature": "pub fn current() -> Self"
       },
@@ -7581,6 +7587,12 @@
         "kind": "StaticMethod",
         "name": "user",
         "signature": "pub fn user() -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::rules::PermissionsView",
+        "kind": "Field",
+        "name": "builtin_ask",
+        "signature": "pub builtin_ask: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::toolbox::rules::PermissionsView",
@@ -7723,8 +7735,32 @@
       {
         "path": "connor_backend::agent::toolbox::todo",
         "kind": "Struct",
+        "name": "TodoHelpers",
+        "signature": "pub struct TodoHelpers"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo",
+        "kind": "Struct",
         "name": "TodoItem",
         "signature": "pub struct TodoItem"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(input: &Value) -> Result<Vec<TodoItem>, String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoHelpers",
+        "kind": "StaticMethod",
+        "name": "result",
+        "signature": "pub fn result(items: &[TodoItem]) -> String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoHelpers",
+        "kind": "StaticMethod",
+        "name": "spec",
+        "signature": "pub fn spec() -> ToolSpec"
       },
       {
         "path": "connor_backend::agent::toolbox::todo::TodoItem",
@@ -26230,7 +26266,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "PermissionsView",
-        "signature": "type PermissionsView = { /** * `auto` or `ask`: the mode in force. */ mode: string, modeSource: ModeSource, /** * The file or variable the mode comes from. */ modeDetail: string, /** * Why a change to the mode here does not apply; `null` = it applies. */ modeOverridden: string | null, rules: Array<CommandRule>, /** * The permissions file. */ file: string, /** * Why the file could not be read (every command asks until it is fixed). */ error: string | null, }"
+        "signature": "type PermissionsView = { /** * `auto` or `ask`: the mode in force. */ mode: string, modeSource: ModeSource, /** * The file or variable the mode comes from. */ modeDetail: string, /** * Why a change to the mode here does not apply; `null` = it applies. */ modeOverridden: string | null, rules: Array<CommandRule>, /** * Built-in rules: commands that ask whatever the default is (package installs), * unless one of `rules` matches first. */ builtinAsk: Array<string>, /** * The permissions file. */ file: string, /** * Why the file could not be read (every command asks until it is fixed). */ error: string | null, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",

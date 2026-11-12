@@ -29,7 +29,7 @@ use crate::scip::ScipIndex;
 /// Starts the prompt of a CLI turn in plan mode.
 const PLAN_NOTE: &str = "[plan mode] Connor's plan mode is on. Read and investigate, but do not change anything: Connor refuses edits, commands that are not a single read-only command (`rg`, `ls`, `git status`, `git diff`, `git log`, `git show`), fetches and other tools without asking the user. Use your read and search tools.";
 /// With Connor's MCP server in the session: the plan goes to the `propose_plan` tool.
-const PLAN_WITH_TOOL: &str = "Finish by calling the `propose_plan` tool of the `connor` MCP server with a title, the steps in order, the repo-relative files each step touches, and how to verify; then say in one or two lines what the plan does. The user reviews the plan in Connor and approves it there.";
+const PLAN_WITH_TOOL: &str = "Finish by calling the `propose_plan` tool of the `connor` MCP server with a title, the steps in order, the repo-relative files each step touches, and how to verify; then say in one or two lines what the plan does. The user reviews the plan in Connor and approves it there. The `todo` tool of the same server keeps your checklist.";
 /// Without it: the plan is the reply.
 const PLAN_AS_TEXT: &str = "Finish with a plan: the steps, the files to change, and how to verify.";
 

@@ -14,6 +14,7 @@ const view = (more: Partial<PermissionsView> = {}): PermissionsView => ({
     { match: 'git push', action: 'deny' },
     { match: 'npm test', action: 'allow' },
   ],
+  builtinAsk: ['npm install', 'npm i', 'npm ci', 'pip install'],
   file: '/home/me/.connor/permissions.jsonc',
   error: null,
   ...more,

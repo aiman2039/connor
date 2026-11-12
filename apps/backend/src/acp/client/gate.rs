@@ -215,6 +215,8 @@ impl CliScope {
                 None => "runs a command".to_string(),
             },
             ToolKind::Fetch => "fetches from the network".to_string(),
+            // Connor's own `propose_plan` and `todo` change the thread's record only.
+            _ if Self::connor_state_tool(info) => return Verdict::Allow,
             _ => "a tool Connor cannot check".to_string(),
         };
         if self.auto && !protected {
@@ -238,6 +240,20 @@ impl CliScope {
             Some(rules) => rules.decide_line(&line),
             None => CommandRules::current().decide_line(&line),
         }
+    }
+
+    /// `true` for a call to Connor's `propose_plan` or `todo` tool (the turn's MCP server):
+    /// the title names the tool, as a whole word (`mcp__connor__todo`, `connor: todo`).
+    fn connor_state_tool(info: &ToolInfo) -> bool {
+        let title = info.title.to_ascii_lowercase();
+        ["propose_plan", "todo"].iter().any(|name| {
+            title.match_indices(name).any(|(at, _)| {
+                let letter = |c: char| c.is_ascii_alphanumeric();
+                let before = title[..at].chars().next_back();
+                let after = title[at + name.len()..].chars().next();
+                !before.is_some_and(letter) && !after.is_some_and(letter)
+            })
+        })
     }
 
     /// The command line of a tool call, when the agent sent one.
@@ -275,7 +291,7 @@ impl CliScope {
             },
             ToolKind::Edit | ToolKind::Delete | ToolKind::Move => refused("an edit"),
             ToolKind::Fetch => refused("a fetch"),
-            _ if info.title.contains("propose_plan") => Some(Verdict::Allow),
+            _ if Self::connor_state_tool(info) => Some(Verdict::Allow),
             _ => refused("this tool"),
         }
     }
@@ -525,12 +541,23 @@ mod tests {
             let verdict = scope.judge("c1", &command(line));
             assert!(matches!(verdict, Verdict::Deny(_)), "{line}: {verdict:?}");
         }
-        // Connor's own plan tool runs.
-        let plan = ToolInfo {
-            title: "mcp__connor__propose_plan".to_string(),
+        // Connor's own plan and todo tools run; a tool that only contains the word does not.
+        for title in [
+            "mcp__connor__propose_plan",
+            "mcp__connor__todo",
+            "connor: todo",
+        ] {
+            let own = ToolInfo {
+                title: title.to_string(),
+                ..info(ToolKind::Other, &[])
+            };
+            assert_eq!(scope.judge("c1", &own), Verdict::Allow, "{title}");
+        }
+        let other = ToolInfo {
+            title: "mcp__notes__todolist_push".to_string(),
             ..info(ToolKind::Other, &[])
         };
-        assert_eq!(scope.judge("c1", &plan), Verdict::Allow);
+        assert!(matches!(scope.judge("c1", &other), Verdict::Deny(_)));
         // Plan mode off: the same edit inside the scope passes again.
         let off = scope.in_plan_mode(false);
         assert_eq!(

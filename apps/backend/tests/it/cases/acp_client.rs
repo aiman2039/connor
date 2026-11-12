@@ -1655,7 +1655,7 @@ async fn delegate_inner() {
     let view = wait_view(&state, &id, |v| v["running"] == false).await;
     let text = view.to_string();
     assert!(
-        text.contains("tools=delegate,propose_plan error=false"),
+        text.contains("tools=delegate,propose_plan,todo error=false"),
         "{text}"
     );
     assert!(text.contains("child wrote=allow"), "{text}");
@@ -1721,7 +1721,7 @@ async fn cli_lead_inner() {
     .await;
     let text = view.to_string();
     assert!(
-        text.contains("tools=delegate,propose_plan,spawn_thread,list_threads,read_thread,wait_threads,prompt_thread,thread_options"),
+        text.contains("tools=delegate,propose_plan,todo,spawn_thread,list_threads,read_thread,wait_threads,prompt_thread,thread_options"),
         "{text}"
     );
     for word in ["approve", "deny", "grant"] {
