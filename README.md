@@ -2,7 +2,9 @@
 
 A scoped coding-agent harness. Each component folder declares what it is and what it
 may depend on. `connor check` enforces that against the real code, and the agent works
-inside one component at a time, asking before it writes outside it.
+inside one component at a time. By default it runs without asking (`permissions: auto`);
+edits to the rule files still ask, and `permissions: ask` makes it ask before it writes
+outside its component or runs other commands.
 
 Alpha: the API, file formats and commands may still change.
 

@@ -170,7 +170,7 @@ opens the last file again.
   - Plan: show the plan of the open agent thread (`propose_plan`, see
     [agent.md](agent.md#plan-proposal)). Each card with a file of a plan step gets a blue
     border and the step numbers; a card with a plan file outside the thread's scope is
-    dashed amber (the agent asks before it writes there); the scope card gets a ring.
+    dashed amber; the scope card gets a ring.
     Options shows the plan's title and a step list: pick a step and the cards it does not
     touch fade ("All steps" shows the whole plan). The footer counts steps, touched cards
     and files off this level. The overlay draws no arrows and reads no rule: the plan

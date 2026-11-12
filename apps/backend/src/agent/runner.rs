@@ -930,14 +930,27 @@ impl AgentRunner<'_> {
                 thread_id: &thread.id,
             };
             let cancel = thread.cancel.clone();
-            let work = async {
-                match mcp.execute(&call.name, &call.input, gate).await {
-                    Some(outcome) => outcome,
-                    None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
+            let mut gate = gate;
+            let outcome = loop {
+                let work = async {
+                    match mcp.execute(&call.name, &call.input, gate).await {
+                        Some(outcome) => outcome,
+                        None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
+                    }
+                };
+                let Some(outcome) = RunCancel::race(cancel.as_ref(), work).await else {
+                    break 'run (format!("not finished: {CANCELLED}"), true, true);
+                };
+                // `permissions: auto` (#848): the call runs as if the user allowed it once.
+                // A protected write, or a command the sandbox then stops, still asks.
+                match &outcome {
+                    ToolOutcome::NeedsApproval(approval)
+                        if gate == Gate::Check && self.limits.permissions.allows(approval) =>
+                    {
+                        gate = Gate::Approved;
+                    }
+                    _ => break outcome,
                 }
-            };
-            let Some(outcome) = RunCancel::race(cancel.as_ref(), work).await else {
-                break 'run (format!("not finished: {CANCELLED}"), true, true);
             };
             match outcome {
                 ToolOutcome::NeedsApproval(approval) => {

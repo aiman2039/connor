@@ -76,7 +76,11 @@ export function Transcript(p: Props) {
         {thread.transcript.length === 0 && !running && (
           <div className="agent-empty">
             <h3>Working in {thread.scope === '.' ? 'repo root' : thread.scope}</h3>
-            <p>The agent can read anywhere. Writes outside this folder pause for your approval.</p>
+            <p>
+              {thread.permissions === 'ask'
+                ? 'The agent can read anywhere. Writes outside this folder, commands off the allowlist and MCP tools pause for your approval.'
+                : 'The agent can read anywhere and runs without asking (permissions: auto). Rule files and the turn-end gate still ask; plan mode stays read-only.'}
+            </p>
           </div>
         )}
         {thread.transcript.slice(shownFrom).map((entry, j) => {

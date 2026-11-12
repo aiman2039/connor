@@ -31,7 +31,7 @@ use threads::{
     attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
     usage_report, wake,
 };
-use toolbox::{evidence, mcp, proposal, sandbox, todo, tools};
+use toolbox::{evidence, mcp, permissions, proposal, sandbox, todo, tools};
 use worktrees::worktree;
 
 pub use attachments::{
@@ -63,6 +63,7 @@ pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
+pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
 pub use proposal::{PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
 pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};

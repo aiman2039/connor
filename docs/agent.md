@@ -16,9 +16,33 @@ are saved in `.connor-state/threads/` and are shared by the web UI, `connor chat
 
 - The agent can read any file in the repo.
 - It can write inside its scope without asking.
-- A write outside the scope, an edit to any `.connor.jsonc`, a command that is not on the
-  allowlist, and every MCP call stop and ask you.
+- A write outside the scope, a command that is not on the allowlist, and an MCP call need
+  approval. With `permissions: auto` (the default, see below) they run without asking;
+  with `permissions: ask` they stop and ask you.
+- An edit to a file that defines or proves the rules always stops and asks: a
+  `.connor.md`, a `.connor.jsonc`, `connor-api.json`, `connor-wire.json`,
+  `.connor/settings.local.jsonc`, and a test behind a `holds` statement.
 - Paths never leave the repo, and `.git` is never writable.
+
+### Permissions (`auto` or `ask`)
+
+The `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`; see [Settings](#settings))
+decides what happens to a call that needs approval:
+
+- `auto`: commands, MCP tool calls and writes outside the scope run as if you allowed
+  them once. Commands still run in the OS sandbox.
+- `ask`: each one stops and asks, as in the table below.
+
+These hold in both modes: plan mode stays read-only; the rule files above ask; a command
+the sandbox stopped asks before it runs without the sandbox; the turn-end gate holds the
+turn; agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
+runs. The setting is read from the managed file, the variable and `~/.connor/settings.jsonc`
+only, so a repo cannot give itself `auto`.
+
+CLI threads follow the same setting through Connor's permission gate: the CLI stays in its
+pinned mode and asks Connor, and with `auto` Connor answers at once (an edit of a rule
+file still asks you). The CLI is not started in its own bypass mode, because then Connor
+would see no request and could not keep plan mode read-only or guard the rule files.
 
 You answer each request with one of:
 
@@ -1156,6 +1180,7 @@ first source that sets it, highest first:
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned indexers (rust-analyzer, scip-typescript, scip-python, scip-go) without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
@@ -1184,7 +1209,7 @@ object with `kinds` (the value) and `os`:
     { "notify": { "kinds": "blocked", "os": true } }
 
 A per-machine key ("no") in the committed `.connor.jsonc` is ignored. No setting runs repo
-code or turns a safety check off: `hooks`, `mcp` and `checks` stay in `.connor.jsonc`
+code, and only `permissions` (user-level sources only) changes what asks for approval: `hooks`, `mcp` and `checks` stay in `.connor.jsonc`
 behind the repo trust gate; `scripts` and `copy` may also be in the main checkout's
 `.connor/settings.local.jsonc` (see "Setup and archive scripts, ports"), behind the same
 gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` are variables only.

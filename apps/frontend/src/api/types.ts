@@ -331,6 +331,8 @@ export interface AgentThreadView {
   todos?: TodoItem[];
   /** The model's plan (`propose_plan` tool); each call replaces it. `null` = none. */
   proposal?: PlanProposal | null;
+  /** The server's `permissions` setting: `auto` runs calls that need approval without asking (protected files still ask). */
+  permissions?: string;
   /** A lead's `wait_threads` that a server restart interrupted (#657); nothing runs until Resume. */
   interruptedWait?: { threads: number; remainingSecs: number } | null;
   /** Messages queued on the thread (#781), oldest first; the first starts when a run ends done. */

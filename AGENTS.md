@@ -287,7 +287,7 @@
   `~/.connor/settings.jsonc`,
   then the default.
   Read a variable through `LayeredSettings::var` / `EnvFlag::off`.
-  No setting may run repo code or turn a safety check off (sandbox, turn gate, trust stay variables only);
+  No setting may run repo code or turn a safety check off (sandbox, turn gate, trust stay variables only); the one exception is `permissions` (#848: whether approvals ask, user-level sources only);
   the main checkout's `.connor/settings.local.jsonc` may set `copy`/`scripts`
   (`agent::worktrees`, local over shared, trusted repo only; the sandbox keeps it read-only and an agent write needs approval).
   `connor init` adds it to `.gitignore`.
@@ -374,6 +374,12 @@
   A fixed list (`agent/toolbox/ts_verify.rs`, no setting): only each tool's listed flags, repo-relative paths, `DENIED_FLAGS` apply;
   writing flags (`--watch`, `-u`, `--coverage`, `--outputFile`, `--cache`, …) need approval.
   Untrusted repos and plan mode never run them.
+- Permissions (#848, docs/agent.md "Permissions"): the `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`, user-level sources only; `agent/toolbox/permissions.rs`).
+  `auto`: a command, an MCP call or a write outside the scope runs without asking (`PermissionMode::allows`; the runner retries the call as approved, `RunLimits::permissions`);
+  `ask`: each one stops and asks.
+  Always asked or refused, in both modes: plan mode, rule files (`.connor.md`, `.connor.jsonc`, the API and wire snapshots, the local settings file, a test behind `holds`), the unsandboxed escalation, the turn-end gate, review fields.
+  CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
+  `.cargo/config.toml` sets `CONNOR_PERMISSIONS=ask` for `cargo test` / `cargo run` (the tests check the prompts); `scripts/run_local.sh` sets `auto`.
 - Plan proposal (#844, docs/agent.md "Plan proposal"): the `propose_plan { title, steps: [{ text, files, kind? }], verify? }` tool (`agent/toolbox/proposal.rs`)
   saves the model's plan on the thread (`AgentThread::proposal`, replace semantics, no steps = clear; `AgentEvent::Proposal`; thread view `proposal`).
   It runs in plan mode without approval, and the plan-mode prompt asks for it.

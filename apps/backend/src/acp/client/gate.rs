@@ -91,6 +91,9 @@ pub struct CliScope {
     /// Plan mode (`/plan`): reads, read-only commands and `propose_plan` run; every other
     /// request is refused without asking.
     plan: bool,
+    /// `permissions: auto` (#848): a request that would ask the user runs, except an edit
+    /// Connor's own write rules guard.
+    auto: bool,
 }
 
 impl CliScope {
@@ -109,6 +112,7 @@ impl CliScope {
             label: scope.to_string(),
             read_only: false,
             plan: false,
+            auto: false,
         })
     }
 
@@ -125,6 +129,13 @@ impl CliScope {
     #[must_use]
     pub fn in_plan_mode(mut self, on: bool) -> Self {
         self.plan = on;
+        self
+    }
+
+    /// The scope with `permissions: auto` on or off.
+    #[must_use]
+    pub fn auto_allow(mut self, on: bool) -> Self {
+        self.auto = on;
         self
     }
 
@@ -145,6 +156,8 @@ impl CliScope {
         }
         let paths: Vec<PathBuf> = info.paths.iter().map(|p| self.absolute(p)).collect();
         let inside = |dir: &Path| paths.iter().all(|p| p.starts_with(dir));
+        // An edit Connor's write rules guard asks in every permission mode.
+        let mut protected = false;
         let reason = match kind {
             ToolKind::Read | ToolKind::Search | ToolKind::Think => {
                 if inside(&self.root) {
@@ -156,7 +169,10 @@ impl CliScope {
                 if let Some(guarded) = self.guarded(&paths, info) {
                     match guarded {
                         Guarded::Refuse(reason) => return Verdict::Deny(reason),
-                        Guarded::Ask(reason) => reason,
+                        Guarded::Ask(reason) => {
+                            protected = true;
+                            reason
+                        }
                     }
                 } else if !paths.is_empty() && inside(&self.scope) {
                     return Verdict::Allow;
@@ -175,6 +191,9 @@ impl CliScope {
             ToolKind::Fetch => "fetches from the network".to_string(),
             _ => "a tool Connor cannot check".to_string(),
         };
+        if self.auto && !protected {
+            return Verdict::Allow;
+        }
         Verdict::Ask(CliAsk {
             tool_call_id: id.to_string(),
             kind: Self::kind_name(kind).to_string(),
@@ -482,6 +501,32 @@ mod tests {
             off.judge("c1", &info(ToolKind::Edit, std::slice::from_ref(&inside))),
             Verdict::Allow
         );
+    }
+
+    #[test]
+    fn auto_permissions_run_what_would_ask_but_not_a_guarded_edit_or_plan_mode() {
+        let (repo, scope) = scope();
+        let scope = scope.auto_allow(true);
+        let root = repo.canonicalize().unwrap();
+        std::fs::write(root.join("a/.connor.md"), "x").unwrap();
+        for (kind, path) in [
+            (ToolKind::Execute, root.join("a/f.txt")),
+            (ToolKind::Fetch, root.join("a/f.txt")),
+            (ToolKind::Other, root.join("a/f.txt")),
+            (ToolKind::Edit, root.join("b/f.txt")),
+        ] {
+            let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&path)));
+            assert_eq!(verdict, Verdict::Allow, "{kind:?}");
+        }
+        // The spec file still asks, and a mode switch is still refused.
+        let spec = scope.judge("c1", &info(ToolKind::Edit, &[root.join("a/.connor.md")]));
+        assert!(matches!(spec, Verdict::Ask(_)), "{spec:?}");
+        let switch = scope.judge("c1", &info(ToolKind::SwitchMode, &[]));
+        assert!(matches!(switch, Verdict::Deny(_)), "{switch:?}");
+        // Plan mode wins over `auto`.
+        let planned = scope.in_plan_mode(true);
+        let edit = planned.judge("c1", &info(ToolKind::Edit, &[root.join("b/f.txt")]));
+        assert!(matches!(edit, Verdict::Deny(_)), "{edit:?}");
     }
 
     #[test]

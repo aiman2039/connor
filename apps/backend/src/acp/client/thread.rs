@@ -20,8 +20,8 @@ use tokio::sync::mpsc;
 
 use super::{CliError, CliEvent, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
-    AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, RunCancel, RunEvent, ThreadHeader,
-    TurnGateHelpers, WorktreeHelpers,
+    AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, PermissionMode, RunCancel,
+    RunEvent, ThreadHeader, TurnGateHelpers, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock, InstanceHost, Message, ProviderInstances, RateLimit, Role};
 use crate::scip::ScipIndex;
@@ -72,7 +72,8 @@ impl CliThreadTurn<'_> {
         }
         let scope = CliScope::new(self.thread_root, &self.thread.scope)
             .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
-            .in_plan_mode(self.thread.plan);
+            .in_plan_mode(self.thread.plan)
+            .auto_allow(PermissionMode::current() == PermissionMode::Auto);
         let states = CliStates::new(self.workspace_root);
         if states.load(&self.header.id).is_none() {
             states

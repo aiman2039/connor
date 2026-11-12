@@ -324,6 +324,7 @@ impl Lead {
                 max_tokens: 1000,
                 max_steps: 4,
                 compact_at_tokens: 0,
+                permissions: crate::agent::PermissionMode::Ask,
             },
             saver,
             threads: host,

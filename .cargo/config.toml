@@ -3,3 +3,7 @@
 # prompt remove this variable.
 [env]
 CONNOR_TRUST_REPO = "1"
+# The tests check the approval prompts, so `cargo test` and `cargo run` here ask
+# (`permissions: ask`). A released `connor` defaults to `auto`; `scripts/run_local.sh`
+# sets `auto` for the dev app. A variable you export wins over this.
+CONNOR_PERMISSIONS = "ask"

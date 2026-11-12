@@ -181,7 +181,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         </h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
         {d.plan && d.plan.steps.length > 0 && (
-          <span className="brief-plan" title={`Plan step${d.plan.steps.length === 1 ? '' : 's'} ${d.plan.steps.join(', ')}${d.plan.outside ? ': outside the thread scope, the agent asks first' : ''}`}>
+          <span className="brief-plan" title={`Plan step${d.plan.steps.length === 1 ? '' : 's'} ${d.plan.steps.join(', ')}${d.plan.outside ? ': outside the thread scope' : ''}`}>
             {d.plan.steps.map((step) => (
               <span key={step} className="plan-step">
                 {step}

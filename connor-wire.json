@@ -1245,6 +1245,9 @@
             }
           ]
         },
+        "permissions": {
+          "type": "string"
+        },
         "plan": {
           "type": "boolean"
         },
@@ -1331,6 +1334,7 @@
         "pending",
         "pendingChild",
         "pendingContext",
+        "permissions",
         "plan",
         "promptParts",
         "proposal",
