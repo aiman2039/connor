@@ -17,6 +17,7 @@ import type {
   AgentStartBody,
   AgentThreadHeader,
   AgentThreadView,
+  PlanProposal,
   AgentForkBody,
   AgentModelChoice,
   AgentModels,
@@ -156,6 +157,8 @@ export const api = {
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
   /** Approve of the plan (`propose_plan`): plan mode off, its steps become the todo list. */
   approveAgentProposal: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/proposal/approve`, {}),
+  /** Saves the plan the user wrote or changed (a step may name no file, or a folder); no steps clears it. The next message to the agent carries it. */
+  saveAgentProposal: (id: string, proposal: PlanProposal) => put<AgentThreadView>(`/api/agent/threads/${id}/proposal`, proposal),
   /** Queues a message on the thread (#781): it starts when the run ends done, or at once
    * (`started`) when the thread has no run and nothing queued. */
   queueAgentMessage: (id: string, text: string) => post<AgentQueueReply>(`/api/agent/threads/${id}/queued`, { text }),

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 
 import { initialModel } from '../../api/agentModels.js';
 import { api } from '../../api/api.js';
@@ -43,11 +42,11 @@ interface Props {
 }
 
 /** The open thread's name and state, a compact thread switcher (`/threads`; the Threads
- * drawer is the main one), fork and new-thread buttons, and the thread actions menu. */
+ * drawer is the main one), fork and new-thread buttons. The thread's actions are in the
+ * status row's one Actions menu (`ThreadMenu` there, below the worktree actions). */
 export function ThreadHeader(p: Props) {
   const { thread, threads, threadPicker, showArchived, mainId, labelContext, busy, models, threadModel } = p;
   const { open, setForkDraft, setNewDraft, refreshModels } = p;
-  const [menuOpen, setMenuOpen] = useState(false);
   // The open thread's tokens and estimated cost, from its list row.
   const row = thread ? threads.find((t) => t.id === thread.id) : undefined;
   const usage = row ? usageShort(row.usage, row.cost) : null;
@@ -107,27 +106,16 @@ export function ThreadHeader(p: Props) {
       >
         <Icon name="plus" />
       </button>
-      <div className="agent-menu-wrap">
-        <button
-          className="icon ghost"
-          disabled={!thread}
-          aria-label="Thread actions"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((o) => !o)}
-        >
-          <Icon name="more" />
-        </button>
-        {menuOpen && thread && <ThreadMenu {...p} thread={thread} close={() => setMenuOpen(false)} />}
-      </div>
     </div>
   );
 }
 
-/** The thread actions menu (the header's ⋯). */
+/** The thread's actions (inspect, lessons, compact, hand off, archive, remove worktree,
+ *  delete): the Thread part of the status row's Actions menu. */
 export function ThreadMenu(p: Props & { thread: AgentThreadView; close: () => void }) {
   const { thread, threads, busy, showArchived, setShowArchived, removing, setRemoving, run, setThread, setNotes, refreshList, showError, archiveThread, onDelete, onInspectPrompt, close } = p;
   return (
-    <div className="agent-menu" role="menu" onMouseLeave={close}>
+    <>
       <button
         role="menuitem"
         title="The message, system prompt, prefix/suffix, rules and history as the model gets them (center pane)"
@@ -224,6 +212,6 @@ export function ThreadMenu(p: Props & { thread: AgentThreadView; close: () => vo
       >
         Delete thread…
       </button>
-    </div>
+    </>
   );
 }

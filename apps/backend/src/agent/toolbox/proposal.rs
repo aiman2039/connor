@@ -5,6 +5,11 @@
 //! shown by the UIs ([`crate::agent::AgentEvent::Proposal`]); it never changes repo files, so
 //! it runs in plan mode and needs no approval. It names files only: Connor rules are not
 //! read or changed by a plan.
+//!
+//! The user may also write or change the plan in the UI (`PUT …/proposal`,
+//! [`ProposalHelpers::parse_user`]): a user step may name no file yet, or a component
+//! folder. The next message to the agent then starts with the plan
+//! ([`ProposalHelpers::take_user_note`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -55,7 +60,8 @@ pub struct PlanStep {
     pub kind: PlanStepKind,
 }
 
-/// The model's plan for the thread (`propose_plan` tool); each call replaces it.
+/// The plan of the thread: the model's (`propose_plan` tool; each call replaces it) or
+/// the user's (written or changed in the UI).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
@@ -65,6 +71,11 @@ pub struct PlanProposal {
     /// How to verify the result; may be empty.
     #[serde(default)]
     pub verify: String,
+    /// The user wrote or changed the plan and the agent has not been told yet: the next
+    /// message carries it. Never set from a `propose_plan` call.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub edited_by_user: bool,
 }
 
 impl PlanProposal {
@@ -131,10 +142,37 @@ impl ProposalHelpers {
     /// clears the saved one). Texts are trimmed; a step needs a text and at least one
     /// repo-relative file.
     pub fn parse(input: &Value) -> Result<Option<PlanProposal>, String> {
+        Self::parse_with(input, true)
+    }
+
+    /// The plan the user wrote or changed in the UI: as [`Self::parse`], but a step may
+    /// name no file yet, and a path may be a folder (a component). Paths stay
+    /// repo-relative: no absolute path and no `..` part. The plan is marked
+    /// `edited_by_user`.
+    pub fn parse_user(input: &Value) -> Result<Option<PlanProposal>, String> {
+        Ok(Self::parse_with(input, false)?.map(|plan| PlanProposal {
+            edited_by_user: true,
+            ..plan
+        }))
+    }
+
+    /// The note that starts the next message after the user changed the plan, and clears
+    /// the mark; `None` when the agent already knows the plan.
+    pub fn take_user_note(thread: &mut AgentThread) -> Option<String> {
+        let proposal = thread.proposal.as_mut().filter(|p| p.edited_by_user)?;
+        proposal.edited_by_user = false;
+        Some(format!(
+            "[plan] The user wrote or changed the plan; this is the plan now (a path may be a folder):\n{}",
+            proposal.lines().join("\n")
+        ))
+    }
+
+    fn parse_with(input: &Value, files_required: bool) -> Result<Option<PlanProposal>, String> {
         let PlanProposal {
             title,
             steps,
             verify,
+            ..
         } = serde_json::from_value(input.clone())
             .map_err(|err| format!("invalid `propose_plan` input: {err}"))?;
         if steps.is_empty() {
@@ -156,19 +194,20 @@ impl ProposalHelpers {
         let steps = steps
             .into_iter()
             .enumerate()
-            .map(|(index, step)| Self::step(index + 1, step))
+            .map(|(index, step)| Self::step(index + 1, step, files_required))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(PlanProposal {
             title,
             steps,
             verify: verify.to_string(),
+            edited_by_user: false,
         }))
     }
 
-    fn step(number: usize, step: PlanStep) -> Result<PlanStep, String> {
+    fn step(number: usize, step: PlanStep, files_required: bool) -> Result<PlanStep, String> {
         let PlanStep { text, files, kind } = step;
         let text = Self::text(&format!("step {number}"), &text, MAX_TEXT_CHARS)?;
-        if files.is_empty() {
+        if files.is_empty() && files_required {
             return Err(format!("step {number} names no file"));
         }
         if files.len() > MAX_FILES {
@@ -196,11 +235,12 @@ impl ProposalHelpers {
         Ok(text.to_string())
     }
 
-    /// A repo-relative file path without a leading `./`; an absolute path or one with a
-    /// `..` part is refused.
+    /// A repo-relative path without a leading `./` or a trailing `/`; an absolute path or
+    /// one with a `..` part is refused.
     fn file(number: usize, file: &str) -> Result<String, String> {
         let file = file.trim();
         let file = file.strip_prefix("./").unwrap_or(file);
+        let file = file.strip_suffix('/').unwrap_or(file);
         let outside = file.starts_with('/') || file.split('/').any(|part| part == "..");
         if file.is_empty() || outside {
             return Err(format!(
@@ -318,6 +358,7 @@ mod tests {
             title: "fix".to_string(),
             steps: vec![step("read"), step("fix")],
             verify: String::new(),
+            edited_by_user: false,
         });
         ProposalHelpers::approve(&mut thread).unwrap();
         assert!(!thread.plan);
@@ -338,5 +379,45 @@ mod tests {
         thread.todos.clear();
         assert!(ProposalHelpers::approve(&mut thread).is_err());
         assert!(thread.plan && thread.todos.is_empty());
+    }
+
+    #[test]
+    fn a_user_plan_may_name_folders_or_no_file_and_reaches_the_agent_once() {
+        let input = json!({
+            "title": "My plan",
+            "steps": [
+                { "text": "look at the backend", "files": ["apps/backend/"] },
+                { "text": "decide later", "files": [] },
+            ],
+        });
+        assert!(
+            ProposalHelpers::parse(&input).is_err(),
+            "the model's plan still needs a file per step"
+        );
+        let plan = ProposalHelpers::parse_user(&input).unwrap().unwrap();
+        assert!(plan.edited_by_user);
+        assert_eq!(plan.steps[0].files, ["apps/backend"]);
+        assert!(plan.steps[1].files.is_empty());
+        for bad in ["/etc", "apps/../..", "../x"] {
+            let input = json!({ "title": "t", "steps": [{ "text": "x", "files": [bad] }] });
+            assert!(ProposalHelpers::parse_user(&input).is_err(), "{bad}");
+        }
+        assert_eq!(
+            ProposalHelpers::parse_user(&json!({ "title": "", "steps": [] })).unwrap(),
+            None
+        );
+
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "goal".to_string());
+        assert_eq!(ProposalHelpers::take_user_note(&mut thread), None);
+        thread.proposal = Some(plan);
+        let note = ProposalHelpers::take_user_note(&mut thread).unwrap();
+        assert!(note.starts_with("[plan] The user wrote or changed the plan"));
+        assert!(note.contains("1. look at the backend (edit: apps/backend)"));
+        assert_eq!(
+            ProposalHelpers::take_user_note(&mut thread),
+            None,
+            "only once"
+        );
+        assert!(!thread.proposal.unwrap().edited_by_user);
     }
 }

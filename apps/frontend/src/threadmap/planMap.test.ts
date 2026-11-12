@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanProposal } from '../api/types.js';
-import { planDims, planKindsDrawn, planMap, planMark, planStepOptions, planSummary } from './planMap.js';
+import { pathOwner, planDims, planKindsDrawn, planMap, planMark, planStepOptions, planSummary } from './planMap.js';
 
 const proposal: PlanProposal = {
   title: 'Rate-limit the agent API',
@@ -26,6 +26,16 @@ describe('planMap', () => {
     expect(map.steps.has('apps/backend/src/llm')).toBe(false);
     expect(map.hiddenFiles).toBe(1);
     expect(map.scope).toBe('apps/backend/src/routes');
+  });
+
+  it('puts a component folder of a user step on that card, or on the card above it', () => {
+    expect(pathOwner('apps/backend/src/llm', visible)).toBe('apps/backend/src/llm');
+    expect(pathOwner('apps/backend/src/llm/', visible)).toBe('apps/backend/src/llm');
+    expect(pathOwner('apps/backend/src/routes/queue_api', visible)).toBe('apps/backend/src/routes');
+    expect(pathOwner('apps/backend/src/llm/mod.rs', visible)).toBe('apps/backend/src/llm');
+    expect(pathOwner('docs', visible)).toBeNull();
+    const user = { scope: null, proposal: { title: 'Mine', steps: [{ text: 'look', files: ['apps/backend/src/llm'], kind: 'edit' as const }], verify: '' } };
+    expect(planMap(user, visible, null).steps.get('apps/backend/src/llm')).toEqual([1]);
   });
 
   it('marks cards with a plan file outside the thread scope', () => {

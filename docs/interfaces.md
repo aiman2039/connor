@@ -54,7 +54,8 @@ A tab bar on top of the center pane names what it shows: `Chart | Diff | Editor 
 (plus the open view when it is another one: an agent view, a state machine, or a top-bar
 page: Providers, Usage, Settings, which open in the center between the left panel and the
 right panel), with the left and right panel toggles at its ends. It is the same row on the
-chart and on every other view. The chart header and toolbar show only on the chart (the
+chart and on every other workspace view; a top-bar page (Providers, Usage, Settings) has
+its tab in the top bar only, so the row is hidden there. The chart header and toolbar show only on the chart (the
 matrix is a chart view, so they stay with it). The Chart tab or Esc returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
 the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
 opens the last file again.
@@ -115,11 +116,17 @@ opens the last file again.
   when HEAD is detached; with the open thread's scope when it is not the root; it opens
   the Threads panel), the page tabs, a search field that opens the ⌘K palette, the
   health, gate and index badges, the graph commit, a bell with the count of threads that
-  need the user (blocked, error, done; it opens the Threads panel) and a Settings icon.
+  need the user (blocked, error, done; it opens the Threads panel). Settings is the page tab
+  only (no gear icon).
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
   scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one dropdown (`Lens: …`; each entry has a short plain line
-  and a tooltip) picks what the edge colors mean; exactly one lens is active, remembered in this
+  and a tooltip) picks what the edge colors mean. The labels are plain words; below, the
+  lenses are named by their precise term, which starts each tooltip: Design = Schematic,
+  Code links = Code, Rule check = Rules, Flows = Flow, Changes = Change, Live calls =
+  Runtime, Agent work = Thread, Plan = Plan. On the Plan lens, a card's menu has **Add to
+  plan** (to the step picked in Options, else a new step "Change <folder>") and **Remove
+  from plan**; exactly one lens is active, remembered in this
   browser (`connor.lens`, default Schematic). Keys `1`–`8` switch it while the canvas (or
   nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
   selection and the drill level.
@@ -189,8 +196,9 @@ opens the last file again.
     excepted by an `allow`, grey dotted = unchecked, red = undeclared, red dotted = forbidden
     by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
     cycle's cards. Red long-dashed = a symbol that is not exposed (C0019). Other code edges stay drawn; flow steps show their verdict. The footer
-    gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
-    a named filter), and marks uncommitted changes and a check that is out of date. Each
+    gives `rule checks:` and the verdict counts (where each claim is, drawn, rolled into a node,
+    or hidden by a named filter, is the tooltip of `rule checks`), `tests:` and the evidence
+    counts, and marks uncommitted changes and a check that is out of date. Each
     count is a link: it opens the **Claims** tab with that filter set.
     "Boundaries" (in the Rules lens) draws the proven `never` rules of the selected card
     on the cards, not as edges (a proven `never` means no dependency exists): a red
@@ -388,28 +396,40 @@ The **Agent** tab:
   run event such as a compaction, a check or a hook), so a reopened thread shows the same
   lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
-- Above the transcript, two rows: the thread header (name, state, Switch, fork, new, **⋯**)
+- Above the transcript, two rows: the thread header (name, state, Switch, fork, new)
   and one status strip: the branch (or the scope, without a worktree), the token count, the
   issue and pull request links, each running run action, the requests button when agents
-  filed change requests (Accept or Dismiss), and **Actions ▾**: **Show diff** (what the
+  filed change requests (Accept or Dismiss), and **Actions ▾**, the thread's one menu. Its
+  Worktree part (only with a worktree folder): **Show diff** (what the
   thread changed), **Copy cd** and **Open in terminal** (macOS Terminal; elsewhere it copies
   the `cd`), **Copy merge
   command** (`git merge connor/<id>`; Connor never merges), **Apply to main checkout…**,
   start or stop each run action and show its output, **Draft PR…** / **Push…** and
-  **Checks**. **Remove worktree…** is in the thread's **⋯** menu (deletes the worktree
-  folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
+  **Checks**. Its Thread part: **Inspect prompt…**, **Save lessons to .connor.md…**,
+  **Compact history**, **Hand off to a fresh thread**, **Archive thread**, show or hide
+  archived threads, **Remove worktree…** (deletes the worktree folder; the branch stays;
+  asks "Discard and remove" when there are uncommitted changes) and **Delete thread…**.
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
-- The plan of the model (`propose_plan` tool) above the todo list: each step with its
-  files. A click on a step shows that step on the chart (it brings the components chart
-  forward, from any view that covers it, and switches to the Plan lens);
-  a second click shows the whole plan. While plan mode is on: Approve and run, Ask for
-  changes, Show on chart (see [agent.md](agent.md#plan-proposal)).
+- The plan (the model's `propose_plan`, or the user's) above the todo list: each step with
+  its files (or "no files yet"). A click on a step shows that step on the chart (it brings
+  the components chart forward, from any view that covers it, and switches to the Plan
+  lens); a second click shows the whole plan. **Edit plan**: the title, each step's text,
+  move up / down, remove, **Add a step**, **Done**. With no plan (plan mode on, or Show plan)
+  the list says "No plan yet" and offers **Add a step** and **Show on chart**. While plan
+  mode is on: Approve and run, Ask for changes; Approve and run also after the user changed
+  the plan ("your changes, not sent yet"). See [agent.md](agent.md#plan-proposal).
 - In the composer bar: the model chip (switch the thread's model; opens Model), the
-  **Plan** toggle and a **PLAN** badge while plan mode is on
-  (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
+  **Plan mode: on / off** switch, and **Show plan** while no plan list shows (it shows the
+  list and the plan canvas) (see [agent.md](agent.md#plan-mode)). The bar wraps on a narrow
+  panel.
+- This browser's main thread starts on the server default; when it has no key, on the
+  first model with a key; with no key at all, on a signed-in, available CLI instance
+  (`model.provider` when it names one, else Claude, then Codex, then another; an unavailable
+  instance is never used), and a note says which. With no usable provider the panel does
+  not create it: it says "Choose a model to start" with a button to the Providers page. A line that starts with `!` runs a command
   ([`!cmd`](agent.md#cmd)); its output goes with the next message.
-- **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message,
+- **Inspect prompt…** in the thread's **Actions ▾** menu opens a center view with tabs Message,
   System, Prefix/suffix, Rules, History, Model. Esc goes back to the chart. The composer
   bar shows a warning (it opens the tab) when a prefix or suffix wraps the prompt or the
   rules are over their budget (32k tokens).
@@ -547,7 +567,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/providers` | anthropic, openai, openrouter: where the key comes from (environment variable, `/login` key, none), the curated models, which one has the default model. Keys are never shown. TUI overlay; web: Settings → Providers. API: `GET /api/agent/providers` |
 | `/login <provider>` | set an API key for this Connor process only (see [agent.md](agent.md#login-keys)). TUI: a masked prompt (dots; Enter saves, Esc cancels); web: the password field in Settings → Providers. Threads use it from their next request. API: `POST /api/agent/providers/{provider}/key {key}` |
 | `/logout <provider>` | forget the `/login` key. An environment key stays (unset it and restart). API: `DELETE /api/agent/providers/{provider}/key` |
-| `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed. Web: also in the thread menu (⋯). API: `POST /api/agent/threads/{id}/archive {archived}` |
+| `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed. Web: also in the thread's Actions ▾ menu. API: `POST /api/agent/threads/{id}/archive {archived}` |
 | `/delete [--force]` | delete the open thread after a confirm: the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree). Web: the confirm says when it is your main thread. API: `POST /api/agent/threads/{id}/delete {force}` |
 | `/terminal-setup` | TUI only: find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |

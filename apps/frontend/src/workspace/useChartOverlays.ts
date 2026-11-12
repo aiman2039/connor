@@ -31,6 +31,8 @@ interface OverlayInputs {
   overlayThread: string;
   /** The thread whose plan the plan lens draws ('' = none), and the picked step. */
   overlayPlan: string;
+  /** Bumped when the user saved the plan: it loads again. */
+  planNonce?: number;
   planStep: number | null;
   agentThreads: AgentThreadHeader[];
   notifyError: (e: unknown) => void;
@@ -82,7 +84,7 @@ export function useChartOverlays(i: OverlayInputs) {
     () => (threadData && components ? threadMap(threadData, visibleFolders) : null),
     [threadData, graphMode, visibleFolders],
   );
-  const planData = usePlanMapData(i.overlayPlan, i.agentThreads);
+  const planData = usePlanMapData(i.overlayPlan, i.agentThreads, i.planNonce);
   const planAll = useMemo(
     () => (planData && components ? planMap(planData, visibleFolders, i.planStep) : null),
     [planData, graphMode, visibleFolders, i.planStep],

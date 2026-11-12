@@ -42,7 +42,7 @@ export function PlanControls({ proposal, step, onStep }: Props) {
 
 /** Loads the plan of thread `id`; `null` while none is picked or the thread has no plan.
  *  A new save of the thread (`last_ms`) reloads it. */
-export function usePlanMapData(id: string, threads: readonly AgentThreadHeader[]): PlanMapData | null {
+export function usePlanMapData(id: string, threads: readonly AgentThreadHeader[], nonce = 0): PlanMapData | null {
   const [loaded, setLoaded] = useState<{ id: string; data: PlanMapData | null } | null>(null);
   const lastMs = threads.find((t) => t.id === id)?.last_ms;
   useEffect(() => {
@@ -62,6 +62,6 @@ export function usePlanMapData(id: string, threads: readonly AgentThreadHeader[]
     return () => {
       live = false;
     };
-  }, [id, lastMs]);
+  }, [id, lastMs, nonce]);
   return loaded && loaded.id === id ? loaded.data : null;
 }

@@ -24,7 +24,8 @@ describe('center tab bar', () => {
 
   it('shows the same tabs on the chart, and the matrix is a chart view, not a tab', () => {
     expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
-    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet', 'Settings']);
+    // A top-bar page has its tab in the top bar only, not a second one here.
+    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
   });
 
   it('turns off the tabs that cannot open now and says why', () => {

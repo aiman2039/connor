@@ -105,7 +105,7 @@ function composer(p: { preview?: PromptPreview | null; plan?: boolean }) {
       dropQueued={asyncNoop}
       sendQueue={noop}
       setPlan={asyncNoop}
-      plan={{ step: null, onStep: noop, onApprove: noop }}
+      plan={{ step: null, onStep: noop, onApprove: noop, onSave: asyncNoop, open: false, onShow: noop }}
       stopRun={asyncNoop}
       submit={noop}
       pickCommand={noop}
@@ -131,10 +131,11 @@ describe('agent panel chrome', () => {
     expect(html).not.toContain('aria-label="Run actions"');
   });
 
-  it('has no Actions menu for a thread without a worktree folder', () => {
+  it('keeps one Actions menu (the thread actions only) for a thread without a worktree folder', () => {
     const html = strip(thread({ worktree: null } as Partial<AgentThreadView>));
     expect(html).toContain('apps/web');
-    expect(html).not.toContain('Actions ▾');
+    expect(html.match(/Actions ▾/g)).toHaveLength(1);
+    expect(html).toContain('Thread actions: inspect');
     expect(html).not.toContain('>Diff<');
     expect(html).not.toContain('Copy cd');
     expect(html).not.toContain('Open in terminal');

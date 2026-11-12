@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { AgentThreadView, CommandSpec, PromptPreview, QueuedMessage } from '../../api/types.js';
+import type { AgentThreadView, CommandSpec, PlanProposal, PromptPreview, QueuedMessage } from '../../api/types.js';
 import { contextChip } from '../../api/agentModels.js';
 import { CommandList } from '../../commands/CommandMenu.js';
 import { completion, moveSelection } from '../../commands/commands.js';
@@ -36,8 +36,9 @@ interface Props {
   /** Starts the first queued message now (no run in progress). */
   sendQueue: () => void;
   setPlan: (on: boolean) => Promise<void>;
-  /** The plan above the composer (#844): the picked step, shown on the chart, and Approve. */
-  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void };
+  /** The plan above the composer (#844): the picked step, shown on the chart, Approve,
+   *  the user's edits (`onSave`), and `open` = shown also with no plan (Show plan). */
+  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void; onSave: (next: PlanProposal | null) => Promise<void>; open: boolean; onShow: () => void };
   stopRun: () => Promise<void>;
   /** A lead's "Stop lead and children" (#779); absent on other threads. */
   stopTree?: () => Promise<void>;
@@ -55,17 +56,20 @@ export function Composer(p: Props) {
   const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, dropQueued, sendQueue, setPlan, stopRun, submit, pickCommand } = p;
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
   const warning = promptWarning(preview);
+  /** The plan list shows: a plan, plan mode on, or Show plan clicked. */
+  const planShown = Boolean(thread.proposal || thread.plan || p.plan.open);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
   return (
     <>
-    {thread.proposal && (
+    {planShown && (
       <PlanPanel
-        proposal={thread.proposal}
+        proposal={thread.proposal ?? null}
         waiting={!!thread.plan}
         locked={!!busy || running || !!thread.pending}
         step={p.plan.step}
         onStep={p.plan.onStep}
         onApprove={p.plan.onApprove}
+        onSave={p.plan.onSave}
         onAsk={(text) => {
           setInput(text);
           composerRef.current?.focus();
@@ -320,11 +324,6 @@ export function Composer(p: Props) {
       ))}
       {hintsOpen && !running && <div className="agent-hints">⌘↵ send · / commands · @ files · paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
       <div className="agent-input-bar">
-        {thread.plan && (
-          <span className="plan-badge" title="Plan mode: the agent reads and proposes; writes and other commands are refused">
-            PLAN
-          </span>
-        )}
         <span className="muted">{running ? `${busy} · ⌘↵ queues` : ''}</span>
         {!running && (
           <button className={`sm ghost agent-hints-toggle${hintsOpen ? ' on' : ''}`} aria-expanded={hintsOpen} aria-label="More shortcuts" title="More shortcuts" onClick={() => setHintsOpen((o) => !o)}>
@@ -346,13 +345,19 @@ export function Composer(p: Props) {
         </button>
         <button
           className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
-          aria-pressed={!!thread.plan}
+          role="switch"
+          aria-checked={!!thread.plan}
           disabled={!!busy}
-          title={thread.plan ? 'Plan mode is on: click to let the agent change files (/plan off)' : 'Plan mode: the agent reads and proposes only (/plan)'}
+          title={thread.plan ? 'Plan mode is on: the agent only reads and proposes a plan. Click to turn it off and let the agent change files (/plan off)' : 'Turn plan mode on: the agent only reads and proposes a plan, and changes nothing (/plan)'}
           onClick={() => void setPlan(!thread.plan)}
         >
-          Plan
+          {thread.plan ? 'Plan mode: on' : 'Plan mode: off'}
         </button>
+        {!planShown && (
+          <button className="sm ghost show-plan" title="Show the plan list above and the plan on the chart (you can write the steps yourself)" onClick={p.plan.onShow}>
+            Show plan
+          </button>
+        )}
         {running && (
           <button className="sm danger" title="Stop the run: a running command or model call ends now" onClick={() => void stopRun()}>
             Stop

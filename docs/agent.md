@@ -233,7 +233,16 @@ In the web UI the plan shows above the composer (steps with their files) and on 
 - **Ask for changes**: puts `Change the plan: ` (or `Change step N of the plan: `) in the
   composer; the agent answers with a new `propose_plan` call.
 
-To change a plan you ask the agent; the user does not edit steps.
+The user can also write or change the plan (**Edit plan**, **Add a step**, also before the
+agent wrote one; on the chart's Plan lens a card's menu has **Add to plan** and **Remove
+from plan**). `PUT /api/agent/threads/{id}/proposal` saves it with the same shape
+(`ProposalHelpers::parse_user`): a user step may name no file yet, or a component folder;
+paths stay repo-relative (no absolute path, no `..`); no steps clears the plan; refused
+during a run (409). The saved plan has `edited_by_user`; the next message to the agent (in
+Connor's loop and on a CLI thread) starts with a `[plan]` note that holds the plan, and the
+mark is cleared. So **Approve and run** works for a plan the user wrote alone: it is shown
+also when plan mode is off but the user changed the plan. Ask the agent to change it as
+before; its next `propose_plan` call replaces the user's plan.
 
 A CLI thread gets the same `propose_plan` tool from the turn's MCP server (`connor serve`,
 beside `delegate`); the plan is saved on the thread when the turn ends.
@@ -1118,7 +1127,7 @@ Before you send, see exactly what the model gets:
 
       ≡ context ~225 tokens: instructions 119, AGENTS.md 412, ...
 
-- Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
+- Web UI: **Inspect prompt…** in the thread's **Actions ▾** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
   Pack (the scope context pack: its sections, their sizes, and its full text),
   Prefix/suffix, Rules, Tools (each tool definition sent with every call: name, description,
@@ -1167,7 +1176,7 @@ apply (`api/pinDrag.ts`, drag type `application/x-connor-pin`).
 
 ### Save lessons, measure use (#728)
 
-- **Save lessons to .connor.md…** (thread **⋯** menu) puts a message in the composer that
+- **Save lessons to .connor.md…** (thread **Actions ▾** menu) puts a message in the composer that
   asks the agent to add what the thread learned as prose under `## Lessons` in the
   component's `.connor.md`, without changing the ```` ```connor ```` block. You send it. The
   write is a spec write, so it waits for your approval with the spec diff

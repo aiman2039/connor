@@ -42,6 +42,32 @@ export interface MenuContext {
   hide: (ids: string[]) => void;
   clearSelection: () => void;
   selectEdge: (from: string, to: string) => void;
+  /** The Plan lens with an open thread: add a card to the plan, or remove it. */
+  plan?: PlanMenu | null;
+}
+
+/** "Add to plan" / "Remove from plan" on a card while the Plan lens shows. */
+export interface PlanMenu {
+  /** The picked step (1-based); `null` = a new step. */
+  step: number | null;
+  /** True when the plan names the folder or a path under it. */
+  has: (folder: string) => boolean;
+  add: (folder: string) => void;
+  remove: (folder: string) => void;
+}
+
+/** The plan items of a card's menu; none outside the Plan lens. */
+export function planItems(folder: string, plan: PlanMenu | null | undefined): MenuItem[] {
+  if (!plan) return [];
+  return [
+    {
+      label: plan.step === null ? 'Add to plan (new step)' : `Add to plan step ${plan.step}`,
+      hint: plan.step === null ? 'Pick a step in Options to add to it instead' : undefined,
+      onSelect: () => plan.add(folder),
+    },
+    { label: 'Remove from plan', disabled: !plan.has(folder), onSelect: () => plan.remove(folder) },
+    { separator: true },
+  ];
 }
 
 export function nodeMenu(node: FlowNode, c: MenuContext): MenuItem[] {
@@ -50,6 +76,7 @@ export function nodeMenu(node: FlowNode, c: MenuContext): MenuItem[] {
   const components = c.graphMode === 'components';
   const connorFile = (name: string) => componentFile(node.folder, name);
   return [
+    ...planItems(node.folder, c.plan),
     { label: isFile ? 'Open file' : 'Drill in', disabled: !canDrill(node), onSelect: () => c.openCard(node) },
     { label: 'Agent here', onSelect: () => c.agentHere(node) },
     { label: 'Agent with this node…', onSelect: () => c.askAgent([node.id]) },

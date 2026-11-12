@@ -76,3 +76,9 @@ export function planAskText(step: number | null): string {
 
 /** The message that starts the work after the user approved the plan. */
 export const PLAN_APPROVED_MESSAGE = 'The plan is approved. Carry it out step by step, keep the todo list up to date, and verify as the plan says.';
+
+/** True when a failed request says no model can run: a 503 `model unavailable` (no API key). */
+export function noModelError(error: unknown): boolean {
+  const text = String(error instanceof Error ? error.message : error);
+  return /\b503\b/.test(text) && /model unavailable|API_KEY|no key/i.test(text);
+}

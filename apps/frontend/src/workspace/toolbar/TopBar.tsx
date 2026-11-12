@@ -112,14 +112,6 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
           <Icon name="bell" />
           {attention > 0 && <span className="topbar-count">{attention}</span>}
         </button>
-        <button
-          className={`icon ghost topbar-icon${activeTab === 'settings' ? ' on' : ''}`}
-          title="Settings"
-          aria-label="Settings"
-          onClick={() => setActiveTab('settings')}
-        >
-          <Icon name="gear" />
-        </button>
       </div>
     </header>
   );

@@ -4953,6 +4953,9 @@
     "PlanProposal": {
       "type": "object",
       "properties": {
+        "edited_by_user": {
+          "type": "boolean"
+        },
         "steps": {
           "type": "array",
           "items": {

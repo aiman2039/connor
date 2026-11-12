@@ -71,6 +71,11 @@ describe('layer view', () => {
   it('offers By layer in the Schematic and Code lenses only', () => {
     expect(LENSES.filter((l) => layerLens(l.id)).map((l) => l.id)).toEqual(['schematic', 'structure']);
   });
+  it('names the lenses in plain words, with the precise term first in the tooltip', () => {
+    expect(LENSES.map((l) => l.label)).toEqual(['Design', 'Code links', 'Rule check', 'Flows', 'Changes', 'Live calls', 'Agent work', 'Plan']);
+    expect(LENSES.map((l) => l.hint.split(':')[0])).toEqual(['Schematic', 'Code', 'Rules', 'Flow', 'Change', 'Runtime', 'Thread', 'Plan']);
+  });
+
   it('gives every lens a short plain line and a tooltip for the dropdown', () => {
     for (const l of LENSES) {
       expect(l.short.length).toBeGreaterThan(0);

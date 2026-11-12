@@ -19,9 +19,9 @@ export function CountLinks({ links, onPick, sep = ' · ' }: { links: readonly Co
   );
 }
 
-/** The chart footer's ` · claims: 40 proven · … · drawn 40 · rolled 3 · hidden 12 (…)`,
- *  then ` · evidence: 2 passed · 1 failed · 3 not run`, each count a link into the claims
- *  panel. */
+/** The chart footer's ` · rule checks: 40 proven · 3 unchecked`, then ` · tests: 2 passed
+ *  · 1 failed`, each count a link into the claims panel. Where the claims sit on the chart
+ *  (drawn, rolled into a card, hidden) is in the tooltip: the claims panel filters by it. */
 export function ClaimsFooter({
   claims,
   placements,
@@ -34,27 +34,19 @@ export function ClaimsFooter({
   onPick: (filter: Partial<ClaimsFilter>) => void;
 }) {
   const { main, hidden } = placementLinks(placements);
+  const where = [...main, ...hidden].map((l) => l.text).join(', ');
   const tests = evidenceLinks(evidence);
   return (
     <>
       {' · '}
-      <button className="linkish count-link" title="Open the claims panel" onClick={() => onPick({})}>
-        claims
+      <button className="linkish count-link" title={`Open the rule checks (claims). On the chart: ${where}`} onClick={() => onPick({})}>
+        rule checks
       </button>
       {': '}
       <CountLinks links={verdictLinks(claims)} onPick={onPick} />
-      {' · '}
-      <CountLinks links={main} onPick={onPick} />
-      {hidden.length > 0 && (
-        <>
-          {' ('}
-          <CountLinks links={hidden} onPick={onPick} sep=", " />
-          {')'}
-        </>
-      )}
       {tests.length > 0 && (
         <>
-          {' · evidence: '}
+          {' · tests: '}
           <CountLinks links={tests} onPick={onPick} />
         </>
       )}

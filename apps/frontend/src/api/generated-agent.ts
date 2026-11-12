@@ -29,13 +29,19 @@ export type PlanStep = { text: string,
 files: Array<string>, kind: PlanStepKind, };
 
 /**
- * The model's plan for the thread (`propose_plan` tool); each call replaces it.
+ * The plan of the thread: the model's (`propose_plan` tool; each call replaces it) or
+ * the user's (written or changed in the UI).
  */
 export type PlanProposal = { title: string, steps: Array<PlanStep>, 
 /**
  * How to verify the result; may be empty.
  */
-verify: string, };
+verify: string, 
+/**
+ * The user wrote or changed the plan and the agent has not been told yet: the next
+ * message carries it. Never set from a `propose_plan` call.
+ */
+edited_by_user?: boolean, };
 
 export type ThreadStatus = { threadId: string, goal: string, scope: string, provider: string, model: string, 
 /**

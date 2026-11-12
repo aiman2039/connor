@@ -94,6 +94,31 @@ export function initialModel(
   return { provider, model: fallback.model };
 }
 
+/** How this browser's main thread starts: on the server default (`default`), on a model
+ *  of a provider with a key (`pick`), on a signed-in CLI when no model has a key (`cli`,
+ *  with its name for the notice), or not at all (`none`: no usable provider). An
+ *  unavailable CLI instance is never picked. */
+export type MainStart =
+  | { kind: 'default' }
+  | { kind: 'pick'; choice: AgentModelChoice }
+  | { kind: 'cli'; choice: AgentModelChoice; name: string }
+  | { kind: 'none' };
+
+/** Which CLI drivers come first: Claude, then Codex, then any other. */
+const CLI_ORDER = ['claude-cli', 'codex-cli'];
+
+export function mainThreadStart(models: Pick<AgentModels, 'default' | 'available' | 'defaultProvider' | 'instances'> | null): MainStart {
+  if (!models || models.default) return { kind: 'default' };
+  const keyed = models.available[0];
+  if (keyed) return { kind: 'pick', choice: { provider: keyed.provider, model: keyed.model } };
+  const ready = (models.instances ?? []).filter((i) => i.available);
+  const rank = (driver: string) => (CLI_ORDER.includes(driver) ? CLI_ORDER.indexOf(driver) : CLI_ORDER.length);
+  const configured = ready.find((i) => `cli:${i.id}` === models.defaultProvider);
+  const instance = configured ?? [...ready].sort((a, b) => rank(a.driver) - rank(b.driver))[0];
+  if (!instance) return { kind: 'none' };
+  return { kind: 'cli', choice: { provider: `cli:${instance.id}`, model: instance.driver }, name: instance.displayName };
+}
+
 /** `5-hour: 0.82 used (allowed_warning), resets … · weekly: n/a`: only what the adapter
  * reported; a window it never sent is n/a. */
 export function quotaText(quota: CliQuota | null | undefined): string {

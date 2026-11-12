@@ -323,6 +323,10 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
             .route(
+                "/agent/threads/{id}/proposal",
+                axum::routing::put(Self::save_agent_proposal),
+            )
+            .route(
                 "/agent/threads/{id}/proposal/approve",
                 post(Self::approve_agent_proposal),
             )

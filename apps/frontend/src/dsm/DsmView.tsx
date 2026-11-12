@@ -15,7 +15,6 @@ interface Props {
   onOpenFile: (path: string, line: number) => void;
   /** Leaves the matrix and selects the component on the chart. */
   onOpenOnChart: (folder: string) => void;
-  onClose: () => void;
 }
 
 const STATE_TEXT: Record<LegendKey, string> = {
@@ -34,8 +33,9 @@ const STATE_TEXT: Record<LegendKey, string> = {
 
 const LEGEND: LegendKey[] = ['ok', 'undeclared', 'unexposed', 'forbidden', 'unused', 'cycle', 'excepted', 'invalid', 'unchecked', 'code', 'inferred'];
 
-/** Dependency structure matrix: row uses column. Counts are symbols that cross. */
-export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart, onClose }: Props) {
+/** Dependency structure matrix: row uses column. Counts are symbols that cross. It is a
+ *  chart view: the View dropdown, the Chart tab or Esc leaves it (no close button of its own). */
+export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart }: Props) {
   const [order, setOrder] = useState<DsmOrder>('topological');
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
@@ -48,9 +48,6 @@ export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile,
   return (
     <div className="dsm" data-testid="dsm-view">
       <div className="dsm-bar">
-        <button className="icon ghost" title="Back to the chart" aria-label="Close matrix" onClick={onClose}>
-          ✕
-        </button>
         <strong>Dependency matrix</strong>
         <span className="muted">{dsm.folders.length} components · row uses column</span>
         <Select<DsmOrder>
