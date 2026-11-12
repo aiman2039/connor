@@ -1,7 +1,6 @@
 import type { NodeDetail } from '../chart/BriefNode.js';
 import type { EdgeShape } from '../chart/density.js';
 import type { Spacing } from '../chart/layout.js';
-import { Popover } from '../ui/Popover.js';
 import { writeStored } from '../ui/safeStorage.js';
 
 /** Saves a layout choice for this browser. */
@@ -26,10 +25,9 @@ interface Props {
   onReset: () => void;
 }
 
-/** The Layout popover: direction, spacing, arrow shape, card detail, Arrange and Reset. */
-export function LayoutPopover({ layoutDir, setLayoutDir, spacing, setSpacing, edgeShape, setEdgeShape, nodeDetail, setNodeDetail, onArrange, onReset }: Props) {
+/** The Layout rows of the View menu: direction, spacing, arrow shape, card detail, Arrange and Reset. */
+export function LayoutRows({ layoutDir, setLayoutDir, spacing, setSpacing, edgeShape, setEdgeShape, nodeDetail, setNodeDetail, onArrange, onReset }: Props) {
   return (
-    <Popover label="Layout" title="Arrange the chart" alignRight>
       <div className="popover-rows">
         <div className="popover-row">
           <span className="muted">Direction</span>
@@ -117,6 +115,5 @@ export function LayoutPopover({ layoutDir, setLayoutDir, spacing, setSpacing, ed
           </button>
         </div>
       </div>
-    </Popover>
   );
 }

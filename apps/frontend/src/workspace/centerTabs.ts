@@ -42,28 +42,25 @@ export interface CenterAvail {
   thread: boolean;
   /** The open thread has a worktree folder. */
   worktree: boolean;
-  /** The last file opened in the editor, or null. */
-  lastFile: string | null;
+  /** The file the editor shows, or null. */
+  file: string | null;
 }
 
-/** The center tab bar: Chart, Plan (the chart with the plan board), Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine). A top-bar page
+/** The center tab bar: Chart, Plan and Fleet, plus the open view when it is none of them (a file, Agent, Diff, Review, Machine). A top-bar page
  *  (Providers, Usage, Settings) has its tab in the top bar only; the app hides this row there. */
 export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
   const tabs: CenterTab[] = [
     { id: 'chart', label: 'Chart', title: 'The architecture chart (Esc goes back to it)', off: null },
     { id: 'plan', label: 'Plan', title: 'Write a plan: the steps, and the parts of the chart each step changes; then let the agent carry it out', off: null },
-    {
-      id: 'diff',
-      label: 'Diff',
-      title: "What the open agent thread changed in its own copy of the repo (worktree): the diff (/diff)",
-      off: !a.thread ? 'Open a thread first' : !a.worktree ? 'This thread has no worktree folder' : null,
-    },
-    { id: 'editor', label: 'Editor', title: a.lastFile ? `Open ${a.lastFile} again` : 'The file editor', off: active === 'editor' || a.lastFile ? null : 'Open a file first' },
-    { id: 'review', label: 'Review', title: "A review of the open agent thread's changes; the first click runs /review", off: a.thread ? null : 'Open a thread first' },
     { id: 'fleet', label: 'Fleet', title: 'All agent threads at a glance, and which ones need you (/fleet)', off: null },
   ];
   const extra: Partial<Record<CenterView, CenterTab>> = {
     agent: { id: 'agent', label: 'Agent', title: 'The agent view', off: null },
+    // A file opens from the Explorer (its Open files list switches between them); the tab names it.
+    editor: { id: 'editor', label: a.file ? a.file.slice(a.file.lastIndexOf('/') + 1) : 'Editor', title: a.file ?? 'The file editor', off: null },
+    // /diff and /review open these; no standing tab (they are agent prompts).
+    diff: { id: 'diff', label: 'Diff', title: "What the open agent thread changed (/diff)", off: null },
+    review: { id: 'review', label: 'Review', title: "A review of the open agent thread's changes (/review)", off: null },
     machine: { id: 'machine', label: 'Machine', title: 'The state machine diagram', off: null },
   };
   const more = extra[active];

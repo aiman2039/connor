@@ -30,11 +30,14 @@ interface Props {
   /** `N boundaries (select a card)`, or null. */
   boundaries: string | null;
   legend: ReactNode;
+  /** The legend shows (closed by default); the Legend button toggles it. */
+  legendOpen: boolean;
+  onLegend: () => void;
   selectedCount: number;
 }
 
 /** The line under the chart: counts and state, the legend, and the canvas help. */
-export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
+export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, threadText, claims, coverage, boundaries, legend, legendOpen, onLegend, selectedCount }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className="canvas-foot">
@@ -76,6 +79,9 @@ export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outs
       {legend}
       <span className="canvas-foot-right">
         {selectedCount > 1 && `${selectedCount} selected`}
+        <button className={`ghost sm legend-toggle${legendOpen ? ' on' : ''}`} aria-expanded={legendOpen} title={legendOpen ? 'Hide the legend' : 'Show the legend: what the lines, marks and colors mean'} onClick={onLegend}>
+          Legend {legendOpen ? '▾' : '▴'}
+        </button>
         <button
           className={`icon ghost${helpOpen ? ' on' : ''}`}
           title="Canvas controls"

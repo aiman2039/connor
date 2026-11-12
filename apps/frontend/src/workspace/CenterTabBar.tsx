@@ -6,6 +6,8 @@ interface Props {
   tabs: CenterTab[];
   active: CenterView;
   onPick: (view: CenterView) => void;
+  /** The chart's tools (nav, view, lens, layout, search), on this row so the chart keeps its height. */
+  tools?: ReactNode;
   /** The left and right panel toggles at the ends. */
   left?: ReactNode;
   right?: ReactNode;
@@ -20,7 +22,7 @@ function escapeTaken(e: KeyboardEvent): boolean {
 }
 
 /** The center pane's tab bar, on the chart and on every view that covers it: which view is open; Chart (or Esc) goes back. */
-export function CenterTabBar({ tabs, active, onPick, left, right }: Props) {
+export function CenterTabBar({ tabs, active, onPick, tools, left, right }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !escapeTaken(e)) onPick('chart');
@@ -30,7 +32,7 @@ export function CenterTabBar({ tabs, active, onPick, left, right }: Props) {
   }, [onPick]);
 
   return (
-    <div className="center-tabs" role="tablist" aria-label="Center views">
+    <div className={`center-tabs${tools ? ' with-tools' : ''}`} role="tablist" aria-label="Center views">
       {left}
       {tabs.map((t) => (
         <button
@@ -45,7 +47,8 @@ export function CenterTabBar({ tabs, active, onPick, left, right }: Props) {
           {t.label}
         </button>
       ))}
-      {right && <span className="center-tabs-end">{right}</span>}
+      {tools && <div className="center-tabs-tools">{tools}</div>}
+      {right && <span className={`center-tabs-end${tools ? ' after-tools' : ''}`}>{right}</span>}
     </div>
   );
 }

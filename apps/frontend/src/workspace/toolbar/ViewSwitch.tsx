@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 
 import type { GraphMode } from '../../api/types.js';
 import { Popover } from '../../ui/Popover.js';
-import { Select } from '../../ui/Select.js';
 import { modeLabel } from './ToolbarNav.js';
 
 /** A graph view the user can pick. Files are in the file explorer (the left panel), so
@@ -32,41 +31,52 @@ interface Props {
   toggleTree: () => void;
   /** Show edges by mark (declared, in code, runtime). */
   marks?: ReactNode;
+  /** Which cards show (role, outside components). */
+  show?: ReactNode;
+  /** The Layout rows (direction, spacing, arrows, detail, Arrange). */
+  layout?: ReactNode;
+  /** Filters are on (a role): the button is marked. */
+  filtered?: boolean;
 }
 
-/** The graph view (one labelled dropdown) and the edge kinds. */
-export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks }: Props) {
+/** The View menu: one dropdown for how the chart looks: the graph view, the edges to draw,
+ *  and the layout. Its button names the view (`View: Components`). */
+export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks, show, layout, filtered = false }: Props) {
   return (
-    <>
-      <Select<GraphView>
-        className="graph-select"
-        value={view}
-        aria-label="Graph view"
-        title="View: what the chart shows"
-        prefix="View: "
-        options={GRAPH_VIEWS.map((v) => ({ value: v, label: viewLabel(v), detail: VIEW_DETAIL[v] }))}
-        onChange={onView}
-      />
-      <Popover label="Edges" title="Which links (edges) to draw: kinds (dependencies, data flow, folder tree) and marks (declared, in code, runtime)">
-        <div className="popover-label">Kinds</div>
-        <div className="seg" role="group" aria-label="Edge kinds">
-          <button className={deps ? 'on' : ''} aria-pressed={deps} title="Dependencies: which part uses which" onClick={toggleDeps}>
-            Deps
+    <Popover label={`View: ${viewLabel(view)}`} className="view-menu" on={filtered} title={filtered ? 'How the chart looks; a filter is on' : 'How the chart looks: the view, the cards and edges shown, and the layout'} alignRight>
+      <div className="popover-label">View</div>
+      <div className="seg" role="group" aria-label="Graph view">
+        {GRAPH_VIEWS.map((v) => (
+          <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} title={`${viewLabel(v)}: ${VIEW_DETAIL[v]}`} onClick={() => view !== v && onView(v)}>
+            {viewLabel(v)}
           </button>
-          <button className={data ? 'on' : ''} aria-pressed={data} title="Data flow: where data goes" onClick={toggleData}>
-            Data
-          </button>
-          <button className={tree ? 'on' : ''} aria-pressed={tree} title="Folder tree: which folder holds which" onClick={toggleTree}>
-            Tree
-          </button>
-        </div>
-        {marks && (
-          <>
-            <div className="popover-label">Show</div>
-            {marks}
-          </>
-        )}
-      </Popover>
-    </>
+        ))}
+      </div>
+      <div className="popover-label">Edges</div>
+      <div className="seg" role="group" aria-label="Edge kinds">
+        <button className={deps ? 'on' : ''} aria-pressed={deps} title="Dependencies: which part uses which" onClick={toggleDeps}>
+          Deps
+        </button>
+        <button className={data ? 'on' : ''} aria-pressed={data} title="Data flow: where data goes" onClick={toggleData}>
+          Data
+        </button>
+        <button className={tree ? 'on' : ''} aria-pressed={tree} title="Folder tree: which folder holds which" onClick={toggleTree}>
+          Tree
+        </button>
+      </div>
+      {marks}
+      {show && (
+        <>
+          <div className="popover-label">Show</div>
+          {show}
+        </>
+      )}
+      {layout && (
+        <>
+          <div className="popover-label">Layout</div>
+          {layout}
+        </>
+      )}
+    </Popover>
   );
 }

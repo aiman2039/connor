@@ -13,15 +13,14 @@ describe('canvas toolbar (#656)', () => {
     expect(GRAPH_VIEWS).toEqual(['components', 'functions']);
   });
 
-  it('names the edge kinds popover Edges, not Layers', () => {
+  it('puts the view, the edges and the layout in one View menu named after the view', () => {
     const html = renderToStaticMarkup(
       <ViewSwitch view="functions" onView={noop} deps data={false} tree={false} toggleDeps={noop} toggleData={noop} toggleTree={noop} />,
     );
-    expect(html).toContain('Edges');
-    expect(html).not.toContain('Layers');
-    // One labelled dropdown names the view: `View: Functions`.
+    // One labelled dropdown names the view: `View: Functions`; no separate Edges or Layout button.
     expect(html).toContain('View: Functions');
-    expect(html).not.toContain('graph-seg');
+    expect(html.match(/popover-button/g)).toHaveLength(1);
+    expect(html).not.toContain('Layers');
   });
 
   it('names the settings tab Settings and makes the index badge a rescan button', () => {

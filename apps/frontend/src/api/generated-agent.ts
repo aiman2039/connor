@@ -22,6 +22,17 @@ export type TodoItem = { text: string, status: TodoStatus, };
  */
 export type PlanStepKind = "edit" | "create" | "delete";
 
+/**
+ * An arrow between two steps (1-based) with a note: a loop back (`4 → 2: repeat until
+ * the tests pass`) or a jump ahead. Steps still run in order; an arrow says when to go
+ * elsewhere.
+ */
+export type PlanLink = { from: number, to: number, 
+/**
+ * When or why to follow the arrow; may be empty.
+ */
+note: string, };
+
 export type PlanStep = { text: string, 
 /**
  * Repo-relative files the step touches.
@@ -37,6 +48,10 @@ export type PlanProposal = { title: string, steps: Array<PlanStep>,
  * How to verify the result; may be empty.
  */
 verify: string, 
+/**
+ * Arrows between steps (loops, jumps); none by default.
+ */
+links?: Array<PlanLink>, 
 /**
  * The user wrote or changed the plan and the agent has not been told yet: the next
  * message carries it. Never set from a `propose_plan` call.

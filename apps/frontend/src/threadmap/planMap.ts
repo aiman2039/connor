@@ -28,6 +28,8 @@ export interface PlanMap {
 /** How the overlay marks one node. */
 export interface PlanMark {
   steps: number[];
+  /** The picked step; `null` = all steps. */
+  selected: number | null;
   scope: boolean;
   outside: boolean;
 }
@@ -90,12 +92,15 @@ export function planMark(map: PlanMap, folder: string): PlanMark | undefined {
   const steps = map.steps.get(folder);
   const scope = map.scope === folder;
   if (!steps && !scope) return undefined;
-  return { steps: steps ?? [], scope, outside: map.outside.has(folder) };
+  return { steps: steps ?? [], selected: map.selected, scope, outside: map.outside.has(folder) };
 }
 
-/** `true` when a step is picked and the node of `folder` is not part of it. */
+/** `true` when a step is picked and the node of `folder` is not part of it. A picked step
+ *  with no card on this level dims nothing: the chart stays readable while you add cards. */
 export function planDims(map: PlanMap, folder: string): boolean {
-  return map.selected !== null && !(map.steps.get(folder)?.includes(map.selected) ?? false);
+  const selected = map.selected;
+  if (selected === null || ![...map.steps.values()].some((steps) => steps.includes(selected))) return false;
+  return !(map.steps.get(folder)?.includes(selected) ?? false);
 }
 
 /** The mark kinds on screen, in legend order. */

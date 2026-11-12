@@ -5652,10 +5652,12 @@ button.show-more {
 }
 
 .brief-plan .plan-step {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 8px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--panel);
+  transition: opacity 0.15s, transform 0.15s;
   display: inline-grid;
   place-items: center;
   font-size: 11px;
@@ -5667,6 +5669,21 @@ button.show-more {
 
 .brief-node.plan-outside .plan-step {
   background: var(--notspec);
+}
+
+/* A step is picked: its badge grows and rings; the other steps' badges fade. */
+.brief-plan .plan-step.on {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--info);
+}
+
+.brief-plan .plan-step.off {
+  opacity: 0.4;
+}
+
+.brief-node.plan-touched,
+.brief-node.plan-outside {
+  border-width: 2px;
 }
 
 .overlay-note {
@@ -5690,18 +5707,34 @@ button.show-more {
   min-width: 0;
 }
 
+/* The plan board: the Plan tab of the right dock. */
 .plan-board {
-  flex: none;
-  width: 340px;
-  max-width: 45%;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  overflow-y: auto;
-  background: var(--panel);
-  border-left: 1px solid var(--line-2);
   font-size: var(--fs);
+}
+
+/* The Agent panel stays mounted under the dock's Plan tab (it runs Approve and run). */
+.dock-contents {
+  display: contents;
+}
+
+.dock-hidden {
+  display: none;
+}
+
+.plan-kind {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--info);
+  align-self: center;
+}
+
+.plan-kind.kind-create {
+  color: var(--ok, var(--info));
 }
 
 .plan-board h3 {
@@ -5861,23 +5894,134 @@ button.show-more {
 
 .plan-board-verify {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
 
-.plan-board-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.plan-board-verify > span {
+  flex: none;
 }
 
-@media (max-width: 1250px) {
-  .plan-board {
-    width: 280px;
-  }
+/* The two plan actions: equal halves, the run one filled. */
+.plan-board-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
+
+.plan-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.plan-action:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.plan-action.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.plan-action.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.plan-action:disabled {
+  opacity: 0.5;
+}
+
+/* The add field with its + button inside the field's right end. */
+.plan-board-add {
+  position: relative;
+}
+
+.plan-board-add input {
+  padding-right: 36px;
+}
+
+.plan-add-button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.plan-add-button:disabled {
+  background: var(--panel-2);
+  color: var(--faint);
+}
+
+.plan-board-all {
+  align-self: center;
+  font-size: var(--fs-sm);
+}
+
+/* The dock's Plan tab: fixed top and bottom, the steps scroll between them. */
+.dock-body.plan-body {
+  overflow: hidden;
+  padding: 0;
+}
+
+.dock-body.plan-body .plan-board {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+
+.plan-board-top,
+.plan-board-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.plan-board-top {
+  border-bottom: 1px solid var(--line-2);
+}
+
+.plan-board-foot {
+  border-top: 1px solid var(--line-2);
+  background: var(--panel);
+}
+
+.plan-board-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
 
 /* ---------- Chart mockup (#655): canvas ---------- */
 .canvas-col .react-flow {
@@ -6885,4 +7029,521 @@ button.topbar-icon {
 }
 .chip.permission-deny {
   color: var(--danger);
+}
+.plan-kind.kind-delete {
+  color: var(--danger, var(--notspec));
+}
+
+/* The Plan tab's own canvas: the steps in order, each with the parts it touches. */
+.canvas-row {
+  position: relative;
+}
+
+.plan-mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.canvas-row > .plan-mode-switch {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 5;
+}
+
+.plan-mode-switch button {
+  min-height: 0;
+  padding: 3px 10px;
+  font-size: var(--fs-sm);
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+
+.plan-mode-switch button.on {
+  background: var(--accent-bg);
+  color: var(--ink);
+}
+
+.plan-canvas {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.plan-canvas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--panel);
+}
+
+.plan-canvas-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.plan-canvas-sub {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.plan-canvas-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.plan-canvas-body.panning {
+  cursor: grabbing;
+}
+/* The steps and arrows, panned and zoomed as one. */
+.plan-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.plan-stage .plan-flow-wrap {
+  width: 820px;
+  margin: 0;
+}
+.plan-stage .plan-flow-card {
+  cursor: pointer;
+}
+
+.plan-canvas-empty {
+  max-width: 420px;
+  margin: 80px auto 0;
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.plan-flow {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The arrow from one step to the next. */
+.plan-flow-step + .plan-flow-step::before {
+  content: '';
+  display: block;
+  width: 2px;
+  height: 22px;
+  margin: 0 0 0 31px;
+  background: var(--line-2);
+}
+
+.plan-flow-step {
+  display: flex;
+  flex-direction: column;
+  transition: opacity 0.15s;
+}
+
+.plan-flow-step.off {
+  opacity: 0.45;
+}
+
+.plan-flow-card {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.plan-flow-card:hover {
+  border-color: var(--info);
+}
+
+.plan-flow-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.plan-flow-step.on .plan-flow-card {
+  border-color: var(--info);
+  box-shadow: 0 0 0 1px var(--info);
+}
+
+.plan-flow-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--info);
+  color: var(--bg);
+}
+
+.plan-flow-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-flow-text {
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.plan-flow-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.plan-flow-part {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  color: var(--ink-2);
+}
+
+.plan-flow-none {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.plan-flow-actions {
+  align-self: flex-start;
+  margin: 4px 0 0 46px;
+  font-size: var(--fs-sm);
+}
+
+.plan-board .linkish.plan-board-hint {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* The chart's tools on the center tab row: one row instead of tabs + header + toolbar.
+ * The row must not clip the tools' menus; a narrow pane wraps the tools under the tabs. */
+.center-tabs.with-tools {
+  overflow: visible;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.center-tabs-tools {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0 4px 8px;
+  container-type: inline-size;
+  container-name: toolbar;
+}
+.center-tabs-tools > .toolbar-nav {
+  flex: 1 1 140px;
+  min-width: 100px;
+  overflow: hidden;
+}
+.center-tabs-tools > .toolbar-tools {
+  flex: none;
+  max-width: 100%;
+}
+.center-tabs-end.after-tools {
+  margin-left: 0;
+}
+
+.plan-flow-actions {
+  display: flex;
+  gap: 4px;
+}
+
+/* Arrows between steps: loops back and jumps ahead, each in its own lane right of the steps. */
+.plan-flow-wrap {
+  position: relative;
+  max-width: 860px;
+  margin: 0 auto;
+  padding-right: 260px;
+}
+
+.plan-flow-wrap .plan-flow {
+  margin: 0;
+}
+
+.plan-flow-wrap.linking .plan-flow-card {
+  cursor: crosshair;
+}
+
+.plan-flow-wrap.linking .plan-flow-card:hover {
+  border-color: var(--warn);
+}
+
+.plan-flow-step.link-from .plan-flow-card {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+
+.plan-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.plan-links path {
+  fill: none;
+  stroke: var(--info);
+  stroke-width: 1.6;
+}
+
+.plan-links path.back {
+  stroke: var(--warn);
+  stroke-dasharray: 5 4;
+}
+
+.plan-links marker path {
+  fill: var(--muted);
+  stroke: none;
+}
+
+.plan-link-note {
+  position: absolute;
+  transform: translateY(-50%);
+  max-width: 220px;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  border: 1px solid var(--info);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.plan-link-note.back {
+  border-color: var(--warn);
+}
+
+.plan-canvas-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+}
+
+.plan-canvas-bar input {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-link-ends {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-board-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+
+.plan-board-links li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--info);
+  background: var(--panel-2);
+  border-radius: 4px;
+}
+
+.plan-board-links li.back {
+  border-left-color: var(--warn);
+}
+
+/* The View menu: view, edges and layout in one panel, each section under a rule. */
+.view-menu .popover-panel {
+  min-width: 320px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.view-menu .popover-label {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+.view-menu .popover-label:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.view-menu .show-edges {
+  margin-top: 6px;
+}
+
+/* The Lens menu: the lenses as a list (key hints right), then the active lens's options. */
+.lens-menu .popover-panel {
+  min-width: 340px;
+  max-height: min(75vh, 640px);
+  overflow-y: auto;
+}
+.lens-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line-2);
+}
+.lens-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 0;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.lens-list button:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.lens-list button.on {
+  background: var(--accent-bg);
+}
+.lens-list .lens-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.lens-list .lens-detail {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.lens-list kbd {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* The left rail's Open tab: the files open in the editor. */
+.open-files {
+  padding: 6px 0;
+}
+.open-files-empty {
+  margin: 12px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.open-files ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.open-files li {
+  display: flex;
+  align-items: center;
+}
+.open-files li.on {
+  background: var(--accent-bg);
+}
+.open-files li:hover:not(.on) {
+  background: var(--panel-2);
+}
+.open-file {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: var(--fs-sm);
+}
+.open-file-name {
+  flex: none;
+  color: var(--ink);
+}
+.open-file-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-size: 11px;
+}
+.open-file-close {
+  flex: none;
+  min-height: 0;
+  padding: 0 8px;
+  visibility: hidden;
+}
+.open-files li:hover .open-file-close,
+.open-files li.on .open-file-close,
+.open-file-close:focus-visible {
+  visibility: visible;
+}
+
+.legend-toggle {
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.legend-toggle.on {
+  color: var(--ink);
+}
+
+.plan-flow-rename {
+  font-weight: 600;
+  width: 100%;
+  min-width: 0;
 }

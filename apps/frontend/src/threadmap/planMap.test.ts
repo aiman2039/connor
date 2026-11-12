@@ -41,8 +41,8 @@ describe('planMap', () => {
   it('marks cards with a plan file outside the thread scope', () => {
     const map = planMap(data, visible, null);
     expect([...map.outside].sort()).toEqual(['apps/backend/src/config', 'apps/frontend/src/agent']);
-    expect(planMark(map, 'apps/backend/src/routes')).toEqual({ steps: [1, 2], scope: true, outside: false });
-    expect(planMark(map, 'apps/frontend/src/agent')).toEqual({ steps: [4], scope: false, outside: true });
+    expect(planMark(map, 'apps/backend/src/routes')).toEqual({ steps: [1, 2], selected: null, scope: true, outside: false });
+    expect(planMark(map, 'apps/frontend/src/agent')).toEqual({ steps: [4], selected: null, scope: false, outside: true });
     expect(planMark(map, 'apps/backend/src/llm')).toBeUndefined();
     expect(planKindsDrawn(map)).toEqual(['touched', 'outside', 'scope']);
     // The root scope holds every file.
@@ -55,6 +55,9 @@ describe('planMap', () => {
     expect(planDims(map, 'apps/backend/src/routes')).toBe(true);
     expect(planDims(map, 'apps/backend/src/llm')).toBe(true);
     expect(planDims(planMap(data, visible, null), 'apps/backend/src/llm')).toBe(false);
+    // A picked step with no card on this level dims nothing.
+    const empty = { ...data, proposal: { ...data.proposal, steps: [...data.proposal.steps, { text: 'new', files: [], kind: 'edit' as const }] } };
+    expect(planDims(planMap(empty, visible, data.proposal.steps.length + 1), 'apps/backend/src/llm')).toBe(false);
     // A step number the plan does not have picks nothing.
     expect(planMap(data, visible, 9).selected).toBeNull();
   });

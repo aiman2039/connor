@@ -5,7 +5,7 @@ import { AttentionList } from '../attention/AttentionList.js';
 import { Icon } from '../ui/Icon.js';
 import { Resizer } from '../ui/Resizer.js';
 
-export type DrawerTab = 'files' | 'threads';
+export type DrawerTab = 'files' | 'open' | 'threads';
 
 interface Props {
   open: boolean;
@@ -15,6 +15,9 @@ interface Props {
   resize: { width: number; onResize: (w: number) => void; onCommit: () => void; onReset: () => void };
   /** The Files tab: the file tree. */
   files: ReactNode;
+  /** The Open tab: the files open in the editor, and how many. */
+  openFiles: ReactNode;
+  openCount: number;
   threads: AgentThreadHeader[];
   activeThreadId: string | undefined;
   queueCounts: Record<string, number>;
@@ -60,6 +63,9 @@ export function Drawer(p: Props) {
         <button role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'active' : ''} onClick={() => show('files')}>
           Files
         </button>
+        <button role="tab" aria-selected={tab === 'open'} className={tab === 'open' ? 'active' : ''} onClick={() => show('open')} title="The files open in the editor">
+          Open <span className="rail-toggle-count">{p.openCount}</span>
+        </button>
         <button className="icon ghost rail-close" onClick={() => setOpen(false)} aria-label="Close the left panel" title="Close the left panel">
           ×
         </button>
@@ -67,6 +73,7 @@ export function Drawer(p: Props) {
 
       <div className={`drawer-body${tab === 'files' ? ' flush' : ''}`}>
         {tab === 'files' && files}
+        {tab === 'open' && p.openFiles}
 
         {tab === 'threads' && (
           <>

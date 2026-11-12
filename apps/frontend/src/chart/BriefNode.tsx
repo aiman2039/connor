@@ -43,7 +43,7 @@ export interface BriefNodeData {
   thread?: 'scope' | 'touched' | 'both';
   /** Plan overlay: the plan steps that touch this card, whether it holds the thread's
    *  scope, and whether a plan file under it is outside that scope. */
-  plan?: { steps: number[]; scope: boolean; outside: boolean };
+  plan?: { steps: number[]; selected: number | null; scope: boolean; outside: boolean };
   /** The selected node depends on this one (focus). */
   upstream: boolean;
   /** On the highlighted route. */
@@ -176,14 +176,14 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         <span className={`node-glyph${isFolder ? ' folder' : ''}${pinHandle ? ' nodrag pin-drag' : ''}`} {...pinHandle}>
           {glyphFor(d.kind, d.folder, d.icon)}
         </span>
-        <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
+        <h4 title={face && d.folder !== d.title ? `${d.title} · ${d.folder}` : d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
           {d.title}
         </h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
         {d.plan && d.plan.steps.length > 0 && (
           <span className="brief-plan" title={`Plan step${d.plan.steps.length === 1 ? '' : 's'} ${d.plan.steps.join(', ')}${d.plan.outside ? ': outside the thread scope' : ''}`}>
             {d.plan.steps.map((step) => (
-              <span key={step} className="plan-step">
+              <span key={step} className={`plan-step${d.plan?.selected === step ? ' on' : d.plan?.selected != null ? ' off' : ''}`}>
                 {step}
               </span>
             ))}
@@ -245,16 +245,22 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           {d.kind === OWN_FILES_KIND && <span>{d.childCount} files</span>}
         </div>
       )}
-      {!compact && !d.dense && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
+      {/* A component card names its folder in the title's tooltip: title, purpose, one meta row. */}
+      {!compact && !d.dense && !face && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
       {!compact && !d.dense && !isSymbol && <p>{d.oneLiner}</p>}
       {!compact && !d.dense && isSymbol && <p className="signature">{d.oneLiner}</p>}
-      {face && (
+      {face && !(!compact && !d.dense) && (
         <div className={`brief-status is-${face.key}`} title={d.rules ? `${face.title} · ${d.rules}` : face.title}>
           {face.text}
         </div>
       )}
 
       {!compact && !d.dense && <div className="meta">
+        {face && (
+          <span className={`brief-status is-${face.key}`} title={[d.rules ? `${face.title} · ${d.rules}` : face.title, d.hasAgentsMd && 'has AGENTS.md', d.hasConnorFile && `has ${META_FILE}`].filter(Boolean).join(' · ')}>
+            {face.text}
+          </span>
+        )}
         {drillable && (
           <button
             className="linkish"
@@ -272,7 +278,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           <span className="pill rules" title="From the spec: layer, tag, `uses` and `never` lines">
             {d.rules}
           </span>
-        ) : (
+        ) : face ? null : (
           <>
             {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
             {d.hasConnorFile && <span className="pill on">{META_FILE}</span>}

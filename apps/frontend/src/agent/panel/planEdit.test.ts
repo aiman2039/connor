@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanProposal } from '../../api/types.js';
-import { addFolder, addStep, boardSummary, moveStep, NEW_PLAN_TITLE, planNames, removeFolder, removeStep, removeStepPath, setStepText, setTitle, setVerify, stepFilesText, toggleStepFolder } from './planEdit.js';
+import { addFolder, addLink, addStep, boardSummary, insertStep, linkText, moveStep, NEW_PLAN_TITLE, planNames, removeFolder, removeLink, removeStep, removeStepPath, setStepKind, setStepText, setTitle, setVerify, stepFilesText, toggleStepFolder } from './planEdit.js';
 
 const plan: PlanProposal = {
   title: 'Fix',
@@ -73,5 +73,43 @@ describe('plan editing by the user', () => {
     expect(boardSummary(plan)).toBe('2 steps · 2 parts');
     expect(boardSummary(null)).toBe('No steps yet');
     expect(boardSummary({ title: 'T', steps: [{ text: 'a', files: [], kind: 'edit' }], verify: '' })).toBe('1 step · 0 parts');
+  });
+});
+
+describe('plan arrows', () => {
+  const three: PlanProposal = {
+    title: 't',
+    verify: '',
+    steps: [
+      { text: 'a', files: [], kind: 'edit' },
+      { text: 'b', files: [], kind: 'edit' },
+      { text: 'c', files: [], kind: 'edit' },
+    ],
+  };
+
+  it('adds an arrow, replaces the note of the same arrow, and refuses a self-arrow', () => {
+    const one = addLink(three, 3, 1, ' until green ');
+    expect(one.links).toEqual([{ from: 3, to: 1, note: 'until green' }]);
+    expect(addLink(one, 3, 1, 'twice').links).toEqual([{ from: 3, to: 1, note: 'twice' }]);
+    expect(addLink(three, 2, 2, 'x').links).toBeUndefined();
+    expect(addLink(three, 1, 4, 'x').links).toBeUndefined();
+    expect(linkText({ from: 3, to: 1, note: 'until green' })).toBe('3 ↩ 1: until green');
+    expect(removeLink(one, 0).links).toEqual([]);
+  });
+
+  it('keeps the arrows on their steps when steps move or go', () => {
+    const plan = addLink(three, 3, 1, 'loop');
+    expect(moveStep(plan, 1, 1).links).toEqual([{ from: 3, to: 2, note: 'loop' }]);
+    expect(removeStep(plan, 2).links).toEqual([{ from: 2, to: 1, note: 'loop' }]);
+    expect(removeStep(plan, 1).links).toEqual([]);
+  });
+
+  it('inserts a step where asked and keeps the arrows on their steps', () => {
+    const plan = addLink(three, 3, 1, 'loop');
+    const next = insertStep(plan, 2);
+    expect(next.steps.map((s) => s.text)).toEqual(['a', 'New step', 'b', 'c']);
+    expect(next.links).toEqual([{ from: 4, to: 1, note: 'loop' }]);
+    expect(insertStep(three, 99).steps.at(-1)?.text).toBe('New step');
+    expect(setStepKind(three, 2, 'create').steps[1]?.kind).toBe('create');
   });
 });

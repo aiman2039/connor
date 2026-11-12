@@ -6,7 +6,7 @@ import { CenterTabBar } from './CenterTabBar.js';
 import { activeCenter, centerTabs, type CenterAvail, type CenterState } from './centerTabs.js';
 
 const none: CenterState = { fleet: false, agent: null, machine: false, file: false };
-const avail: CenterAvail = { thread: true, worktree: true, lastFile: 'src/a.ts' };
+const avail: CenterAvail = { thread: true, worktree: true, file: 'src/a.ts' };
 
 describe('center tab bar', () => {
   it('names the view that covers the chart, in the order the app draws them', () => {
@@ -17,24 +17,22 @@ describe('center tab bar', () => {
     expect(activeCenter({ ...none, machine: true, file: true })).toBe('machine');
   });
 
-  it('lists Chart, Plan, Diff, Editor, Review and Fleet, plus the open view when it is another one', () => {
-    expect(centerTabs('diff', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
-    expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet', 'Machine']);
+  it('lists Chart, Plan and Fleet, plus the open view when it is another one', () => {
+    expect(centerTabs('diff', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet', 'Diff']);
+    expect(centerTabs('review', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet', 'Review']);
+    expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet', 'Machine']);
+    // An open file: its tab names the file.
+    expect(centerTabs('editor', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet', 'a.ts']);
   });
 
   it('shows the same tabs on the chart and on a top-bar page', () => {
-    expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet']);
     // A top-bar page has its tab in the top bar only, not a second one here.
-    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Fleet']);
   });
 
   it('turns off the tabs that cannot open now and says why', () => {
     const off = (id: string, a = avail, active: Parameters<typeof centerTabs>[0] = 'fleet') => centerTabs(active, a).find((t) => t.id === id)?.off;
-    expect(off('diff', { ...avail, thread: false })).toBe('Open a thread first');
-    expect(off('diff', { ...avail, worktree: false })).toBe('This thread has no worktree folder');
-    expect(off('review', { ...avail, thread: false })).toBe('Open a thread first');
-    expect(off('editor', { ...avail, lastFile: null })).toBe('Open a file first');
-    expect(off('editor', { ...avail, lastFile: null }, 'editor')).toBeNull();
     expect(off('chart')).toBeNull();
   });
 

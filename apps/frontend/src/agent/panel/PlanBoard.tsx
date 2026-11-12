@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { PlanProposal } from '../../api/types.js';
-import { addStep, boardSummary, moveStep, removeStep, removeStepPath, setStepText, setTitle, setVerify } from './planEdit.js';
+import { addStep, boardSummary, linkText, moveStep, removeLink, removeStep, removeStepPath, setStepText, setTitle, setVerify } from './planEdit.js';
 
 interface Props {
   /** The open thread's plan; `null` = none yet. */
@@ -21,12 +21,14 @@ interface Props {
   onTopLevel: (() => void) | null;
   /** A run or a request is in progress: no edits, no approval. */
   locked: boolean;
+  /** The plan is on its own canvas: a step's parts are added on the chart, which this opens. */
+  onPickParts?: ((step: number) => void) | null;
 }
 
 /** The plan board beside the plan canvas (the Plan tab): write a plan from nothing. Type a
  * step, pick it, and click the cards it touches on the chart; then Approve and run, or ask
  * the agent to improve it. The agent's own plan (`propose_plan`) shows here too. */
-export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onAsk, onTopLevel, locked }: Props) {
+export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onAsk, onTopLevel, locked, onPickParts = null }: Props) {
   const [draft, setDraft] = useState('');
   const [title, setTitleDraft] = useState(proposal?.title ?? '');
   const [verify, setVerifyDraft] = useState(proposal?.verify ?? '');
@@ -53,6 +55,7 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
 
   return (
     <aside className="plan-board" aria-label="Plan">
+      <div className="plan-board-top">
       <div className="plan-board-head">
         <h3>Plan</h3>
         <span className="plan-board-count">{boardSummary(proposal)}</span>
@@ -69,7 +72,10 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       )}
+      </div>
 
+      {/* The steps scroll; the add field and the actions stay at the bottom, like the chat composer. */}
+      <div className="plan-board-scroll">
       {steps.length === 0 && (
         <p className="plan-board-empty">
           Start here: write the first step below, for example <i>“Add a login page”</i>. Then click the cards it changes on the chart. You can also ask the agent to write the plan in the chat.
@@ -96,7 +102,15 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
                       </button>
                     </span>
                   ))}
-                  {item.files.length === 0 && <span className="plan-board-hint">{picked ? 'Now click the cards this step changes.' : 'No parts yet: pick this step, then click cards.'}</span>}
+                  {item.files.length > 0 && <span className={`plan-kind kind-${item.kind}`}>{item.kind === 'create' ? 'new file' : item.kind}</span>}
+                  {item.files.length === 0 &&
+                    (onPickParts ? (
+                      <button type="button" className="linkish plan-board-hint" onClick={() => onPickParts(number)}>
+                        No parts yet: add them on the chart
+                      </button>
+                    ) : (
+                      <span className="plan-board-hint">{picked ? 'Now click the cards this step changes.' : 'No parts yet: pick this step, then click cards.'}</span>
+                    ))}
                 </div>
               </div>
               <span className="plan-board-row-actions">
@@ -125,13 +139,28 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
         })}
       </ol>
 
-      {step !== null && steps[step - 1] && <p className="plan-board-hint">Step {step} is picked. Click a card on the chart to add it to this step, or to take it out.</p>}
+      {proposal && (proposal.links ?? []).length > 0 && (
+        <ul className="plan-board-links" aria-label="Arrows">
+          {(proposal.links ?? []).map((link, i) => (
+            <li key={i} className={link.to < link.from ? 'back' : ''}>
+              <span>{linkText(link)}</span>
+              <button type="button" className="ghost" aria-label={`Remove arrow ${link.from} to ${link.to}`} disabled={locked} onClick={() => onSave(removeLink(proposal, i), 'Arrow removed')}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {step !== null && steps[step - 1] && !onPickParts && <p className="plan-board-hint">Step {step} is picked. Click a card on the chart to add it to this step, or to take it out.</p>}
       {onTopLevel && (
         <button type="button" className="sm" onClick={onTopLevel} title="The plan has no card on this level of the chart">
           Show the plan’s cards (top level)
         </button>
       )}
+      </div>
 
+      <div className="plan-board-foot">
       <form
         className="plan-board-add"
         onSubmit={(e) => {
@@ -140,18 +169,18 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
         }}
       >
         <input value={draft} aria-label="New step" placeholder={steps.length === 0 ? 'Write the first step…' : 'Add a step…'} disabled={locked} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" className="sm primary" disabled={locked || !draft.trim()}>
-          Add step
+        <button type="submit" className="plan-add-button" disabled={locked || !draft.trim()} title="Add the step (Enter)" aria-label="Add step">
+          +
         </button>
       </form>
 
       {proposal && steps.length > 0 && (
         <>
           <label className="plan-board-verify">
-            How to check it worked (optional)
+            <span>Check</span>
             <input
               value={verify}
-              placeholder="For example: run the tests"
+              placeholder="How to check it worked, e.g. run the tests (optional)"
               disabled={locked}
               onChange={(e) => setVerifyDraft(e.target.value)}
               onBlur={() => verify.trim() !== proposal.verify && onSave(setVerify(proposal, verify))}
@@ -159,20 +188,21 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
             />
           </label>
           <div className="plan-board-actions">
-            <button type="button" className="sm primary" disabled={locked} title="Tell the agent to carry out this plan" onClick={onApprove}>
-              Approve and run
+            <button type="button" className="plan-action primary" disabled={locked} title="Tell the agent to carry out this plan" onClick={onApprove}>
+              <span aria-hidden="true">▶</span> Approve and run
             </button>
-            <button type="button" className="sm" disabled={locked} title="Ask the agent to check and improve this plan before it runs" onClick={onAsk}>
-              Ask the agent to improve it
+            <button type="button" className="plan-action" disabled={locked} title="Ask the agent to check and improve this plan before it runs" onClick={onAsk}>
+              <span aria-hidden="true">✦</span> Improve with agent
             </button>
-            {step !== null && (
-              <button type="button" className="sm" onClick={() => onStep(null)}>
-                All steps
-              </button>
-            )}
           </div>
         </>
       )}
+      {step !== null && (
+        <button type="button" className="linkish plan-board-all" onClick={() => onStep(null)}>
+          Show all steps
+        </button>
+      )}
+      </div>
     </aside>
   );
 }

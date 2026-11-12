@@ -23,6 +23,8 @@ const rail = (tab: DrawerTab) =>
       setTab={noop}
       resize={{ width: 280, onResize: noop, onCommit: noop, onReset: noop }}
       files={<div className="file-tree-stub" />}
+      openFiles={<div className="open-files-stub" />}
+      openCount={2}
       threads={[t('a', true), t('b'), t('c', true)]}
       activeThreadId="c"
       queueCounts={{}}
@@ -44,7 +46,7 @@ describe('left rail', () => {
     expect(html).not.toContain('rail-new');
     expect(html).toContain('class="attention-fleet"');
     const toggle = [...html.matchAll(/<button role="tab" aria-selected="(true|false)"[^>]*>([^<]+)/g)].map((m) => `${m[2].trim()}${m[1] === 'true' ? '*' : ''}`);
-    expect(toggle).toEqual(['Threads*', 'Files']);
+    expect(toggle).toEqual(['Threads*', 'Files', 'Open']);
     for (const gone of ['Worktrees', 'Providers', 'Usage', 'Settings', 'Chart']) expect(html).not.toContain(`>${gone}<`);
     expect(html).toContain('Needs your OK');
   });

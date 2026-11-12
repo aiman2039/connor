@@ -16,7 +16,7 @@ import { ChartLegend } from './lens/ChartLegend.js';
 import { MarkLegend } from './lens/MarkLegend.js';
 import { laneBoxes } from './layers/lanes.js';
 import { laneRfNode } from './layers/LaneNode.js';
-import { ChartToolbar } from './lens/ChartToolbar.js';
+import { ChartToolbar, ShowFilters, type FilterProps } from './lens/ChartToolbar.js';
 import { layerLens, lensLegend, needsCheck, type Lens } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
@@ -24,6 +24,7 @@ import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
 import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { PlanBoard } from './agent/panel/PlanBoard.js';
+import { PlanCanvas, PlanModeSwitch } from './agent/panel/PlanCanvas.js';
 import { planOffLevel, planSummary } from './threadmap/planMap.js';
 import { toggleStepFolder } from './agent/panel/planEdit.js';
 import { threadSummary } from './threadmap/threadMap.js';
@@ -33,7 +34,7 @@ import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig, type P
 import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
 import { Icon } from './ui/Icon.js';
-import { readStored } from './ui/safeStorage.js';
+import { readStored, writeStored } from './ui/safeStorage.js';
 import { ToastStack } from './ui/ToastStack.js';
 import { useToasts } from './ui/useToasts.js';
 import { usePanels } from './ui/usePanels.js';
@@ -82,14 +83,15 @@ import { canvasRfEdges, codeEdgeModel } from './workspace/canvasModel.js';
 import { canvasMenu, edgeMenu, nodeMenu, runClaimAction, selectionMenu, type MenuContext } from './workspace/chartMenus.js';
 import { ChartCanvas } from './workspace/ChartCanvas.js';
 import { ChartFooter } from './workspace/ChartFooter.js';
-import { LayoutPopover } from './workspace/LayoutPopover.js';
+import { LayoutRows } from './workspace/LayoutRows.js';
+import { afterClose, OpenFiles, withOpenFile } from './workspace/OpenFiles.js';
 import { Drawer, type DrawerTab } from './workspace/Drawer.js';
 import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
 import { accountApi } from './commands/accountCommands.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
 import { ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
-import { ChartHeader, MarkToggles, ZoomControls } from './workspace/toolbar/ChartHeader.js';
+import { MarkToggles, ZoomControls } from './workspace/toolbar/ChartHeader.js';
 import { ALL_MARKS, attentionCount, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
@@ -139,6 +141,15 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** Plan lens: the picked step of the active thread's plan (1-based); `null` = all. */
   const [planStep, setPlanStep] = useState<number | null>(null);
+  /** The Plan tab shows the plan on the components chart instead of its own canvas. */
+  const [planOnChart, setPlanOnChart] = useState(false);
+  /** The chart's legend (marks, line kinds) under the chart: closed by default, remembered. */
+  const [legendOpen, setLegendOpen] = useState(() => readStored('connor.legendOpen') === '1');
+  const toggleLegend = () =>
+    setLegendOpen((open) => {
+      writeStored('connor.legendOpen', open ? '0' : '1');
+      return !open;
+    });
   /** Bumped when the user saved the plan (the panel or a card's menu): the Plan lens reloads it. */
   const [planNonce, setPlanNonce] = useState(0);
   /** The lens to go back to when the Chart tab is picked on the Plan tab. */
@@ -403,13 +414,22 @@ export default function App() {
 
   // The center tab bar (#658): which view covers the chart, and one click (or Esc) back.
   const atFile = level.kind === 'file';
-  const [lastFile, setLastFile] = useState<string | null>(null);
+  /** The files opened in the editor (Explorer › Open files); they stay open while the chart shows. */
+  const [openFiles, setOpenFiles] = useState<string[]>([]);
   useEffect(() => {
-    if (level.kind === 'file') setLastFile(level.path);
+    if (level.kind === 'file') setOpenFiles((files) => withOpenFile(files, level.path));
   }, [level]);
+  /** Closes a file; the editor moves to the next open file, or back to the chart. */
+  const closeFile = (path: string) => {
+    setOpenFiles((files) => files.filter((f) => f !== path));
+    if (level.kind !== 'file' || level.path !== path) return;
+    const next = afterClose(openFiles, path);
+    if (next) openFileAt(next, 1);
+    else void goToTrailIndex(trail, Math.max(0, trail.length - 2));
+  };
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
   const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), file: atFile });
-  const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
+  const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), file: atFile ? level.path : null });
   /** A thread changed outside the Agent panel (its model, on the Providers page): it reloads it. */
   const [threadReload, setThreadReload] = useState<{ id: string; nonce: number } | null>(null);
   /** A thread deleted from the rail; the Agent panel closes it if open. */
@@ -455,7 +475,6 @@ export default function App() {
     if (agentCenterOpen) askAgent('close');
     if (view === 'fleet') return openFleet();
     if (view === 'chart' && atFile) void goToTrailIndex(trail, Math.max(0, trail.length - 2));
-    if (view === 'editor' && !atFile && lastFile) openFileAt(lastFile, 1);
   };
 
   /** The plan canvas: the components chart with the Plan lens, whatever covered it
@@ -618,6 +637,23 @@ export default function App() {
 
   /** The Plan tab: the components chart with the Plan lens and nothing over it. */
   const planTab = activeTab === 'workspace' && center === 'chart' && lens === 'plan' && graphMode === 'components';
+
+  /** A run or a request is in progress on the open thread: the plan cannot change. */
+  const planLocked = agentThreads.some((t) => t.id === activeThreadId && (t.status === 'working' || t.status === 'blocked'));
+  /** The Plan tab on its own canvas (the default), not on the chart. */
+  const planCanvas = planTab && !planOnChart;
+
+  // The Plan tab puts its board in the right dock; leaving it goes back to the Agent tab,
+  // and the next visit starts on the plan canvas again.
+  useEffect(() => {
+    if (planTab) {
+      setRightTab('plan');
+      setDockOpen(true);
+    } else {
+      setRightTab((tab) => (tab === 'plan' ? 'agent' : tab));
+      setPlanOnChart(false);
+    }
+  }, [planTab]);
 
   /** A click on a card. On the Plan tab with a step picked, the card goes into that step
    *  (or out of it); else the card is selected as usual. */
@@ -799,115 +835,17 @@ export default function App() {
     if (flowInstance) void run(flowInstance).then(() => setZoom(flowInstance.getZoom()));
   };
 
-  return (
-    <FixThreadContext.Provider value={fixThreads}>
-    <SpecEditContext.Provider value={setSpecDraft}>
-    <div className="app">
-      <TopBar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        scope={activeScopeFolder === '.' ? null : displayScope(activeScopeFolder)}
-        onSearch={() => setPaletteOpen(true)}
-        attention={attentionCount(visibleAgentThreads)}
-        onScope={() => {
-          setActiveTab('workspace');
-          setDrawerOpen(true);
-          setDrawerTab('threads');
-          void refreshAgentThreads();
-        }}
-        onRefreshUsage={() => void refreshUsage()}
-        {...healthInfo}
-        source={source}
-        graphCommit={graphCommit}
-        onRescan={() => void generateGraph()}
-        busy={Boolean(busy)}
-      />
+  /** Route, Trace (Lens menu), Role and Outside (View menu). */
+  const chartFilters: FilterProps = {
+    route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
+    role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
+    outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
+    trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
+  };
 
-      {paletteOpen && (
-        <CommandPalette commands={paletteCommands(commandCatalog?.commands ?? [])} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
-      )}
-
-      <main
-          className={`workspace${drawerOpen ? ' with-drawer' : ''}`}
-          style={{
-            gridTemplateColumns: `${drawerOpen ? `${drawerW}px ` : ''}minmax(0, 1fr)${dockOpen ? ` ${dockW}px` : ''}`,
-          }}
-        >
-          <Drawer
-            open={drawerOpen}
-            setOpen={setDrawerOpen}
-            tab={drawerTab}
-            setTab={setDrawerTab}
-            resize={panels.drawerResize}
-            files={
-              <FileTree
-                activePath={level.path}
-                onOpen={openFromTree}
-                onMenu={(node, x, y) =>
-                  setMenu({
-                    x,
-                    y,
-                    title: node.folder || '.',
-                    items: [
-                      { label: node.kind === 'file' ? 'Open file' : 'Open', onSelect: () => openFromTree(node) },
-                      { label: 'New thread here…', hint: 'Shows the context before Start', onSelect: () => newThreadAt(scopeForNode(node)) },
-                      { label: 'Context for this component', hint: 'System prompt, rules and scope pack', onSelect: () => contextFor(node) },
-                    ],
-                  })
-                }
-              />
-            }
-            threads={visibleAgentThreads}
-            activeThreadId={activeThreadId ?? undefined}
-            queueCounts={queue.queueCounts}
-            statusOf={statusPrefix}
-            onPickThread={openThread}
-            onRefreshThreads={() => void refreshAgentThreads()}
-            injectedFiles={injectedFiles}
-            compiledPrompt={compiledPrompt}
-            attention={attention.report}
-            nowMs={attention.nowMs}
-            onFleet={openFleet}
-            onDeleteThread={deleteThreadFromRail}
-          />
-
-          <section className="canvas-col">
-            {/* The tab row shows on every workspace view (the chart too), not on a top-bar page
-                (its tab is in the top bar); the chart's header and toolbar show only on the chart. */}
-            {activeTab === 'workspace' && (
-            <CenterTabBar
-              tabs={centerTabList}
-              active={planTab ? 'plan' : center}
-              onPick={pickCenter}
-              left={
-                <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
-                  <Icon name="panelLeft" />
-                </button>
-              }
-              right={
-                <button className={`icon ghost${dockOpen ? ' on' : ''}`} onClick={() => setDockOpen((open) => !open)} title={dockOpen ? 'Hide the right panel' : 'Show the right panel'} aria-label="Toggle right panel">
-                  <Icon name="panelRight" />
-                </button>
-              }
-            />
-            )}
-
-            {center === 'chart' && (
-              <>
-              <ChartHeader
-                title="Architecture"
-                summary={headSummary}
-                search={
-                  <ChartSearch
-                    levelNodes={visibleNodes}
-                    components={searchComponents}
-                    enabled={!agentCenterOpen && level.kind !== 'file'}
-                    onQuery={setSearchQuery}
-                    onPick={pickSearchResult}
-                  />
-                }
-              />
-              <div className="canvas-toolbar">
+  /** The chart's tools sit on the center tab row (one row, not three); the counts are in the footer. */
+  const chartTools = center === 'chart' && !planCanvas ? (
+    <>
                 <ToolbarNav
                   trail={trail}
                   onHome={goHome}
@@ -926,17 +864,15 @@ export default function App() {
                     toggleData={() => prefs.setShowDataFlowEdges((v) => !v)}
                     toggleTree={() => prefs.setShowHierarchyEdges((v) => !v)}
                     marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
+                    show={<ShowFilters role={chartFilters.role} outside={chartFilters.outside} />}
+                    filtered={chartFilters.role.value !== ''}
+                    layout={<LayoutRows {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />}
                   />
                   <ChartToolbar
                     lens={lens}
                     onLens={setLens}
                     enabled={graphMode === 'components'}
-                    filters={{
-                      route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
-                      role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
-                      outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
-                      trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
-                    }}
+                    filters={chartFilters}
                     controls={{
                       schematic: { adjacent: shown.adjacent, shown: overlays.adjacentOn, onToggle: () => overlays.setAdjacentOn((v) => !v) },
                       layer: {
@@ -988,12 +924,114 @@ export default function App() {
                       },
                     }}
                   />
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <LayoutPopover {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />
                 </div>
-              </div>
-              </>
+      <span className="toolbar-sep" aria-hidden="true" />
+                  <ChartSearch
+                    levelNodes={visibleNodes}
+                    components={searchComponents}
+                    enabled={!agentCenterOpen && level.kind !== 'file'}
+                    onQuery={setSearchQuery}
+                    onPick={pickSearchResult}
+                  />
+    </>
+  ) : null;
+
+  return (
+    <FixThreadContext.Provider value={fixThreads}>
+    <SpecEditContext.Provider value={setSpecDraft}>
+    <div className="app">
+      <TopBar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        scope={activeScopeFolder === '.' ? null : displayScope(activeScopeFolder)}
+        onSearch={() => setPaletteOpen(true)}
+        attention={attentionCount(visibleAgentThreads)}
+        onScope={() => {
+          setActiveTab('workspace');
+          setDrawerOpen(true);
+          setDrawerTab('threads');
+          void refreshAgentThreads();
+        }}
+        onRefreshUsage={() => void refreshUsage()}
+        {...healthInfo}
+        source={source}
+        graphCommit={graphCommit}
+        onRescan={() => void generateGraph()}
+        busy={Boolean(busy)}
+      />
+
+      {paletteOpen && (
+        <CommandPalette commands={paletteCommands(commandCatalog?.commands ?? [])} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
+      )}
+
+      <main
+          className={`workspace${drawerOpen ? ' with-drawer' : ''}`}
+          style={{
+            gridTemplateColumns: `${drawerOpen ? `${drawerW}px ` : ''}minmax(0, 1fr)${dockOpen ? ` ${dockW}px` : ''}`,
+          }}
+        >
+          <Drawer
+            open={drawerOpen}
+            setOpen={setDrawerOpen}
+            tab={drawerTab}
+            setTab={setDrawerTab}
+            resize={panels.drawerResize}
+            openFiles={<OpenFiles files={openFiles} active={atFile ? level.path : null} onOpen={(path) => openFileAt(path, 1)} onClose={closeFile} />}
+            openCount={openFiles.length}
+            files={
+              <FileTree
+                activePath={level.path}
+                onOpen={openFromTree}
+                onMenu={(node, x, y) =>
+                  setMenu({
+                    x,
+                    y,
+                    title: node.folder || '.',
+                    items: [
+                      { label: node.kind === 'file' ? 'Open file' : 'Open', onSelect: () => openFromTree(node) },
+                      { label: 'New thread here…', hint: 'Shows the context before Start', onSelect: () => newThreadAt(scopeForNode(node)) },
+                      { label: 'Context for this component', hint: 'System prompt, rules and scope pack', onSelect: () => contextFor(node) },
+                    ],
+                  })
+                }
+              />
+            }
+            threads={visibleAgentThreads}
+            activeThreadId={activeThreadId ?? undefined}
+            queueCounts={queue.queueCounts}
+            statusOf={statusPrefix}
+            onPickThread={openThread}
+            onRefreshThreads={() => void refreshAgentThreads()}
+            injectedFiles={injectedFiles}
+            compiledPrompt={compiledPrompt}
+            attention={attention.report}
+            nowMs={attention.nowMs}
+            onFleet={openFleet}
+            onDeleteThread={deleteThreadFromRail}
+          />
+
+          <section className="canvas-col">
+            {/* The tab row shows on every workspace view (the chart too), not on a top-bar page
+                (its tab is in the top bar); the chart's header and toolbar show only on the chart. */}
+            {activeTab === 'workspace' && (
+            <CenterTabBar
+              tabs={centerTabList}
+              active={planTab ? 'plan' : center}
+              onPick={pickCenter}
+              tools={chartTools}
+              left={
+                <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
+                  <Icon name="panelLeft" />
+                </button>
+              }
+              right={
+                <button className={`icon ghost${dockOpen ? ' on' : ''}`} onClick={() => setDockOpen((open) => !open)} title={dockOpen ? 'Hide the right panel' : 'Show the right panel'} aria-label="Toggle right panel">
+                  <Icon name="panelRight" />
+                </button>
+              }
+            />
             )}
+
 
 
             <CanvasChips
@@ -1056,8 +1094,29 @@ export default function App() {
                   onClose={() => void goToTrailIndex(trail, Math.max(0, trail.length - 2))}
                 />
               </Suspense>
+            ) : planCanvas ? (
+              <PlanCanvas
+                proposal={overlays.planProposal}
+                hasThread={activeThreadId !== null}
+                step={planStep}
+                onStep={setPlanStep}
+                onShowOnChart={(step) => {
+                  setPlanStep(step);
+                  setPlanOnChart(true);
+                }}
+                onSave={saveCanvasPlan}
+                locked={planLocked}
+                onMenu={setMenu}
+                onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
+                onAsk={() => {
+                  setRightTab('agent');
+                  setDockOpen(true);
+                  setPlanAction({ kind: 'ask', nonce: Date.now() });
+                }}
+              />
             ) : (
               <div className="canvas-row">
+              {planTab && <PlanModeSwitch onChart onChange={setPlanOnChart} />}
               <ChartCanvas
                 paneRef={paneRef}
                 nodes={nodes}
@@ -1133,27 +1192,10 @@ export default function App() {
                   )
                 }
               />
-              {planTab && (
-                <PlanBoard
-                  proposal={overlays.planProposal}
-                  hasThread={activeThreadId !== null}
-                  step={planStep}
-                  onStep={setPlanStep}
-                  onSave={saveCanvasPlan}
-                  onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
-                  onAsk={() => {
-                    setRightTab('agent');
-                    setDockOpen(true);
-                    setPlanAction({ kind: 'ask', nonce: Date.now() });
-                  }}
-                  onTopLevel={planOffLevel(planView) ? () => void goToTrailIndex([ROOT_TRAIL], 0) : null}
-                  locked={agentThreads.some((t) => t.id === activeThreadId && (t.status === 'working' || t.status === 'blocked'))}
-                />
-              )}
               </div>
             ))}
 
-            {graphMode === 'components' && overview && center === 'chart' && <MarkLegend />}
+            {legendOpen && graphMode === 'components' && overview && center === 'chart' && !planCanvas && <MarkLegend />}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 
@@ -1168,9 +1210,9 @@ export default function App() {
             )}
 
             {/* The chart's footer counts the chart: not under a view that covers it. */}
-            {(center === 'chart' || center === 'editor') && (
+            {((center === 'chart' && !planCanvas) || center === 'editor') && (
               <ChartFooter
-                text={footText}
+                text={headSummary}
                 noSubComponents={noSubComponents}
                 moreCount={canShowMore ? Math.min(CHART_PAGE, allLevelNodes.length - chartLimit) : null}
                 onShowMore={() => setChartLimit((limit) => Math.min(CHART_MAX, limit + CHART_PAGE))}
@@ -1189,7 +1231,9 @@ export default function App() {
                 claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
                 coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
                 boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
-                legend={center === 'chart' && <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
+                legendOpen={legendOpen}
+                onLegend={toggleLegend}
+                legend={legendOpen && center === 'chart' && <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
                 selectedCount={selectedIds.size}
               />
             )}
@@ -1206,6 +1250,7 @@ export default function App() {
             onAllowOnce={(target) => void submitQueue([target]).catch((e) => notifyError(e))}
             onWiden={(target) => void queue.widenAndSubmit(target)}
             onDeny={() => queue.setBlockedTarget(null)}
+            planOpen={planTab}
           >
               {queue.queueConfirm && threadQueue && (
                 <StatementApproval
@@ -1243,7 +1288,31 @@ export default function App() {
                 />
               )}
 
-              {rightTab === 'agent' && (
+              {rightTab === 'plan' && planTab && (
+                <PlanBoard
+                  proposal={overlays.planProposal}
+                  hasThread={activeThreadId !== null}
+                  step={planStep}
+                  onStep={setPlanStep}
+                  onSave={saveCanvasPlan}
+                  onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
+                  onAsk={() => {
+                    setRightTab('agent');
+                    setDockOpen(true);
+                    setPlanAction({ kind: 'ask', nonce: Date.now() });
+                  }}
+                  onTopLevel={planOnChart && planOffLevel(planView) ? () => void goToTrailIndex([ROOT_TRAIL], 0) : null}
+                  onPickParts={planOnChart ? null : (step) => {
+                    setPlanStep(step);
+                    setPlanOnChart(true);
+                  }}
+                  locked={planLocked}
+                />
+              )}
+
+              {/* Kept mounted (hidden) under the Plan tab: it carries out Approve and run. */}
+              {(rightTab === 'agent' || rightTab === 'plan') && (
+                <div className={rightTab === 'plan' ? 'dock-hidden' : 'dock-contents'}>
                 <AgentPanel
                   request={agent.request}
                   onRequestDone={agent.done}
@@ -1271,6 +1340,7 @@ export default function App() {
                   onOpenQueue={(q) => void queue.openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />
+                </div>
               )}
 
               {rightTab === 'inspector' && (

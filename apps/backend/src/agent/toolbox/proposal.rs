@@ -26,6 +26,8 @@ const MAX_FILES: usize = 20;
 const MAX_TEXT_CHARS: usize = 300;
 /// Longest `verify` text, in characters.
 const MAX_VERIFY_CHARS: usize = 1000;
+/// Most arrows one plan may hold.
+const MAX_LINKS: usize = 30;
 
 /// What a step does to its files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +62,37 @@ pub struct PlanStep {
     pub kind: PlanStepKind,
 }
 
+/// An arrow between two steps (1-based) with a note: a loop back (`4 → 2: repeat until
+/// the tests pass`) or a jump ahead. Steps still run in order; an arrow says when to go
+/// elsewhere.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct PlanLink {
+    pub from: usize,
+    pub to: usize,
+    /// When or why to follow the arrow; may be empty.
+    #[serde(default)]
+    pub note: String,
+}
+
+impl PlanLink {
+    /// One text line: `After step 4, go back to step 2: repeat until the tests pass`.
+    pub fn line(&self) -> String {
+        let way = if self.to < self.from {
+            "go back to"
+        } else {
+            "go to"
+        };
+        let note = if self.note.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", self.note)
+        };
+        format!("After step {}, {way} step {}{note}", self.from, self.to)
+    }
+}
+
 /// The plan of the thread: the model's (`propose_plan` tool; each call replaces it) or
 /// the user's (written or changed in the UI).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +104,10 @@ pub struct PlanProposal {
     /// How to verify the result; may be empty.
     #[serde(default)]
     pub verify: String,
+    /// Arrows between steps (loops, jumps); none by default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<PlanLink>>", optional))]
+    pub links: Vec<PlanLink>,
     /// The user wrote or changed the plan and the agent has not been told yet: the next
     /// message carries it. Never set from a `propose_plan` call.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -92,6 +129,7 @@ impl PlanProposal {
                 step.files.join(", ")
             ));
         }
+        lines.extend(self.links.iter().map(PlanLink::line));
         if !self.verify.is_empty() {
             lines.push(format!("Verify: {}", self.verify));
         }
@@ -133,7 +171,12 @@ impl ProposalHelpers {
                     "files": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative files the step touches" },
                     "kind": { "type": "string", "enum": ["edit", "create", "delete"] } },
                     "required": ["text", "files"], "additionalProperties": false } },
-                "verify": { "type": "string", "description": "How to verify the result" } },
+                "verify": { "type": "string", "description": "How to verify the result" },
+                "links": { "type": "array", "description": "Optional arrows between steps (1-based), e.g. a loop: from 4 to 2 with note 'repeat until the tests pass'", "items": { "type": "object", "properties": {
+                    "from": { "type": "integer", "minimum": 1 },
+                    "to": { "type": "integer", "minimum": 1 },
+                    "note": { "type": "string", "description": "When or why to follow the arrow" } },
+                    "required": ["from", "to"], "additionalProperties": false } } },
                 "required": ["title", "steps"], "additionalProperties": false }),
         }
     }
@@ -172,6 +215,7 @@ impl ProposalHelpers {
             title,
             steps,
             verify,
+            links,
             ..
         } = serde_json::from_value(input.clone())
             .map_err(|err| format!("invalid `propose_plan` input: {err}"))?;
@@ -196,10 +240,12 @@ impl ProposalHelpers {
             .enumerate()
             .map(|(index, step)| Self::step(index + 1, step, files_required))
             .collect::<Result<Vec<_>, _>>()?;
+        let links = Self::links(links, steps.len())?;
         Ok(Some(PlanProposal {
             title,
             steps,
             verify: verify.to_string(),
+            links,
             edited_by_user: false,
         }))
     }
@@ -221,6 +267,39 @@ impl ProposalHelpers {
             .map(|file| Self::file(number, file))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(PlanStep { text, files, kind })
+    }
+
+    /// Arrows with both ends on a step and a trimmed note; a self-arrow is refused.
+    fn links(links: Vec<PlanLink>, steps: usize) -> Result<Vec<PlanLink>, String> {
+        if links.len() > MAX_LINKS {
+            return Err(format!(
+                "the plan has {} arrows; keep it to {MAX_LINKS} or fewer",
+                links.len()
+            ));
+        }
+        links
+            .into_iter()
+            .map(|link| {
+                let on_step = |n: usize| (1..=steps).contains(&n);
+                if !on_step(link.from) || !on_step(link.to) {
+                    return Err(format!(
+                        "arrow {} → {}: the plan has steps 1 to {steps}",
+                        link.from, link.to
+                    ));
+                }
+                if link.from == link.to {
+                    return Err(format!("arrow {0} → {0} goes nowhere", link.from));
+                }
+                let note = link.note.trim().to_string();
+                if note.chars().count() > MAX_TEXT_CHARS {
+                    return Err(format!(
+                        "the note of arrow {} → {} is longer than {MAX_TEXT_CHARS} characters",
+                        link.from, link.to
+                    ));
+                }
+                Ok(PlanLink { note, ..link })
+            })
+            .collect()
     }
 
     /// `text` trimmed; empty or longer than `max` characters is an error that names `what`.
@@ -300,6 +379,40 @@ mod tests {
     }
 
     #[test]
+    fn plan_arrows_are_checked_and_rendered() {
+        let steps = json!([
+            { "text": "write", "files": ["a.rs"] },
+            { "text": "test", "files": ["a.rs"] },
+        ]);
+        let plan = ProposalHelpers::parse(&json!({
+            "title": "t",
+            "steps": steps,
+            "links": [{ "from": 2, "to": 1, "note": " repeat until the tests pass " }],
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            plan.lines().last().unwrap(),
+            "After step 2, go back to step 1: repeat until the tests pass"
+        );
+        for (links, want) in [
+            (json!([{ "from": 1, "to": 3 }]), "steps 1 to 2"),
+            (json!([{ "from": 0, "to": 1 }]), "steps 1 to 2"),
+            (json!([{ "from": 2, "to": 2 }]), "goes nowhere"),
+        ] {
+            let err =
+                ProposalHelpers::parse(&json!({ "title": "t", "steps": steps, "links": links }))
+                    .unwrap_err();
+            assert!(err.contains(want), "{err}");
+        }
+        // No arrows: the field is left out of the saved plan.
+        let bare = ProposalHelpers::parse(&json!({ "title": "t", "steps": steps }))
+            .unwrap()
+            .unwrap();
+        assert!(serde_json::to_value(&bare).unwrap().get("links").is_none());
+    }
+
+    #[test]
     fn parse_refuses_bad_plans() {
         let step = |text: &str, files: Value| json!({ "text": text, "files": files });
         for (bad, want) in [
@@ -358,6 +471,7 @@ mod tests {
             title: "fix".to_string(),
             steps: vec![step("read"), step("fix")],
             verify: String::new(),
+            links: Vec::new(),
             edited_by_user: false,
         });
         ProposalHelpers::approve(&mut thread).unwrap();

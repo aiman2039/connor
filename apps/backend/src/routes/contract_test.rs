@@ -229,6 +229,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::agent::TodoStatus,
         crate::agent::TodoItem,
         crate::agent::PlanStepKind,
+        crate::agent::PlanLink,
         crate::agent::PlanStep,
         crate::agent::PlanProposal,
         crate::llm::Provider,

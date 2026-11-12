@@ -21,47 +21,47 @@ interface Props {
   controls: LensControlsProps;
 }
 
-/** The lens selector (one labelled dropdown; keys `1`–`8` pick a lens) and the options
- *  panel: the active lens's controls, then the filters. */
+/** The Lens menu (keys `1`–`8` pick a lens too): the lenses, then the active lens's
+ *  options, then the tools on the selected card (Route, Trace). Its button names the lens. */
 export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props) {
   const active = [
     (filters.route.picking || filters.route.shown) && 'route',
-    filters.role.value && 'role',
     enabled && layerLens(lens) && controls.layer.on && 'layer',
     filters.trace.shown && 'trace',
   ].filter((x): x is string => Boolean(x));
   const current = enabled ? lens : 'structure';
   // The plan has its own tab (Plan, beside Chart): its board replaces the lens controls.
   if (enabled && lens === 'plan') return null;
+  const lenses = LENSES.filter((l) => l.id !== 'plan');
+  const label = lenses.find((l) => l.id === current)?.label ?? current;
   return (
-    <>
-      <Select<Lens>
-        className="lens-select"
-        value={current}
-        aria-label="Lens"
-        title="Lens: what the lines and colors on the chart show (keys 1–8)"
-        disabled={!enabled}
-        prefix="Lens: "
-        options={LENSES.filter((l) => l.id !== 'plan').map((l, i) => ({ value: l.id, label: l.label, detail: `${l.short} · key ${i + 1}`, hint: l.hint }))}
-        onChange={onLens}
-      />
-      <Popover
-        label={active.length ? `Options · ${active.length}` : 'Options'}
-        title={active.length ? `Filters on: ${active.join(', ')}` : 'Lens options and filters'}
-        on={active.length > 0}
-        className="overlays"
-      >
-        <div className="overlay-grid">
-          {enabled && <LensControls lens={lens} {...controls} />}
-          <span className="overlay-sep" aria-hidden="true" />
-          <Filters {...filters} />
-        </div>
-      </Popover>
-    </>
+    <Popover
+      label={`Lens: ${label}${active.length ? ` · ${active.length}` : ''}`}
+      title={active.length ? `Lens: what the chart shows (keys 1–8). On: ${active.join(', ')}` : 'Lens: what the lines and colors on the chart show (keys 1–8)'}
+      on={active.length > 0}
+      className="overlays lens-menu"
+      alignRight
+    >
+      <div className="lens-list" role="group" aria-label="Lens">
+        {lenses.map((l, i) => (
+          <button key={l.id} type="button" className={l.id === current ? 'on' : ''} aria-pressed={l.id === current} disabled={!enabled} title={l.hint} onClick={() => l.id !== current && onLens(l.id)}>
+            <span className="lens-name">{l.label}</span>
+            <span className="lens-detail">{l.short}</span>
+            <kbd>{i + 1}</kbd>
+          </button>
+        ))}
+      </div>
+      <div className="overlay-grid">
+        {enabled && <LensControls lens={lens} {...controls} />}
+        <span className="overlay-sep" aria-hidden="true" />
+        <CardTools {...filters} />
+      </div>
+    </Popover>
   );
 }
 
-function Filters({ route, role, outside, trace }: FilterProps) {
+/** Tools on the selected card, in every lens: a route to another card, a call trace. */
+function CardTools({ route, trace }: FilterProps) {
   return (
     <>
       <span className="overlay-label">Route</span>
@@ -77,6 +77,21 @@ function Filters({ route, role, outside, trace }: FilterProps) {
         {route.shown && <button onClick={route.onClear}>Clear route</button>}
       </div>
 
+      <span className="overlay-label">Trace</span>
+      <div className="overlay-row">
+        <button onClick={trace.onRun} disabled={!trace.canRun} title="Walk calls and data flow from the selected node">
+          Trace
+        </button>
+        {trace.shown && <button onClick={trace.onClear}>Clear trace</button>}
+      </div>
+    </>
+  );
+}
+
+/** Which cards show, in every lens: by role, and the stubs of outside components. In the View menu. */
+export function ShowFilters({ role, outside }: Pick<FilterProps, 'role' | 'outside'>) {
+  return (
+    <div className="overlay-grid">
       <span className="overlay-label">Role</span>
       <Select
         value={role.value}
@@ -100,14 +115,6 @@ function Filters({ route, role, outside, trace }: FilterProps) {
         ]}
         onChange={(v) => outside.onChange(v as OutsidePref)}
       />
-
-      <span className="overlay-label">Trace</span>
-      <div className="overlay-row">
-        <button onClick={trace.onRun} disabled={!trace.canRun} title="Walk calls and data flow from the selected node">
-          Trace
-        </button>
-        {trace.shown && <button onClick={trace.onClear}>Clear trace</button>}
-      </div>
-    </>
+    </div>
   );
 }
