@@ -14,14 +14,34 @@ export function partKind(item: PromptPreview['items'][number]): string {
 }
 
 /** One line on what a scope's prompt holds: total, rules and pack sizes. */
-export function previewSummary(preview: Pick<PromptPreview, 'items' | 'totalTokens'>): string {
+export function previewSummary(preview: Pick<PromptPreview, 'items' | 'totalTokens'> & Partial<Pick<PromptPreview, 'tools' | 'toolsTokens'>>): string {
   const rules = preview.items.filter((i) => i.rule && !i.off).length;
   const pack = packTokens(preview);
+  const tools = preview.tools?.length ?? 0;
   return [
     `System prompt ~${preview.totalTokens} tokens`,
     `${rules} rule part${rules === 1 ? '' : 's'} ~${ruleTokens(preview)}`,
     pack > 0 ? `scope pack ~${pack}` : 'no scope pack',
+    ...(tools > 0 ? [`${tools} tools ~${preview.toolsTokens ?? 0}`] : []),
   ].join(' · ');
+}
+
+/** The tool definitions sent with every call: name, size, description and input schema. */
+export function ToolList({ tools }: { tools: PromptPreview['tools'] }) {
+  return (
+    <div className="tool-list">
+      {tools.map((t) => (
+        <details key={t.name} className="tool-def">
+          <summary>
+            <span className="mono">{t.name}</span>
+            <span className="muted"> ~{t.tokens}</span>
+            <span className="tool-def-desc">{t.description}</span>
+          </summary>
+          <pre className="agent-center-pre">{JSON.stringify(t.inputSchema, null, 2)}</pre>
+        </details>
+      ))}
+    </div>
+  );
 }
 
 /** What a new thread on `scope` gets before its first message (#728): the system prompt,
@@ -72,6 +92,12 @@ export function ScopePreview({ scope }: { scope: string }) {
               </tbody>
             </table>
           </details>
+          {preview.tools.length > 0 && (
+            <details>
+              <summary>Tools ({preview.tools.length})</summary>
+              <ToolList tools={preview.tools} />
+            </details>
+          )}
           {preview.pack && (
             <details>
               <summary>Scope pack</summary>

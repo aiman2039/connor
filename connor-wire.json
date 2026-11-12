@@ -5131,6 +5131,15 @@
         "system": {
           "type": "string"
         },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolView"
+          }
+        },
+        "toolsTokens": {
+          "type": "number"
+        },
         "totalTokens": {
           "type": "number"
         },
@@ -5149,6 +5158,8 @@
         "pack",
         "promptHooks",
         "system",
+        "tools",
+        "toolsTokens",
         "totalTokens",
         "userMessage",
         "wraps"
@@ -7949,6 +7960,28 @@
         "pending",
         "in_progress",
         "done"
+      ],
+      "x-direction": "reply"
+    },
+    "ToolView": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "inputSchema": {},
+        "name": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "description",
+        "inputSchema",
+        "name",
+        "tokens"
       ],
       "x-direction": "reply"
     },

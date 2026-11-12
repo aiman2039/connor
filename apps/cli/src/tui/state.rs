@@ -447,6 +447,8 @@ mod tests {
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
             pack: "SCOPE CONTEXT PACK for `a`".into(),
+            tools: Vec::new(),
+            tools_tokens: 0,
         };
         let view = Overlay::context(&preview, Some("did x"), Some("node a"));
         let text = view.lines.join("\n");

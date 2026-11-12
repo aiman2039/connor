@@ -6571,3 +6571,22 @@ button.topbar-icon {
 .dialog-model .model-list {
   max-height: 240px;
 }
+
+/* Tool definitions (prompt preview). */
+.tool-list {
+  display: flex;
+  flex-direction: column;
+}
+.tool-def {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.tool-def > summary {
+  cursor: pointer;
+}
+.tool-def-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}

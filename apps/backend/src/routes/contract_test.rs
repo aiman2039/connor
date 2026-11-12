@@ -333,6 +333,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::agent::ContextItem,
         crate::agent::WrapSource,
         crate::agent::PromptPreview,
+        crate::agent::ToolView,
         crate::llm::StopReason,
         crate::scope::HookEvent,
         crate::agent::CheckRun,
