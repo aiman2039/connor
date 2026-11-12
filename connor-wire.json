@@ -4900,6 +4900,12 @@
     "PermissionsView": {
       "type": "object",
       "properties": {
+        "builtinAsk": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "error": {
           "anyOf": [
             {
@@ -4940,6 +4946,7 @@
         }
       },
       "required": [
+        "builtinAsk",
         "error",
         "file",
         "mode",

@@ -58,6 +58,14 @@ always" grant of the thread runs its exact argv before an `ask` rule. CLI thread
 applies the rules to a command line with no shell operator, substitution or redirect
 (`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets); any other line goes to the default.
 
+One rule is built in: a package install asks, also with `auto`, because it downloads and
+runs code (`npm install|i|ci|add`, `pnpm install|i|add`, `yarn install|add`,
+`bun install|add`, `pip install`, `pip3 install`, `uv add`, `uv pip install`,
+`cargo install`, `go install`, `gem install`, `brew install`, `apt install`,
+`apt-get install`). It comes after your rules, so an `allow` rule for the command turns it
+off. On a CLI thread it also catches an install inside a longer shell line
+(`cd app && pnpm install`). Settings → Permissions and `/permissions` list it.
+
 The rules and the mode you pick in the web UI are in `~/.connor/permissions.jsonc`, a file
 of the user, never of the repo, so a cloned repo cannot give itself a rule. Connor reads
 it again at each decision, so a change applies to the next command (the mode: to the next
@@ -209,6 +217,12 @@ needs no approval, also runs in plan mode, and is saved on the thread. Each chan
 line); the web shows it above the composer of the Agent panel (click to fold);
 `connor chat` prints it; ACP shows it as a thought. The thread view (`GET
 /api/agent/threads/{id}`) has `plan` and `todos`.
+
+A CLI thread gets the same `todo` tool from the turn's MCP server (`connor serve`, beside
+`delegate` and `propose_plan`). The last list of a turn is saved on the thread when the
+turn ends, so the checklist moves once per turn, not during it. Connor's permission gate
+lets `todo` and `propose_plan` run without asking in every mode: they change the thread's
+record only.
 
 ## Plan proposal
 

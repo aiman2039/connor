@@ -788,6 +788,11 @@ modeDetail: string,
  */
 modeOverridden: string | null, rules: Array<CommandRule>, 
 /**
+ * Built-in rules: commands that ask whatever the default is (package installs),
+ * unless one of `rules` matches first.
+ */
+builtinAsk: Array<string>, 
+/**
  * The permissions file.
  */
 file: string, 

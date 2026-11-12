@@ -101,7 +101,7 @@ pub use thread::{
 pub use thread_host::{
     ChildModel, HostFuture, QueueOutcome, SpawnedThread, ThreadHost, ThreadSpawn,
 };
-pub use todo::{TodoItem, TodoStatus};
+pub use todo::{TodoHelpers, TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{
     GateInput, GateState, GateVerdict, TurnGateHelpers, TurnGateState, TurnGateView,

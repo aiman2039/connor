@@ -51,7 +51,7 @@ struct TodoInput {
 pub struct TodoHelpers;
 
 impl TodoHelpers {
-    pub(in crate::agent) fn spec() -> ToolSpec {
+    pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "todo".to_string(),
             description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when it is finished. The user sees the list.".to_string(),
@@ -65,7 +65,7 @@ impl TodoHelpers {
     }
 
     /// The new list from a `todo` call: item texts trimmed, empty texts refused.
-    pub(in crate::agent) fn parse(input: &Value) -> Result<Vec<TodoItem>, String> {
+    pub fn parse(input: &Value) -> Result<Vec<TodoItem>, String> {
         let TodoInput { items } = serde_json::from_value(input.clone())
             .map_err(|err| format!("invalid `todo` input: {err}"))?;
         if items.len() > MAX_ITEMS {
@@ -97,7 +97,7 @@ impl TodoHelpers {
     }
 
     /// The tool result: a count and the list as the user sees it.
-    pub(in crate::agent) fn result(items: &[TodoItem]) -> String {
+    pub fn result(items: &[TodoItem]) -> String {
         if items.is_empty() {
             return "todo list cleared".to_string();
         }

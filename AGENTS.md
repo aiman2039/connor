@@ -382,6 +382,7 @@
   `.cargo/config.toml` sets `CONNOR_PERMISSIONS=ask` for `cargo test` / `cargo run` (the tests check the prompts); `scripts/run_local.sh` sets `auto`.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
   They apply to `run_command` and to a CLI thread's plain command line (no shell operator; else the mode decides).
+  Built-in rule (`CommandRules::install`, `INSTALL_COMMANDS`): a package install asks, also with `auto`, after the user's rules (an `allow` rule turns it off); on a CLI line it is found in any part of the line; the view has `builtinAsk`.
   Stored only in `~/.connor/permissions.jsonc` (`PermissionStore`; rules and the web UI's mode, read again at each decision; mode order: managed, variable, this file, `~/.connor/settings.jsonc`), never in the repo.
   `GET`/`PUT /api/agent/permissions` (`routes/grants.rs`), web Settings → Permissions (`apps/frontend/src/permissions`: default, rules, open thread's grants), "Always allow"/"Always deny" on a command prompt, TUI `/permissions`.
 - Plan proposal (#844, docs/agent.md "Plan proposal"): the `propose_plan { title, steps: [{ text, files, kind? }], verify? }` tool (`agent/toolbox/proposal.rs`)
@@ -400,6 +401,7 @@
   CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
   `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
   the turn's MCP server (`routes/cli_delegate`) offers `propose_plan`, saved on the thread when the turn ends.
+  The same server offers `todo` (the turn's last list is saved on the thread at turn end); the gate lets `propose_plan` and `todo` run in every mode (`CliScope::connor_state_tool`).
 - Model picker (`providers/ModelPicker.tsx`): an API provider without a key is listed too, off, and selecting it says how to add the key (its variable, or the Providers key field / `/login`).
 - `connor_check` tool: the model can run the same check as the turn-end gate on demand with the `connor_check {component?}` tool
   (findings of one component, in-process in the thread's checkout; no file changes, so it does not start the gate's baseline; refused in plan mode).
