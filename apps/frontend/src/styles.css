@@ -6563,3 +6563,11 @@ button.topbar-icon {
   flex-direction: column;
   overflow: auto;
 }
+
+/* The model picker inside an agent dialog: a shorter list. */
+.dialog-model .model-picker {
+  margin: 0;
+}
+.dialog-model .model-list {
+  max-height: 240px;
+}

@@ -587,7 +587,17 @@ impl RouteHelpers {
             Some(_) => None,
         };
         let (provider, model) = if let Some(cli) = Self::cli_choice(model.provider.as_deref()) {
-            cli?
+            // A model the CLI offers (from its refreshed list); else the CLI's own.
+            let (provider, driver) = cli?;
+            let picked = model.model.as_deref().map(str::trim).unwrap_or_default();
+            (
+                provider,
+                if picked.is_empty() {
+                    driver
+                } else {
+                    picked.to_string()
+                },
+            )
         } else if let Some(cli) = default_cli {
             cli
         } else {
