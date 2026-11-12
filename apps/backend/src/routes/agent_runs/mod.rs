@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
 
 mod cli;
+mod plan;
 pub(super) mod queue;
 pub(super) mod wake;
 
@@ -434,6 +435,7 @@ impl RouteHelpers {
         let store = ThreadStore::new(&root);
         let writer = store.lock(id)?;
         let (header, mut thread, saved) = store.load(id)?;
+        let input = Self::with_user_plan(&mut thread, input);
         if Self::is_cli_thread(&header) {
             return Self::launch_cli_run(
                 state,
