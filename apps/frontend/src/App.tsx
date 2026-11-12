@@ -646,17 +646,19 @@ export default function App() {
   /** The Plan tab on its own canvas (the default), not on the chart. */
   const planCanvas = planTab && !planOnChart;
 
-  // The Plan tab puts its board in the right dock; leaving it goes back to the Agent tab,
-  // and the next visit starts on the plan canvas again.
+  // The Plan tab adds a Plan tab to the right panel but does not switch it (no jumping);
+  // leaving the Plan tab goes back to the Agent tab there, and the next visit starts on the
+  // plan canvas again.
   useEffect(() => {
-    if (planTab) {
-      setRightTab('plan');
-      setDockOpen(true);
-    } else {
-      setRightTab((tab) => (tab === 'plan' ? 'agent' : tab));
-      setPlanOnChart(false);
-    }
+    if (planTab) return;
+    setRightTab((tab) => (tab === 'plan' ? 'agent' : tab));
+    setPlanOnChart(false);
   }, [planTab]);
+  /** The open thread's name: the plan on the Plan tab belongs to it. */
+  const planThread = (() => {
+    const t = agentThreads.find((x) => x.id === activeThreadId);
+    return t ? t.title || t.goal || t.preview || t.id : null;
+  })();
 
   /** A click on a card. On the Plan tab with a step picked, the card goes into that step
    *  (or out of it); else the card is selected as usual. */
@@ -1101,6 +1103,8 @@ export default function App() {
               <PlanCanvas
                 proposal={overlays.planProposal}
                 hasThread={activeThreadId !== null}
+                threadName={planThread}
+                onNewThread={() => newThreadAt('.', 'Plan')}
                 step={planStep}
                 onStep={setPlanStep}
                 onShowOnChart={(step) => {
@@ -1305,6 +1309,7 @@ export default function App() {
                 <PlanBoard
                   proposal={overlays.planProposal}
                   hasThread={activeThreadId !== null}
+                  threadName={planThread}
                   step={planStep}
                   onStep={setPlanStep}
                   onSave={saveCanvasPlan}

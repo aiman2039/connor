@@ -70,11 +70,6 @@ export function planHeader(proposal: Pick<PlanProposal, 'title' | 'steps'>, wait
   return `Plan: ${proposal.title} · ${steps}${waiting ? ' · waiting for approval' : ''}`;
 }
 
-/** What "Ask for changes" puts in the composer: about the picked step, or the whole plan. */
-export function planAskText(step: number | null): string {
-  return step === null ? 'Change the plan: ' : `Change step ${step} of the plan: `;
-}
-
 /** The message that starts the work after the user approved the plan. */
 export const PLAN_APPROVED_MESSAGE = 'The plan is approved. Carry it out step by step, keep the todo list up to date, and verify as the plan says.';
 

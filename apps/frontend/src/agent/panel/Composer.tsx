@@ -11,8 +11,7 @@ import { promptWarning } from '../agentView.js';
 import { queuedLine } from '../composerInput.js';
 import { HistorySearch } from '../HistorySearch.js';
 import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
-import { composerPlaceholder, isCommandLine } from './panelLogic.js';
-import { PlanPanel } from './PlanPanel.js';
+import { composerPlaceholder, isCommandLine, planHeader } from './panelLogic.js';
 import type { ComposerState } from './useComposer.js';
 
 interface Props {
@@ -36,9 +35,9 @@ interface Props {
   /** Starts the first queued message now (no run in progress). */
   sendQueue: () => void;
   setPlan: (on: boolean) => Promise<void>;
-  /** The plan above the composer (#844): the picked step, shown on the chart, Approve,
-   *  the user's edits (`onSave`), and `open` = shown also with no plan (Show plan). */
-  plan: { step: number | null; onStep: (step: number | null) => void; onApprove: () => void; onSave: (next: PlanProposal | null) => Promise<void>; open: boolean; onShow: () => void; /** The plan board shows beside the chart (the Plan tab): no second plan list here. */ onBoard?: boolean };
+  /** The thread's plan as one line above the composer; it is written and approved on the
+   *  Plan tab, which `onShow` opens. `onBoard`: the Plan tab shows already (no Open). */
+  plan: { onShow: () => void; onBoard?: boolean };
   stopRun: () => Promise<void>;
   /** A lead's "Stop lead and children" (#779); absent on other threads. */
   stopTree?: () => Promise<void>;
@@ -56,25 +55,23 @@ export function Composer(p: Props) {
   const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, dropQueued, sendQueue, setPlan, stopRun, submit, pickCommand } = p;
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
   const warning = promptWarning(preview);
-  /** The plan list shows: a plan, plan mode on, or Show plan clicked. */
-  const planShown = !p.plan.onBoard && Boolean(thread.proposal || thread.plan || p.plan.open);
+  /** The plan line shows when the thread has a plan or is in plan-only mode. */
+  const planShown = Boolean(thread.proposal || thread.plan);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
   return (
     <>
     {planShown && (
-      <PlanPanel
-        proposal={thread.proposal ?? null}
-        waiting={!!thread.plan}
-        locked={!!busy || running || !!thread.pending}
-        step={p.plan.step}
-        onStep={p.plan.onStep}
-        onApprove={p.plan.onApprove}
-        onSave={p.plan.onSave}
-        onAsk={(text) => {
-          setInput(text);
-          composerRef.current?.focus();
-        }}
-      />
+      <div className="plan-line">
+        <span className="plan-line-text">
+          {thread.proposal ? planHeader(thread.proposal, !!thread.plan) : 'Plan only: the agent will propose a plan'}
+          {thread.proposal?.edited_by_user && <span className="plan-line-note"> · your changes, not sent yet</span>}
+        </span>
+        {!p.plan.onBoard && (
+          <button type="button" className="sm" title="Open this thread's plan on the Plan tab: write, change and approve it there" onClick={p.plan.onShow}>
+            Open plan
+          </button>
+        )}
+      </div>
     )}
     {thread.todos && thread.todos.length > 0 && (
       <details className="agent-todos" open>
@@ -348,16 +345,11 @@ export function Composer(p: Props) {
           role="switch"
           aria-checked={!!thread.plan}
           disabled={!!busy}
-          title={thread.plan ? 'Plan mode is on: the agent only reads and proposes a plan. Click to turn it off and let the agent change files (/plan off)' : 'Turn plan mode on: the agent only reads and proposes a plan, and changes nothing (/plan)'}
+          title={thread.plan ? 'Plan only is on: the agent reads and proposes a plan, and changes nothing. Click to let it change files again (/plan off)' : 'Plan only: the agent reads and proposes a plan, and changes nothing (/plan). The view does not change.'}
           onClick={() => void setPlan(!thread.plan)}
         >
-          {thread.plan ? 'Plan mode: on' : 'Plan mode: off'}
+          {thread.plan ? 'Plan only: on' : 'Plan only: off'}
         </button>
-        {!planShown && (
-          <button className="sm ghost show-plan" title="Show the plan list above and the plan on the chart (you can write the steps yourself)" onClick={p.plan.onShow}>
-            Show plan
-          </button>
-        )}
         {running && (
           <button className="sm danger" title="Stop the run: a running command or model call ends now" onClick={() => void stopRun()}>
             Stop

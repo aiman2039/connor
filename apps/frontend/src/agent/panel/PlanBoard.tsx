@@ -8,6 +8,8 @@ interface Props {
   proposal: PlanProposal | null;
   /** A thread is open: a plan needs one. */
   hasThread: boolean;
+  /** The open thread's name: Approve and run sends there. */
+  threadName?: string | null;
   /** The picked step (1-based); `null` = none. A click on a chart card adds it to this step. */
   step: number | null;
   onStep: (step: number | null) => void;
@@ -30,7 +32,7 @@ interface Props {
 /** The plan board beside the plan canvas (the Plan tab): write a plan from nothing. Type a
  * step, pick it, and click the cards it touches on the chart; then Approve and run, or ask
  * the agent to improve it. The agent's own plan (`propose_plan`) shows here too. */
-export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onPreview, onAsk, onTopLevel, locked, onPickParts = null }: Props) {
+export function PlanBoard({ proposal, hasThread, threadName = null, step, onStep, onSave, onApprove, onPreview, onAsk, onTopLevel, locked, onPickParts = null }: Props) {
   const [draft, setDraft] = useState('');
   const [title, setTitleDraft] = useState(proposal?.title ?? '');
   const [verify, setVerifyDraft] = useState(proposal?.verify ?? '');
@@ -206,6 +208,11 @@ export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
           </label>
+          {threadName && (
+            <p className="plan-board-thread">
+              Runs in thread <b>{threadName}</b>
+            </p>
+          )}
           <div className="plan-board-actions">
             <button type="button" className="plan-action primary" disabled={locked} title="Tell the agent to carry out this plan" onClick={onApprove}>
               <span aria-hidden="true">▶</span> Approve and run

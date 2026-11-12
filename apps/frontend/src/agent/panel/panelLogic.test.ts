@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planAskText, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -50,8 +50,6 @@ describe('plan panel texts', () => {
   });
 
   it('asks for a change of the picked step, or of the whole plan', () => {
-    expect(planAskText(null)).toBe('Change the plan: ');
-    expect(planAskText(3)).toBe('Change step 3 of the plan: ');
   });
 });
 

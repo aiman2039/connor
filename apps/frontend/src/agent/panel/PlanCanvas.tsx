@@ -23,6 +23,10 @@ export function PlanModeSwitch({ onChart, onChange }: { onChart: boolean; onChan
 interface Props {
   proposal: PlanProposal | null;
   hasThread: boolean;
+  /** The open thread the plan belongs to (Approve and run sends there); null = none open. */
+  threadName: string | null;
+  /** No thread open: starts a new thread to plan in. */
+  onNewThread: () => void;
   /** The picked step (1-based); `null` = none. */
   step: number | null;
   onStep: (step: number | null) => void;
@@ -131,7 +135,7 @@ const nodeTypes = { step: StepNode };
 
 /** The Plan tab's default view: the steps as cards you can drag, the order between them, and
  *  arrows with a note (a loop back, a jump ahead). Pan, zoom and right-click like the chart. */
-export function PlanCanvas({ proposal, hasThread, step, onStep, onShowOnChart, onSave, locked, onMenu, onApprove, onPreview, onAsk }: Props) {
+export function PlanCanvas({ proposal, hasThread, threadName, onNewThread, step, onStep, onShowOnChart, onSave, locked, onMenu, onApprove, onPreview, onAsk }: Props) {
   const steps = useMemo(() => proposal?.steps ?? [], [proposal]);
   const links = useMemo(() => proposal?.links ?? [], [proposal]);
   const [linkFrom, setLinkFrom] = useState<number | null>(null);
@@ -352,6 +356,13 @@ export function PlanCanvas({ proposal, hasThread, step, onStep, onShowOnChart, o
         <div>
           <h2>{proposal?.title || 'Plan'}</h2>
           <span className="plan-canvas-sub">
+            {threadName ? (
+              <>
+                in thread <b className="plan-canvas-thread">{threadName}</b> ·{' '}
+              </>
+            ) : (
+              'no thread open · '
+            )}
             {steps.length} step{steps.length === 1 ? '' : 's'}
             {links.length > 0 ? ` · ${links.length} arrow${links.length === 1 ? '' : 's'}` : ''}
             {proposal?.verify ? ` · check: ${proposal.verify}` : ''}
@@ -374,6 +385,15 @@ export function PlanCanvas({ proposal, hasThread, step, onStep, onShowOnChart, o
             ◎ Preview
           </button>
           <PlanModeSwitch onChart={false} onChange={(onChart) => onChart && onShowOnChart(step)} />
+          <button
+            type="button"
+            className="sm primary"
+            disabled={locked || !hasSteps}
+            onClick={onApprove}
+            title={threadName ? `Turn plan-only off and tell the agent in "${threadName}" to carry out this plan` : 'Open a thread first'}
+          >
+            ▶ Approve and run
+          </button>
         </div>
       </div>
 
@@ -437,7 +457,12 @@ export function PlanCanvas({ proposal, hasThread, step, onStep, onShowOnChart, o
       )}
 
         {!hasThread ? (
-          <p className="plan-canvas-empty">Open or start an agent thread first. A plan belongs to a thread.</p>
+          <div className="plan-canvas-empty">
+            <p>A plan belongs to an agent thread, and Approve and run sends it there. No thread is open.</p>
+            <button type="button" className="sm primary" onClick={onNewThread}>
+              Start a new thread for a plan
+            </button>
+          </div>
         ) : !hasSteps ? (
           <p className="plan-canvas-empty">No steps yet. Write the first step in the Plan panel on the right, right-click to add one, or ask the agent to write the plan.</p>
         ) : (

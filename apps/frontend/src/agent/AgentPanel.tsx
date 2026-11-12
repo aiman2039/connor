@@ -118,8 +118,6 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const { center, setCenter, previewOpen, diffView, connorView, setConnorView, inspectView, setInspectView, initView, setInitView, helpFocus, summaryEdit, closeCenter, closeDiffView, closeAll } = views;
   const [preview, setPreview] = useState<PromptPreview | null>(null);
   const [newDraft, setNewDraft] = useState<NewDraft | null>(null);
-  /** Show plan: the plan list shows also with no plan and plan mode off (its empty state). */
-  const [planOpen, setPlanOpen] = useState(false);
   /** No model can run: no server default with a key and no model of a provider with a key.
    *  The main thread is not created; the empty state offers the Providers page. */
   const [noModel, setNoModel] = useState(false);
@@ -164,18 +162,6 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     setContextBox(null);
     void refreshRequests();
   }, [thread?.id, refreshRequests]);
-
-  // Plan mode turned on for the open thread (the Plan button, `/plan`): the chart shows
-  // the plan canvas (the Plan lens). Opening a thread that is already in plan mode does not.
-  const planSeen = useRef<{ id: string; plan: boolean } | null>(null);
-  useEffect(() => {
-    if (!thread) return;
-    const before = planSeen.current;
-    planSeen.current = { id: thread.id, plan: !!thread.plan };
-    if (before && before.id === thread.id && !before.plan && thread.plan) onPlanStep?.(null);
-    // `onPlanStep` is not a dependency: only a change of the thread's plan mode shows the canvas.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread?.id, thread?.plan]);
 
   // The plan board asked: approve the plan (and start the run), or draft a request.
   useEffect(() => {
@@ -538,23 +524,8 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             sendQueue={sendQueue}
             setPlan={setPlan}
             plan={{
-              step: planStep,
-              onStep: (step) => onPlanStep?.(step),
-              onApprove: () => void approvePlan(),
-              open: planOpen,
               onBoard: planBoardOpen,
-              onShow: () => {
-                setPlanOpen(true);
-                onPlanStep?.(null);
-              },
-              onSave: (next) =>
-                api
-                  .saveAgentProposal(thread.id, next ?? { title: '', steps: [], verify: '' })
-                  .then((saved) => {
-                    setThread(saved);
-                    onPlanSaved?.();
-                  })
-                  .catch(showError),
+              onShow: () => onPlanStep?.(null),
             }}
             stopRun={stopRun}
             stopTree={threads.find((h) => h.id === thread.id)?.orchestrate ? stopTree : undefined}
