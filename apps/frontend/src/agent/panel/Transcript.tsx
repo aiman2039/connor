@@ -133,6 +133,13 @@ export function Transcript(p: Props) {
                   <span className="muted agent-image-caption">{imageCaption(entry)}</span>
                 </div>
               );
+            case 'reasoning':
+              return (
+                <details key={i} className="agent-thinking">
+                  <summary>Thinking</summary>
+                  <div className="agent-thinking-text">{entry.text}</div>
+                </details>
+              );
             case 'notice':
               return (
                 <div key={i} className="agent-note">

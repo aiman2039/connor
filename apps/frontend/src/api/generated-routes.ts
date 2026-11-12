@@ -451,7 +451,7 @@ export type TranscriptEntry = { "kind": "user", text: string, } | { "kind": "ass
 /**
  * Set on the last text of a finished turn: pass it as `keep` to fork here.
  */
-fork_at?: number, } | { "kind": "tool_call", id: string, name: string, input: unknown, } | { "kind": "tool_result", id: string, content: string, is_error: boolean, } | { "kind": "notice", text: string, } | { "kind": "event", event: AgentEvent, } | { "kind": "image", sha256: string, media_type: string, name: string | null, width: number | null, height: number | null, bytes: number, };
+fork_at?: number, } | { "kind": "tool_call", id: string, name: string, input: unknown, } | { "kind": "tool_result", id: string, content: string, is_error: boolean, } | { "kind": "notice", text: string, } | { "kind": "event", event: AgentEvent, } | { "kind": "reasoning", text: string, } | { "kind": "image", sha256: string, media_type: string, name: string | null, width: number | null, height: number | null, bytes: number, };
 
 export type AgentThreadView = { id: string, scope: string, goal: string, 
 /**

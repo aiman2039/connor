@@ -8130,6 +8130,21 @@
         {
           "type": "object",
           "properties": {
+            "kind": {
+              "const": "reasoning"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "bytes": {
               "type": "number"
             },

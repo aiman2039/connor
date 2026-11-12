@@ -233,6 +233,8 @@ export type TranscriptEntry =
   | { kind: 'tool_result'; id: string; content: string; is_error: boolean }
   /** What `@path` mentions attached, e.g. `attached: 1 file (a.rs)`. */
   | { kind: 'notice'; text: string }
+  /** The model's readable reasoning for the assistant turn that follows (thinking, or reasoning summaries). */
+  | { kind: 'reasoning'; text: string }
   /** A logged run event shown as a notice line (compaction, a check, a hook, …); see `eventNote`. */
   | { kind: 'event'; event: AgentEvent }
   /** An attached image; the file is at `GET …/attachments/{sha256}`. */

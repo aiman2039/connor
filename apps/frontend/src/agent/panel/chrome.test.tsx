@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadView, PromptPreview, RunActionView } from '../../api/types.js';
 import type { PrState } from '../../forge/PrPanel.js';
-import { promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
+import { NO_LIVE_REPLY, promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
 import type { RunActionsState } from '../RunOutput.js';
 import { Composer, StopTreeButton } from './Composer.js';
 import { ActionsMenu, StatusStrip } from './StatusStrip.js';
+import { Transcript } from './Transcript.js';
 import { InterruptedWaitBanner } from './ApprovalBanner.js';
 import { ThreadDialogs } from './ThreadDialogs.js';
 import { partKind, previewSummary } from './ScopePreview.js';
@@ -312,5 +313,35 @@ describe('interrupted wait banner (#657)', () => {
     expect(asking).toMatch(/role="alertdialog" aria-label="Stop lead and children"/);
     expect(asking).toContain('>Stop lead and children</button>');
     expect(asking).toContain('>Cancel</button>');
+  });
+});
+
+describe('saved reasoning', () => {
+  it('shows a collapsed Thinking section before the reply', () => {
+    const t = thread({ transcript: [{ kind: 'reasoning', text: 'Read a.rs first.' }, { kind: 'assistant', text: 'Done.' }] } as Partial<AgentThreadView>);
+    const html = renderToStaticMarkup(
+      <Transcript
+        thread={t}
+        threads={[]}
+        requests={[]}
+        requestsOpen={false}
+        busy=""
+        running={false}
+        live={NO_LIVE_REPLY}
+        childLine={null}
+        shownFrom={0}
+        setClearedAt={noop}
+        notes={[]}
+        threadModel={null}
+        composerRef={{ current: null }}
+        setInput={noop}
+        setForkDraft={noop}
+        open={asyncNoop}
+        acceptRequest={asyncNoop}
+        dismissRequest={asyncNoop}
+      />,
+    );
+    expect(html).toMatch(/<details class="agent-thinking"><summary>Thinking<\/summary><div class="agent-thinking-text">Read a.rs first.<\/div><\/details>/);
+    expect(html.indexOf('agent-thinking')).toBeLessThan(html.indexOf('Done.'));
   });
 });
