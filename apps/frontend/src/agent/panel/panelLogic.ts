@@ -82,3 +82,16 @@ export function noModelError(error: unknown): boolean {
   const text = String(error instanceof Error ? error.message : error);
   return /\b503\b/.test(text) && /model unavailable|API_KEY|no key/i.test(text);
 }
+
+/** The goal of the thread the panel makes at the repo root the first time. */
+export const MAIN_GOAL = 'Main';
+
+/** The main thread a browser with no stored one opens instead of making a new one: the
+ * newest thread at the repo root with the goal `Main` that is not archived and is no
+ * child of another thread. `null` = there is none, so one is made. */
+export function reusableMain(threads: readonly Pick<AgentThreadHeader, 'id' | 'goal' | 'scope' | 'parent' | 'archived' | 'last_ms'>[]): string | null {
+  const mains = threads.filter((t) => t.goal === MAIN_GOAL && (t.scope ?? '.') === '.' && !t.parent && !t.archived);
+  mains.sort((a, b) => (b.last_ms ?? 0) - (a.last_ms ?? 0));
+  return mains[0]?.id ?? null;
+}
+

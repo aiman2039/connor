@@ -20,7 +20,7 @@ import { describeError } from '../ui/toasts.js';
 import { ApprovalBanner, InterruptedWaitBanner } from './panel/ApprovalBanner.js';
 import { commandHandlers as buildCommandHandlers } from './panel/commandHandlers.js';
 import { Composer } from './panel/Composer.js';
-import { keyOf, noModelError, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
+import { keyOf, MAIN_GOAL, noModelError, reusableMain, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
 import { StatusStrip } from './panel/StatusStrip.js';
 import { ThreadHeader, ThreadMenu } from './panel/ThreadHeader.js';
@@ -224,6 +224,15 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
       void open(mainId);
       return;
     }
+    // A browser with no stored main thread (a new profile, cleared storage) takes the
+    // newest main thread there is, so each one does not add an empty "Main".
+    const reuse = reusableMain(threads);
+    if (reuse) {
+      writeStored(MAIN_KEY, reuse);
+      setMainId(reuse);
+      void open(reuse);
+      return;
+    }
     void (async () => {
       try {
         // The server default; when it has no key, the first model that has one; with no
@@ -233,7 +242,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
           setNoModel(true);
           return;
         }
-        const created = await api.createAgentThread('.', 'Main', start.kind === 'default' ? undefined : start.choice);
+        const created = await api.createAgentThread('.', MAIN_GOAL, start.kind === 'default' ? undefined : start.choice);
         if (start.kind === 'cli')
           setNotes([`No model has an API key, so this thread runs on your ${start.name} login (${start.choice.provider}). Change it with the model chip below.`]);
         writeStored(MAIN_KEY, created.id);

@@ -423,6 +423,9 @@ The **Agent** tab:
   **Plan mode: on / off** switch, and **Show plan** while no plan list shows (it shows the
   list and the plan canvas) (see [agent.md](agent.md#plan-mode)). The bar wraps on a narrow
   panel.
+- A browser with no main thread of its own (a new profile, cleared site data) opens the
+  newest thread named `Main` at the repo root (not archived, not a child thread); only
+  when there is none is one made.
 - This browser's main thread starts on the server default; when it has no key, on the
   first model with a key; with no key at all, on a signed-in, available CLI instance
   (`model.provider` when it names one, else Claude, then Codex, then another; an unavailable
