@@ -1,4 +1,5 @@
-import { modelOptions } from '../../api/agentModels.js';
+import { modelKey, parseModelKey } from '../../api/agentModels.js';
+import { ModelPicker } from '../../providers/ModelPicker.js';
 import type { AgentModels, AgentThreadHeader, AgentThreadView } from '../../api/types.js';
 import { visibleThreads } from '../../commands/accountCommands.js';
 import { Select } from '../../ui/Select.js';
@@ -93,13 +94,7 @@ export function ThreadDialogs(p: Props) {
             </label>
             <div className="field">
               <span>Model</span>
-              <Select
-                value={forkDraft.model}
-                aria-label="Model for the fork"
-                placeholder="Pick a model…"
-                options={modelOptions(models, threadModel)}
-                onChange={(model) => setForkDraft({ ...forkDraft, model })}
-              />
+              <DialogModel value={forkDraft.model} models={models} onPick={(model) => setForkDraft({ ...forkDraft, model })} />
             </div>
             <div className="field" role="radiogroup" aria-label="Start from">
               <span>Start from</span>
@@ -171,13 +166,7 @@ export function ThreadDialogs(p: Props) {
             {selectionDraft.where === 'new' && (
               <div className="field">
                 <span>Model</span>
-                <Select
-                  value={selectionDraft.model}
-                  aria-label="Model for the new thread"
-                  placeholder="Pick a model…"
-                  options={modelOptions(models, threadModel)}
-                  onChange={(model) => setSelectionDraft({ ...selectionDraft, model })}
-                />
+                <DialogModel value={selectionDraft.model} models={models} onPick={(model) => setSelectionDraft({ ...selectionDraft, model })} />
               </div>
             )}
             {selectionDraft.where === 'continue' && (
@@ -229,13 +218,7 @@ export function ThreadDialogs(p: Props) {
             <ScopePreview scope={newDraft.scope} />
             <div className="field">
               <span>Model</span>
-              <Select
-                value={newDraft.model}
-                aria-label="Model for the new thread"
-                placeholder={models ? 'Pick a model…' : 'Loading models…'}
-                options={modelOptions(models, threadModel)}
-                onChange={(model) => setNewDraft({ ...newDraft, model })}
-              />
+              <DialogModel value={newDraft.model} models={models} onPick={(model) => setNewDraft({ ...newDraft, model })} />
             </div>
             <div className="field">
               <span>Lead thread</span>
@@ -267,5 +250,15 @@ export function ThreadDialogs(p: Props) {
         </div>
       )}
     </>
+  );
+}
+
+/** A dialog's model: the same picker as the Providers page (provider first, then a
+ * model); the pick only sets the draft. `value` is a `provider|model` key. */
+function DialogModel({ value, models, onPick }: { value: string; models: AgentModels | null; onPick: (key: string) => void }) {
+  return (
+    <div className="dialog-model">
+      <ModelPicker current={parseModelKey(value) ?? { provider: '', model: '' }} models={models} locked={false} onPick={(choice) => onPick(modelKey(choice))} />
+    </div>
   );
 }
