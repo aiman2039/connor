@@ -27,7 +27,7 @@ export function alwaysLabel(approval: Approval): string {
   if (approval.kind === 'turn_gate') return 'Override';
   if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
   if (approval.kind === 'mcp') return 'Always allow this MCP tool';
-  return 'Always allow this command';
+  return 'Allow in this thread';
 }
 
 /** Compact text for a tool call: `read_file {"path":"a.rs"}`, capped. */

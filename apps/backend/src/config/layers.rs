@@ -243,6 +243,7 @@ struct LayerFile {
 /// The settings files of one repo and user. The environment is read at each lookup.
 pub struct LayeredSettings {
     files: Vec<LayerFile>,
+    home: Option<PathBuf>,
 }
 
 static GLOBAL: OnceLock<LayeredSettings> = OnceLock::new();
@@ -273,7 +274,15 @@ impl LayeredSettings {
             };
             files.push(LayerFile { layer, path, value });
         }
-        Ok(Self { files })
+        Ok(Self {
+            files,
+            home: home.map(Path::to_path_buf),
+        })
+    }
+
+    /// The user's home folder these settings were read from; `None` without one.
+    pub fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
     }
 
     /// [`Self::load`] for `root` and `HOME`, kept for this process. Later calls do nothing.

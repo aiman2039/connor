@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, PlanProposal, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, CommandRule, ContextUse, GrantKind, MentionSkip, PlanProposal, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock } from './generated-config';
 import type { CatalogModel, InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -841,6 +841,19 @@ export type RevokeGrantBody = { kind: GrantKind,
  * The grant's `value` from the list.
  */
 value: string, };
+
+/**
+ * `PUT /api/agent/permissions`. A field that is absent keeps its saved value.
+ */
+export type PermissionsBody = { 
+/**
+ * `auto` or `ask`.
+ */
+mode?: string, 
+/**
+ * The whole list, first match wins; it replaces the saved list.
+ */
+rules?: Array<CommandRule>, };
 
 /**
  * `POST /api/agent/threads/{id}/apply`: the confirmed preview.

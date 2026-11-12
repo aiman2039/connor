@@ -1,4 +1,4 @@
-//! Connor group (#269): requests, check, scope, fleet, schedule (#784).
+//! Connor group (#269): requests, check, scope, permissions (#848), fleet, schedule (#784).
 //!
 //! All three only read until the user picks an action. `/requests accept` opens a new
 //! thread and `/scope revoke` changes the open thread, so each surface makes those two
@@ -38,6 +38,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .needs_thread()
     .read_only(),
+    CommandSpec::new(
+        "permissions",
+        CommandGroup::Connor,
+        "Show the permissions mode and your command rules",
+    )
+    .details(
+        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Change them in the web UI: Settings > Permissions.",
+    )
+    .read_only()
+    .tui_only(),
     CommandSpec::new(
         "fleet",
         CommandGroup::Connor,

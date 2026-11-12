@@ -2,7 +2,8 @@
 //!
 //! Reads inside the repo and edits inside the thread's scope folder are allowed. An edit
 //! outside the scope, an edit without a path, a command, a fetch and any other tool ask
-//! the user. A mode switch is refused: the session stays in its pinned mode.
+//! the user. The user's command rules (#848) decide a plain command line first. A mode
+//! switch is refused: the session stays in its pinned mode.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -10,7 +11,7 @@ use agent_client_protocol::schema::v1::ToolKind;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::agent::{Approval, ToolHelpers};
+use crate::agent::{Approval, CommandRules, RuleAction, RuleHit, ToolHelpers};
 use crate::api::BASELINE_FILE;
 use crate::check::EvidenceGuard;
 use crate::scope::{META_FILE, ScopeHelpers};
@@ -94,6 +95,8 @@ pub struct CliScope {
     /// `permissions: auto` (#848): a request that would ask the user runs, except an edit
     /// Connor's own write rules guard.
     auto: bool,
+    /// The user's command rules; `None` = read `~/.connor/permissions.jsonc` at each request.
+    rules: Option<CommandRules>,
 }
 
 impl CliScope {
@@ -113,6 +116,7 @@ impl CliScope {
             read_only: false,
             plan: false,
             auto: false,
+            rules: None,
         })
     }
 
@@ -139,6 +143,13 @@ impl CliScope {
         self
     }
 
+    /// The scope with fixed command rules instead of the user's file.
+    #[must_use]
+    pub fn with_rules(mut self, rules: CommandRules) -> Self {
+        self.rules = Some(rules);
+        self
+    }
+
     /// Where the adapter runs: the scope folder.
     pub fn cwd(&self) -> &Path {
         &self.scope
@@ -156,7 +167,8 @@ impl CliScope {
         }
         let paths: Vec<PathBuf> = info.paths.iter().map(|p| self.absolute(p)).collect();
         let inside = |dir: &Path| paths.iter().all(|p| p.starts_with(dir));
-        // An edit Connor's write rules guard asks in every permission mode.
+        // An edit Connor's write rules guard, and a command an `ask` rule matches, ask in
+        // every permission mode.
         let mut protected = false;
         let reason = match kind {
             ToolKind::Read | ToolKind::Search | ToolKind::Think => {
@@ -187,7 +199,21 @@ impl CliScope {
                     "Connor keeps this session in its pinned approval mode".to_string(),
                 );
             }
-            ToolKind::Execute => "runs a command".to_string(),
+            ToolKind::Execute => match self.command_rule(info) {
+                Some(RuleHit {
+                    action: RuleAction::Allow,
+                    ..
+                }) => return Verdict::Allow,
+                Some(RuleHit {
+                    action: RuleAction::Deny,
+                    prefix,
+                }) => return Verdict::Deny(CommandRules::denial(&prefix)),
+                Some(RuleHit { prefix, .. }) => {
+                    protected = true;
+                    format!("runs a command; your rule `{prefix}` asks")
+                }
+                None => "runs a command".to_string(),
+            },
             ToolKind::Fetch => "fetches from the network".to_string(),
             _ => "a tool Connor cannot check".to_string(),
         };
@@ -202,6 +228,16 @@ impl CliScope {
             command: Self::command_of(info),
             reason,
         })
+    }
+
+    /// The user's rule for a command request (#848). A line with a shell operator matches
+    /// none, so the default decides.
+    fn command_rule(&self, info: &ToolInfo) -> Option<RuleHit> {
+        let line = Self::command_of(info)?;
+        match &self.rules {
+            Some(rules) => rules.decide_line(&line),
+            None => CommandRules::current().decide_line(&line),
+        }
     }
 
     /// The command line of a tool call, when the agent sent one.
@@ -527,6 +563,43 @@ mod tests {
         let planned = scope.in_plan_mode(true);
         let edit = planned.judge("c1", &info(ToolKind::Edit, &[root.join("b/f.txt")]));
         assert!(matches!(edit, Verdict::Deny(_)), "{edit:?}");
+    }
+
+    #[test]
+    fn command_rules_decide_a_plain_line_before_the_default() {
+        let (_repo, scope) = scope();
+        let rule = |prefix: &str, action| crate::agent::CommandRule {
+            prefix: prefix.to_string(),
+            action,
+        };
+        let rules = CommandRules::new(vec![
+            rule("git push", RuleAction::Deny),
+            rule("npm test", RuleAction::Allow),
+            rule("make", RuleAction::Ask),
+        ]);
+        let run = |scope: &CliScope, line: &str| {
+            let mut info = info(ToolKind::Execute, &[]);
+            info.raw_input = Some(json!({ "command": line }));
+            scope.judge("c1", &info)
+        };
+        for auto in [false, true] {
+            let scope = scope.clone().auto_allow(auto).with_rules(rules.clone());
+            let Verdict::Deny(why) = run(&scope, "git push origin") else {
+                panic!("a deny rule refuses without asking");
+            };
+            assert!(why.contains("`git push`"), "{why}");
+            assert_eq!(run(&scope, "npm test -- -t x"), Verdict::Allow);
+            assert!(
+                matches!(run(&scope, "make all"), Verdict::Ask(_)),
+                "ask in every mode"
+            );
+            // A shell operator: no rule matches, the default decides.
+            let chained = run(&scope, "git push origin && ls");
+            assert_eq!(matches!(chained, Verdict::Allow), auto, "{chained:?}");
+        }
+        // Plan mode refuses before any rule.
+        let planned = scope.with_rules(rules).in_plan_mode(true);
+        assert!(matches!(run(&planned, "npm test"), Verdict::Deny(_)));
     }
 
     #[test]

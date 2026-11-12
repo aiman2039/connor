@@ -1,5 +1,7 @@
 //! `/scope` and `/check` in the web UI: a thread's scope and remembered approvals
-//! ("allow always"), revoking one, and the query of `GET /api/check`.
+//! ("allow always"), revoking one, and the query of `GET /api/check`. Also
+//! `GET`/`PUT /api/agent/permissions` (#848): the `permissions` mode, where it comes from,
+//! and the user's command rules, saved in `~/.connor/permissions.jsonc`, never in the repo.
 
 use std::sync::Arc;
 
@@ -8,7 +10,10 @@ use axum::extract::{Path as AxumPath, State};
 use serde::Deserialize;
 
 use super::{RouteHelpers, SharedState};
-use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView};
+use crate::agent::{
+    CommandRule, GrantError, GrantHelpers, GrantKind, PermissionFile, PermissionStore,
+    PermissionsView, ScopeView,
+};
 use crate::check::CheckTarget;
 use crate::error::BackendError;
 
@@ -72,6 +77,64 @@ impl RouteHelpers {
         )?;
         open.store.save(&mut open.thread, open.saved)?;
         Ok(Json(GrantHelpers::scope_view(&open.root, &open.thread)))
+    }
+}
+
+/// `PUT /api/agent/permissions`. A field that is absent keeps its saved value.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
+pub struct PermissionsBody {
+    /// `auto` or `ask`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The whole list, first match wins; it replaces the saved list.
+    #[serde(default)]
+    pub rules: Option<Vec<CommandRule>>,
+}
+
+impl RouteHelpers {
+    /// `GET /api/agent/permissions`.
+    pub(super) async fn get_permissions() -> Result<Json<PermissionsView>, BackendError> {
+        let store = Self::permission_store()?;
+        Ok(Json(PermissionsView::of(&store)))
+    }
+
+    /// `PUT /api/agent/permissions`: saves the mode, the rules or both. A mode that a
+    /// higher source sets is saved too, and the reply says why it does not apply.
+    pub(super) async fn save_permissions(
+        Json(body): Json<PermissionsBody>,
+    ) -> Result<Json<PermissionsView>, BackendError> {
+        let store = Self::permission_store()?;
+        let PermissionsBody { mode, rules } = body;
+        // An unreadable file is replaced only by a full save (mode and rules).
+        let saved = match (&mode, &rules, store.load()) {
+            (_, _, Ok(saved)) => saved,
+            (Some(_), Some(_), Err(_)) => PermissionFile::default(),
+            (_, _, Err(reason)) => return Err(BackendError::BadRequest { reason }),
+        };
+        let file = PermissionFile {
+            mode: mode.map(|m| m.trim().to_ascii_lowercase()).or(saved.mode),
+            rules: rules.map_or(saved.rules, |rules| {
+                rules
+                    .into_iter()
+                    .map(|rule| CommandRule {
+                        prefix: rule.prefix.trim().to_string(),
+                        ..rule
+                    })
+                    .collect()
+            }),
+        };
+        store
+            .save(&file)
+            .map_err(|reason| BackendError::BadRequest { reason })?;
+        Ok(Json(PermissionsView::of(&store)))
+    }
+
+    fn permission_store() -> Result<PermissionStore, BackendError> {
+        PermissionStore::user().ok_or_else(|| BackendError::BadRequest {
+            reason: "no user home folder: the permissions file cannot be found".to_string(),
+        })
     }
 }
 

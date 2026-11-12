@@ -6,6 +6,7 @@ pub(in crate::agent) mod evidence;
 pub(in crate::agent) mod mcp;
 pub(in crate::agent) mod permissions;
 pub(in crate::agent) mod proposal;
+pub(in crate::agent) mod rules;
 pub(in crate::agent) mod sandbox;
 pub(in crate::agent) mod scip_tool;
 pub(in crate::agent) mod search;

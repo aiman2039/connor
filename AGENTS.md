@@ -380,6 +380,10 @@
   Always asked or refused, in both modes: plan mode, rule files (`.connor.md`, `.connor.jsonc`, the API and wire snapshots, the local settings file, a test behind `holds`), the unsandboxed escalation, the turn-end gate, review fields.
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   `.cargo/config.toml` sets `CONNOR_PERMISSIONS=ask` for `cargo test` / `cargo run` (the tests check the prompts); `scripts/run_local.sh` sets `auto`.
+  Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
+  They apply to `run_command` and to a CLI thread's plain command line (no shell operator; else the mode decides).
+  Stored only in `~/.connor/permissions.jsonc` (`PermissionStore`; rules and the web UI's mode, read again at each decision; mode order: managed, variable, this file, `~/.connor/settings.jsonc`), never in the repo.
+  `GET`/`PUT /api/agent/permissions` (`routes/grants.rs`), web Settings → Permissions (`apps/frontend/src/permissions`: default, rules, open thread's grants), "Always allow"/"Always deny" on a command prompt, TUI `/permissions`.
 - Plan proposal (#844, docs/agent.md "Plan proposal"): the `propose_plan { title, steps: [{ text, files, kind? }], verify? }` tool (`agent/toolbox/proposal.rs`)
   saves the model's plan on the thread (`AgentThread::proposal`, replace semantics, no steps = clear; `AgentEvent::Proposal`; thread view `proposal`).
   It runs in plan mode without approval, and the plan-mode prompt asks for it.

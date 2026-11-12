@@ -1,4 +1,4 @@
-//! Connor group (#269): `/requests`, `/check`, `/scope`.
+//! Connor group (#269): `/requests`, `/check`, `/scope`, `/permissions` (#848).
 //!
 //! `/requests` and `/check` open pickable overlays: Enter accepts a request or shows the
 //! code of a finding, `d` dismisses a request. `/check` runs on a background thread, so
@@ -8,7 +8,8 @@ use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 
 use connor_backend::agent::{
-    AcceptRequest, ChangeRequest, GrantHelpers, RequestStatus, RequestStore, ScopeView,
+    AcceptRequest, ChangeRequest, GrantHelpers, PermissionStore, PermissionsView, RequestStatus,
+    RequestStore, ScopeView,
 };
 use connor_backend::check::{CheckHelpers, CheckTarget, ComponentFindings};
 use connor_backend::commands::ParsedCommand;
@@ -32,6 +33,7 @@ impl Controller {
             )),
             ("check", _) => self.start_check(cmd.arg(0)),
             ("fleet", _) => self.fleet_command(),
+            ("permissions", _) => self.show_permissions(),
             ("schedule", _) => self.schedule_command(cmd.arg(0)),
             ("scope", None) => self.show_scope(),
             ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),
@@ -40,6 +42,15 @@ impl Controller {
             )),
             _ => Err(Self::not_wired(cmd)),
         }
+    }
+
+    /// `/permissions` (#848): the mode and the command rules, read only.
+    fn show_permissions(&mut self) -> Result<(), String> {
+        let store = PermissionStore::user()
+            .ok_or("no user home folder: the permissions file cannot be found")?;
+        let lines = PermissionsView::of(&store).lines();
+        self.app.overlay = Some(Overlay::new("Permissions", lines));
+        Ok(())
     }
 
     /// Enter in an overlay: accept the request, or show the code of the finding.

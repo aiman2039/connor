@@ -6722,3 +6722,36 @@ button.topbar-icon {
   border-left: 1px solid var(--line);
   white-space: pre-wrap;
 }
+
+/* Permissions (#848) on the Settings page. */
+.card.permissions {
+  margin-top: 16px;
+}
+.permissions-block {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-top: 12px;
+}
+.permissions-block p {
+  margin: 0;
+}
+.permission-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  justify-self: stretch;
+}
+.permission-rules .chip {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--panel-3);
+  font-size: var(--fs-sm);
+}
+.chip.permission-allow {
+  color: var(--ok);
+}
+.chip.permission-deny {
+  color: var(--danger);
+}
