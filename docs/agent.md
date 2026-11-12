@@ -43,6 +43,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `delegate` | Hand a task to a sub-agent in a child component. |
 | `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread`, `thread_options`, `stop_thread` | A lead thread only (in `connor serve` and `connor tui`; a CLI lead in `connor serve` over MCP, #783): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
+| `propose_plan` | State the plan as steps with the files each one touches (see [Plan proposal](#plan-proposal)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
 
@@ -86,7 +87,7 @@ button in the web composer; `POST /api/agent/threads/{id}/plan {"on": true}`. Sa
 the thread (a fork keeps it; a new thread in the TUI starts in the mode on screen).
 While it is on:
 
-- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `scip_query` without
+- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `scip_query` without
   `refresh` (the index on disk only; no indexer runs), and `run_command`
   with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
   `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
@@ -99,8 +100,8 @@ While it is on:
   `request_change`, `delegate`, `spawn_thread` (except `plan: true`), `prompt_thread`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
   should propose a plan.
-- The system prompt gets a `plan mode` part: read, do not change, finish with a plan
-  (steps, files, how to verify).
+- The system prompt gets a `plan mode` part: read, do not change, finish with a
+  `propose_plan` call (steps, files, how to verify).
 - `!cmd` follows the same rule.
 
 ## `!cmd`
@@ -128,6 +129,19 @@ needs no approval, also runs in plan mode, and is saved on the thread. Each chan
 line); the web shows it above the composer of the Agent panel (click to fold);
 `connor chat` prints it; ACP shows it as a thought. The thread view (`GET
 /api/agent/threads/{id}`) has `plan` and `todos`.
+
+## Plan proposal
+
+The model states its plan with the `propose_plan` tool:
+`{ "title", "steps": [{ "text", "files": [...], "kind": "edit" | "create" | "delete" }], "verify" }`.
+`files` are repo-relative (no absolute path, no `..`); `kind` defaults to `edit`. Each call
+sends the full plan and replaces the old one (at most 30 steps, 20 files per step, 300
+characters per text); a call with no steps clears it. It needs no approval, runs in plan
+mode, and is saved on the thread (a fork keeps it). A plan names files only: it does not
+read or change Connor rules, and `connor check` runs on the code as before. Each change is
+an `AgentEvent::Proposal { proposal }`. The TUI shows the plan as a notice, `connor chat`
+prints it, ACP shows it as a thought. The thread view (`GET /api/agent/threads/{id}`) has
+`proposal` (`null` = none).
 
 ## Trust
 

@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, PlanProposal, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock } from './generated-config';
 import type { CatalogModel, InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -490,6 +490,10 @@ plan: boolean,
  * The model's todo list (`todo` tool).
  */
 todos: Array<TodoItem>, 
+/**
+ * The model's plan (`propose_plan` tool); `null` = none.
+ */
+proposal: PlanProposal | null, 
 /**
  * The thread's git worktree; `None` = it runs in the main tree.
  */

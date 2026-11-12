@@ -2703,6 +2703,12 @@
       {
         "path": "connor_backend::agent::thread::AgentEvent",
         "kind": "EnumMember",
+        "name": "Proposal",
+        "signature": "Proposal"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
         "name": "Pruned",
         "signature": "Pruned"
       },
@@ -2929,6 +2935,12 @@
         "signature": "pub tool_call_id: String"
       },
       {
+        "path": "connor_backend::agent::thread::AgentEvent::Proposal",
+        "kind": "Field",
+        "name": "proposal",
+        "signature": "pub proposal: Option<PlanProposal>"
+      },
+      {
         "path": "connor_backend::agent::thread::AgentEvent::Pruned",
         "kind": "Field",
         "name": "chars_after",
@@ -3137,6 +3149,12 @@
         "kind": "Field",
         "name": "prompt_parts",
         "signature": "pub prompt_parts: PromptParts"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "proposal",
+        "signature": "pub proposal: Option<PlanProposal>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -7197,6 +7215,90 @@
         "kind": "StaticMethod",
         "name": "stop_thread",
         "signature": "pub fn stop_thread(thread_id: &str)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal",
+        "kind": "Enum",
+        "name": "PlanStepKind",
+        "signature": "pub enum PlanStepKind"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal",
+        "kind": "Struct",
+        "name": "PlanProposal",
+        "signature": "pub struct PlanProposal"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal",
+        "kind": "Struct",
+        "name": "PlanStep",
+        "signature": "pub struct PlanStep"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
+        "kind": "Field",
+        "name": "steps",
+        "signature": "pub steps: Vec<PlanStep, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
+        "kind": "Field",
+        "name": "verify",
+        "signature": "pub verify: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
+        "kind": "Method",
+        "name": "lines",
+        "signature": "pub fn lines(&self) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStep",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStep",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: PlanStepKind"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStep",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStepKind",
+        "kind": "EnumMember",
+        "name": "Create",
+        "signature": "Create"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStepKind",
+        "kind": "EnumMember",
+        "name": "Delete",
+        "signature": "Delete"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStepKind",
+        "kind": "EnumMember",
+        "name": "Edit",
+        "signature": "Edit"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanStepKind",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
       },
       {
         "path": "connor_backend::agent::toolbox::sandbox",
@@ -25498,7 +25600,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "AgentEvent",
-        "signature": "type AgentEvent = { \"type\": \"message\", text: string, } | { \"type\": \"message_delta\", text: string, } | { \"type\": \"reasoning_delta\", text: string, } | { \"type\": \"stream_reset\" } | { \"type\": \"tool_call\", id: string, name: string, input: unknown, } | { \"type\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"type\": \"permission_request\", tool_call_id: string, approval: Approval, /** * The delegated thread that asks (the call is the parent's `delegate` call). */ child_thread?: string, } | { \"type\": \"delegated\", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { \"type\": \"delegate_progress\", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { \"type\": \"threads_waiting\", tool_call_id: string, threads: number, } | { \"type\": \"scope_changed\", scope: string, } | { \"type\": \"context\", items: Array<ContextItem>, total_tokens: number, } | { \"type\": \"compacted\", summary: string, removed_messages: number, /** * Estimated tokens of the summary and the history before and after. */ tokens_before: number, tokens_after: number, } | { \"type\": \"pruned\", results: number, chars_before: number, chars_after: number, } | { \"type\": \"hook\", event: HookEvent, command: string, outcome: string, text: string | null, } | { \"type\": \"notice\", text: string, } | { \"type\": \"check\", run: CheckRun, } | { \"type\": \"todo\", items: Array<TodoItem>, } | { \"type\": \"usage\", usage: Usage, } | { \"type\": \"done\", stop: StopReason, } | { \"type\": \"step_limit\", steps: number, } | { \"type\": \"phase\" } & RunPhaseView"
+        "signature": "type AgentEvent = { \"type\": \"message\", text: string, } | { \"type\": \"message_delta\", text: string, } | { \"type\": \"reasoning_delta\", text: string, } | { \"type\": \"stream_reset\" } | { \"type\": \"tool_call\", id: string, name: string, input: unknown, } | { \"type\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"type\": \"permission_request\", tool_call_id: string, approval: Approval, /** * The delegated thread that asks (the call is the parent's `delegate` call). */ child_thread?: string, } | { \"type\": \"delegated\", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { \"type\": \"delegate_progress\", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { \"type\": \"threads_waiting\", tool_call_id: string, threads: number, } | { \"type\": \"scope_changed\", scope: string, } | { \"type\": \"context\", items: Array<ContextItem>, total_tokens: number, } | { \"type\": \"compacted\", summary: string, removed_messages: number, /** * Estimated tokens of the summary and the history before and after. */ tokens_before: number, tokens_after: number, } | { \"type\": \"pruned\", results: number, chars_before: number, chars_after: number, } | { \"type\": \"hook\", event: HookEvent, command: string, outcome: string, text: string | null, } | { \"type\": \"notice\", text: string, } | { \"type\": \"check\", run: CheckRun, } | { \"type\": \"todo\", items: Array<TodoItem>, } | { \"type\": \"proposal\", proposal: PlanProposal | null, } | { \"type\": \"usage\", usage: Usage, } | { \"type\": \"done\", stop: StopReason, } | { \"type\": \"step_limit\", steps: number, } | { \"type\": \"phase\" } & RunPhaseView"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -25619,6 +25721,24 @@
         "kind": "TypeAlias",
         "name": "OutcomeKind",
         "signature": "type OutcomeKind = \"started\" | \"skipped\" | \"failed\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "PlanProposal",
+        "signature": "type PlanProposal = { title: string, steps: Array<PlanStep>, /** * How to verify the result; may be empty. */ verify: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "PlanStep",
+        "signature": "type PlanStep = { text: string, /** * Repo-relative files the step touches. */ files: Array<string>, kind: PlanStepKind, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "PlanStepKind",
+        "signature": "type PlanStepKind = \"edit\" | \"create\" | \"delete\""
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -26308,7 +26428,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "AgentThreadView",
-        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Messages queued on the thread (#781), oldest first: the next one starts when a run * ends done. With no run they wait for the user (after a restart, an error, a cancel). */ queued: Array<QueuedMessage>, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, /** * Tool calls per tool and the pack sections they named (#728). */ contextUse: ContextUse, }"
+        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The model's plan (`propose_plan` tool); `null` = none. */ proposal: PlanProposal | null, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Messages queued on the thread (#781), oldest first: the next one starts when a run * ends done. With no run they wait for the user (after a restart, an error, a cancel). */ queued: Array<QueuedMessage>, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, /** * Tool calls per tool and the pack sections they named (#728). */ contextUse: ContextUse, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -27929,6 +28049,12 @@
         "kind": "Field",
         "name": "promptParts",
         "signature": "promptParts?: { off: string[]; pins: string[] }"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentThreadView",
+        "kind": "Field",
+        "name": "proposal",
+        "signature": "proposal?: PlanProposal | null"
       },
       {
         "path": "apps/frontend/src/api/types::AgentThreadView",

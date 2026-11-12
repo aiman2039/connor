@@ -68,6 +68,7 @@ impl ForkHelpers {
         thread.summary.clone_from(&source.summary);
         thread.plan = source.plan;
         thread.todos.clone_from(&source.todos);
+        thread.proposal.clone_from(&source.proposal);
         thread.carry_context_from(source);
         Ok(thread)
     }

@@ -12,6 +12,7 @@ use super::hooks::{HookHelpers, HookOutcome};
 use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
 use super::prompt_parts::PromptParts;
+use super::proposal::ProposalHelpers;
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::scope_pack::ScopePack;
@@ -97,7 +98,7 @@ const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Added to the system prompt while the thread is in plan mode (`/plan`).
-const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread` (except a read-only child with `plan: true`), `prompt_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
+const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread` (except a read-only child with `plan: true`), `prompt_thread`, MCP tools and commands that are not read-only are refused. Finish by calling `propose_plan` with the steps, the files each step touches, and how to verify; then say in one or two lines what the plan does. The user turns plan mode off to let you carry it out.";
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 /// Added after [`PLAN_MODE_PROMPT`] for a read-only child of a lead (#782).
 const PLAN_LOCKED_PROMPT: &str = "Your lead started you read-only: plan mode stays on for this thread. Investigate and report what you found; do not ask to turn plan mode off.";
@@ -907,6 +908,17 @@ impl AgentRunner<'_> {
                         let content = TodoHelpers::result(&items);
                         thread.todos.clone_from(&items);
                         on_event(AgentEvent::Todo { items });
+                        (content, false, false)
+                    }
+                    Err(reason) => (reason, true, false),
+                };
+            }
+            if call.name == "propose_plan" {
+                break 'run match ProposalHelpers::parse(&call.input) {
+                    Ok(proposal) => {
+                        let content = ProposalHelpers::result(proposal.as_ref());
+                        thread.proposal.clone_from(&proposal);
+                        on_event(AgentEvent::Proposal { proposal });
                         (content, false, false)
                     }
                     Err(reason) => (reason, true, false),

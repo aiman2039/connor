@@ -69,6 +69,9 @@ export type {
   StatementProposal,
   ThreadForge,
   ThreadQueue,
+  PlanProposal,
+  PlanStep,
+  PlanStepKind,
   TodoItem,
   TrendCommit,
   TreeGitStatus,
@@ -105,6 +108,9 @@ import type {
   RunPhaseView,
   SettingLock,
   StatementProposal,
+  PlanProposal,
+  PlanStep,
+  PlanStepKind,
   TodoItem,
   TurnGateView,
 } from './generated';
@@ -323,6 +329,8 @@ export interface AgentThreadView {
   plan?: boolean;
   /** The model's todo list (`todo` tool); each call replaces it. */
   todos?: TodoItem[];
+  /** The model's plan (`propose_plan` tool); each call replaces it. `null` = none. */
+  proposal?: PlanProposal | null;
   /** A lead's `wait_threads` that a server restart interrupted (#657); nothing runs until Resume. */
   interruptedWait?: { threads: number; remainingSecs: number } | null;
   /** Messages queued on the thread (#781), oldest first; the first starts when a run ends done. */

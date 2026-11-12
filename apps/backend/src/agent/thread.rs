@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::cancel::RunCancel;
+use super::proposal::PlanProposal;
 use super::run_phase::{RunMachine, RunPhase, RunPhaseView};
 use super::todo::{TodoItem, TodoStatus};
 use super::tools::Approval;
@@ -89,6 +90,9 @@ pub struct AgentThread {
     /// The model's checklist (`todo` tool); each call replaces it.
     #[serde(default)]
     pub todos: Vec<TodoItem>,
+    /// The model's plan (`propose_plan` tool); each call replaces it.
+    #[serde(default)]
+    pub proposal: Option<PlanProposal>,
     /// Run events the frontends show as notice lines (compaction, checks, hooks, …), with
     /// where they happened. The store writes them as `notice` records, so a reopened
     /// thread shows them where a live run did.
@@ -164,6 +168,7 @@ impl AgentThread {
             plan: false,
             plan_locked: false,
             todos: Vec::new(),
+            proposal: None,
             notices: Vec::new(),
             notices_saved: 0,
             cancel: None,
@@ -885,6 +890,10 @@ pub enum AgentEvent {
     Todo {
         items: Vec<TodoItem>,
     },
+    /// The model replaced its plan (`propose_plan` tool); `None` = it cleared the plan.
+    Proposal {
+        proposal: Option<PlanProposal>,
+    },
     Usage {
         usage: Usage,
     },
@@ -909,8 +918,8 @@ impl AgentEvent {
     }
 
     /// `true` for the events the frontends show as a notice line: these go into the
-    /// thread log. Messages and tool calls are in the messages; usage and the todo list
-    /// in the state record; context receipts and permission requests are not kept.
+    /// thread log. Messages and tool calls are in the messages; usage, the todo list and
+    /// the plan in the state record; context receipts and permission requests are not kept.
     pub fn is_notice(&self) -> bool {
         match self {
             Self::Delegated { .. }
@@ -933,6 +942,7 @@ impl AgentEvent {
             | Self::PermissionRequest { .. }
             | Self::Context { .. }
             | Self::Todo { .. }
+            | Self::Proposal { .. }
             | Self::Usage { .. }
             | Self::Phase(_) => false,
         }

@@ -128,6 +128,10 @@ impl EventMapper {
                 "Delegated to `{component}` (thread {child_thread}): {}.",
                 status.label()
             ))),
+            AgentEvent::Proposal { proposal } => Some(Self::thought(match proposal {
+                Some(proposal) => proposal.lines().join("\n"),
+                None => "Plan cleared.".to_string(),
+            })),
             AgentEvent::Todo { items } => Some(Self::thought(format!(
                 "Todo:\n{}",
                 items

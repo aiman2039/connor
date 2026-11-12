@@ -788,6 +788,14 @@ impl Render {
             AgentEvent::StepLimit { steps } => Out::line(&format!(
                 "! stopped after {steps} model calls; continue with `--resume`"
             )),
+            AgentEvent::Proposal { proposal } => match proposal {
+                Some(proposal) => {
+                    for line in proposal.lines() {
+                        Out::line(&format!("▤ {line}"));
+                    }
+                }
+                None => Out::line("▤ plan cleared"),
+            },
             AgentEvent::Todo { items } => {
                 Out::line("☐ todo:");
                 for item in items {

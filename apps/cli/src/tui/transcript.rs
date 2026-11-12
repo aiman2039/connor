@@ -300,6 +300,10 @@ impl Transcript {
             AgentEvent::StepLimit { steps } => self.notice(format!(
                 "stopped after {steps} model calls; send a message to continue"
             )),
+            AgentEvent::Proposal { proposal } => self.notice(match proposal {
+                Some(proposal) => proposal.lines().join("\n"),
+                None => "plan cleared".to_string(),
+            }),
             // Shown as the checklist above the input (the controller keeps it); the
             // context receipt is in the context view (`c`); the run phase is not shown.
             AgentEvent::Todo { .. }

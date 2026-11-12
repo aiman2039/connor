@@ -17,6 +17,26 @@ export type TodoStatus = "pending" | "in_progress" | "done";
 
 export type TodoItem = { text: string, status: TodoStatus, };
 
+/**
+ * What a step does to its files.
+ */
+export type PlanStepKind = "edit" | "create" | "delete";
+
+export type PlanStep = { text: string, 
+/**
+ * Repo-relative files the step touches.
+ */
+files: Array<string>, kind: PlanStepKind, };
+
+/**
+ * The model's plan for the thread (`propose_plan` tool); each call replaces it.
+ */
+export type PlanProposal = { title: string, steps: Array<PlanStep>, 
+/**
+ * How to verify the result; may be empty.
+ */
+verify: string, };
+
 export type ThreadStatus = { threadId: string, goal: string, scope: string, provider: string, model: string, 
 /**
  * The effort the thread runs with; `None` when the provider has no effort setting.
@@ -672,7 +692,7 @@ child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_th
 /**
  * Estimated tokens of the summary and the history before and after.
  */
-tokens_before: number, tokens_after: number, } | { "type": "pruned", results: number, chars_before: number, chars_after: number, } | { "type": "hook", event: HookEvent, command: string, outcome: string, text: string | null, } | { "type": "notice", text: string, } | { "type": "check", run: CheckRun, } | { "type": "todo", items: Array<TodoItem>, } | { "type": "usage", usage: Usage, } | { "type": "done", stop: StopReason, } | { "type": "step_limit", steps: number, } | { "type": "phase" } & RunPhaseView;
+tokens_before: number, tokens_after: number, } | { "type": "pruned", results: number, chars_before: number, chars_after: number, } | { "type": "hook", event: HookEvent, command: string, outcome: string, text: string | null, } | { "type": "notice", text: string, } | { "type": "check", run: CheckRun, } | { "type": "todo", items: Array<TodoItem>, } | { "type": "proposal", proposal: PlanProposal | null, } | { "type": "usage", usage: Usage, } | { "type": "done", stop: StopReason, } | { "type": "step_limit", steps: number, } | { "type": "phase" } & RunPhaseView;
 
 /**
  * A mention that was not attached, and why.

@@ -185,7 +185,7 @@ async fn tools_run_and_prompt_is_rebuilt_identically() {
     assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
     assert!(requests[0].system.contains("GOAL: Fix a"));
     assert!(!requests[0].system.contains("structured JSON"));
-    assert_eq!(requests[0].tool_names.len(), 13);
+    assert_eq!(requests[0].tool_names.len(), 14);
     assert_eq!(f.thread.messages.len(), 4);
     assert_eq!(
         tool_results(&f.thread.messages[2]),
@@ -1729,7 +1729,7 @@ async fn mcp_tools_are_offered_with_a_prefix_and_need_approval() {
         })
     );
     let names = &f.requests()[0].tool_names;
-    assert_eq!(names.len(), 14, "{names:?}");
+    assert_eq!(names.len(), 15, "{names:?}");
     assert_eq!(
         names.last().map(String::as_str),
         Some("mcp__fake__echo"),
@@ -1805,7 +1805,7 @@ async fn mcp_server_that_fails_is_a_notice_and_the_run_continues() {
         ]),
     );
     assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-    assert_eq!(f.requests()[0].tool_names.len(), 13);
+    assert_eq!(f.requests()[0].tool_names.len(), 14);
     let notice = f.events.iter().find_map(|e| match e {
         AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
         _ => None,
@@ -2403,6 +2403,46 @@ fn plan_commands_are_a_read_only_subset_of_the_allowlist() {
             "{tool}"
         );
     }
+}
+
+#[tokio::test]
+async fn propose_plan_tool_replaces_the_plan_in_plan_mode() {
+    let step = |text: &str| json!({ "text": text, "files": ["a/src/lib.rs"] });
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "propose_plan",
+            json!({ "title": "first", "steps": [step("read"), step("fix")] }),
+        ),
+        call(
+            "c2",
+            "propose_plan",
+            json!({ "title": "second", "steps": [step("fix")], "verify": "cargo test" }),
+        ),
+        call(
+            "c3",
+            "propose_plan",
+            json!({ "title": "bad", "steps": [{ "text": "x", "files": [] }] }),
+        ),
+        text("done"),
+    ]);
+    f.thread.plan = true;
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    let plan = f.thread.proposal.clone().expect("a plan is saved");
+    assert_eq!(plan.title, "second", "the second call replaced the plan");
+    assert_eq!(plan.steps.len(), 1, "the bad third call changed nothing");
+    let plans: Vec<usize> = f
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Proposal { proposal } => {
+                Some(proposal.as_ref().map_or(0, |p| p.steps.len()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans, [2, 1]);
+    assert_eq!(ToolHelpers::plan_refusal("propose_plan", &json!({})), None);
 }
 
 #[tokio::test]

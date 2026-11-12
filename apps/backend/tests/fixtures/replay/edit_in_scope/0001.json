@@ -306,6 +306,60 @@
         }
       },
       {
+        "name": "propose_plan",
+        "description": "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the steps on the component chart. A plan with no steps clears it.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "One line: what the plan achieves"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "One line: what the step does"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Repo-relative files the step touches"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "edit",
+                      "create",
+                      "delete"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "files"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "verify": {
+              "type": "string",
+              "description": "How to verify the result"
+            }
+          },
+          "required": [
+            "title",
+            "steps"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "connor_check",
         "description": "Run `connor check` (every stage) on the files as they are now and return the findings of one component and the components inside it: errors first, then warnings. Without `component`, the component that holds your scope. It changes no files. The first run builds the code index and can take a minute; later runs reuse it until the sources change.",
         "input_schema": {
