@@ -233,7 +233,16 @@ In the web UI the plan shows above the composer (steps with their files) and on 
 - **Ask for changes**: puts `Change the plan: ` (or `Change step N of the plan: `) in the
   composer; the agent answers with a new `propose_plan` call.
 
-To change a plan you ask the agent; the user does not edit steps.
+The user can also write or change the plan (**Edit plan**, **Add a step**, also before the
+agent wrote one; on the chart's Plan lens a card's menu has **Add to plan** and **Remove
+from plan**). `PUT /api/agent/threads/{id}/proposal` saves it with the same shape
+(`ProposalHelpers::parse_user`): a user step may name no file yet, or a component folder;
+paths stay repo-relative (no absolute path, no `..`); no steps clears the plan; refused
+during a run (409). The saved plan has `edited_by_user`; the next message to the agent (in
+Connor's loop and on a CLI thread) starts with a `[plan]` note that holds the plan, and the
+mark is cleared. So **Approve and run** works for a plan the user wrote alone: it is shown
+also when plan mode is off but the user changed the plan. Ask the agent to change it as
+before; its next `propose_plan` call replaces the user's plan.
 
 A CLI thread gets the same `propose_plan` tool from the turn's MCP server (`connor serve`,
 beside `delegate`); the plan is saved on the thread when the turn ends.

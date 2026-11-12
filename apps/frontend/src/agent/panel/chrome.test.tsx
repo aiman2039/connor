@@ -105,7 +105,7 @@ function composer(p: { preview?: PromptPreview | null; plan?: boolean }) {
       dropQueued={asyncNoop}
       sendQueue={noop}
       setPlan={asyncNoop}
-      plan={{ step: null, onStep: noop, onApprove: noop }}
+      plan={{ step: null, onStep: noop, onApprove: noop, onSave: asyncNoop, open: false, onShow: noop }}
       stopRun={asyncNoop}
       submit={noop}
       pickCommand={noop}

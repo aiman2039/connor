@@ -26,11 +26,11 @@ export function MarkLegend() {
       </span>
       <span>
         <i className="swatch own" aria-hidden="true" />
-        Selected's edges
+        Links of the selected card
       </span>
       <span className="mark-legend-gap" />
       <span className="mark-legend-status">
-        <b className="is-approved">● Approved</b> · <b className="is-needs-ok">◐ Needs OK</b> · <b className="is-no-spec">◌ No spec</b> · % = spec coverage
+        <b className="is-approved" title="Someone checked this part's description against its code">● Approved</b> · <b className="is-needs-ok" title="The description is new or the code changed since: review it and Approve">◐ Needs OK</b> · <b className="is-no-spec" title="This part has no spec (.connor.md) yet">◌ No spec</b> · <span title="How much of the part's code its spec covers">% = spec coverage</span>
       </span>
     </div>
   );

@@ -27,7 +27,8 @@ import { planSummary } from './threadmap/planMap.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig } from './api/types.js';
+import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig, type PlanProposal } from './api/types.js';
+import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
 import { Icon } from './ui/Icon.js';
 import { readStored } from './ui/safeStorage.js';
@@ -139,6 +140,8 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** Plan lens: the picked step of the active thread's plan (1-based); `null` = all. */
   const [planStep, setPlanStep] = useState<number | null>(null);
+  /** Bumped when the user saved the plan (the panel or a card's menu): the Plan lens reloads it. */
+  const [planNonce, setPlanNonce] = useState(0);
   useEffect(() => setPlanStep(null), [activeThreadId]);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
@@ -346,6 +349,7 @@ export default function App() {
     overlayThread: lens === 'thread' ? (activeThreadId ?? '') : '',
     // The plan lens draws the active thread's plan; it loads only while the lens shows.
     overlayPlan: lens === 'plan' ? (activeThreadId ?? '') : '',
+    planNonce,
     planStep,
     agentThreads,
     notifyError,
@@ -607,7 +611,30 @@ export default function App() {
     hide: (ids) => setHiddenIds((prev) => new Set([...prev, ...ids])),
     clearSelection: () => setSelectedIds(new Set()),
     selectEdge,
+    plan:
+      lens === 'plan' && activeThreadId && graphMode === 'components'
+        ? {
+            step: planStep,
+            has: (folder) => planNames(overlays.planProposal, folder),
+            add: (folder) => saveCanvasPlan(addFolder(overlays.planProposal, folder, planStep), `Added ${folder} to the plan`),
+            remove: (folder) => overlays.planProposal && saveCanvasPlan(removeFolder(overlays.planProposal, folder), `Removed ${folder} from the plan`),
+          }
+        : null,
   };
+
+  /** Saves the plan changed from a card's menu; the Agent panel and the Plan lens reload it. */
+  function saveCanvasPlan(next: PlanProposal, done: string) {
+    const id = activeThreadId;
+    if (!id) return;
+    api
+      .saveAgentProposal(id, next)
+      .then(() => {
+        setPlanNonce((n) => n + 1);
+        setThreadReload({ id, nonce: Date.now() });
+        notify(done);
+      })
+      .catch((e) => notifyError(e));
+  }
 
   /** Forget saved and dragged positions for this view and lay everything out fresh. */
   async function resetPositions() {
@@ -838,7 +865,9 @@ export default function App() {
           />
 
           <section className="canvas-col">
-            {/* The tab row shows on every view (the chart too); the chart's header and toolbar show only on the chart. */}
+            {/* The tab row shows on every workspace view (the chart too), not on a top-bar page
+                (its tab is in the top bar); the chart's header and toolbar show only on the chart. */}
+            {activeTab === 'workspace' && (
             <CenterTabBar
               tabs={centerTabList}
               active={center}
@@ -854,6 +883,7 @@ export default function App() {
                 </button>
               }
             />
+            )}
 
             {center === 'chart' && (
               <>
@@ -1215,6 +1245,8 @@ export default function App() {
                   onActiveThread={setActiveThreadId}
                   planStep={planStep}
                   onPlanStep={showPlanCanvas}
+                  onPlanSaved={() => setPlanNonce((n) => n + 1)}
+                  onOpenProviders={() => setActiveTab('providers')}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
                   onCenterChange={setAgentCenter}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, planAskText, planHeader, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planAskText, planHeader, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -52,5 +52,12 @@ describe('plan panel texts', () => {
   it('asks for a change of the picked step, or of the whole plan', () => {
     expect(planAskText(null)).toBe('Change the plan: ');
     expect(planAskText(3)).toBe('Change step 3 of the plan: ');
+  });
+});
+
+describe('no model', () => {
+  it('knows the reply of a model with no key', () => {
+    expect(noModelError(new Error('/api/agent/threads failed (503): {"error":"model unavailable: environment variable `OPENROUTER_API_KEY` is not set"}'))).toBe(true);
+    expect(noModelError(new Error('/api/agent/threads failed (500): boom'))).toBe(false);
   });
 });

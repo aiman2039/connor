@@ -47,7 +47,8 @@ export interface CenterAvail {
   lastFile: string | null;
 }
 
-/** The center tab bar: Chart, Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine, a top-bar page). */
+/** The center tab bar: Chart, Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine). A top-bar page
+ *  (Providers, Usage, Settings) has its tab in the top bar only; the app hides this row there. */
 export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
   const tabs: CenterTab[] = [
     { id: 'chart', label: 'Chart', title: 'The architecture chart (Esc goes back to it)', off: null },
@@ -64,9 +65,6 @@ export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
   const extra: Partial<Record<CenterView, CenterTab>> = {
     agent: { id: 'agent', label: 'Agent', title: 'The agent view', off: null },
     machine: { id: 'machine', label: 'Machine', title: 'The state machine diagram', off: null },
-    providers: { id: 'providers', label: 'Providers', title: 'Providers and models', off: null },
-    usage: { id: 'usage', label: 'Usage', title: 'Token use and cost', off: null },
-    settings: { id: 'settings', label: 'Settings', title: 'Agent settings and schedules', off: null },
   };
   const more = extra[active];
   return more ? [...tabs, more] : tabs;

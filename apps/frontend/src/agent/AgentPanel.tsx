@@ -20,7 +20,7 @@ import { describeError } from '../ui/toasts.js';
 import { ApprovalBanner, InterruptedWaitBanner } from './panel/ApprovalBanner.js';
 import { commandHandlers as buildCommandHandlers } from './panel/commandHandlers.js';
 import { Composer } from './panel/Composer.js';
-import { keyOf, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
+import { keyOf, noModelError, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
 import { StatusStrip } from './panel/StatusStrip.js';
 import { ThreadHeader } from './panel/ThreadHeader.js';
@@ -99,16 +99,25 @@ interface Props {
   planStep?: number | null;
   /** A step of the plan was picked (or the whole plan, `null`): show it on the chart. */
   onPlanStep?: (step: number | null) => void;
+  /** The user saved the open thread's plan: the chart's Plan lens reloads it. */
+  onPlanSaved?: () => void;
+  /** Opens the place to add a key or pick a provider (the Providers page). */
+  onOpenProviders?: () => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
   const { center, setCenter, previewOpen, diffView, connorView, setConnorView, inspectView, setInspectView, initView, setInitView, helpFocus, summaryEdit, closeCenter, closeDiffView, closeAll } = views;
   const [preview, setPreview] = useState<PromptPreview | null>(null);
   const [newDraft, setNewDraft] = useState<NewDraft | null>(null);
+  /** Show plan: the plan list shows also with no plan and plan mode off (its empty state). */
+  const [planOpen, setPlanOpen] = useState(false);
+  /** No model can run: no server default with a key and no model of a provider with a key.
+   *  The main thread is not created; the empty state offers the Providers page. */
+  const [noModel, setNoModel] = useState(false);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   /** `/threads`: each increment opens the thread picker. */
   const [threadPicker, setThreadPicker] = useState(0);
@@ -219,6 +228,10 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
       try {
         // The server default; when it has no key, the first model that has one.
         const m = await refreshModels();
+        if (m && !m.default && m.available.length === 0) {
+          setNoModel(true);
+          return;
+        }
         const created = await api.createAgentThread('.', 'Main', m?.default ? undefined : m?.available[0]);
         writeStored(MAIN_KEY, created.id);
         setMainId(created.id);
@@ -226,7 +239,9 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
         setThread((current) => current ?? created);
         await refreshList();
       } catch (e) {
-        setError(`Could not create the main thread: ${describeError(e)}`);
+        // A model with no key: the empty state says what to do, not the raw reply.
+        if (noModelError(e)) setNoModel(true);
+        else setError(`Could not create the main thread: ${describeError(e)}`);
       }
     })();
     // Runs once the list is loaded; `open` is stable enough for this one-shot.
@@ -396,7 +411,17 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
         }}
       />
 
-      {!thread && (
+      {!thread && noModel && (
+        <div className="empty-state agent-no-model">
+          <h3>Choose a model to start</h3>
+          <p>No default model has an API key. Add a key for a provider, or pick a model you are signed in to (for example a Claude or Codex login). You can also open an existing thread from Threads on the left.</p>
+          <button className="sm primary" onClick={() => onOpenProviders?.()}>
+            Choose a model
+          </button>
+        </div>
+      )}
+
+      {!thread && !noModel && (
         <div className="empty-state">
           <h3>No agent thread</h3>
           <p>Select a node and click “Agent here” in the Inspector to start one scoped to it.</p>
@@ -479,7 +504,24 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             dropQueued={dropQueued}
             sendQueue={sendQueue}
             setPlan={setPlan}
-            plan={{ step: planStep, onStep: (step) => onPlanStep?.(step), onApprove: () => void approvePlan() }}
+            plan={{
+              step: planStep,
+              onStep: (step) => onPlanStep?.(step),
+              onApprove: () => void approvePlan(),
+              open: planOpen,
+              onShow: () => {
+                setPlanOpen(true);
+                onPlanStep?.(null);
+              },
+              onSave: (next) =>
+                api
+                  .saveAgentProposal(thread.id, next ?? { title: '', steps: [], verify: '' })
+                  .then((saved) => {
+                    setThread(saved);
+                    onPlanSaved?.();
+                  })
+                  .catch(showError),
+            }}
             stopRun={stopRun}
             stopTree={threads.find((h) => h.id === thread.id)?.orchestrate ? stopTree : undefined}
             submit={submit}

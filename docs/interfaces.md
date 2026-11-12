@@ -54,7 +54,8 @@ A tab bar on top of the center pane names what it shows: `Chart | Diff | Editor 
 (plus the open view when it is another one: an agent view, a state machine, or a top-bar
 page: Providers, Usage, Settings, which open in the center between the left panel and the
 right panel), with the left and right panel toggles at its ends. It is the same row on the
-chart and on every other view. The chart header and toolbar show only on the chart (the
+chart and on every other workspace view; a top-bar page (Providers, Usage, Settings) has
+its tab in the top bar only, so the row is hidden there. The chart header and toolbar show only on the chart (the
 matrix is a chart view, so they stay with it). The Chart tab or Esc returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
 the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
 opens the last file again.
@@ -119,7 +120,12 @@ opens the last file again.
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
   scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one dropdown (`Lens: …`; each entry has a short plain line
-  and a tooltip) picks what the edge colors mean; exactly one lens is active, remembered in this
+  and a tooltip) picks what the edge colors mean. The labels are plain words; below, the
+  lenses are named by their precise term, which starts each tooltip: Design = Schematic,
+  Code links = Code, Rule check = Rules, Flows = Flow, Changes = Change, Live calls =
+  Runtime, Agent work = Thread, Plan = Plan. On the Plan lens, a card's menu has **Add to
+  plan** (to the step picked in Options, else a new step "Change <folder>") and **Remove
+  from plan**; exactly one lens is active, remembered in this
   browser (`connor.lens`, default Schematic). Keys `1`–`8` switch it while the canvas (or
   nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
   selection and the drill level.
@@ -189,8 +195,9 @@ opens the last file again.
     excepted by an `allow`, grey dotted = unchecked, red = undeclared, red dotted = forbidden
     by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
     cycle's cards. Red long-dashed = a symbol that is not exposed (C0019). Other code edges stay drawn; flow steps show their verdict. The footer
-    gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
-    a named filter), and marks uncommitted changes and a check that is out of date. Each
+    gives `rule checks:` and the verdict counts (where each claim is, drawn, rolled into a node,
+    or hidden by a named filter, is the tooltip of `rule checks`), `tests:` and the evidence
+    counts, and marks uncommitted changes and a check that is out of date. Each
     count is a link: it opens the **Claims** tab with that filter set.
     "Boundaries" (in the Rules lens) draws the proven `never` rules of the selected card
     on the cards, not as edges (a proven `never` means no dependency exists): a red
@@ -400,14 +407,21 @@ The **Agent** tab:
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
-- The plan of the model (`propose_plan` tool) above the todo list: each step with its
-  files. A click on a step shows that step on the chart (it brings the components chart
-  forward, from any view that covers it, and switches to the Plan lens);
-  a second click shows the whole plan. While plan mode is on: Approve and run, Ask for
-  changes, Show on chart (see [agent.md](agent.md#plan-proposal)).
+- The plan (the model's `propose_plan`, or the user's) above the todo list: each step with
+  its files (or "no files yet"). A click on a step shows that step on the chart (it brings
+  the components chart forward, from any view that covers it, and switches to the Plan
+  lens); a second click shows the whole plan. **Edit plan**: the title, each step's text,
+  move up / down, remove, **Add a step**, **Done**. With no plan (plan mode on, or Show plan)
+  the list says "No plan yet" and offers **Add a step** and **Show on chart**. While plan
+  mode is on: Approve and run, Ask for changes; Approve and run also after the user changed
+  the plan ("your changes, not sent yet"). See [agent.md](agent.md#plan-proposal).
 - In the composer bar: the model chip (switch the thread's model; opens Model), the
-  **Plan** toggle and a **PLAN** badge while plan mode is on
-  (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
+  **Plan mode: on / off** switch, and **Show plan** while no plan list shows (it shows the
+  list and the plan canvas) (see [agent.md](agent.md#plan-mode)). The bar wraps on a narrow
+  panel.
+- With no model that can run (no server default with a key and no other model with a key),
+  the panel does not create the main thread: it says "Choose a model to start" with a
+  button to the Providers page. A line that starts with `!` runs a command
   ([`!cmd`](agent.md#cmd)); its output goes with the next message.
 - **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message,
   System, Prefix/suffix, Rules, History, Model. Esc goes back to the chart. The composer

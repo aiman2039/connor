@@ -46,15 +46,23 @@ function inScope(file: string, scope: string | null): boolean {
   return !scope || scope === '.' || file.startsWith(`${scope}/`);
 }
 
+/** The visible card of a plan path: a file's folder, or a path that is itself a card (a
+ *  component folder in a step the user wrote), or the card above it. */
+export function pathOwner(path: string, visible: readonly string[]): string | null {
+  const clean = path.replace(/\/+$/, '');
+  return visible.includes(clean) ? clean : visibleOwner(folderOf(clean), visible);
+}
+
 /** The plan overlay for the visible nodes: the scope card, and for each card the steps
- *  that touch a file under it. The plan names files only; no rule is read. */
+ *  that touch a path under it. The plan names files (the user's steps also folders); no
+ *  rule is read. */
 export function planMap(data: PlanMapData, visible: readonly string[], selected: number | null): PlanMap {
   const steps = new Map<string, number[]>();
   const outside = new Set<string>();
   let hiddenFiles = 0;
   data.proposal.steps.forEach((step, index) => {
     for (const file of step.files) {
-      const owner = visibleOwner(folderOf(file), visible);
+      const owner = pathOwner(file, visible);
       if (!owner) {
         hiddenFiles += 1;
         continue;

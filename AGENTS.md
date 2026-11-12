@@ -392,8 +392,11 @@
   dashed amber for a file outside the thread's scope, a step list in Options that fades the other cards; no arrows.
   The Agent panel shows the plan above the composer (`agent/panel/PlanPanel.tsx`): a step click shows it on the chart;
   Approve and run = `POST /api/agent/threads/{id}/proposal/approve` (`ProposalHelpers::approve`: plan mode off, steps become pending todos) and then one message to the agent;
-  Ask for changes fills the composer. The user never edits steps.
-  Turning plan mode on (the Plan button, `/plan`), a step click and Show on chart bring the components chart forward (from Matrix, Files, Functions, a file, Fleet, an agent view or a top-bar page) with the Plan lens (`showPlanCanvas` in `App.tsx`).
+  Ask for changes fills the composer. The user edits the plan too (Edit plan: add, edit, move, remove steps, title; Add a step with no plan yet; Plan lens card menu Add to plan / Remove from plan):
+  `PUT /api/agent/threads/{id}/proposal` (`routes/agent_runs/plan.rs`, `ProposalHelpers::parse_user`: a step may name no file or a folder, paths stay repo-relative) marks it `edited_by_user`;
+  the next message (`launch_run`, Connor's loop and CLI threads) starts with a `[plan]` note of the plan (`ProposalHelpers::take_user_note`). `planMap` puts a folder path on its card.
+  The composer has a Plan mode on/off switch and, while no plan list shows, Show plan (the plan list, also empty, and the plan canvas).
+  Turning plan mode on (the switch, `/plan`), Show plan, a step click and Show on chart bring the components chart forward (from Matrix, Files, Functions, a file, Fleet, an agent view or a top-bar page) with the Plan lens (`showPlanCanvas` in `App.tsx`).
   CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
   `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
   the turn's MCP server (`routes/cli_delegate`) offers `propose_plan`, saved on the thread when the turn ends.

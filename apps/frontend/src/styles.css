@@ -2401,6 +2401,11 @@ button.sm.prompt-warn {
 .agent-input-bar > * {
   flex-shrink: 0;
 }
+/* A narrow panel: the bar's buttons wrap to a second row instead of squeezing the model chip. */
+.agent-input-bar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
 .agent-input-bar .muted {
   flex: 0 1 auto;
 }
@@ -4442,18 +4447,7 @@ body.resizing .resizer::before {
   border-color: var(--accent-line);
 }
 
-/* Plan mode (/plan): badge and toggle in the composer bar. */
-.plan-badge {
-  flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--warn);
-  border-radius: var(--radius);
-  color: var(--warn);
-  background: var(--warn-bg);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
+/* Plan mode (/plan): the on/off switch and Show plan in the composer bar. */
 button.sm.plan-toggle.on {
   color: var(--warn);
   border-color: var(--warn);
@@ -4568,6 +4562,61 @@ button.sm.plan-toggle.on {
   margin: 0 0 4px;
   color: var(--muted);
 }
+/* The user's edits of the plan (Edit plan, Add a step). */
+.agent-plan .plan-files.none {
+  font-family: inherit;
+  font-style: italic;
+}
+.agent-plan .plan-mine {
+  color: var(--warn);
+}
+.agent-plan .plan-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+.agent-plan .plan-empty p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+.agent-plan .plan-title-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  color: var(--muted);
+}
+.agent-plan .plan-title-edit input,
+.agent-plan .plan-edit-row input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 2px 6px;
+  font-size: var(--fs-sm);
+}
+.agent-plan .plan-edit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 0;
+}
+.agent-plan .plan-edit-row .plan-text {
+  flex: 1;
+}
+.agent-plan .plan-edit-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.agent-plan .plan-edit-tools .icon {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+}
 
 /* Review group (#263 P2): /review in the center pane. */
 .review-head {
@@ -4604,6 +4653,9 @@ button.sm.plan-toggle.on {
   }
 }
 .chart-search-panel {
+  /* The search sits at the right end of the chart header: the panel opens leftwards. */
+  left: auto;
+  right: 0;
   width: min(460px, calc(100vw - 32px));
   padding: 0;
   display: grid;
@@ -5926,12 +5978,16 @@ th.dsm-hot {
   container-name: charthead;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  overflow: hidden;
+  /* Above the toolbar and the chart: the search's result list drops over them. (It was
+     clipped by this row and drawn under the toolbar.) */
+  position: relative;
+  z-index: 25;
 }
 .chart-head-title {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: hidden;
 }
 .chart-head-title h1 {
   margin: 0;
@@ -6693,6 +6749,17 @@ button.topbar-icon {
 }
 
 /* Permissions (#848) on the Settings page. */
+/* Permissions (#852): the heading's line reads as a subtitle, like the other cards; the
+   picked default shows as picked (it is disabled only because it is already on). */
+.card.permissions h3 span {
+  margin-left: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+.card.permissions .seg button.on:disabled {
+  opacity: 1;
+}
 .card.permissions {
   margin-top: 16px;
 }

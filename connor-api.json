@@ -7315,6 +7315,12 @@
       {
         "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
         "kind": "Field",
+        "name": "edited_by_user",
+        "signature": "pub edited_by_user: bool"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
+        "kind": "Field",
         "name": "steps",
         "signature": "pub steps: Vec<PlanStep, Global>"
       },
@@ -7393,6 +7399,12 @@
       {
         "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
         "kind": "StaticMethod",
+        "name": "parse_user",
+        "signature": "pub fn parse_user(input: &Value) -> Result<Option<PlanProposal>, String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
         "name": "result",
         "signature": "pub fn result(proposal: Option<&PlanProposal>) -> String"
       },
@@ -7401,6 +7413,12 @@
         "kind": "StaticMethod",
         "name": "spec",
         "signature": "pub fn spec() -> ToolSpec"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
+        "name": "take_user_note",
+        "signature": "pub fn take_user_note(thread: &mut AgentThread) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::toolbox::rules",
@@ -24124,7 +24142,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -25308,7 +25326,7 @@
         "path": "apps/frontend/src/agent/panel/PlanPanel",
         "kind": "Function",
         "name": "PlanPanel",
-        "signature": "function PlanPanel({ proposal, waiting, locked, step, onStep, onApprove, onAsk }: Props)"
+        "signature": "function PlanPanel({ proposal, waiting, locked, step, onStep, onApprove, onAsk, onSave }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/panel/ScopePreview",
@@ -25499,6 +25517,12 @@
       {
         "path": "apps/frontend/src/agent/panel/panelLogic",
         "kind": "Function",
+        "name": "noModelError",
+        "signature": "function noModelError(error: unknown): boolean"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic",
+        "kind": "Function",
         "name": "planAskText",
         "signature": "function planAskText(step: number | null): string"
       },
@@ -25627,6 +25651,78 @@
         "kind": "Field",
         "name": "where",
         "signature": "where: 'new' | 'continue'"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Constant",
+        "name": "NEW_PLAN_TITLE",
+        "signature": "const NEW_PLAN_TITLE"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Constant",
+        "name": "NEW_STEP_TEXT",
+        "signature": "const NEW_STEP_TEXT"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "addFolder",
+        "signature": "function addFolder(plan: PlanProposal | null | undefined, folder: string, step: number | null): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "addStep",
+        "signature": "function addStep(plan: PlanProposal | null | undefined, text = NEW_STEP_TEXT, files: string[] = []): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "moveStep",
+        "signature": "function moveStep(plan: PlanProposal, number: number, by: -1 | 1): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "planNames",
+        "signature": "function planNames(plan: PlanProposal | null | undefined, folder: string): boolean"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "removeFolder",
+        "signature": "function removeFolder(plan: PlanProposal, folder: string): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "removeStep",
+        "signature": "function removeStep(plan: PlanProposal, number: number): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "setStepText",
+        "signature": "function setStepText(plan: PlanProposal, number: number, text: string): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "setTitle",
+        "signature": "function setTitle(plan: PlanProposal, title: string): PlanProposal"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "stepFilesText",
+        "signature": "function stepFilesText(step: PlanStep): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/planEdit",
+        "kind": "Function",
+        "name": "underFolder",
+        "signature": "function underFolder(path: string, folder: string): boolean"
       },
       {
         "path": "apps/frontend/src/agent/panel/useAgentThread",
@@ -26128,7 +26224,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "PlanProposal",
-        "signature": "type PlanProposal = { title: string, steps: Array<PlanStep>, /** * How to verify the result; may be empty. */ verify: string, }"
+        "signature": "type PlanProposal = { title: string, steps: Array<PlanStep>, /** * How to verify the result; may be empty. */ verify: string, /** * The user wrote or changed the plan and the agent has not been told yet: the next * message carries it. Never set from a `propose_plan` call. */ edited_by_user?: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -36308,7 +36404,7 @@
         "path": "apps/frontend/src/threadmap/PlanControls",
         "kind": "Function",
         "name": "usePlanMapData",
-        "signature": "function usePlanMapData(id: string, threads: readonly AgentThreadHeader[]): PlanMapData | null"
+        "signature": "function usePlanMapData(id: string, threads: readonly AgentThreadHeader[], nonce = 0): PlanMapData | null"
       },
       {
         "path": "apps/frontend/src/threadmap/ThreadControls",
@@ -36327,6 +36423,12 @@
         "kind": "Constant",
         "name": "PLAN_STYLE",
         "signature": "const PLAN_STYLE: Record<PlanKind, { color: string; dash?: string; label: string }>"
+      },
+      {
+        "path": "apps/frontend/src/threadmap/planMap",
+        "kind": "Function",
+        "name": "pathOwner",
+        "signature": "function pathOwner(path: string, visible: readonly string[]): string | null"
       },
       {
         "path": "apps/frontend/src/threadmap/planMap",
@@ -37391,6 +37493,12 @@
       {
         "path": "apps/frontend/src/workspace/chartMenus",
         "kind": "Function",
+        "name": "planItems",
+        "signature": "function planItems(folder: string, plan: PlanMenu | null | undefined): MenuItem[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus",
+        "kind": "Function",
         "name": "runClaimAction",
         "signature": "function runClaimAction(action: ShowAction, c: ClaimActionContext)"
       },
@@ -37417,6 +37525,12 @@
         "kind": "Interface",
         "name": "MenuContext",
         "signature": "interface MenuContext"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus",
+        "kind": "Interface",
+        "name": "PlanMenu",
+        "signature": "interface PlanMenu"
       },
       {
         "path": "apps/frontend/src/workspace/chartMenus::CanvasMenuContext",
@@ -37691,6 +37805,12 @@
       {
         "path": "apps/frontend/src/workspace/chartMenus::MenuContext",
         "kind": "Field",
+        "name": "plan",
+        "signature": "plan?: PlanMenu | null"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::MenuContext",
+        "kind": "Field",
         "name": "proposeLinks",
         "signature": "proposeLinks: (node: FlowNode) => void"
       },
@@ -37753,6 +37873,30 @@
         "kind": "Field",
         "name": "visibleFolders",
         "signature": "visibleFolders: string[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::PlanMenu",
+        "kind": "Field",
+        "name": "add",
+        "signature": "add: (folder: string) => void"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::PlanMenu",
+        "kind": "Field",
+        "name": "has",
+        "signature": "has: (folder: string) => boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::PlanMenu",
+        "kind": "Field",
+        "name": "remove",
+        "signature": "remove: (folder: string) => void"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartMenus::PlanMenu",
+        "kind": "Field",
+        "name": "step",
+        "signature": "step: number | null"
       },
       {
         "path": "apps/frontend/src/workspace/chartNodes",
