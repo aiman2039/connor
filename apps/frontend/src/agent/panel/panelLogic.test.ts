@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, planAskText, planHeader, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -39,5 +39,18 @@ describe('panel logic', () => {
     expect(keyOf(null)).toBe('');
     expect(composerPlaceholder(true, true)).toBe('Answer the permission request first');
     expect(composerPlaceholder(false, true)).toContain('queues');
+  });
+});
+
+describe('plan panel texts', () => {
+  it('says how many steps the plan has and whether it waits for approval', () => {
+    const plan = { title: 'Rate-limit the API', steps: [{ text: 'a', files: ['a.rs'], kind: 'edit' as const }] };
+    expect(planHeader(plan, true)).toBe('Plan: Rate-limit the API · 1 step · waiting for approval');
+    expect(planHeader({ ...plan, steps: [...plan.steps, ...plan.steps] }, false)).toBe('Plan: Rate-limit the API · 2 steps');
+  });
+
+  it('asks for a change of the picked step, or of the whole plan', () => {
+    expect(planAskText(null)).toBe('Change the plan: ');
+    expect(planAskText(3)).toBe('Change step 3 of the plan: ');
   });
 });

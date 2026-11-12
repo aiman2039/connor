@@ -95,10 +95,14 @@ interface Props {
   onOpenQueue?: (request: QueueRequest) => void;
   /** A model call ended, so the status in the top bar may have changed. */
   onModelCall?: () => void;
+  /** The picked step of the open thread's plan (1-based, #844); `null` = none. */
+  planStep?: number | null;
+  /** A step of the plan was picked (or the whole plan, `null`): show it on the chart. */
+  onPlanStep?: (step: number | null) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -137,7 +141,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
   const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, dropQueued, sendQueue } = actions;
-  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, stopTree, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, forgetThread, setPlan, decide } = actions;
+  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, stopTree, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, forgetThread, setPlan, approvePlan, decide } = actions;
 
   // A different thread: drop any pending remove or delete confirmation.
   useEffect(() => {
@@ -463,6 +467,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             dropQueued={dropQueued}
             sendQueue={sendQueue}
             setPlan={setPlan}
+            plan={{ step: planStep, onStep: (step) => onPlanStep?.(step), onApprove: () => void approvePlan() }}
             stopRun={stopRun}
             stopTree={threads.find((h) => h.id === thread.id)?.orchestrate ? stopTree : undefined}
             submit={submit}

@@ -7235,6 +7235,12 @@
         "signature": "pub struct PlanStep"
       },
       {
+        "path": "connor_backend::agent::toolbox::proposal",
+        "kind": "Struct",
+        "name": "ProposalHelpers",
+        "signature": "pub struct ProposalHelpers"
+      },
+      {
         "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
         "kind": "Field",
         "name": "steps",
@@ -7299,6 +7305,12 @@
         "kind": "Method",
         "name": "label",
         "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
+        "kind": "StaticMethod",
+        "name": "approve",
+        "signature": "pub fn approve(thread: &mut AgentThread) -> Result<(), String>"
       },
       {
         "path": "connor_backend::agent::toolbox::sandbox",
@@ -23764,7 +23776,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -24945,6 +24957,12 @@
         "signature": "function StopTreeButton({ stopTree, asking = false }: { stopTree: () => Promise<void>; asking?: boolean })"
       },
       {
+        "path": "apps/frontend/src/agent/panel/PlanPanel",
+        "kind": "Function",
+        "name": "PlanPanel",
+        "signature": "function PlanPanel({ proposal, waiting, locked, step, onStep, onApprove, onAsk }: Props)"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/ScopePreview",
         "kind": "Function",
         "name": "ScopePreview",
@@ -25096,6 +25114,12 @@
       },
       {
         "path": "apps/frontend/src/agent/panel/panelLogic",
+        "kind": "Constant",
+        "name": "PLAN_APPROVED_MESSAGE",
+        "signature": "const PLAN_APPROVED_MESSAGE"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic",
         "kind": "Function",
         "name": "composerPlaceholder",
         "signature": "function composerPlaceholder(pending: boolean, running: boolean): string"
@@ -25123,6 +25147,18 @@
         "kind": "Function",
         "name": "messageBody",
         "signature": "function messageBody(text: string, images: ImageBody[])"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic",
+        "kind": "Function",
+        "name": "planAskText",
+        "signature": "function planAskText(step: number | null): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic",
+        "kind": "Function",
+        "name": "planHeader",
+        "signature": "function planHeader(proposal: Pick<PlanProposal, 'title' | 'steps'>, waiting: boolean): string"
       },
       {
         "path": "apps/frontend/src/agent/panel/panelLogic",

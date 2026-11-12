@@ -15,9 +15,10 @@ use crate::acp::client::CliOneShot;
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
     Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput,
-    Gh, HandoffHelpers, ModelFallback, NewWorktree, PlanProposal, PromptPreview, RunEnd, RunLimits,
-    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
+    Gh, HandoffHelpers, ModelFallback, NewWorktree, PlanProposal, PromptPreview, ProposalHelpers,
+    RunEnd, RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus,
+    ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    WorktreeScriptHelpers,
 };
 use crate::config::{LayeredSettings, SettingLock};
 use crate::error::BackendError;
@@ -1132,6 +1133,19 @@ impl RouteHelpers {
         let mut open = Self::open_thread(&state, &id).await?;
         open.thread
             .set_plan(body.on)
+            .map_err(|reason| BackendError::BadRequest { reason })?;
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
+    }
+
+    /// Approve of the plan (`propose_plan`): plan mode off and the plan's steps become
+    /// the todo list. The caller then sends the message that starts the work.
+    pub(super) async fn approve_agent_proposal(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let mut open = Self::open_thread(&state, &id).await?;
+        ProposalHelpers::approve(&mut open.thread)
             .map_err(|reason| BackendError::BadRequest { reason })?;
         open.store.save(&mut open.thread, open.saved)?;
         Ok(Json(Self::view(&open.root, &open.header, &open.thread)))

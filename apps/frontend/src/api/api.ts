@@ -154,6 +154,8 @@ export const api = {
   setAgentWake: (id: string, on: boolean) => post<AgentThreadHeader>(`/api/agent/threads/${id}/wake`, { on }),
   /** `/plan`: plan mode on or off for the thread's next calls. */
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
+  /** Approve of the plan (`propose_plan`): plan mode off, its steps become the todo list. */
+  approveAgentProposal: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/proposal/approve`, {}),
   /** Queues a message on the thread (#781): it starts when the run ends done, or at once
    * (`started`) when the thread has no run and nothing queued. */
   queueAgentMessage: (id: string, text: string) => post<AgentQueueReply>(`/api/agent/threads/${id}/queued`, { text }),

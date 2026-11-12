@@ -9,6 +9,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::todo::{TodoItem, TodoStatus};
+use crate::agent::AgentThread;
 use crate::llm::ToolSpec;
 
 /// Most steps one plan may hold.
@@ -89,6 +91,26 @@ impl PlanProposal {
 pub struct ProposalHelpers;
 
 impl ProposalHelpers {
+    /// The user approved the plan (`propose_plan`): plan mode goes off and the steps
+    /// become the todo list, all pending. The plan stays on the thread. Refused with no
+    /// plan, and for a read-only child (see [`AgentThread::set_plan`]).
+    pub fn approve(thread: &mut AgentThread) -> Result<(), String> {
+        let Some(proposal) = &thread.proposal else {
+            return Err("this thread has no plan to approve".to_string());
+        };
+        let todos = proposal
+            .steps
+            .iter()
+            .map(|step| TodoItem {
+                text: step.text.clone(),
+                status: TodoStatus::Pending,
+            })
+            .collect();
+        thread.set_plan(false)?;
+        thread.todos = todos;
+        Ok(())
+    }
+
     pub(in crate::agent) fn spec() -> ToolSpec {
         ToolSpec {
             name: "propose_plan".to_string(),
@@ -274,5 +296,47 @@ mod tests {
             .map(|i| step(&format!("step {i}"), json!(["a.rs"])))
             .collect();
         assert!(ProposalHelpers::parse(&json!({ "title": "t", "steps": many })).is_err());
+    }
+
+    #[test]
+    fn approving_a_plan_turns_plan_mode_off_and_seeds_the_todo_list() {
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "goal".to_string());
+        thread.plan = true;
+        assert!(
+            ProposalHelpers::approve(&mut thread)
+                .unwrap_err()
+                .contains("no plan")
+        );
+        assert!(thread.plan, "a refused approval changes nothing");
+
+        let step = |text: &str| PlanStep {
+            text: text.to_string(),
+            files: vec!["a/src/lib.rs".to_string()],
+            kind: PlanStepKind::Edit,
+        };
+        thread.proposal = Some(PlanProposal {
+            title: "fix".to_string(),
+            steps: vec![step("read"), step("fix")],
+            verify: String::new(),
+        });
+        ProposalHelpers::approve(&mut thread).unwrap();
+        assert!(!thread.plan);
+        let todos: Vec<(&str, TodoStatus)> = thread
+            .todos
+            .iter()
+            .map(|t| (t.text.as_str(), t.status))
+            .collect();
+        assert_eq!(
+            todos,
+            [("read", TodoStatus::Pending), ("fix", TodoStatus::Pending)]
+        );
+        assert!(thread.proposal.is_some(), "the plan stays on the thread");
+
+        // A read-only child stays in plan mode: its plan cannot be approved.
+        thread.plan = true;
+        thread.plan_locked = true;
+        thread.todos.clear();
+        assert!(ProposalHelpers::approve(&mut thread).is_err());
+        assert!(thread.plan && thread.todos.is_empty());
     }
 }
