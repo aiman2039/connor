@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react';
+
+import type { PlanProposal } from '../../api/types.js';
+import { addStep, boardSummary, moveStep, removeStep, removeStepPath, setStepText, setTitle, setVerify } from './planEdit.js';
+
+interface Props {
+  /** The open thread's plan; `null` = none yet. */
+  proposal: PlanProposal | null;
+  /** A thread is open: a plan needs one. */
+  hasThread: boolean;
+  /** The picked step (1-based); `null` = none. A click on a chart card adds it to this step. */
+  step: number | null;
+  onStep: (step: number | null) => void;
+  /** Saves the changed plan on the thread. */
+  onSave: (next: PlanProposal, done?: string) => void;
+  /** Turns plan mode off and tells the agent to carry out the plan. */
+  onApprove: () => void;
+  /** Puts a request to improve the plan in the composer. */
+  onAsk: () => void;
+  /** The plan names paths but none is on the level of the chart shown: go to the top. */
+  onTopLevel: (() => void) | null;
+  /** A run or a request is in progress: no edits, no approval. */
+  locked: boolean;
+}
+
+/** The plan board beside the plan canvas (the Plan tab): write a plan from nothing. Type a
+ * step, pick it, and click the cards it touches on the chart; then Approve and run, or ask
+ * the agent to improve it. The agent's own plan (`propose_plan`) shows here too. */
+export function PlanBoard({ proposal, hasThread, step, onStep, onSave, onApprove, onAsk, onTopLevel, locked }: Props) {
+  const [draft, setDraft] = useState('');
+  const [title, setTitleDraft] = useState(proposal?.title ?? '');
+  const [verify, setVerifyDraft] = useState(proposal?.verify ?? '');
+  useEffect(() => setTitleDraft(proposal?.title ?? ''), [proposal?.title]);
+  useEffect(() => setVerifyDraft(proposal?.verify ?? ''), [proposal?.verify]);
+
+  if (!hasThread) {
+    return (
+      <aside className="plan-board" aria-label="Plan">
+        <h3>Plan</h3>
+        <p className="plan-board-empty">Open or start an agent thread first. A plan belongs to a thread.</p>
+      </aside>
+    );
+  }
+
+  const steps = proposal?.steps ?? [];
+  const add = () => {
+    const text = draft.trim();
+    if (!text) return;
+    onSave(addStep(proposal, text), `Added step ${steps.length + 1}`);
+    onStep(steps.length + 1);
+    setDraft('');
+  };
+
+  return (
+    <aside className="plan-board" aria-label="Plan">
+      <div className="plan-board-head">
+        <h3>Plan</h3>
+        <span className="plan-board-count">{boardSummary(proposal)}</span>
+      </div>
+      {proposal && (
+        <input
+          className="plan-board-title"
+          value={title}
+          aria-label="Plan name"
+          placeholder="Name this plan"
+          disabled={locked}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onBlur={() => title.trim() && title.trim() !== proposal.title && onSave(setTitle(proposal, title))}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      )}
+
+      {steps.length === 0 && (
+        <p className="plan-board-empty">
+          Start here: write the first step below, for example <i>“Add a login page”</i>. Then click the cards it changes on the chart. You can also ask the agent to write the plan in the chat.
+        </p>
+      )}
+
+      <ol className="plan-board-steps">
+        {steps.map((item, index) => {
+          const number = index + 1;
+          const picked = step === number;
+          return (
+            <li key={number} className={picked ? 'on' : ''}>
+              <button type="button" className="plan-step" aria-pressed={picked} title={picked ? 'Show the whole plan' : 'Pick this step: a click on a card adds it here'} onClick={() => onStep(picked ? null : number)}>
+                {number}
+              </button>
+              <div className="plan-board-body">
+                <StepText text={item.text} disabled={locked} label={`Step ${number}`} onSave={(text) => onSave(setStepText(proposal as PlanProposal, number, text))} />
+                <div className="plan-board-paths">
+                  {item.files.map((path) => (
+                    <span key={path} className="plan-path" title={path}>
+                      {path}
+                      <button type="button" aria-label={`Remove ${path} from step ${number}`} disabled={locked} onClick={() => onSave(removeStepPath(proposal as PlanProposal, number, path))}>
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  {item.files.length === 0 && <span className="plan-board-hint">{picked ? 'Now click the cards this step changes.' : 'No parts yet: pick this step, then click cards.'}</span>}
+                </div>
+              </div>
+              <span className="plan-board-row-actions">
+                <button type="button" className="ghost" aria-label={`Move step ${number} up`} title="Move up" disabled={locked || number === 1} onClick={() => onSave(moveStep(proposal as PlanProposal, number, -1))}>
+                  ↑
+                </button>
+                <button type="button" className="ghost" aria-label={`Move step ${number} down`} title="Move down" disabled={locked || number === steps.length} onClick={() => onSave(moveStep(proposal as PlanProposal, number, 1))}>
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  aria-label={`Remove step ${number}`}
+                  title="Remove this step"
+                  disabled={locked}
+                  onClick={() => {
+                    onSave(removeStep(proposal as PlanProposal, number), `Removed step ${number}`);
+                    onStep(null);
+                  }}
+                >
+                  ✕
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      {step !== null && steps[step - 1] && <p className="plan-board-hint">Step {step} is picked. Click a card on the chart to add it to this step, or to take it out.</p>}
+      {onTopLevel && (
+        <button type="button" className="sm" onClick={onTopLevel} title="The plan has no card on this level of the chart">
+          Show the plan’s cards (top level)
+        </button>
+      )}
+
+      <form
+        className="plan-board-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input value={draft} aria-label="New step" placeholder={steps.length === 0 ? 'Write the first step…' : 'Add a step…'} disabled={locked} onChange={(e) => setDraft(e.target.value)} />
+        <button type="submit" className="sm primary" disabled={locked || !draft.trim()}>
+          Add step
+        </button>
+      </form>
+
+      {proposal && steps.length > 0 && (
+        <>
+          <label className="plan-board-verify">
+            How to check it worked (optional)
+            <input
+              value={verify}
+              placeholder="For example: run the tests"
+              disabled={locked}
+              onChange={(e) => setVerifyDraft(e.target.value)}
+              onBlur={() => verify.trim() !== proposal.verify && onSave(setVerify(proposal, verify))}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+          </label>
+          <div className="plan-board-actions">
+            <button type="button" className="sm primary" disabled={locked} title="Tell the agent to carry out this plan" onClick={onApprove}>
+              Approve and run
+            </button>
+            <button type="button" className="sm" disabled={locked} title="Ask the agent to check and improve this plan before it runs" onClick={onAsk}>
+              Ask the agent to improve it
+            </button>
+            {step !== null && (
+              <button type="button" className="sm" onClick={() => onStep(null)}>
+                All steps
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
+
+/** One step's text: edited in place, saved when the field loses focus or on Enter. */
+function StepText({ text, disabled, label, onSave }: { text: string; disabled: boolean; label: string; onSave: (text: string) => void }) {
+  const [value, setValue] = useState(text);
+  useEffect(() => setValue(text), [text]);
+  return (
+    <input
+      className="plan-board-text"
+      value={value}
+      aria-label={label}
+      disabled={disabled}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => (value.trim() && value.trim() !== text ? onSave(value) : setValue(text))}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}

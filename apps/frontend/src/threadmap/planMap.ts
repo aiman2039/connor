@@ -131,17 +131,6 @@ export function planStepOptions(proposal: PlanProposal): { value: string; label:
   ];
 }
 
-/** The texts of the bar over the plan canvas: what the plan holds here, and what to do. */
-export function planBarText(map: PlanMap | null, hasThread: boolean): { summary: string; hint: string } {
-  if (!hasThread) return { summary: 'No thread is open.', hint: 'Open or start an agent thread to make a plan.' };
-  const add = 'Right-click a card and choose Add to plan.';
-  if (!map || map.stepCount === 0) return { summary: 'No plan yet.', hint: `${add} Or use Add a step in the Agent panel.` };
-  const steps = `${map.stepCount} step${map.stepCount === 1 ? '' : 's'}`;
-  const cards = map.steps.size === 0 ? (map.hiddenFiles > 0 ? 'no card on this level' : 'no card yet') : `${map.steps.size} card${map.steps.size === 1 ? '' : 's'} here`;
-  const off = map.hiddenFiles > 0 ? ` · ${map.hiddenFiles} path${map.hiddenFiles === 1 ? '' : 's'} on another level` : '';
-  return { summary: `${map.title}: ${steps} · ${cards}${off}`, hint: `Numbers on the cards are the steps. ${add}` };
-}
-
 /** `true` when the plan has steps with paths but none of them is on this level. */
 export function planOffLevel(map: PlanMap | null): boolean {
   return !!map && map.stepCount > 0 && map.steps.size === 0 && map.hiddenFiles > 0;

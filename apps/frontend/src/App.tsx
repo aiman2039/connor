@@ -17,14 +17,15 @@ import { MarkLegend } from './lens/MarkLegend.js';
 import { laneBoxes } from './layers/lanes.js';
 import { laneRfNode } from './layers/LaneNode.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
-import { layerLens, lensLegend, needsCheck } from './lens/lens.js';
+import { layerLens, lensLegend, needsCheck, type Lens } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
 import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
-import { PlanCanvasBar } from './threadmap/PlanCanvasBar.js';
+import { PlanBoard } from './agent/panel/PlanBoard.js';
 import { planOffLevel, planSummary } from './threadmap/planMap.js';
+import { toggleStepFolder } from './agent/panel/planEdit.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -143,8 +144,10 @@ export default function App() {
   const [planStep, setPlanStep] = useState<number | null>(null);
   /** Bumped when the user saved the plan (the panel or a card's menu): the Plan lens reloads it. */
   const [planNonce, setPlanNonce] = useState(0);
-  /** Counts the "Show on chart" clicks: the plan canvas bar flashes on each. */
-  const [planFlash, setPlanFlash] = useState(0);
+  /** The lens to go back to when the Chart tab is picked on the Plan tab. */
+  const lensBeforePlan = useRef<Lens>('schematic');
+  /** A request to the Agent panel from the plan board: approve the plan, or ask about it. */
+  const [planAction, setPlanAction] = useState<{ kind: 'approve' | 'ask'; nonce: number } | null>(null);
   useEffect(() => setPlanStep(null), [activeThreadId]);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
@@ -451,6 +454,9 @@ export default function App() {
 
   const pickCenter = (view: CenterView) => {
     if (view === 'providers' || view === 'usage' || view === 'settings') return setActiveTab(view);
+    if (view === 'plan') return showPlanCanvas(planStep);
+    // Chart from the Plan tab: back to the lens that was on before.
+    if (view === 'chart' && lens === 'plan') setLens(lensBeforePlan.current);
     // Any other tab leaves a top-bar page.
     setActiveTab('workspace');
     const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
@@ -471,7 +477,7 @@ export default function App() {
   /** The plan canvas: the components chart with the Plan lens, whatever covered it
    *  (a page, Fleet, an agent view, the matrix, a file, the files or functions view). */
   const showPlanCanvas = (step: number | null) => {
-    setPlanFlash((n) => n + 1);
+    if (lens !== 'plan') lensBeforePlan.current = lens;
     setPlanStep(step);
     setLens('plan');
     pickCenter('chart');
@@ -626,8 +632,21 @@ export default function App() {
         : null,
   };
 
-  /** Saves the plan changed from a card's menu; the Agent panel and the Plan lens reload it. */
-  function saveCanvasPlan(next: PlanProposal, done: string) {
+  /** The Plan tab: the components chart with the Plan lens and nothing over it. */
+  const planTab = activeTab === 'workspace' && center === 'chart' && lens === 'plan' && graphMode === 'components' && !matrixOn;
+
+  /** A click on a card. On the Plan tab with a step picked, the card goes into that step
+   *  (or out of it); else the card is selected as usual. */
+  function pickCard(id: string) {
+    const folder = nodes.find((n) => n.id === id)?.folder;
+    const plan = overlays.planProposal;
+    if (!planTab || planStep === null || !plan || !folder || !plan.steps[planStep - 1]) return nav.selectNode(id);
+    const toggled = toggleStepFolder(plan, planStep, folder);
+    saveCanvasPlan(toggled.plan, toggled.added ? `Added ${folder} to step ${planStep}` : `Took ${folder} out of step ${planStep}`);
+  }
+
+  /** Saves the plan changed on the plan board or from a card; the Agent panel and the Plan lens reload it. */
+  function saveCanvasPlan(next: PlanProposal, done?: string) {
     const id = activeThreadId;
     if (!id) return;
     api
@@ -635,7 +654,7 @@ export default function App() {
       .then(() => {
         setPlanNonce((n) => n + 1);
         setThreadReload({ id, nonce: Date.now() });
-        notify(done);
+        if (done) notify(done);
       })
       .catch((e) => notifyError(e));
   }
@@ -874,7 +893,7 @@ export default function App() {
             {activeTab === 'workspace' && (
             <CenterTabBar
               tabs={centerTabList}
-              active={center}
+              active={planTab ? 'plan' : center}
               onPick={pickCenter}
               left={
                 <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
@@ -993,16 +1012,6 @@ export default function App() {
             )}
 
 
-            {lens === 'plan' && graphMode === 'components' && activeTab === 'workspace' && center === 'chart' && !matrixOn && (
-              <PlanCanvasBar
-                map={planView}
-                hasThread={activeThreadId !== null}
-                onStep={setPlanStep}
-                onTopLevel={planOffLevel(planView) ? () => void goToTrailIndex([ROOT_TRAIL], 0) : null}
-                flash={planFlash}
-              />
-            )}
-
             <CanvasChips
               picking={Boolean(routeFrom)}
               onCancelPick={() => setRouteFrom(null)}
@@ -1080,6 +1089,7 @@ export default function App() {
                 />
               </Suspense>
             ) : (
+              <div className="canvas-row">
               <ChartCanvas
                 paneRef={paneRef}
                 nodes={nodes}
@@ -1091,7 +1101,7 @@ export default function App() {
                 setRouteFrom={setRouteFrom}
                 setRoutePath={setRoutePath}
                 notify={notify}
-                selectNode={nav.selectNode}
+                selectNode={pickCard}
                 selectEdge={selectEdge}
                 clearSelection={nav.clearSelection}
                 selectedIds={selectedIds}
@@ -1156,6 +1166,24 @@ export default function App() {
                   )
                 }
               />
+              {planTab && (
+                <PlanBoard
+                  proposal={overlays.planProposal}
+                  hasThread={activeThreadId !== null}
+                  step={planStep}
+                  onStep={setPlanStep}
+                  onSave={saveCanvasPlan}
+                  onApprove={() => setPlanAction({ kind: 'approve', nonce: Date.now() })}
+                  onAsk={() => {
+                    setRightTab('agent');
+                    setDockOpen(true);
+                    setPlanAction({ kind: 'ask', nonce: Date.now() });
+                  }}
+                  onTopLevel={planOffLevel(planView) ? () => void goToTrailIndex([ROOT_TRAIL], 0) : null}
+                  locked={agentThreads.some((t) => t.id === activeThreadId && (t.status === 'working' || t.status === 'blocked'))}
+                />
+              )}
+              </div>
             ))}
 
             {graphMode === 'components' && overview && center === 'chart' && !matrixOn && <MarkLegend />}
@@ -1259,6 +1287,8 @@ export default function App() {
                   planStep={planStep}
                   onPlanStep={showPlanCanvas}
                   onPlanSaved={() => setPlanNonce((n) => n + 1)}
+                  planAction={planAction}
+                  planBoardOpen={planTab}
                   onOpenProviders={() => setActiveTab('providers')}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}

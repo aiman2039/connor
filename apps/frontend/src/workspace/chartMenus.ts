@@ -62,7 +62,7 @@ export function planItems(folder: string, plan: PlanMenu | null | undefined): Me
   return [
     {
       label: plan.step === null ? 'Add to plan (new step)' : `Add to plan step ${plan.step}`,
-      hint: plan.step === null ? 'Pick a step on the plan bar to add to it instead' : undefined,
+      hint: plan.step === null ? 'Pick a step on the plan board to add to it instead' : undefined,
       onSelect: () => plan.add(folder),
     },
     { label: 'Remove from plan', disabled: !plan.has(folder), onSelect: () => plan.remove(folder) },

@@ -3,7 +3,7 @@ import type { AgentCenterKind } from '../agent/agentView.js';
 /** A top-bar page shown in the center pane. */
 export type CenterPage = 'providers' | 'usage' | 'settings';
 
-export type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
+export type CenterView = 'chart' | 'plan' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
 
 /** The views that can cover the chart, as App holds them. The matrix is not one: it is a
  *  chart view (the toolbar's View), so the chart's header and toolbar stay. */
@@ -47,11 +47,12 @@ export interface CenterAvail {
   lastFile: string | null;
 }
 
-/** The center tab bar: Chart, Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine). A top-bar page
+/** The center tab bar: Chart, Plan (the chart with the plan board), Diff, Editor, Review and Fleet, plus the open view when it is none of them (Agent, Machine). A top-bar page
  *  (Providers, Usage, Settings) has its tab in the top bar only; the app hides this row there. */
 export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
   const tabs: CenterTab[] = [
     { id: 'chart', label: 'Chart', title: 'The architecture chart (Esc goes back to it)', off: null },
+    { id: 'plan', label: 'Plan', title: 'Write a plan: the steps, and the parts of the chart each step changes; then let the agent carry it out', off: null },
     {
       id: 'diff',
       label: 'Diff',

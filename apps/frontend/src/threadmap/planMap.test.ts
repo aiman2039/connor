@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanProposal } from '../api/types.js';
-import { pathOwner, planBarText, planDims, planKindsDrawn, planMap, planMark, planOffLevel, planStepOptions, planSummary } from './planMap.js';
+import { pathOwner, planDims, planKindsDrawn, planMap, planMark, planOffLevel, planStepOptions, planSummary } from './planMap.js';
 
 const proposal: PlanProposal = {
   title: 'Rate-limit the agent API',
@@ -69,16 +69,8 @@ describe('planMap', () => {
     expect(long.label).toBe(`1. ${'x'.repeat(35)}…`);
   });
 
-  it('says what the plan canvas shows and what to do next', () => {
-    expect(planBarText(null, false).summary).toBe('No thread is open.');
-    const empty = planBarText(null, true);
-    expect(empty.summary).toBe('No plan yet.');
-    expect(empty.hint).toContain('Right-click a card and choose Add to plan');
-    const here = planBarText(planMap(data, visible, null), true);
-    expect(here.summary).toBe('Rate-limit the agent API: 5 steps · 3 cards here · 1 path on another level');
-    const elsewhere = planMap(data, ['apps/cli'], null);
-    expect(planBarText(elsewhere, true).summary).toContain('no card on this level');
-    expect(planOffLevel(elsewhere)).toBe(true);
+  it('says when the plan has paths but no card on this level', () => {
+    expect(planOffLevel(planMap(data, ['apps/cli'], null))).toBe(true);
     expect(planOffLevel(planMap(data, visible, null))).toBe(false);
     expect(planOffLevel(null)).toBe(false);
   });

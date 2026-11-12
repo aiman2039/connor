@@ -17,15 +17,15 @@ describe('center tab bar', () => {
     expect(activeCenter({ ...none, machine: true, file: true })).toBe('machine');
   });
 
-  it('lists Chart, Diff, Editor, Review and Fleet, plus the open view when it is another one', () => {
-    expect(centerTabs('diff', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
-    expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet', 'Machine']);
+  it('lists Chart, Plan, Diff, Editor, Review and Fleet, plus the open view when it is another one', () => {
+    expect(centerTabs('diff', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('machine', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet', 'Machine']);
   });
 
   it('shows the same tabs on the chart, and the matrix is a chart view, not a tab', () => {
-    expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('chart', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
     // A top-bar page has its tab in the top bar only, not a second one here.
-    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Diff', 'Editor', 'Review', 'Fleet']);
+    expect(centerTabs('settings', avail).map((t) => t.label)).toEqual(['Chart', 'Plan', 'Diff', 'Editor', 'Review', 'Fleet']);
   });
 
   it('turns off the tabs that cannot open now and says why', () => {

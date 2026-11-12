@@ -49,7 +49,8 @@ export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleD
         value={view}
         aria-label="Graph view"
         title="View: what the chart shows"
-        options={GRAPH_VIEWS.map((v) => ({ value: v, label: `View: ${viewLabel(v)}`, detail: VIEW_DETAIL[v] }))}
+        prefix="View: "
+        options={GRAPH_VIEWS.map((v) => ({ value: v, label: viewLabel(v), detail: VIEW_DETAIL[v] }))}
         onChange={onView}
       />
       <Popover label="Edges" title="Which links (edges) to draw: kinds (dependencies, data flow, folder tree) and marks (declared, in code, runtime)">

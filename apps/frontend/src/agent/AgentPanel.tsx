@@ -97,6 +97,11 @@ interface Props {
   onModelCall?: () => void;
   /** The picked step of the open thread's plan (1-based, #844); `null` = none. */
   planStep?: number | null;
+  /** The plan board shows beside the chart (the Plan tab), so the composer shows no plan list. */
+  planBoardOpen?: boolean;
+  /** From the plan board: approve the plan and start the run, or put a request to
+   * improve it in the composer. `nonce` changes on every request. */
+  planAction?: { kind: 'approve' | 'ask'; nonce: number } | null;
   /** A step of the plan was picked (or the whole plan, `null`): show it on the chart. */
   onPlanStep?: (step: number | null) => void;
   /** The user saved the open thread's plan: the chart's Plan lens reloads it. */
@@ -106,7 +111,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders, planAction = null, planBoardOpen = false }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -171,6 +176,18 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     // `onPlanStep` is not a dependency: only a change of the thread's plan mode shows the canvas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread?.id, thread?.plan]);
+
+  // The plan board asked: approve the plan (and start the run), or draft a request.
+  useEffect(() => {
+    if (!planAction || !thread) return;
+    if (planAction.kind === 'approve') void approvePlan();
+    else {
+      composer.setInput('Check this plan and improve it: ');
+      composer.composerRef.current?.focus();
+    }
+    // Only a new request acts; the handlers read this render's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planAction?.nonce]);
 
   // The preview drives the composer chips; refresh it (debounced) while the panel shows it.
   const threadId = thread?.id;
@@ -525,6 +542,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
               onStep: (step) => onPlanStep?.(step),
               onApprove: () => void approvePlan(),
               open: planOpen,
+              onBoard: planBoardOpen,
               onShow: () => {
                 setPlanOpen(true);
                 onPlanStep?.(null);
