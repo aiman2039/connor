@@ -61,6 +61,7 @@ fn runner<'a>(
             max_tokens: 1000,
             max_steps: 4,
             compact_at_tokens: 0,
+            permissions: crate::agent::PermissionMode::Ask,
         },
         saver: None,
         threads: None,
@@ -764,6 +765,45 @@ async fn a_failed_step_is_saved_by_the_step_before_it() {
 }
 
 #[tokio::test]
+async fn auto_permissions_run_an_out_of_scope_write_but_a_spec_write_still_pauses() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "write_file",
+            json!({ "path": "b/new.txt", "content": "x" }),
+        ),
+        call(
+            "c2",
+            "write_file",
+            json!({ "path": "a/.connor.md", "content": "notes" }),
+        ),
+        text("written"),
+    ]);
+    let auto = AgentRunner {
+        limits: RunLimits {
+            permissions: crate::agent::PermissionMode::Auto,
+            ..runner(&f.client, &f.root, &f.config).limits
+        },
+        ..runner(&f.client, &f.root, &f.config)
+    };
+    let events = &mut f.events;
+    let end = auto
+        .send(&mut f.thread, "write b, then the spec", &mut |e| {
+            events.push(e);
+        })
+        .await
+        .unwrap();
+    assert!(
+        f.root.join("b/new.txt").exists(),
+        "the write outside the scope ran without asking"
+    );
+    assert!(
+        matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/.connor.md"),
+        "{end:?}"
+    );
+}
+
+#[tokio::test]
 async fn out_of_scope_write_pauses_then_allow_once_runs_it() {
     let mut f = Fixture::new(vec![
         call(
@@ -1349,6 +1389,7 @@ async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
             max_tokens: 1000,
             max_steps: 4,
             compact_at_tokens: 500,
+            permissions: crate::agent::PermissionMode::Ask,
         },
         saver: None,
         threads: None,
@@ -1474,6 +1515,7 @@ async fn send_with_threshold(f: &mut Fixture, text: &str, compact_at_tokens: u64
             max_tokens: 1000,
             max_steps: 10,
             compact_at_tokens,
+            permissions: crate::agent::PermissionMode::Ask,
         },
         ..runner(&f.client, &f.root, &f.config)
     };

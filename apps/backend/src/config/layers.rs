@@ -52,7 +52,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 13] = [
+pub const SETTING_KEYS: [SettingKey; 14] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -127,6 +127,13 @@ pub const SETTING_KEYS: [SettingKey; 13] = [
         key: "index.skip",
         env: "CONNOR_SKIP_INDEX",
         default: "(none)",
+        personal: true,
+        user_only: true,
+    },
+    SettingKey {
+        key: "permissions",
+        env: "CONNOR_PERMISSIONS",
+        default: "auto",
         personal: true,
         user_only: true,
     },

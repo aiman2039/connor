@@ -15,10 +15,10 @@ use crate::acp::client::CliOneShot;
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
     Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput,
-    Gh, HandoffHelpers, ModelFallback, NewWorktree, PlanProposal, PromptPreview, ProposalHelpers,
-    RunEnd, RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus,
-    ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
-    WorktreeScriptHelpers,
+    Gh, HandoffHelpers, ModelFallback, NewWorktree, PermissionMode, PlanProposal, PromptPreview,
+    ProposalHelpers, RunEnd, RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin,
+    ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
+    WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::config::{LayeredSettings, SettingLock};
 use crate::error::BackendError;
@@ -468,6 +468,9 @@ pub struct AgentThreadView {
     pub todos: Vec<TodoItem>,
     /// The model's plan (`propose_plan` tool); `null` = none.
     pub proposal: Option<PlanProposal>,
+    /// The `permissions` setting of this server: `auto` (calls that need approval run
+    /// without asking, except the protected ones) or `ask`.
+    pub permissions: String,
     /// The thread's git worktree; `None` = it runs in the main tree.
     pub worktree: Option<WorktreeView>,
     /// Things the user should know about this response (e.g. what a fork did not carry over).
@@ -1583,6 +1586,7 @@ impl RouteHelpers {
             plan: thread.plan,
             todos: thread.todos.clone(),
             proposal: thread.proposal.clone(),
+            permissions: PermissionMode::current().name().to_string(),
             worktree: header.worktree.as_ref().map(|w| WorktreeView {
                 path: w.path.clone(),
                 branch: w.branch.clone(),

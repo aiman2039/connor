@@ -495,6 +495,11 @@ todos: Array<TodoItem>,
  */
 proposal: PlanProposal | null, 
 /**
+ * The `permissions` setting of this server: `auto` (calls that need approval run
+ * without asking, except the protected ones) or `ask`.
+ */
+permissions: string, 
+/**
  * The thread's git worktree; `None` = it runs in the main tree.
  */
 worktree: AgentWorktree | null, 

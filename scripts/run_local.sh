@@ -20,6 +20,9 @@ if [ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env" ]; then
   set +a
 fi
 export CONNOR_PROVIDER="${CONNOR_PROVIDER:-openrouter}"
+# `.cargo/config.toml` makes `cargo run` ask for approvals (the tests need that); the dev
+# app gets the released default.
+export CONNOR_PERMISSIONS="${CONNOR_PERMISSIONS:-auto}"
 export CONNOR_MODEL="${CONNOR_MODEL:-openai/gpt-5-nano}"
 export OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-${TEST_OPENROUTER_API_TOKEN:-}}"
 # One session token for this run: the backend requires it on /api, the Vite proxy sends it.

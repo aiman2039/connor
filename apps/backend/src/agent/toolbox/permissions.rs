@@ -1,0 +1,125 @@
+//! The `permissions` setting (#848): whether a call that needs approval asks the user.
+//!
+//! `auto` (the default) runs commands, MCP tool calls and writes outside the scope without
+//! asking. `ask` stops for each one. In both modes these still ask or are refused: plan
+//! mode, a write to a file that defines or proves the rules (`.connor.md`, `.connor.jsonc`,
+//! the API and wire snapshots, the local settings file, a test behind a `holds`
+//! statement), a command the sandbox stopped (it would run without the sandbox), and the
+//! turn-end gate.
+
+use super::tools::Approval;
+use crate::config::LayeredSettings;
+
+/// The variable of the `permissions` setting. Read from the managed file, the variable
+/// and the user file only: a repo cannot give itself `auto`.
+pub const PERMISSIONS_ENV: &str = "CONNOR_PERMISSIONS";
+
+/// How a write outside the scope is named in its approval text.
+pub(super) const OUTSIDE_SCOPE: &str = "is outside the active scope";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PermissionMode {
+    /// Run without asking, except the protected cases.
+    #[default]
+    Auto,
+    /// Ask for each call that needs approval.
+    Ask,
+}
+
+impl PermissionMode {
+    /// The mode from the setting's value: unset or `auto` (also `on`, `yolo`) = `Auto`,
+    /// `ask` (also `off`) = `Ask`. Any other value asks, with a warning.
+    pub fn of(value: Option<&str>) -> Self {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            None | Some("" | "auto" | "on" | "true" | "yolo") => Self::Auto,
+            Some("ask" | "off" | "false") => Self::Ask,
+            Some(other) => {
+                tracing::warn!("`permissions` = `{other}` is not `auto` or `ask`; using `ask`");
+                Self::Ask
+            }
+        }
+    }
+
+    /// The setting's value for this mode.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Ask => "ask",
+        }
+    }
+
+    /// The mode of this process.
+    pub fn current() -> Self {
+        Self::of(LayeredSettings::var(PERMISSIONS_ENV).as_deref())
+    }
+
+    /// `true` when `approval` runs without asking: in `Auto`, a command, an MCP tool call
+    /// or a write whose only reason is that the file is outside the scope.
+    pub fn allows(self, approval: &Approval) -> bool {
+        self == Self::Auto
+            && match approval {
+                Approval::Command { .. } | Approval::Mcp { .. } => true,
+                Approval::Write { reason, .. } => reason.contains(OUTSIDE_SCOPE),
+                Approval::Unsandboxed { .. } | Approval::TurnGate { .. } => false,
+            }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_setting_picks_the_mode_and_an_unknown_value_asks() {
+        for value in [
+            None,
+            Some(""),
+            Some("auto"),
+            Some(" Auto "),
+            Some("on"),
+            Some("yolo"),
+        ] {
+            assert_eq!(PermissionMode::of(value), PermissionMode::Auto, "{value:?}");
+        }
+        for value in [Some("ask"), Some("off"), Some("false"), Some("maybe")] {
+            assert_eq!(PermissionMode::of(value), PermissionMode::Ask, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn auto_runs_commands_tools_and_writes_outside_the_scope_but_not_the_protected_cases() {
+        let write = |reason: &str| Approval::Write {
+            path: "b/x.rs".to_string(),
+            reason: reason.to_string(),
+        };
+        let command = Approval::Command {
+            argv: vec!["npm".to_string(), "test".to_string()],
+        };
+        let mcp = Approval::Mcp {
+            server: "docs".to_string(),
+            tool: "search".to_string(),
+            input: json!({}),
+        };
+        let outside = write("`b/x.rs` is outside the active scope `a`");
+        let auto = PermissionMode::Auto;
+        assert!(auto.allows(&command) && auto.allows(&mcp) && auto.allows(&outside));
+        for protected in [
+            write("`.connor.md` defines the component; changes need approval"),
+            write("`connor-api.json` is the approved public API; changes need approval"),
+            write("`a/t.rs` holds the test that proves a statement; changes need approval"),
+            Approval::Unsandboxed {
+                argv: vec!["make".to_string()],
+                output: String::new(),
+            },
+            Approval::TurnGate {
+                reason: "new findings".to_string(),
+            },
+        ] {
+            assert!(!auto.allows(&protected), "{protected:?}");
+        }
+        for approval in [&command, &mcp, &outside] {
+            assert!(!PermissionMode::Ask.allows(approval), "{approval:?}");
+        }
+    }
+}

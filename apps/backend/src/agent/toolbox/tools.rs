@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
+use super::permissions::OUTSIDE_SCOPE;
 use super::proposal::ProposalHelpers;
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
@@ -926,7 +927,7 @@ impl ToolHelpers {
         } else if let Some(note) = Self::evidence_edit(ctx.workspace_root, rel, path, proposed) {
             note
         } else if !Self::in_scope(ctx.scope, rel) {
-            format!("`{rel}` is outside the active scope `{}`", ctx.scope)
+            format!("`{rel}` {OUTSIDE_SCOPE} `{}`", ctx.scope)
         } else {
             return Ok(None);
         };
