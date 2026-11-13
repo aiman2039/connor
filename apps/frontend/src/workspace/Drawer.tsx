@@ -1,7 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { House } from 'lucide-react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { AttentionReport, AgentThreadHeader } from '../api/types.js';
 import { displayScope } from '../chart/chartView.js';
+import { threadTitle } from '../agent/agentView.js';
 import { AttentionList } from '../attention/AttentionList.js';
+import { hueOf } from '../ui/hue.js';
 import { Icon } from '../ui/Icon.js';
 import { Resizer } from '../ui/Resizer.js';
 
@@ -35,12 +38,14 @@ interface Props {
   /** Deletes a thread (its worktree folder too; the branch stays). `dirty`: the worktree has
    * uncommitted changes and `force` was off. */
   onDeleteThread: (id: string, force: boolean) => Promise<'done' | 'dirty'>;
+  /** Component folder → hue: a thread row takes the hue of the component that holds its scope. */
+  hues: ReadonlyMap<string, string>;
 }
 
 /** The left rail: the Attention list (its header opens Fleet), the Threads / Files
  * toggle, and the open list. */
 export function Drawer(p: Props) {
-  const { open, setOpen, tab, setTab, resize, files, threads, activeThreadId, queueCounts, statusOf, onPickThread, onRefreshThreads, injectedFiles, compiledPrompt } = p;
+  const { open, setOpen, tab, setTab, resize, files, threads, activeThreadId, queueCounts, statusOf, onPickThread, onRefreshThreads, injectedFiles, compiledPrompt, hues } = p;
   // The row that asks to confirm a delete; `dirty` once the server refused for local changes.
   const [confirm, setConfirm] = useState<{ id: string; dirty: boolean } | null>(null);
   const remove = async (id: string, force: boolean) => {
@@ -96,12 +101,20 @@ export function Drawer(p: Props) {
                   </div>
                 ) : (
                   <div key={t.id} className="thread-row">
-                    <button className={`thread-item${t.id === activeThreadId ? ' active' : ''}`} onClick={() => onPickThread(t.id)}>
-                      <span className="thread-title">{t.title || t.goal || t.preview || t.id}</span>
-                      <span className="thread-meta">
-                        {statusOf(t)}
-                        {displayScope(t.scope ?? '.')} · {queueCounts[t.id] ?? 0} items
-                        {t.worktree && ` · ${t.worktree.branch}`}
+                    <button
+                      className={`thread-item${t.id === activeThreadId ? ' active' : ''}`}
+                      title={t.id}
+                      style={threadHue(t, hues)}
+                      onClick={() => onPickThread(t.id)}
+                    >
+                      <ThreadAvatar title={threadTitle(t)} />
+                      <span className="thread-text">
+                        <span className="thread-title">{threadTitle(t)}</span>
+                        <span className="thread-meta">
+                          {statusOf(t)}
+                          <span className="thread-scope">{displayScope(t.scope ?? '.')}</span> · {queueCounts[t.id] ?? 0} items
+                          {t.worktree && ` · ${t.worktree.branch}`}
+                        </span>
                       </span>
                     </button>
                     <button className="icon ghost thread-delete" aria-label="Delete thread" title="Delete thread" onClick={() => setConfirm({ id: t.id, dirty: false })}>
@@ -135,5 +148,21 @@ export function Drawer(p: Props) {
         )}
       </div>
     </aside>
+  );
+}
+
+/** The `--hue` of a thread row: its scope's component; none at the repo root. */
+function threadHue(t: AgentThreadHeader, hues: ReadonlyMap<string, string>): CSSProperties | undefined {
+  const hue = hueOf(t.scope ?? '.', hues);
+  return hue ? ({ '--hue': hue } as CSSProperties) : undefined;
+}
+
+/** A thread's tile: a home mark for a main thread, else the first letter of its name. */
+function ThreadAvatar({ title }: { title: string }) {
+  const letter = title.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '·';
+  return (
+    <span className="thread-avatar" aria-hidden="true">
+      {title === 'Main' ? <House size={13} /> : letter}
+    </span>
   );
 }

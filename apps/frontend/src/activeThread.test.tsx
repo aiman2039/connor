@@ -34,9 +34,10 @@ describe('one active thread', () => {
         nowMs={0}
         onFleet={noop}
         onDeleteThread={async () => 'done'}
+        hues={new Map()}
       />,
     );
-    const rows = [...html.matchAll(/<button class="(thread-item[^"]*)"[^>]*><span class="thread-title">([^<]*)</g)].map((m) => [m[1], m[2]]);
+    const rows = [...html.matchAll(/<button class="(thread-item[^"]*)"[^>]*>.*?<span class="thread-title">([^<]*)</g)].map((m) => [m[1], m[2]]);
     expect(rows).toEqual([
       ['thread-item', 'goal a'],
       ['thread-item active', 'goal b'],

@@ -34,6 +34,7 @@ import '@xyflow/react/dist/style.css';
 import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig, type PlanProposal } from './api/types.js';
 import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
+import { componentHues } from './ui/hue.js';
 import { Icon } from './ui/Icon.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
 import { ToastStack } from './ui/ToastStack.js';
@@ -750,6 +751,8 @@ export default function App() {
 
   // Folders of the components that have a spec block; known only after a check.
   const specFolders = useMemo(() => (checkData ? new Set(checkData.specs.map((s) => s.component)) : null), [checkData]);
+  // One hue per component (cards, their threads, scope labels).
+  const hues = useMemo(() => componentHues(graphMode === 'components' ? rootNodes.map((n) => n.folder) : []), [rootNodes, graphMode]);
   const specIcons = useMemo(() => new Map((checkData?.specs ?? []).flatMap((s) => (s.icon ? [[s.component, s.icon.name] as const] : []))), [checkData]);
   // Layer lanes behind the cards, when the bands on screen are the spec layers.
   const laneBands = overview ? (view.schematic ? (schematic?.source === 'layers' ? schematic.bands : null) : layerParts) : null;
@@ -782,6 +785,7 @@ export default function App() {
       coverage: checkData?.coverage,
       specFolders,
       icons: specIcons,
+      hues,
       thread: threadView,
       plan: planView,
       direction: layoutDir,
@@ -1013,6 +1017,7 @@ export default function App() {
             nowMs={attention.nowMs}
             onFleet={openFleet}
             onDeleteThread={deleteThreadFromRail}
+            hues={hues}
           />
 
           <section className="canvas-col">

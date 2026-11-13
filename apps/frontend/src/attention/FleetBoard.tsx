@@ -1,3 +1,4 @@
+import { Coffee } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { describeApproval, interruptedWait, threadTitle, timeAgo, lastActive } from '../agent/agentView.js';
@@ -254,9 +255,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
     <section className="fleet" aria-label="Fleet">
       <header className="fleet-head">
         <h2>Fleet · Needs you</h2>
-        <span className="note">
-          {cards.length === 0 ? 'No thread needs you or works now.' : `${shown.length} thread${shown.length === 1 ? '' : 's'}`}
-        </span>
+        {cards.length > 0 && <span className="note">{`${shown.length} thread${shown.length === 1 ? '' : 's'}`}</span>}
         <button className="icon ghost" aria-label="Close the Fleet board" onClick={onClose}>
           ×
         </button>
@@ -274,6 +273,16 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           {stopConfirm(o.id, o.working)}
         </div>
       ))}
+      {cards.length === 0 && orphans.length === 0 && !error && (
+        <div className="fleet-empty">
+          <span className="fleet-empty-mark" aria-hidden="true">
+            <Coffee size={28} />
+          </span>
+          <b>All quiet</b>
+          <span>No thread needs you or works now.</span>
+          <span>Start one with + in the agent panel, or from a card on the chart.</span>
+        </div>
+      )}
       <div className="fleet-grid">
         {cards.map((c) => (
           <div key={c.thread.id} className="fleet-stack">

@@ -46,7 +46,7 @@ describe('canvas toolbar (#656)', () => {
     );
     expect(html).toContain('>Settings<');
     expect(html).not.toContain('>Rules<');
-    expect(html).toMatch(/<button class="badge index-badge"[^>]*>.*Code index ready/);
+    expect(html).toMatch(/<button class="badge index-badge ready"[^>]*>.*Code index ready/);
   });
 
   it('adds rescan to the palette once', () => {
