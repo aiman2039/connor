@@ -35,8 +35,8 @@ export type Direction = 'DOWN' | 'RIGHT';
 
 const NAME_CARD: GridCard = { width: 176, height: 52, columns: 4, titlePx: 15 };
 const COMPACT_CARD: GridCard = { width: 140, height: 44, columns: 4, titlePx: 15 };
-/** A component card: name, one-line purpose, status and coverage (the chart mockup, #655). */
-const COMPONENT_CARD: GridCard = { width: 216, height: 80, columns: 4, titlePx: 15 };
+/** A component card: name, purpose (up to two lines), status and coverage (the chart mockup, #655). */
+const COMPONENT_CARD: GridCard = { width: 280, height: 108, columns: 4, titlePx: 15 };
 /** The same on a crowded level: name and status. */
 const COMPONENT_COMPACT: GridCard = { width: 168, height: 58, columns: 4, titlePx: 15 };
 const FULL_CARD: GridCard = { width: 228, height: 124, columns: 3, titlePx: 13 };
