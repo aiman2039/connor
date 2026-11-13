@@ -7881,12 +7881,14 @@ button.topbar-icon {
 }
 
 /* Threads tab: search field and results (GET /api/agent/threads/search). */
+/* flex: none: in the rail's column the long thread list must not squeeze the field. */
 .thread-search {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
   height: var(--ctl-h);
-  margin: 0 0 8px;
+  margin: 0;
   padding: 0 4px 0 9px;
   border-radius: var(--radius);
   background: var(--panel-3);
@@ -7896,7 +7898,8 @@ button.topbar-icon {
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
-.thread-search input {
+.thread-search input,
+.thread-search input:focus {
   flex: 1;
   min-width: 0;
   height: 100%;
