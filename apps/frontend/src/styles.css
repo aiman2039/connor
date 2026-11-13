@@ -1024,7 +1024,7 @@ button.scope-switch {
 }
 .spec-dialog {
   max-width: 760px;
-  max-height: calc(100vh - 96px);
+  max-height: calc(92vh - 24px);
   overflow: auto;
 }
 .spec-rule-change p {
@@ -2444,6 +2444,7 @@ button.sm.prompt-warn {
   border-top: 1px solid var(--line);
 }
 button.sm {
+  white-space: nowrap;
   min-height: 0;
   height: 24px;
   padding: 0 8px;
@@ -2663,19 +2664,21 @@ button.sm.agent-queued-drop {
 }
 /* Agent dialogs (with selection, new thread, fork, rewind): centered over the whole
    window, not inside the right panel. */
+/* Modals are anchored at the top: a change in height (a tab, a loaded list) moves only the
+   bottom edge, never the title or the tabs. */
 .agent-dialog-bg {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 24px 16px;
+  padding: 8vh 16px 24px;
   background: rgba(5, 8, 12, 0.6);
 }
 .agent-dialog {
   width: min(820px, 100%);
-  max-height: calc(100vh - 48px);
+  max-height: calc(92vh - 24px);
   overflow: auto;
   display: grid;
   gap: 12px;
@@ -2738,7 +2741,6 @@ button.sm.agent-queued-drop {
   display: grid;
   align-content: start;
   gap: 12px;
-  min-height: min(420px, calc(100vh - 220px));
 }
 .dialog-model-line {
   display: flex;
@@ -5831,6 +5833,7 @@ button.show-more {
 }
 
 .plan-action {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6971,6 +6974,7 @@ button.topbar-icon {
 }
 
 .plan-mode-switch button {
+  white-space: nowrap;
   min-height: 0;
   height: 100%;
   padding: 0 10px;
@@ -6996,11 +7000,13 @@ button.topbar-icon {
   background-size: 22px 22px;
 }
 
+/* Narrow: the tools move to their own row as a whole; labels never wrap inside a button. */
 .plan-canvas-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--line-2);
   background: var(--panel);
@@ -7423,6 +7429,8 @@ button.topbar-icon {
 }
 
 .plan-canvas-tools {
+  flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7434,10 +7442,21 @@ button.topbar-icon {
   font-size: var(--fs-sm);
 }
 .plan-canvas-title {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
+}
+.plan-canvas-title > div:last-child {
+  min-width: 0;
+}
+.plan-canvas-title h2,
+.plan-canvas-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plan-canvas-sep {
   width: 1px;
@@ -7504,7 +7523,8 @@ button.topbar-icon {
   inset: 0;
   z-index: 9;
   display: grid;
-  place-items: center;
+  place-items: start center;
+  padding-top: 64px;
   background: rgba(0, 0, 0, 0.35);
 }
 .plan-modal {
@@ -7548,12 +7568,13 @@ button.topbar-icon {
   inset: 0;
   z-index: 50;
   display: grid;
-  place-items: center;
+  place-items: start center;
+  padding-top: 8vh;
   background: rgba(0, 0, 0, 0.45);
 }
 .plan-preview {
   width: min(760px, calc(100vw - 32px));
-  max-height: min(85vh, 900px);
+  max-height: min(84vh, 900px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line-2);
