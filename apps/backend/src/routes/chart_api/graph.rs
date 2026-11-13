@@ -32,6 +32,9 @@ use crate::spec::StatementWriter;
 pub struct ExploreQuery {
     #[serde(default = "ScopeHelpers::default_root_scope")]
     pub path: String,
+    /// `all=true`: the Files tree, with every entry ([`ExploreInput::all`]).
+    #[serde(default)]
+    pub all: bool,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +360,7 @@ impl RouteHelpers {
         let level = ExplorerHelpers::explore_level(&ExploreInput {
             workspace_root: &state.workspace_root,
             path: &query.path,
+            all: query.all,
         })?;
         Ok(Json(level))
     }
@@ -1363,6 +1367,7 @@ mod tests {
                 "binary": false,
                 "truncated": false,
                 "text": "one",
+                "read_only": false,
             })
         );
 
@@ -1432,7 +1437,6 @@ mod tests {
             nested_escape.as_str(),
             absolute.as_str(),
             ".env",
-            ".git/config",
             "a",
             "",
             "a//x.txt",
@@ -1463,6 +1467,31 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(root.join(".env")).unwrap(),
             "SECRET=1"
+        );
+        // A tool's folder (`.git`) reads, marked read-only, and refuses a write.
+        let (status, git) = call(
+            Arc::clone(&state),
+            "GET",
+            "/api/file?path=.git/config",
+            None,
+        )
+        .await;
+        assert_eq!(
+            (status, git["read_only"].as_bool()),
+            (axum::http::StatusCode::OK, Some(true))
+        );
+        let sha = git["sha"].as_str().unwrap().to_string();
+        let (status, _) = call(
+            Arc::clone(&state),
+            "PUT",
+            "/api/file",
+            Some(json!({ "path": ".git/config", "text": "pwned", "sha": sha })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".git/config")).unwrap(),
+            "[core]"
         );
         let _ = std::fs::remove_file(outside);
     }

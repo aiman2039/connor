@@ -85,8 +85,10 @@ export const api = {
   search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
   /** Threads whose transcript, title or goal holds every term of `query`. */
   searchThreads: (query: string) => get<ThreadSearchReply>(`/api/agent/threads/search?q=${encodeURIComponent(query)}`),
-  explore: (path: string) =>
-    get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
+  /** One folder or file level. `all`: the Files tree, with every entry (build output,
+   *  `.git`, Connor's folders, secrets by name); the chart leaves those out. */
+  explore: (path: string, all = false) =>
+    get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}${all ? '&all=true' : ''}`),
   /** Git status of the workspace root, for the file tree colours. */
   treeStatus: () => get<TreeStatus>('/api/explore/status'),
   generate: (goal: string, scopeFolder: string, config: HarnessConfig) =>

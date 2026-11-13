@@ -10,9 +10,21 @@ export type FilePreview = { path: string,
 /**
  * SHA-256 of the whole file; send it back when saving to detect conflicts.
  */
-sha: string, size: number, binary: boolean, truncated: boolean, text: string, };
+sha: string, size: number, binary: boolean, truncated: boolean, text: string, 
+/**
+ * Under a folder a tool owns (`.git`, `.connor-state`, `target`, …): saving is refused.
+ */
+read_only: boolean, };
 
-export type ExploredLevel = { path: string, kind: string, nodes: Array<FlowNode>, edges: Array<FlowEdge>, truncated: boolean, };
+export type ExploredLevel = { path: string, kind: string, nodes: Array<FlowNode>, edges: Array<FlowEdge>, truncated: boolean, 
+/**
+ * Paths of the children under a tool-owned folder ([`ExplorerHelpers::read_only`]).
+ */
+readOnly: Array<string>, 
+/**
+ * Paths of the children named like secrets (`.env*`): listed, never read.
+ */
+secrets: Array<string>, };
 
 /**
  * The status the file tree shows for one path.

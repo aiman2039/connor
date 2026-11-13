@@ -107,7 +107,7 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
 
   const save = async () => {
     const v = view.current;
-    if (!v || !file) return;
+    if (!v || !file || file.truncated || file.read_only) return;
     setStatus('Saving…');
     try {
       const text = v.state.doc.toString();
@@ -141,7 +141,7 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
 
   useEffect(() => {
     if (!host.current || !file || file.binary) return;
-    const readOnly = file.truncated;
+    const readOnly = file.truncated || file.read_only;
     const v = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -197,6 +197,11 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
         <span className="mono">{path}</span>
         {file && <span className="muted">{file.size} bytes</span>}
         {file?.truncated && <span className="muted">· too large to edit (read-only)</span>}
+        {file?.read_only && !file.truncated && (
+          <span className="read-only-badge" title="A tool owns this folder (git, Connor, a build): the editor does not save here">
+            read-only
+          </span>
+        )}
         <span className="file-editor-status">{dirty ? '● unsaved' : ''} {status}</span>
         {markdownFile && (
           <div className="seg" role="group" aria-label="Markdown view">
@@ -225,9 +230,11 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
         <button onClick={() => void load()} title="Reload from disk (discards unsaved changes)">
           Reload
         </button>
-        <button className="primary" disabled={!dirty || !file || file.truncated} onClick={() => void save()}>
-          Save
-        </button>
+        {!file?.read_only && (
+          <button className="primary" disabled={!dirty || !file || file.truncated} onClick={() => void save()}>
+            Save
+          </button>
+        )}
       </div>
       {confirmClose && (
         <div className="file-editor-confirm" role="alert">
