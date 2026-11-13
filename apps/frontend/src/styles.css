@@ -7992,3 +7992,32 @@ button.topbar-icon {
 .search-flash {
   animation: search-flash 1.6s ease-out;
 }
+
+/* Files tree: entries the UI shows but will not change (a tool owns them) or read (secrets). */
+.tree-row.read-only .tree-name {
+  opacity: 0.75;
+}
+.tree-mark {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 4px;
+  color: var(--faint);
+}
+.tree-mark.secret {
+  color: var(--warn);
+}
+.tree-row.secret .tree-label {
+  cursor: default;
+}
+.tree-more {
+  padding-left: 28px;
+  font-size: var(--fs-sm);
+}
+.read-only-badge {
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--muted);
+  background: var(--panel-3);
+}

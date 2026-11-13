@@ -1,3 +1,4 @@
+import { KeyRound, Lock } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowNode } from '../api/types.js';
 import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
@@ -34,6 +35,30 @@ interface TreeRowProps {
   onToggle: (path: string) => void;
   onOpen: (node: FlowNode) => void;
   onMenu?: (node: FlowNode, x: number, y: number) => void;
+  /** Path → `read-only` (a tool owns it) or `secret` (`.env*`, listed but never read). */
+  marks: Record<string, TreeMark>;
+  /** The parent folder is read-only: the row is dimmed, the lock shows only on the top one. */
+  inReadOnly?: boolean;
+  /** Folders with more entries than the server lists. */
+  truncated: ReadonlySet<string>;
+}
+
+/** Folders hold at most this many entries in the tree (the server's limit). */
+const TREE_LIMIT = 5000;
+
+function MoreNote() {
+  return <p className="empty tree-more">More entries than the tree lists ({TREE_LIMIT.toLocaleString()} per folder).</p>;
+}
+
+/** How the tree marks an entry it shows but will not let the user change or read. */
+export type TreeMark = 'read-only' | 'secret';
+
+/** The marks of one loaded level, by path. */
+export function levelMarks(level: { readOnly?: string[]; secrets?: string[] }): Record<string, TreeMark> {
+  return {
+    ...Object.fromEntries((level.readOnly ?? []).map((p) => [p, 'read-only' as const])),
+    ...Object.fromEntries((level.secrets ?? []).map((p) => [p, 'secret' as const])),
+  };
 }
 
 function matches(node: FlowNode, filter: string): boolean {
@@ -53,8 +78,11 @@ function containsMatch(
 }
 
 function TreeRow(props: TreeRowProps) {
-  const { node, depth, activePath, expanded, loading, childrenByPath, filter, status, onToggle, onOpen, onMenu } =
+  const { node, depth, activePath, expanded, loading, childrenByPath, filter, status, onToggle, onOpen, onMenu, marks, inReadOnly = false, truncated } =
     props;
+  const mark = marks[node.folder];
+  const readOnly = mark === 'read-only';
+  const secret = mark === 'secret';
   const isFolder = node.kind !== 'file';
   const isOpen = expanded.has(node.folder);
   const children = childrenByPath[node.folder] ?? [];
@@ -73,7 +101,7 @@ function TreeRow(props: TreeRowProps) {
   return (
     <>
       <div
-        className={`tree-row${isActive ? ' active' : ''}${isOpen ? ' open' : ''}${tint.fill ? ' tinted' : ''}`}
+        className={`tree-row${isActive ? ' active' : ''}${isOpen ? ' open' : ''}${tint.fill ? ' tinted' : ''}${readOnly ? ' read-only' : ''}${secret ? ' secret' : ''}`}
         style={{ paddingLeft: TREE_PAD + depth * TREE_INDENT, ['--row-fill' as string]: tint.fill }}
       >
         {Array.from({ length: depth }, (_, level) => (
@@ -101,13 +129,13 @@ function TreeRow(props: TreeRowProps) {
           className="tree-label"
           draggable={!isFolder || node.hasConnorFile}
           onDragStart={(e) => startPinDrag(e.dataTransfer, pinPathFor(node.folder, isFolder ? 'component' : 'file'))}
-          onClick={() => onOpen(node)}
+          onClick={() => !secret && onOpen(node)}
           onContextMenu={(e) => {
             if (!onMenu) return;
             e.preventDefault();
             onMenu(node, e.clientX, e.clientY);
           }}
-          title={node.folder}
+          title={secret ? `${node.folder} · secret (.env*): listed, never read` : readOnly ? `${node.folder} · read-only: a tool owns it (git, Connor, a build)` : node.folder}
         >
           <span className={`tree-glyph${isFolder ? ' folder' : ''}`} style={{ color: tint.icon }}>
             <TreeIcon icon={icon} />
@@ -116,6 +144,16 @@ function TreeRow(props: TreeRowProps) {
             {node.title}
           </span>
           {node.hasConnorFile && <span className="tree-dot" title={`${META_FILE} metadata`} />}
+          {readOnly && !inReadOnly && (
+            <span className="tree-mark" aria-label="read-only">
+              <Lock size={11} aria-hidden="true" />
+            </span>
+          )}
+          {secret && (
+            <span className="tree-mark secret" aria-label="secret">
+              <KeyRound size={11} aria-hidden="true" />
+            </span>
+          )}
           {vcs?.letter && (
             <span className="tree-status" style={{ color: statusColor(vcs.status) }} title={vcs.status}>
               {vcs.letter}
@@ -140,8 +178,12 @@ function TreeRow(props: TreeRowProps) {
               onToggle={onToggle}
               onOpen={onOpen}
               onMenu={onMenu}
+              marks={marks}
+              inReadOnly={readOnly}
+              truncated={truncated}
             />
           ))}
+          {truncated.has(node.folder) && <MoreNote />}
           {!isLoading && children.length === 0 && (
             <div className="tree-empty" style={{ paddingLeft: TREE_PAD + 16 + (depth + 1) * TREE_INDENT }}>
               empty
@@ -160,6 +202,8 @@ export function FileTree({ activePath, onOpen, onMenu }: FileTreeProps) {
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState(() => new StatusIndex(null));
+  const [marks, setMarks] = useState<Record<string, TreeMark>>({});
+  const [truncated, setTruncated] = useState<ReadonlySet<string>>(new Set());
 
   // Status colours: read on mount and each time the window gets focus. Best effort.
   useEffect(() => {
@@ -182,8 +226,16 @@ export function FileTree({ activePath, onOpen, onMenu }: FileTreeProps) {
   const load = useCallback(async (path: string, attempt = 0): Promise<void> => {
     setLoading((prev) => new Set(prev).add(path));
     try {
-      const level = await api.explore(path === '' ? '.' : path);
+      // `all`: the tree shows the folder as it is (build output, .git, Connor's folders).
+      const level = await api.explore(path === '' ? '.' : path, true);
       setChildrenByPath((prev) => ({ ...prev, [path]: level.nodes }));
+      setMarks((prev) => ({ ...prev, ...levelMarks(level) }));
+      setTruncated((prev) => {
+        const next = new Set(prev);
+        if (level.truncated) next.add(path);
+        else next.delete(path);
+        return next;
+      });
       setError('');
     } catch (e) {
       const text = describeError(e);
@@ -260,8 +312,11 @@ export function FileTree({ activePath, onOpen, onMenu }: FileTreeProps) {
             onToggle={toggle}
             onOpen={onOpen}
             onMenu={onMenu}
+            marks={marks}
+            truncated={truncated}
           />
         ))}
+        {truncated.has('') && <MoreNote />}
         {rootChildren.length === 0 && !error && <p className="empty">Loading repository tree…</p>}
         {error && (
           <div className="empty tree-error">

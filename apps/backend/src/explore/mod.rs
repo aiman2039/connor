@@ -12,6 +12,18 @@ use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, META_FILE, ScopeHelpers
 
 /// Upper bound of children returned for one folder so large folders stay readable.
 const MAX_CHILDREN: usize = 300;
+/// The same for the Files tree (`all`), which shows a folder as it is.
+const MAX_TREE_CHILDREN: usize = 5000;
+/// Folders that tools own: shown in the Files tree, never written from the UI.
+const READ_ONLY_DIRS: &[&str] = &[
+    ".git",
+    ".connor-state",
+    ".connor-cache",
+    "target",
+    "node_modules",
+    ".next",
+    "__pycache__",
+];
 /// Files larger than this are listed but never parsed for symbols.
 const MAX_PARSE_BYTES: u64 = 1024 * 1024;
 
@@ -37,12 +49,17 @@ pub struct FilePreview {
     pub binary: bool,
     pub truncated: bool,
     pub text: String,
+    /// Under a folder a tool owns (`.git`, `.connor-state`, `target`, …): saving is refused.
+    pub read_only: bool,
 }
 
 pub struct ExploreInput<'a> {
     pub workspace_root: &'a Path,
     /// Workspace-relative folder or file path. `"."` is the repository root.
     pub path: &'a str,
+    /// The Files tree: every entry (build output, VCS and Connor folders, secrets by name),
+    /// up to [`MAX_TREE_CHILDREN`]. The chart leaves the noise out.
+    pub all: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -55,6 +72,10 @@ pub struct ExplorerLevel {
     pub nodes: Vec<FlowNode>,
     pub edges: Vec<FlowEdge>,
     pub truncated: bool,
+    /// Paths of the children under a tool-owned folder ([`ExplorerHelpers::read_only`]).
+    pub read_only: Vec<String>,
+    /// Paths of the children named like secrets (`.env*`): listed, never read.
+    pub secrets: Vec<String>,
 }
 
 struct SymbolEntry {
@@ -75,6 +96,7 @@ impl ExplorerHelpers {
         let ExploreInput {
             workspace_root,
             path,
+            all,
         } = *input;
         let rel = ScopeHelpers::normalize_rel_folder(path);
         let abs = Self::resolve_inside(workspace_root, &rel)?;
@@ -87,7 +109,7 @@ impl ExplorerHelpers {
                 item: format!("path {rel}"),
             });
         }
-        Self::explore_folder(&rel, &abs)
+        Self::explore_folder(&rel, &abs, all)
     }
 
     fn resolve_inside(workspace_root: &Path, rel: &str) -> Result<PathBuf, BackendError> {
@@ -102,7 +124,7 @@ impl ExplorerHelpers {
         Ok(workspace_root.join(rel))
     }
 
-    fn explore_folder(rel: &str, dir: &Path) -> Result<ExplorerLevel, BackendError> {
+    fn explore_folder(rel: &str, dir: &Path, all: bool) -> Result<ExplorerLevel, BackendError> {
         let entries = std::fs::read_dir(dir).map_err(|source| BackendError::Io {
             path: dir.display().to_string(),
             source,
@@ -112,7 +134,7 @@ impl ExplorerHelpers {
         let mut files = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if Self::hidden(&name) {
+            if !all && Self::hidden(&name) {
                 continue;
             }
             let path = entry.path();
@@ -126,10 +148,11 @@ impl ExplorerHelpers {
         files.sort();
 
         let total = folders.len() + files.len();
+        let cap = if all { MAX_TREE_CHILDREN } else { MAX_CHILDREN };
         let parent_slug = GraphScanHelpers::slug_for(rel);
         let mut nodes = Vec::new();
 
-        for name in folders.iter().take(MAX_CHILDREN) {
+        for name in folders.iter().take(cap) {
             let child_rel = Self::join_rel(rel, name);
             let child_dir = dir.join(name);
             let child_count = Self::count_entries(&child_dir);
@@ -170,7 +193,7 @@ impl ExplorerHelpers {
             });
         }
 
-        for name in files.iter().take(MAX_CHILDREN.saturating_sub(nodes.len())) {
+        for name in files.iter().take(cap.saturating_sub(nodes.len())) {
             let child_rel = Self::join_rel(rel, name);
             let file_path = dir.join(name);
             let meta = std::fs::metadata(&file_path).ok();
@@ -208,13 +231,25 @@ impl ExplorerHelpers {
         }
 
         let edges = Self::intra_folder_edges(rel, dir, &files);
+        let read_only = nodes
+            .iter()
+            .filter(|n| Self::read_only(&n.folder))
+            .map(|n| n.folder.clone())
+            .collect();
+        let secrets = nodes
+            .iter()
+            .filter(|n| n.kind == "file" && ScopeHelpers::secret_name(&n.title))
+            .map(|n| n.folder.clone())
+            .collect();
 
         Ok(ExplorerLevel {
             path: rel.to_string(),
             kind: "folder".to_string(),
             nodes,
             edges,
-            truncated: total > MAX_CHILDREN,
+            truncated: total > cap,
+            read_only,
+            secrets,
         })
     }
 
@@ -263,6 +298,8 @@ impl ExplorerHelpers {
             nodes,
             edges: Vec::new(),
             truncated: size > MAX_PARSE_BYTES,
+            read_only: Vec::new(),
+            secrets: Vec::new(),
         })
     }
 
@@ -287,9 +324,9 @@ impl ExplorerHelpers {
             .count()
     }
 
-    /// Names the tree never shows: build output, VCS internals, secrets (`.env*`), OS noise
+    /// Names the chart leaves out: build output, VCS internals, secrets (`.env*`), OS noise
     /// and Connor's own cache/state. Other dotfiles (`.connor.jsonc`, `.connor.md`,
-    /// `.gitignore`, …) are shown.
+    /// `.gitignore`, …) are shown. The Files tree (`all`) shows these too.
     pub fn hidden(name: &str) -> bool {
         SKIP_NAMES.contains(&name)
             || crate::scope::ScopeHelpers::secret_name(name)
@@ -299,8 +336,14 @@ impl ExplorerHelpers {
             )
     }
 
-    /// A repo-relative path to an existing, visible file inside the repo (no `..`, no
-    /// absolute paths, no hidden names, no symlink escapes) and its canonical path.
+    /// True for a repo-relative path inside a folder a tool owns ([`READ_ONLY_DIRS`]): the
+    /// UI shows it and refuses to save it.
+    pub fn read_only(rel: &str) -> bool {
+        rel.split('/').any(|part| READ_ONLY_DIRS.contains(&part))
+    }
+
+    /// A repo-relative path to an existing file inside the repo (no `..`, no absolute
+    /// paths, no secret names, no symlink escapes) and its canonical path.
     fn resolve_file(
         workspace_root: &Path,
         path: &str,
@@ -315,8 +358,10 @@ impl ExplorerHelpers {
         {
             return Err(bad("not a repo-relative file path"));
         }
-        if rel.split('/').any(Self::hidden) {
-            return Err(bad("hidden file"));
+        if rel.split('/').any(ScopeHelpers::secret_name) {
+            return Err(bad(
+                "secret file (`.env*`): never read or written from the UI",
+            ));
         }
         let root = workspace_root
             .canonicalize()
@@ -343,6 +388,13 @@ impl ExplorerHelpers {
         expected_sha: &str,
     ) -> Result<String, BackendError> {
         let (rel, full) = Self::resolve_file(workspace_root, path)?;
+        if Self::read_only(&rel) {
+            return Err(BackendError::BadRequest {
+                reason: format!(
+                    "`{rel}` is read-only: a tool owns this folder (git, Connor, a build)"
+                ),
+            });
+        }
         let current = std::fs::read(&full).map_err(|source| BackendError::Io {
             path: full.display().to_string(),
             source,
@@ -390,6 +442,7 @@ impl ExplorerHelpers {
         let head = &bytes[..bytes.len().min(max)];
         let binary = head.contains(&0);
         Ok(FilePreview {
+            read_only: Self::read_only(&rel),
             path: rel,
             size,
             binary,
@@ -777,15 +830,55 @@ mod tests {
         let p = ExplorerHelpers::preview(&dir, "huge.log", 1000).unwrap();
         assert_eq!((p.size, p.truncated), (1 << 33, true));
         std::fs::remove_file(dir.join("huge.log")).unwrap();
-        for bad in [
-            ".env",
-            "../x",
-            "/etc/passwd",
-            "a",
-            "missing.txt",
-            ".git/config",
-        ] {
+        for bad in [".env", "../x", "/etc/passwd", "a", "missing.txt"] {
             assert!(ExplorerHelpers::preview(&dir, bad, 1000).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn files_tree_shows_everything_and_marks_tool_folders_read_only() {
+        let dir = crate::scope::TestRepo::new("explore-all");
+        for folder in [".git", ".connor-state/threads", "target/debug", "src"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        std::fs::write(dir.join(".env"), "SECRET=1").unwrap();
+        std::fs::write(dir.join(".connor-state/threads/t.jsonl"), "{}\n").unwrap();
+        std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+        let level = |path: &str, all: bool| {
+            ExplorerHelpers::explore_level(&ExploreInput {
+                workspace_root: &dir,
+                path,
+                all,
+            })
+            .unwrap()
+        };
+        let names = |l: &ExplorerLevel| l.nodes.iter().map(|n| n.title.clone()).collect::<Vec<_>>();
+        // The chart leaves tool folders and secrets out; the Files tree shows them.
+        let chart = level(".", false);
+        assert_eq!(names(&chart), vec!["src"]);
+        let tree = level(".", true);
+        for shown in [".connor-state", ".git", "target", "src", ".env"] {
+            assert!(names(&tree).contains(&shown.to_string()), "{shown}");
+        }
+        assert_eq!(tree.read_only, vec![".connor-state", ".git", "target"]);
+        assert_eq!(tree.secrets, vec![".env"]);
+        assert_eq!(
+            level(".connor-state/threads", true).read_only,
+            vec![".connor-state/threads/t.jsonl"]
+        );
+        // A tool's file reads, marked read-only; saving it is refused. Secrets never read.
+        let p = ExplorerHelpers::preview(&dir, ".connor-state/threads/t.jsonl", 1000).unwrap();
+        assert!(p.read_only);
+        assert!(
+            !ExplorerHelpers::preview(&dir, "src/a.rs", 1000)
+                .unwrap()
+                .read_only
+        );
+        assert!(ExplorerHelpers::save(&dir, ".connor-state/threads/t.jsonl", "x", &p.sha).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".connor-state/threads/t.jsonl")).unwrap(),
+            "{}\n"
+        );
+        assert!(ExplorerHelpers::preview(&dir, ".env", 1000).is_err());
     }
 }

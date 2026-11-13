@@ -178,6 +178,10 @@ export interface ExploredLevel {
   nodes: FlowNode[];
   edges: FlowEdge[];
   truncated: boolean;
+  /** Children under a folder a tool owns (`.git`, `.connor-state`, `target`, …): read-only. */
+  readOnly?: string[];
+  /** Children named like secrets (`.env*`): listed, never read. */
+  secrets?: string[];
 }
 
 export interface FlowEdge {
