@@ -1465,7 +1465,7 @@ impl RouteHelpers {
     }
 
     /// The thread's lines as the UI shows them, live or reopened (see [`DisplayHelpers`]).
-    fn transcript(thread: &AgentThread) -> Vec<TranscriptEntry> {
+    pub(super) fn transcript(thread: &AgentThread) -> Vec<TranscriptEntry> {
         let points = ForkHelpers::fork_points(thread);
         let mut transcript = Vec::new();
         let mut reasoned: Option<usize> = None;

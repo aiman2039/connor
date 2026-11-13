@@ -11,8 +11,7 @@ pub(in crate::routes) use facts::{AcceptStatementsBody, ApproveFactsBody, Refres
 #[cfg(test)]
 pub(in crate::routes) use graph::CodeExplanation;
 pub use graph::{
-    CompareQuery, CompileBody, DecideInferredBody, ExpandBody, ExpandNodePayload, ExploreQuery,
-    FileSaveBody, GenerateBody, GraphApiResponse, GraphQuery, ProposeEdgesBody, ReviseBody,
-    TraceQuery,
+    CompareQuery, DecideInferredBody, ExpandBody, ExpandNodePayload, ExploreQuery, FileSaveBody,
+    GenerateBody, GraphApiResponse, GraphQuery, ProposeEdgesBody, ReviseBody, TraceQuery,
 };
 pub(in crate::routes) use runtime::RUNTIME_BODY_LIMIT;

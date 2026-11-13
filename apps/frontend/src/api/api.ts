@@ -55,7 +55,6 @@ import type {
 } from './types.js';
 import type {
   AgentQueueReply,
-  CompiledPrompt,
   ExpandReply,
   FactsApproved,
   FileSaved,
@@ -66,6 +65,7 @@ import type {
   OkReply,
   ReviseReply,
   StatementsWritten,
+  ThreadSearchReply,
   UsageReply,
 } from './generated.js';
 
@@ -83,12 +83,12 @@ export const api = {
     post<LayoutSaved>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
   /** Chart search: folders, files and symbols matching `query`. */
   search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
+  /** Threads whose transcript, title or goal holds every term of `query`. */
+  searchThreads: (query: string) => get<ThreadSearchReply>(`/api/agent/threads/search?q=${encodeURIComponent(query)}`),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
   /** Git status of the workspace root, for the file tree colours. */
   treeStatus: () => get<TreeStatus>('/api/explore/status'),
-  compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>
-    post<CompiledPrompt>('/api/compile', { goal, scopeFolder, config }),
   generate: (goal: string, scopeFolder: string, config: HarnessConfig) =>
     post<GraphResponse>('/api/generate', { goal, scopeFolder, config }),
   expand: (goal: string, config: HarnessConfig, node: FlowNode) =>

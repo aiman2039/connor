@@ -17,8 +17,8 @@ use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
 use crate::routes::replies::{
-    CompiledPrompt, ExpandReply, FallbackWarning, FileSaved, InferReply, LayoutPoint, LayoutReply,
-    LayoutSaved, OkReply, RejectedEdge, ReviseReply, RevisedNode,
+    ExpandReply, FallbackWarning, FileSaved, InferReply, LayoutPoint, LayoutReply, LayoutSaved,
+    OkReply, RejectedEdge, ReviseReply, RevisedNode,
 };
 use crate::routes::usage::{RecordUsageInput, UsageHelpers};
 use crate::routes::{RouteHelpers, SharedState};
@@ -27,21 +27,6 @@ use crate::scope::{
     ScopeHelpers,
 };
 use crate::spec::StatementWriter;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct CompileBody {
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable))]
-    pub goal: String,
-    #[serde(default = " ScopeHelpers::default_root_scope")]
-    #[cfg_attr(test, ts(optional = nullable))]
-    pub scope_folder: String,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable))]
-    pub config: HarnessConfig,
-}
 
 #[derive(Deserialize)]
 pub struct ExploreQuery {
@@ -622,28 +607,6 @@ impl RouteHelpers {
             &query.path,
             512 * 1024,
         )?))
-    }
-
-    pub(in crate::routes) async fn compile_prompt(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<CompileBody>,
-    ) -> Json<CompiledPrompt> {
-        let raw_chain =
-            ScopeHelpers::collect_agents_chain(&state.workspace_root, &body.scope_folder);
-        let pairs: Vec<(String, String)> = raw_chain
-            .iter()
-            .map(|(path, text, _)| (path.clone(), text.clone()))
-            .collect();
-        let prompt = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
-            config: &body.config,
-            goal: &body.goal,
-            scope_folder: &body.scope_folder,
-            agents_chain: &pairs,
-        });
-        Json(CompiledPrompt {
-            prompt,
-            injected_agents_files: raw_chain.into_iter().map(|(p, _, _)| p).collect(),
-        })
     }
 
     pub(in crate::routes) async fn generate_graph(

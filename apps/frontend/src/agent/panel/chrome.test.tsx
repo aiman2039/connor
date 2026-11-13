@@ -343,7 +343,9 @@ describe('saved reasoning', () => {
         dismissRequest={asyncNoop}
       />,
     );
-    expect(html).toMatch(/<details class="agent-thinking"><summary>Thinking<\/summary><div class="agent-thinking-text">Read a.rs first.<\/div><\/details>/);
+    expect(html).toMatch(/<details data-entry="0" class="agent-thinking"><summary>Thinking<\/summary><div class="agent-thinking-text">Read a.rs first.<\/div><\/details>/);
+    // Each line carries its transcript index, so a thread search result can scroll to it.
+    expect(html).toMatch(/<div data-entry="1" class="chat-msg assistant">/);
     expect(html.indexOf('agent-thinking')).toBeLessThan(html.indexOf('Done.'));
   });
 });

@@ -21,6 +21,9 @@ interface Props {
   shared?: number;
   dirty: boolean;
   checkStale: boolean;
+  /** Runs the check again (the stale mark's button); `checking` while it runs. */
+  onRecheck: () => void;
+  checking: boolean;
   /** Thread overlay summary, or null. */
   /** Summary of the thread overlay, or of the plan overlay. */
   threadText: string | null;
@@ -37,7 +40,7 @@ interface Props {
 }
 
 /** The line under the chart: counts and state, the legend, and the canvas help. */
-export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, threadText, claims, coverage, boundaries, legend, legendOpen, onLegend, selectedCount }: Props) {
+export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, shared = 0, dirty, checkStale, onRecheck, checking, threadText, claims, coverage, boundaries, legend, legendOpen, onLegend, selectedCount }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className="canvas-foot">
@@ -67,9 +70,12 @@ export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outs
         {denseHint && ' · point at a card to see its links'}
         {dirty && ' · uncommitted changes'}
         {checkStale && (
-          <span className="danger-text" title="The graph and the check were read at different states. Rerun the check.">
-            {' · check out of date'}
-          </span>
+          <>
+            {' · '}
+            <button className="linkish recheck" disabled={checking} title="The repo changed since the rule check ran (a commit, an edit, a spec or the code index). Run it again." onClick={onRecheck}>
+              {checking ? 'Rechecking…' : 'Check out of date: Recheck'}
+            </button>
+          </>
         )}
         {threadText && ` · ${threadText}`}
         {claims}

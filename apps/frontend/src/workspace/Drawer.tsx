@@ -5,6 +5,7 @@ import { displayScope } from '../chart/chartView.js';
 import { threadTitle } from '../agent/agentView.js';
 import { AttentionList } from '../attention/AttentionList.js';
 import { hueOf } from '../ui/hue.js';
+import { ThreadSearchField, ThreadSearchResults } from './ThreadSearch.js';
 import { Icon } from '../ui/Icon.js';
 import { Resizer } from '../ui/Resizer.js';
 
@@ -27,9 +28,9 @@ interface Props {
   /** The state prefix of a thread row (blocked, error, …). */
   statusOf: (t: AgentThreadHeader) => string;
   onPickThread: (id: string) => void;
+  /** A thread search result: open the thread at transcript line `index` (null: the end). */
+  onOpenMatch: (id: string, index: number | null) => void;
   onRefreshThreads: () => void;
-  injectedFiles: string[];
-  compiledPrompt: string;
   /** `GET /api/agent/attention`, kept current by its SSE; null before it loads. */
   attention: AttentionReport | null;
   nowMs: number;
@@ -45,9 +46,10 @@ interface Props {
 /** The left rail: the Attention list (its header opens Fleet), the Threads / Files
  * toggle, and the open list. */
 export function Drawer(p: Props) {
-  const { open, setOpen, tab, setTab, resize, files, threads, activeThreadId, queueCounts, statusOf, onPickThread, onRefreshThreads, injectedFiles, compiledPrompt, hues } = p;
+  const { open, setOpen, tab, setTab, resize, files, threads, activeThreadId, queueCounts, statusOf, onPickThread, onRefreshThreads, hues } = p;
   // The row that asks to confirm a delete; `dirty` once the server refused for local changes.
   const [confirm, setConfirm] = useState<{ id: string; dirty: boolean } | null>(null);
+  const [query, setQuery] = useState('');
   const remove = async (id: string, force: boolean) => {
     const result = await p.onDeleteThread(id, force);
     setConfirm(result === 'dirty' ? { id, dirty: true } : null);
@@ -80,7 +82,9 @@ export function Drawer(p: Props) {
         {tab === 'files' && files}
         {tab === 'open' && p.openFiles}
 
-        {tab === 'threads' && (
+        {tab === 'threads' && <ThreadSearchField query={query} onQuery={setQuery} />}
+        {tab === 'threads' && query.trim() !== '' && <ThreadSearchResults query={query} onOpen={p.onOpenMatch} />}
+        {tab === 'threads' && query.trim() === '' && (
           <>
             <div className="stack">
               {threads.map((t) =>
@@ -128,22 +132,6 @@ export function Drawer(p: Props) {
               )}
             </div>
 
-            <section className="drawer-section">
-              <h3>Injected system prompt</h3>
-              <p className="note">Rebuilt every turn, never stored in chat history</p>
-              <div className="chips">
-                {injectedFiles.map((f) => (
-                  <span key={f} className="pill on">
-                    {f}
-                  </span>
-                ))}
-                {injectedFiles.length === 0 && <span className="note">No AGENTS.md in chain</span>}
-              </div>
-              <details className="disclosure">
-                <summary>Preview prompt</summary>
-                <pre>{compiledPrompt}</pre>
-              </details>
-            </section>
           </>
         )}
       </div>

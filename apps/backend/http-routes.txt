@@ -18,6 +18,7 @@ GET /api/agent/queues
 POST /api/agent/queues/open
 GET /api/agent/threads
 POST /api/agent/threads
+GET /api/agent/threads/search
 GET /api/agent/threads/{id}
 GET /api/agent/threads/{id}/apply
 POST /api/agent/threads/{id}/apply
@@ -87,7 +88,6 @@ GET /api/check/explain/{code}
 GET /api/check/history
 GET /api/commands
 POST /api/commands/expand
-POST /api/compile
 GET /api/components
 GET /api/config/defaults
 POST /api/expand

@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { Sparkles, User } from 'lucide-react';
 
 import type { AgentThreadHeader, AgentThreadView, ChangeRequest } from '../../api/types.js';
@@ -28,11 +28,28 @@ interface Props {
   open: (id: string) => Promise<void>;
   acceptRequest: (r: ChangeRequest) => Promise<void>;
   dismissRequest: (r: ChangeRequest) => Promise<void>;
+  /** A thread search result to show: the transcript line `index` scrolls into view and
+   * flashes once per `nonce`. */
+  reveal?: { index: number; nonce: number } | null;
 }
 
 /** The open thread's change requests, notices, transcript and notes. */
 export function Transcript(p: Props) {
-  const { thread, threads, requests, requestsOpen, busy, running, live, childLine, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
+  const { thread, threads, requests, requestsOpen, busy, running, live, childLine, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest, reveal } = p;
+  const logRef = useRef<HTMLDivElement>(null);
+  const revealed = useRef<number | null>(null);
+  // A search hit: show the whole history if /clear hid the line, then scroll to it once.
+  useEffect(() => {
+    if (!reveal || revealed.current === reveal.nonce) return;
+    if (reveal.index < shownFrom) return setClearedAt(null);
+    const line = logRef.current?.querySelector<HTMLElement>(`[data-entry="${reveal.index}"]`);
+    if (!line) return;
+    revealed.current = reveal.nonce;
+    line.scrollIntoView({ block: 'center' });
+    line.classList.remove('search-flash');
+    void line.offsetWidth;
+    line.classList.add('search-flash');
+  }, [reveal, shownFrom, setClearedAt, thread.transcript.length]);
   return (
     <>
       {requestsOpen && requests.length > 0 && (
@@ -73,7 +90,7 @@ export function Transcript(p: Props) {
         </div>
       )}
 
-      <div className="chat-log agent-log">
+      <div className="chat-log agent-log" ref={logRef}>
         {thread.transcript.length === 0 && !running && (
           <div className="agent-empty">
             <h3>Working in {thread.scope === '.' ? 'repo root' : thread.scope}</h3>
@@ -90,7 +107,7 @@ export function Transcript(p: Props) {
             case 'user':
             case 'assistant':
               return (
-                <div key={i} className={`chat-msg ${entry.kind}`}>
+                <div key={i} data-entry={i} className={`chat-msg ${entry.kind}`}>
                   <span className="chat-role">
                     <RoleMark who={entry.kind} />
                     {entry.kind === 'assistant' && entry.fork_at !== undefined && (
@@ -112,7 +129,7 @@ export function Transcript(p: Props) {
                 const child = delegation.child;
                 return (
                   <button
-                    key={i}
+                    key={i} data-entry={i}
                     className={`linkish agent-tool delegation mono${delegation.outcome === 'failed' ? ' bad' : ''}`}
                     disabled={!child}
                     title={child ? 'Open the delegated thread' : 'The delegated thread is not in the list yet'}
@@ -123,14 +140,14 @@ export function Transcript(p: Props) {
                 );
               }
               return (
-                <div key={i} className="agent-tool mono">
+                <div key={i} data-entry={i} className="agent-tool mono">
                   → {describeToolCall(entry)}
                 </div>
               );
             }
             case 'image':
               return (
-                <div key={i} className="chat-msg user agent-image-msg">
+                <div key={i} data-entry={i} className="chat-msg user agent-image-msg">
                   <span className="chat-role">
                     <RoleMark who="user" />
                   </span>
@@ -142,28 +159,28 @@ export function Transcript(p: Props) {
               );
             case 'reasoning':
               return (
-                <details key={i} className="agent-thinking">
+                <details key={i} data-entry={i} className="agent-thinking">
                   <summary>Thinking</summary>
                   <div className="agent-thinking-text">{entry.text}</div>
                 </details>
               );
             case 'notice':
               return (
-                <div key={i} className="agent-note">
+                <div key={i} data-entry={i} className="agent-note">
                   {entry.text}
                 </div>
               );
             case 'event': {
               const note = eventNote(entry.event);
               return note ? (
-                <div key={i} className="agent-note">
+                <div key={i} data-entry={i} className="agent-note">
                   {note}
                 </div>
               ) : null;
             }
             case 'tool_result':
               return (
-                <details key={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>
+                <details key={i} data-entry={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>
                   <summary className="mono">
                     {entry.is_error ? '✗' : '✓'} {entry.content.split('\n')[0]?.slice(0, 120)}
                   </summary>
