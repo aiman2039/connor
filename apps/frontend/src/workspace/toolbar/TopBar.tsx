@@ -1,3 +1,5 @@
+import { ChartColumn, Check, LayoutGrid, Plug, Settings, ShieldOff } from 'lucide-react';
+
 import { gateOffHelp } from '../../commands/modelCommands.js';
 import { Icon } from '../../ui/Icon.js';
 import { healthClass, healthText, serverReachable } from '../health.js';
@@ -51,6 +53,7 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
       </div>
       <nav className="nav-tabs">
         <button className={activeTab === 'workspace' ? 'active' : ''} onClick={() => setActiveTab('workspace')}>
+          <LayoutGrid size={14} aria-hidden="true" />
           Workspace
         </button>
         <button
@@ -60,6 +63,7 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
             onRefreshUsage();
           }}
         >
+          <Plug size={14} aria-hidden="true" />
           Providers
         </button>
         <button
@@ -69,9 +73,11 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
             onRefreshUsage();
           }}
         >
+          <ChartColumn size={14} aria-hidden="true" />
           Usage
         </button>
         <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
+          <Settings size={14} aria-hidden="true" />
           Settings
         </button>
       </nav>
@@ -87,18 +93,19 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
           {healthText(healthState, modelAnswered)}
         </span>
         {gateOff && reachable && (
-          <span className="status-item warn" title={gateOffHelp(gateOff)}>
+          <span className="status-item bad" title={gateOffHelp(gateOff)}>
+            <ShieldOff size={12} aria-hidden="true" />
             Gate off: {gateOff}
           </span>
         )}
         {reachable && (
           <button
-            className="badge index-badge"
+            className={`badge index-badge${source.includes('scip') ? ' ready' : ''}`}
             title={`Graph data: ${source} (repo-static = folder scan, +scip = code index). Click to scan the repository again (also ⌘K rescan).`}
             disabled={busy}
             onClick={onRescan}
           >
-            <Icon name="scan" size={11} />
+            {source.includes('scip') ? <Check size={12} aria-hidden="true" /> : <Icon name="scan" size={11} />}
             {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
           </button>
         )}

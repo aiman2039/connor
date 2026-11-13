@@ -59,6 +59,8 @@ export interface CardContext {
   faces: Map<string, string> | undefined;
   /** Folder → the `icon` its spec names (#824). */
   icons?: ReadonlyMap<string, string>;
+  /** Component folder → its hue (`componentHues`). */
+  hues?: ReadonlyMap<string, string>;
   rootChildCounts: Record<string, number>;
   focus: Neighborhood | null;
   routeNodes: Set<string>;
@@ -131,6 +133,7 @@ export function cardRfNode(n: FlowNode, c: CardContext): Node {
       inFlow: c.inFlow?.has(n.folder) ?? false,
       boundary: c.boundaries.get(n.folder),
       icon: c.icons?.get(n.folder),
+      hue: c.hues?.get(n.folder),
       face:
         components && (n.kind ?? 'folder') === 'folder'
           ? cardFace(cardStatus(n, c.specFolders ? c.specFolders.has(n.folder) : null), componentCoverage(c.coverage, n.folder)?.percent ?? null)

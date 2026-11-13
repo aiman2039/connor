@@ -1,3 +1,4 @@
+import { Bot, Cpu, FileCode, GitCompare, ListChecks, MessageSquareText, Radar, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 
 import type { CenterTab, CenterView } from './centerTabs.js';
@@ -11,6 +12,23 @@ interface Props {
   /** The left and right panel toggles at the ends. */
   left?: ReactNode;
   right?: ReactNode;
+}
+
+/** Each center view's icon; a view without one shows its label only. */
+const TAB_ICONS: Partial<Record<CenterView, LucideIcon>> = {
+  chart: Workflow,
+  plan: ListChecks,
+  fleet: Radar,
+  agent: Bot,
+  editor: FileCode,
+  diff: GitCompare,
+  review: MessageSquareText,
+  machine: Cpu,
+};
+
+function ViewIcon({ view }: { view: CenterView }) {
+  const Glyph = TAB_ICONS[view];
+  return Glyph ? <Glyph size={14} aria-hidden="true" /> : null;
 }
 
 /** True when Escape belongs to something else: a menu or dialog is open, or the user types. */
@@ -44,6 +62,7 @@ export function CenterTabBar({ tabs, active, onPick, tools, left, right }: Props
           disabled={t.off !== null}
           onClick={() => t.id !== active && onPick(t.id)}
         >
+          <ViewIcon view={t.id} />
           {t.label}
         </button>
       ))}

@@ -37,6 +37,7 @@ const rail = (tab: DrawerTab) =>
       nowMs={0}
       onFleet={noop}
       onDeleteThread={async () => 'done'}
+      hues={new Map()}
     />,
   );
 
@@ -53,7 +54,7 @@ describe('left rail', () => {
 
   it('shows a thread worktree branch on its row', () => {
     const html = rail('threads');
-    const metas = [...html.matchAll(/<span class="thread-meta">(.*?)<\/span>/g)].map((m) => m[1]);
+    const metas = [...html.matchAll(/<span class="thread-meta">(.*?)<\/span><\/span>/g)].map((m) => m[1]);
     expect(metas.filter((m) => m.includes('connor/'))).toHaveLength(2);
   });
 

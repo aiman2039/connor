@@ -1,4 +1,5 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
+import type { CSSProperties } from 'react';
 import { Icon } from '../ui/Icon.js';
 import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { META_FILE } from '../files/componentFiles.js';
@@ -80,6 +81,8 @@ export interface BriefNodeData {
   face?: { key: string; text: string; title: string };
   /** The spec's `icon <name>` (#824); the folder icon when absent. */
   icon?: string;
+  /** The component's hue (`componentHues`): the icon tile's color. */
+  hue?: string;
   [key: string]: unknown;
 }
 
@@ -168,7 +171,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
     >
       <Handle type="target" position={targetPos} />
       {face && (
-        <span className="face-icon nodrag pin-drag" {...pinHandle}>
+        <span className="face-icon nodrag pin-drag" style={d.hue ? ({ '--hue': d.hue } as CSSProperties) : undefined} {...pinHandle}>
           {glyphFor(d.kind, d.folder, d.icon)}
         </span>
       )}

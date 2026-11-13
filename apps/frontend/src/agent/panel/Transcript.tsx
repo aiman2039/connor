@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { Sparkles, User } from 'lucide-react';
 
 import type { AgentThreadHeader, AgentThreadView, ChangeRequest } from '../../api/types.js';
 import { clip, delegationLine, delegationOf, describeToolCall, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
@@ -91,7 +92,7 @@ export function Transcript(p: Props) {
               return (
                 <div key={i} className={`chat-msg ${entry.kind}`}>
                   <span className="chat-role">
-                    {entry.kind}
+                    <RoleMark who={entry.kind} />
                     {entry.kind === 'assistant' && entry.fork_at !== undefined && (
                       <button
                         className="linkish fork-here"
@@ -130,7 +131,9 @@ export function Transcript(p: Props) {
             case 'image':
               return (
                 <div key={i} className="chat-msg user agent-image-msg">
-                  <span className="chat-role">user</span>
+                  <span className="chat-role">
+                    <RoleMark who="user" />
+                  </span>
                   <a href={attachmentUrl(thread.id, entry.sha256)} target="_blank" rel="noreferrer" title={imageCaption(entry)}>
                     <img className="agent-image" src={attachmentUrl(thread.id, entry.sha256)} alt={entry.name || 'attached image'} loading="lazy" />
                   </a>
@@ -181,7 +184,9 @@ export function Transcript(p: Props) {
         )}
         {live.text.trim() && (
           <div className="chat-msg assistant agent-live" aria-live="polite">
-            <span className="chat-role">assistant</span>
+            <span className="chat-role">
+              <RoleMark who="assistant" />
+            </span>
             <span className="agent-text">{live.text}</span>
           </div>
         )}
@@ -192,6 +197,19 @@ export function Transcript(p: Props) {
           {note}
         </div>
       ))}
+    </>
+  );
+}
+
+/** Who speaks: a small avatar and a name, "You" (accent) or "Agent" (violet). */
+function RoleMark({ who }: { who: 'user' | 'assistant' }) {
+  const Glyph = who === 'user' ? User : Sparkles;
+  return (
+    <>
+      <span className="chat-avatar" aria-hidden="true">
+        <Glyph size={11} />
+      </span>
+      {who === 'user' ? 'You' : 'Agent'}
     </>
   );
 }

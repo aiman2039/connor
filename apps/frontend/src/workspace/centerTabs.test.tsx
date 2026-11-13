@@ -39,8 +39,8 @@ describe('center tab bar', () => {
   it('marks the active tab and has no separate back button (Chart goes back)', () => {
     const html = renderToStaticMarkup(<CenterTabBar tabs={centerTabs('diff', avail)} active="diff" onPick={() => undefined} />);
     expect(html).not.toContain('Back to Chart');
-    expect(html).toMatch(/>Chart</);
-    expect(html).toMatch(/aria-selected="true" class="center-tab on"[^>]*>Diff</);
+    expect(html).toMatch(/<\/svg>Chart</);
+    expect(html).toMatch(/aria-selected="true" class="center-tab on"[^>]*><svg[^]*?<\/svg>Diff</);
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
   });
 
