@@ -27,9 +27,8 @@ describe('one active thread', () => {
         queueCounts={{}}
         statusOf={() => ''}
         onPickThread={noop}
+      onOpenMatch={noop}
         onRefreshThreads={noop}
-        injectedFiles={[]}
-        compiledPrompt=""
         attention={null}
         nowMs={0}
         onFleet={noop}

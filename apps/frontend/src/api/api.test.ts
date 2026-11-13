@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from './api.js';
-import { defaultConfig } from './types.js';
 
 interface Call {
   url: string;
@@ -50,6 +49,7 @@ describe('api client', () => {
     await api.explore('src/a b.ts');
     await api.file('a/#x.ts');
     await api.compare('HEAD~1');
+    await api.searchThreads('lexer & token');
     expect(calls.map((c) => [c.method, c.url])).toEqual([
       ['GET', '/api/graph?mode=components'],
       ['GET', '/api/graph?mode=files'],
@@ -57,6 +57,7 @@ describe('api client', () => {
       ['GET', '/api/explore?path=src%2Fa%20b.ts'],
       ['GET', '/api/file?path=a%2F%23x.ts'],
       ['GET', '/api/graph/compare?base=HEAD~1'],
+      ['GET', '/api/agent/threads/search?q=lexer%20%26%20token'],
     ]);
   });
 
@@ -66,15 +67,12 @@ describe('api client', () => {
   });
 
   it('POSTs JSON bodies, and an empty object when there is none', async () => {
-    const config = defaultConfig();
-    await api.compile('goal', 'apps/cli', config);
     await api.queueSubmit('t1');
     await api.queueSubmit('t1', ['b/x.rs'], []);
     await api.acceptStatements('a', ['Saves once']);
     await api.acceptStatements('a', [], 'New summary');
     await api.saveLayout('files', { a: [1, 2] });
     expect(calls).toEqual([
-      { url: '/api/compile', method: 'POST', body: { goal: 'goal', scopeFolder: 'apps/cli', config }, contentType: 'application/json' },
       { url: '/api/agent/threads/t1/queue/submit', method: 'POST', body: {}, contentType: 'application/json' },
       {
         url: '/api/agent/threads/t1/queue/submit',

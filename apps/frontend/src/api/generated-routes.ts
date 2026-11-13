@@ -207,6 +207,54 @@ symbols: Array<SymbolHit>,
 symbolsNote: string | null, };
 
 /**
+ * One transcript line that holds every term.
+ */
+export type ThreadSearchMatch = { 
+/**
+ * Index in the thread's transcript as `GET …/threads/{id}` returns it.
+ */
+index: number, 
+/**
+ * The line's kind: `user`, `assistant`, `tool_result`, `notice` or `reasoning`.
+ */
+kind: string, 
+/**
+ * The line around the first term, on one line.
+ */
+snippet: string, };
+
+/**
+ * One thread that matches.
+ */
+export type ThreadSearchHit = { id: string, title: string | null, goal: string, 
+/**
+ * The first user message, on one line (names a thread with no title or goal).
+ */
+preview: string | null, scope: string | null, last_ms: number, archived: boolean, 
+/**
+ * The title or goal holds every term.
+ */
+in_name: boolean, 
+/**
+ * The first matching lines, at most three.
+ */
+matches: Array<ThreadSearchMatch>, 
+/**
+ * Matching lines in all.
+ */
+total: number, };
+
+/**
+ * `GET /api/agent/threads/search?q=`: threads whose transcript (or title or goal) holds
+ * every term, newest activity first.
+ */
+export type ThreadSearchReply = { query: string, hits: Array<ThreadSearchHit>, 
+/**
+ * More threads matched than `hits` holds.
+ */
+truncated: boolean, };
+
+/**
  * `{"ok": true}`: the request did what it asked.
  */
 export type OkReply = { ok: boolean, };
@@ -299,11 +347,6 @@ added: number, proposals: Array<InferredEdgeMeta>, rejected: Array<RejectedEdge>
  * `PUT /api/file`: the hash of the saved text.
  */
 export type FileSaved = { sha: string, };
-
-/**
- * `POST /api/compile`: the system prompt and the `AGENTS.md` files in it.
- */
-export type CompiledPrompt = { prompt: string, injectedAgentsFiles: Array<string>, };
 
 /**
  * Why the fixed proposal was used instead of the model's; `null` when no model was asked.
@@ -951,8 +994,6 @@ export type QueueWidenBody = {
  * A target from a blocked submit: the thread's scope is widened to cover its folder.
  */
 target: string, };
-
-export type CompileBody = { goal?: string, scopeFolder?: string, config?: HarnessConfig, };
 
 export type GenerateBody = { goal: string, scopeFolder?: string, config?: HarnessConfig, };
 

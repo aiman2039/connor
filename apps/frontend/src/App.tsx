@@ -62,7 +62,7 @@ import { useClaimsFilter } from './claims/useClaimsFilter.js';
 import { PendingStatements, StatementApproval, useProposedStatements } from './claims/StatementApproval.js';
 import { useChartOverlays } from './workspace/useChartOverlays.js';
 import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
-import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, useNewThreadKey, usePromptPreview } from './workspace/usePreviews.js';
+import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, useNewThreadKey } from './workspace/usePreviews.js';
 import { useAttention } from './attention/useAttention.js';
 import { FleetBoard } from './attention/FleetBoard.js';
 import { CenterTabBar } from './workspace/CenterTabBar.js';
@@ -274,7 +274,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThreadId]);
 
-  const { compiledPrompt, injectedFiles } = usePromptPreview(goal, activeScopeFolder, config);
 
   /** Layer view: lays the components out by spec layer; needs the specs of a check run. */
   function toggleByLayer() {
@@ -459,6 +458,12 @@ export default function App() {
     setRightTab('agent');
     setDockOpen(true);
     setFleetOpen(false);
+  };
+  /** A thread search result: the transcript line to scroll to once the thread is open. */
+  const [revealEntry, setRevealEntry] = useState<{ id: string; index: number; nonce: number } | null>(null);
+  const openThreadAt = (id: string, index: number | null) => {
+    openThread(id);
+    if (index !== null) setRevealEntry({ id, index, nonce: Date.now() });
   };
 
   const pickCenter = (view: CenterView) => {
@@ -1010,9 +1015,8 @@ export default function App() {
             queueCounts={queue.queueCounts}
             statusOf={statusPrefix}
             onPickThread={openThread}
+            onOpenMatch={openThreadAt}
             onRefreshThreads={() => void refreshAgentThreads()}
-            injectedFiles={injectedFiles}
-            compiledPrompt={compiledPrompt}
             attention={attention.report}
             nowMs={attention.nowMs}
             onFleet={openFleet}
@@ -1249,6 +1253,8 @@ export default function App() {
                 shared={shared.size}
                 dirty={Boolean(graphSnapshot?.dirty)}
                 checkStale={checkStale}
+                onRecheck={() => void Promise.all([loadGraphMode(graphMode, { reload: true }), refreshCheck()])}
+                checking={checking}
                 threadText={threadView ? threadSummary(threadView) : planView ? planSummary(planView) : null}
                 claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
                 coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
@@ -1344,6 +1350,7 @@ export default function App() {
                   deletedThread={deletedThread}
                   reloadThread={threadReload}
                   onActiveThread={setActiveThreadId}
+                  revealEntry={revealEntry}
                   planStep={planStep}
                   onPlanStep={showPlanCanvas}
                   onPlanSaved={() => setPlanNonce((n) => n + 1)}

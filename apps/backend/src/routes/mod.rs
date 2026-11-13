@@ -39,6 +39,7 @@ mod spec_api;
 mod sse;
 mod terminal;
 mod thread_host;
+mod thread_search;
 mod usage;
 mod worktree_apply;
 
@@ -46,9 +47,8 @@ pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
 pub use chart_api::{
-    CompareQuery, CompileBody, DecideInferredBody, ExpandBody, ExpandNodePayload, ExploreQuery,
-    FileSaveBody, GenerateBody, GraphApiResponse, GraphQuery, ProposeEdgesBody, ReviseBody,
-    TraceQuery,
+    CompareQuery, DecideInferredBody, ExpandBody, ExpandNodePayload, ExploreQuery, FileSaveBody,
+    GenerateBody, GraphApiResponse, GraphQuery, ProposeEdgesBody, ReviseBody, TraceQuery,
 };
 use check_reply::CheckReply;
 pub use gate::AccessGate;
@@ -268,7 +268,6 @@ impl RouteHelpers {
             )
             .route("/explore", get(Self::explore_level))
             .route("/explore/status", get(Self::tree_status))
-            .route("/compile", post(Self::compile_prompt))
             .route("/generate", post(Self::generate_graph))
             .route("/expand", post(Self::expand_node))
             .route("/revise", post(Self::revise_node))
@@ -277,6 +276,7 @@ impl RouteHelpers {
                 "/agent/threads",
                 get(Self::list_agent_threads).post(Self::create_agent_thread),
             )
+            .route("/agent/threads/search", get(Self::search_agent_threads))
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route(
                 "/agent/threads/{id}/seen",

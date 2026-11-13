@@ -69,6 +69,8 @@ interface Props {
   /** A thread deleted elsewhere (the rail); the panel closes it if open. */
   deletedThread?: { id: string; notice: string; nonce: number } | null;
   onActiveThread?: (id: string) => void;
+  /** A thread search result picked in the rail: its transcript line scrolls into view. */
+  revealEntry?: { id: string; index: number; nonce: number } | null;
   /** Server model label, shown so the user knows what runs. */
   modelLabel: string;
   /** Where the agent's context and settings views render (the center pane). */
@@ -111,7 +113,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders, planAction = null, planBoardOpen = false }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, deletedThread = null, reloadThread = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue, planStep = null, onPlanStep, onPlanSaved, onOpenProviders, planAction = null, planBoardOpen = false, revealEntry = null }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread?.id ?? null, onCenterChange);
@@ -494,6 +496,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
               open={open}
               acceptRequest={acceptRequest}
               dismissRequest={dismissRequest}
+              reveal={revealEntry?.id === thread.id ? revealEntry : null}
             />
             <ApprovalBanner thread={thread} busy={busy} decide={decide} open={open} />
             <InterruptedWaitBanner thread={thread} busy={busy} resume={() => void run('Waiting on the threads again…', () => api.startAgent(thread.id, { resume_wait: {} }))} />

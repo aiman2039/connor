@@ -1,36 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/api.js';
-import type { CommandCatalog, CommandSpec, FilePreview, FlowNode, HarnessConfig } from '../api/types.js';
+import type { CommandCatalog, CommandSpec, FilePreview, FlowNode } from '../api/types.js';
 import { needsArgs } from '../commands/commands.js';
 import { setupApi } from '../commands/setupCommands.js';
-
-/** Wait this long after the last change before compiling the prompt preview. */
-const COMPILE_DEBOUNCE_MS = 300;
-
-/** The compiled prompt and the injected AGENTS.md files for the goal and scope. */
-export function usePromptPreview(goal: string, scope: string, config: HarnessConfig) {
-  const [compiledPrompt, setCompiledPrompt] = useState('');
-  const [injectedFiles, setInjectedFiles] = useState<string[]>([]);
-  // Debounced: every keystroke in the goal field would otherwise reach the server.
-  useEffect(() => {
-    let stale = false;
-    const timer = window.setTimeout(() => {
-      api
-        .compile(goal, scope, config)
-        .then((res) => {
-          if (stale) return;
-          setCompiledPrompt(res.prompt);
-          setInjectedFiles(res.injectedAgentsFiles);
-        })
-        .catch(() => {});
-    }, COMPILE_DEBOUNCE_MS);
-    return () => {
-      stale = true;
-      window.clearTimeout(timer);
-    };
-  }, [goal, scope, config]);
-  return { compiledPrompt, injectedFiles };
-}
 
 /** The selected file's preview for the Inspector; null for anything else. */
 export function useFilePreview(selected: FlowNode | null) {

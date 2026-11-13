@@ -143,15 +143,6 @@ pub(crate) struct FileSaved {
     pub(crate) sha: String,
 }
 
-/// `POST /api/compile`: the system prompt and the `AGENTS.md` files in it.
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CompiledPrompt {
-    pub(crate) prompt: String,
-    pub(crate) injected_agents_files: Vec<String>,
-}
-
 /// `POST /api/expand`: proposed child components of a node.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -317,13 +308,6 @@ mod tests {
                 sha: "s".to_string()
             }),
             json!({ "sha": "s" })
-        );
-        assert_eq!(
-            value(CompiledPrompt {
-                prompt: "p".to_string(),
-                injected_agents_files: vec!["AGENTS.md".to_string()],
-            }),
-            json!({ "prompt": "p", "injectedAgentsFiles": ["AGENTS.md"] })
         );
         let expand = |warning| {
             value(ExpandReply {

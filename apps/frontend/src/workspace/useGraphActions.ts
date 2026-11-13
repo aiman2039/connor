@@ -59,9 +59,11 @@ export function useGraphActions(d: ActionDeps) {
   const { rootGraph, graphModeRef, setRootNodes, setRootEdges, setUi, setSource } = graph;
   const { trail, goToTrailIndex, levelCache } = nav;
 
-  async function loadGraphMode(mode: GraphMode) {
+  /** Loads a view. `reload`: read the same view again (the repo changed), keeping the place
+   *  and the selection. */
+  async function loadGraphMode(mode: GraphMode, { reload = false }: { reload?: boolean } = {}) {
     // Already on this view: nothing to change (and no jump back to the top level).
-    if (mode === graphModeRef.current && rootGraph.current.nodes.length > 0) return;
+    if (!reload && mode === graphModeRef.current && rootGraph.current.nodes.length > 0) return;
     const place = trail;
     const stay = place.length > 1;
     graphModeRef.current = mode;
@@ -87,7 +89,7 @@ export function useGraphActions(d: ActionDeps) {
         ...Object.fromEntries(g.nodes.map((n) => [n.id, syncedUi(prev[n.id], n)])),
       }));
       if (stay) void goToTrailIndex(place, place.length - 1);
-      else nav.setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
+      else if (!reload) nav.setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
       setSource(`${g.source} · ${g.mode} · ${g.commit.slice(0, 8)}`);
       graph.setGraphCommit(g.commit);
       if (g.warning) notify(g.warning, 'warn');
