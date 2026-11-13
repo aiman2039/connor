@@ -20,10 +20,10 @@ export function totalTokens(u: TokenUsage): number {
   return u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens;
 }
 
-/** A thread row's usage: `12.3k tok · ~$0.04`, `tokens n/a` (a CLI instance), or null when
- * the thread has no token use yet. */
+/** A thread row's usage: `12.3k tok · ~$0.04`, or null when there is no figure to show
+ * (no token use yet, or a CLI instance, which reports no tokens). */
 export function usageShort(usage: TokenUsage | undefined, cost: CostEstimate | undefined): string | null {
-  if (cost && !cost.tokensReported) return 'tokens n/a';
+  if (cost && !cost.tokensReported) return null;
   if (!usage || totalTokens(usage) === 0) return null;
   const tokens = `${shortTokens(totalTokens(usage))} tok`;
   return cost?.microUsd != null ? `${tokens} · ${dollars(cost.microUsd)}` : `${tokens} · cost n/a`;

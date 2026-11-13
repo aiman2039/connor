@@ -73,11 +73,11 @@ describe('one active thread', () => {
         onInspectPrompt={noop}
       />,
     );
-    expect(html).toMatch(/data-testid="agent-thread-name"[^>]*>goal a</);
     expect(html).toMatch(/class="thread-state state-blocked"[^>]*>blocked</);
-    // The switcher is a compact button, not a picker that shows the thread again.
+    // The thread's name is the switcher's button: the name shows once, no "Switch" box.
     expect(html).toContain('aria-label="Switch agent thread"');
-    expect(html).toMatch(/select-value placeholder">Switch</);
+    expect(html).toMatch(/class="select-value">goal a</);
+    expect(html).not.toContain('>Switch<');
   });
 });
 

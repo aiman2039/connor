@@ -6,7 +6,7 @@ import type { AgentModels, AgentRunStarted, AgentThreadHeader, AgentThreadView }
 import { visibleThreads } from '../../commands/accountCommands.js';
 import { Icon } from '../../ui/Icon.js';
 import { Select } from '../../ui/Select.js';
-import { threadLabel, threadTitle, threadTree } from '../agentView.js';
+import { switcherOptions, threadName, threadTree } from '../agentView.js';
 import { keyOf, type ForkDraft, type NewDraft } from './panelLogic.js';
 
 interface Props {
@@ -53,33 +53,30 @@ export function ThreadHeader(p: Props) {
   const status = row?.status && row.status !== 'idle' ? row.status : null;
   return (
     <div className="agent-head">
-      <span className="agent-thread-name" data-testid="agent-thread-name" title={thread ? `${thread.id} · ${thread.model}` : undefined}>
-        {thread ? (thread.id === mainId ? 'Main · you' : threadTitle(thread)) : 'No thread open'}
-      </span>
+      <Select
+        className="thread-switch"
+        value={thread?.id ?? ''}
+        display={thread ? threadName(thread, mainId) : undefined}
+        openSignal={threadPicker}
+        aria-label="Switch agent thread"
+        title={thread ? `${thread.id} · ${thread.model} · switch thread (/threads)` : 'Switch thread (/threads)'}
+        placeholder="No thread open"
+        options={switcherOptions(
+          // The open thread has its transcript and its newest title and goal.
+          threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => ({
+            thread: t.id === thread?.id ? { ...t, title: thread.title ?? undefined, goal: thread.goal, transcript: thread.transcript } : t,
+            depth,
+          })),
+          thread?.id ?? null,
+          labelContext,
+        )}
+        onChange={(id) => id && id !== thread?.id && void open(id)}
+      />
       {status && (
         <span className={`thread-state state-${status}`} data-testid="agent-thread-state">
           {status}
         </span>
       )}
-      <Select
-        className="thread-switch"
-        value=""
-        openSignal={threadPicker}
-        aria-label="Switch agent thread"
-        title="Switch thread (/threads)"
-        placeholder="Switch"
-        options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => {
-          // The open thread has its transcript and its newest title and goal.
-          const row = threadLabel(t.id === thread?.id ? { ...t, title: thread.title ?? undefined, goal: thread.goal, transcript: thread.transcript } : t, labelContext);
-          return {
-            value: t.id,
-            label: `${' '.repeat(depth)}${depth ? '└ ' : ''}${t.id === thread?.id ? '● ' : ''}${row.label}`,
-            detail: row.detail,
-            hint: `${t.id} · ${t.model}`,
-          };
-        })}
-        onChange={(id) => void open(id)}
-      />
       {usage && row?.cost && (
         <span className="agent-usage" data-testid="thread-usage" title={costDetail(row.cost, row.model)}>
           {row.cost.microUsd != null ? `${usage} est.` : usage}

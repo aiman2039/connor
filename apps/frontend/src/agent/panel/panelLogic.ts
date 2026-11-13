@@ -1,5 +1,5 @@
 import { modelKey } from '../../api/agentModels.js';
-import type { AgentModelChoice, AgentThreadHeader, ImageBody, PlanProposal } from '../../api/types.js';
+import type { AgentModelChoice, AgentModels, AgentThreadHeader, ImageBody, PlanProposal } from '../../api/types.js';
 import { planParallel } from './planEdit.js';
 
 /** The fork dialog's values. */
@@ -43,6 +43,16 @@ export function messageBody(text: string, images: ImageBody[]) {
 
 /** The model Select's value for a choice, or '' when there is none. */
 export const keyOf = (choice: AgentModelChoice | null) => (choice ? modelKey(choice) : '');
+
+/** A dialog's model in one line (the Task tab): `Claude Code · opus` for a CLI instance,
+ * `provider · model` for an API account, `Default model` when none is picked. */
+export function dialogModelLabel(key: string, models: Pick<AgentModels, 'instances'> | null): string {
+  const [id = '', model = ''] = key.split('|');
+  if (!id) return 'Default model';
+  const cli = id.startsWith('cli:') ? models?.instances?.find((i) => `cli:${i.id}` === id) : undefined;
+  const provider = cli?.displayName ?? id;
+  return model ? `${provider} · ${model}` : provider;
+}
 
 /** The thread that delegated the open thread (it shares that thread's worktree), or null. */
 export function delegatedParent(threads: AgentThreadHeader[], thread: { id: string; parent: string | null }): string | null {

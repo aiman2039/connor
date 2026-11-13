@@ -30,13 +30,17 @@ export function PlanPreviewDialog({ threadId, proposal, locked, onApprove, onClo
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Read again when the plan changes while the dialog is open.
+  // Read again when the plan's content changes while the dialog is open. Keyed on the text,
+  // not the object: each thread refresh brings a new but equal proposal object, and restarting
+  // on it dropped the reply in flight, so a slow preview never finished.
+  const planKey = JSON.stringify(proposal ?? null);
   useEffect(() => {
     let live = true;
+    const current = JSON.parse(planKey) as PlanProposal | null;
     void (async () => {
       try {
         const p = await api.previewAgentProposal(threadId);
-        const full = await api.previewAgent(threadId, sentText(p, proposal));
+        const full = await api.previewAgent(threadId, sentText(p, current));
         if (!live) return;
         setPlan(p);
         setPrompt(full);
@@ -47,7 +51,7 @@ export function PlanPreviewDialog({ threadId, proposal, locked, onApprove, onClo
     return () => {
       live = false;
     };
-  }, [threadId, proposal]);
+  }, [threadId, planKey]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

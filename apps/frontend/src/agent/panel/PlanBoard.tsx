@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { PlanProposal } from '../../api/types.js';
+import { Icon } from '../../ui/Icon.js';
 import { addParallelStep, addStep, boardSummary, linkText, moveStep, ownOrder, removeLink, removeStep, removeStepPath, setStepText, setTitle, setVerify, waitsFor } from './planEdit.js';
 
 interface Props {
@@ -133,7 +134,7 @@ export function PlanBoard({ proposal, hasThread, threadName = null, step, onStep
                     onStep(number + 1);
                   }}
                 >
-                  ∥
+                  <Icon name="fork" />
                 </button>
                 <button type="button" className="ghost" aria-label={`Move step ${number} up`} title="Move up" disabled={locked || number === 1} onClick={() => onSave(moveStep(proposal as PlanProposal, number, -1))}>
                   ↑
@@ -218,7 +219,7 @@ export function PlanBoard({ proposal, hasThread, threadName = null, step, onStep
               <span aria-hidden="true">▶</span> Approve and run
             </button>
             <button type="button" className="plan-action" title="See exactly what the agent gets when you approve" onClick={onPreview}>
-              <span aria-hidden="true">◎</span> Preview
+              Preview
             </button>
             <button type="button" className="plan-action" disabled={locked} title="Ask the agent to check and improve this plan before it runs" onClick={onAsk}>
               <span aria-hidden="true">✦</span> Improve with agent

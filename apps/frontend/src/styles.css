@@ -2247,15 +2247,21 @@ button.scope-switch {
   min-width: 0;
   margin-right: 4px;
 }
-.agent-thread-name {
+/* The thread name is the switcher: flat, bold, it takes the free width. */
+.agent-head .select.thread-switch {
   flex: 1 1 auto;
-  min-width: 35%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.thread-switch .select-button {
+  width: auto;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
   font-weight: 600;
-  color: var(--ink);
-  padding: 0 4px;
+  padding-left: 6px;
+}
+.thread-switch .select-button:hover:not(:disabled),
+.thread-switch.open .select-button {
+  background: var(--panel-3);
 }
 /* A thread's attention state (blocked, error, done, working). */
 .thread-state {
@@ -2673,9 +2679,8 @@ button.sm.agent-queued-drop {
   overflow: auto;
   display: grid;
   gap: 12px;
-  padding: 14px;
+  padding: 16px;
   background: var(--panel-2);
-  border: 1px solid var(--line-2);
   border-radius: var(--radius);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
@@ -2696,7 +2701,55 @@ button.sm.agent-queued-drop {
 }
 .agent-dialog .choice.on {
   background: var(--accent-bg);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.agent-dialog .choice-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px;
+}
+/* Task | Model tabs: text tabs with an underline, no boxes. The body keeps one height so
+   the footer buttons do not jump between tabs. */
+.dialog-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.dialog-tabs button {
+  min-height: 0;
+  padding: 0 0 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.dialog-tabs button:hover {
+  background: transparent;
+  color: var(--ink);
+}
+.dialog-tabs button.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.dialog-tab-body .field {
+  margin-top: 0;
+}
+.dialog-tab-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: min(420px, calc(100vh - 220px));
+}
+.dialog-model-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  height: var(--ctl-h);
+  border-radius: var(--radius);
+  background: var(--panel-3);
+  color: var(--ink-2);
 }
 .agent-dialog .choice small {
   color: var(--faint);
@@ -5784,9 +5837,9 @@ button.show-more {
   gap: 6px;
   height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--line-2);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--panel-2);
+  background: var(--panel-3);
   color: var(--ink);
   font-weight: 600;
   white-space: nowrap;
@@ -5794,7 +5847,7 @@ button.show-more {
 }
 
 .plan-action:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: var(--hover);
 }
 
 .plan-action.primary {
@@ -6601,7 +6654,6 @@ button.topbar-icon {
   gap: 6px;
   padding: 8px 10px;
   background: var(--panel);
-  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 .scope-preview-title,
@@ -6696,19 +6748,18 @@ button.topbar-icon {
   align-items: flex-start;
   gap: 2px;
   padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--panel-3);
   text-align: left;
 }
 .model-provider:hover {
-  background: var(--panel-3);
+  background: var(--hover);
 }
 .model-provider.off .model-provider-name {
   color: var(--muted);
 }
 .model-provider.on {
-  border-color: var(--accent-line);
   background: var(--accent-bg);
 }
 .model-provider-name {
@@ -6724,7 +6775,6 @@ button.topbar-icon {
   flex-direction: column;
   max-height: 420px;
   overflow: auto;
-  border-top: 1px solid var(--line);
 }
 .model-row {
   flex: none;
@@ -6735,10 +6785,9 @@ button.topbar-icon {
   row-gap: 2px;
   align-items: baseline;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius);
   background: transparent;
   text-align: left;
   color: var(--ink);
@@ -6751,7 +6800,7 @@ button.topbar-icon {
   cursor: default;
 }
 .model-row.on {
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-bg);
 }
 .model-row-id {
   grid-area: id;
@@ -6815,7 +6864,7 @@ button.topbar-icon {
   margin: 0;
 }
 .dialog-model .model-list {
-  max-height: 240px;
+  max-height: 320px;
 }
 
 /* Tool definitions (prompt preview). */
@@ -6902,13 +6951,16 @@ button.topbar-icon {
   position: relative;
 }
 
+/* Flat, like `.seg`: one control height (--ctl-h) with the toolbar buttons beside it. */
 .plan-mode-switch {
   display: inline-flex;
+  align-items: stretch;
+  height: var(--ctl-h);
   padding: 2px;
   gap: 2px;
-  border: 1px solid var(--line-2);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--panel-3);
+  flex: none;
 }
 
 .canvas-row > .plan-mode-switch {
@@ -6920,7 +6972,8 @@ button.topbar-icon {
 
 .plan-mode-switch button {
   min-height: 0;
-  padding: 3px 10px;
+  height: 100%;
+  padding: 0 10px;
   font-size: var(--fs-sm);
   background: transparent;
   border: 0;
@@ -6929,7 +6982,8 @@ button.topbar-icon {
 
 .plan-mode-switch button.on {
   background: var(--accent-bg);
-  color: var(--ink);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .plan-canvas {
@@ -7372,6 +7426,24 @@ button.topbar-icon {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* Every toolbar control is one height; the view switch sits left of the title. */
+.plan-canvas-tools button.sm {
+  height: var(--ctl-h);
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+}
+.plan-canvas-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.plan-canvas-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line-2);
 }
 /* An edge's ends can be dragged to other steps (reconnect). */
 .plan-canvas .react-flow__edgeupdater {

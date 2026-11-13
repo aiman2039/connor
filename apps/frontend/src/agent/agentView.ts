@@ -178,14 +178,22 @@ export function lastActive(thread: Pick<AgentThreadHeader, 'created_ms' | 'last_
   return thread.last_ms ?? thread.created_ms;
 }
 
+/** What a thread is called in pickers: `Main · you` for the main thread, `Main (earlier)`
+ * for an older one (its goal is still `Main`), else {@link threadTitle}. */
+export function threadName(thread: Parameters<typeof threadTitle>[0], mainId: string | null): string {
+  if (thread.id !== undefined && thread.id === mainId) return 'Main · you';
+  const title = threadTitle(thread);
+  return title === 'Main' && !thread.title?.trim() ? 'Main (earlier)' : title;
+}
+
 /** A thread picker row: the readable name, and a muted part with the age, the scope when it
  * is not `scope` (the open thread's), delegated / archived marks, and the tokens with the
- * estimated cost (`tokens n/a` for a CLI instance). */
+ * estimated cost (none for a CLI instance). */
 export function threadLabel(
   thread: AgentThreadHeader & { transcript?: TranscriptEntry[] },
   context: { nowMs: number; scope: string | null; mainId: string | null },
 ): { label: string; detail: string } {
-  const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
+  const label = threadName(thread, context.mainId);
   const parts = [timeAgo(context.nowMs, lastActive(thread))];
   if (thread.stalled_secs !== undefined) parts.unshift(stalledText(thread.stalled_secs));
   if (interruptedWait(thread)) parts.unshift('interrupted wait');
@@ -502,4 +510,33 @@ export function agentCenterKind(v: { hasThread: boolean; center: unknown; diff: 
   if (v.diff) return 'diff';
   if (v.connor?.kind === 'review') return 'review';
   return v.connor || v.inspect || v.init ? 'agent' : null;
+}
+
+/** The header's thread switcher rows: the thread tree, the open thread marked, and threads
+ * with nothing in them (no title, goal or message, no forks) folded into one disabled row
+ * at the end, so they do not crowd the list. The Threads drawer still lists them. */
+export function switcherOptions(
+  rows: readonly { thread: AgentThreadHeader & { transcript?: TranscriptEntry[] }; depth: number }[],
+  openId: string | null,
+  context: { nowMs: number; scope: string | null; mainId: string | null },
+): SwitcherOption[] {
+  const parents = new Set(rows.map((r) => r.thread.parent).filter((p): p is string => !!p));
+  const empty = (t: AgentThreadHeader) => t.id !== openId && t.id !== context.mainId && !parents.has(t.id) && threadTitle(t) === 'Empty thread';
+  const shown = rows.filter((r) => !empty(r.thread));
+  const hidden = rows.length - shown.length;
+  const options: SwitcherOption[] = shown.map(({ thread: t, depth }) => {
+    const row = threadLabel(t, context);
+    return { value: t.id, label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${row.label}`, detail: row.detail, hint: `${t.id} · ${t.model}` };
+  });
+  if (hidden > 0) options.push({ value: '', label: `${hidden} empty thread${hidden === 1 ? '' : 's'} (in the Threads drawer)`, hint: 'Threads with no message yet', disabled: true });
+  return options;
+}
+
+/** One row of {@link switcherOptions} (the themed Select's option shape). */
+export interface SwitcherOption {
+  value: string;
+  label: string;
+  detail?: string;
+  hint?: string;
+  disabled?: boolean;
 }

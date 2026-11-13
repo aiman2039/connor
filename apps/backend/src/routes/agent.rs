@@ -774,11 +774,13 @@ impl RouteHelpers {
     ) -> Result<Json<PromptPreview>, BackendError> {
         let (root, header, thread) = Self::read_thread(&state, &id)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
-        Ok(Json(AgentRunner::preview(
-            &thread_root,
-            &thread,
-            &body.text,
-        )))
+        // Blocking: a stale scope pack is built again (repo walk, index on disk), as in
+        // `preview_scope`.
+        let preview = Self::off_loop(move || {
+            Ok::<_, BackendError>(AgentRunner::preview(&thread_root, &thread, &body.text))
+        })
+        .await??;
+        Ok(Json(preview))
     }
 
     /// What a new thread on `scope` would get before its first message: the system

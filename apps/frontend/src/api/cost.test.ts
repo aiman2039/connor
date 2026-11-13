@@ -12,8 +12,8 @@ describe('cost', () => {
     expect(dollars(123_456_789)).toBe('~$123');
   });
 
-  it('shows n/a for a CLI instance and nothing for an unused thread', () => {
-    expect(usageShort(usage(0), { tokensReported: false, microUsd: null, priceSource: null })).toBe('tokens n/a');
+  it('shows nothing for a CLI instance or an unused thread', () => {
+    expect(usageShort(usage(0), { tokensReported: false, microUsd: null, priceSource: null })).toBeNull();
     expect(usageShort({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }, undefined)).toBeNull();
     expect(usageShort(usage(10_000), { tokensReported: true, microUsd: 420_000, priceSource: 'built-in 2026-11-10' })).toBe('11.2k tok · ~$0.42');
     expect(usageShort(usage(10), { tokensReported: true, microUsd: null, priceSource: null })).toBe('1.2k tok · cost n/a');

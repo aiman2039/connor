@@ -29,6 +29,8 @@ export interface SelectProps<T extends string = string> {
   onFocus?: () => void;
   /** Each new non-zero value opens the list and focuses the button (e.g. `/threads`). */
   openSignal?: number;
+  /** Text on the button in place of the picked option's label (the list rows keep theirs). */
+  display?: string;
 }
 
 interface Placement {
@@ -59,6 +61,7 @@ export function Select<T extends string = string>({
   prefix,
   onFocus,
   openSignal,
+  display,
 }: SelectProps<T>) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -211,7 +214,7 @@ export function Select<T extends string = string>({
         onKeyDown={onKeyDown}
       >
         <span className={`select-value${selected ? '' : ' placeholder'}`}>
-          {selected ? `${prefix ?? ''}${selected.label}` : placeholder}
+          {selected ? `${prefix ?? ''}${display ?? selected.label}` : placeholder}
         </span>
         <Icon name="chevronDown" size={12} className="select-caret" />
       </button>
