@@ -13,3 +13,6 @@
 
 # tsc -b build info
 *.tsbuildinfo
+.playwright-cli/
+.playwright-mcp/
+output/
