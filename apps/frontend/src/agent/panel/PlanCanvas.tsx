@@ -353,7 +353,9 @@ export function PlanCanvas({ proposal, hasThread, threadName, onNewThread, step,
   return (
     <div className="plan-canvas">
       <div className="plan-canvas-head">
-        <div>
+        <div className="plan-canvas-title">
+          <PlanModeSwitch onChart={false} onChange={(onChart) => onChart && onShowOnChart(step)} />
+          <div>
           <h2>{proposal?.title || 'Plan'}</h2>
           <span className="plan-canvas-sub">
             {threadName ? (
@@ -367,6 +369,7 @@ export function PlanCanvas({ proposal, hasThread, threadName, onNewThread, step,
             {links.length > 0 ? ` · ${links.length} arrow${links.length === 1 ? '' : 's'}` : ''}
             {proposal?.verify ? ` · check: ${proposal.verify}` : ''}
           </span>
+          </div>
         </div>
         <div className="plan-canvas-tools">
           <button type="button" className="sm" disabled={locked || !hasThread} onClick={() => newStepAt(step !== null ? step + 1 : steps.length + 1)} title={step !== null ? `Add a step after step ${step}` : 'Add a step at the end'}>
@@ -379,12 +382,12 @@ export function PlanCanvas({ proposal, hasThread, threadName, onNewThread, step,
             onClick={() => step !== null && parallelTo(step)}
             title={step !== null ? `Add a step that runs in parallel with step ${step}` : 'Pick a step first: the new step runs beside it'}
           >
-            ∥ Parallel step
+            + Parallel step
           </button>
+          <span className="plan-canvas-sep" aria-hidden="true" />
           <button type="button" className="sm" disabled={!hasThread || steps.length === 0} onClick={onPreview} title="See exactly what the agent gets when you approve">
-            ◎ Preview
+            Preview
           </button>
-          <PlanModeSwitch onChart={false} onChange={(onChart) => onChart && onShowOnChart(step)} />
           <button
             type="button"
             className="sm primary"

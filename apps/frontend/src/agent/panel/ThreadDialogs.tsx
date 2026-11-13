@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from 'react';
+
 import { modelKey, parseModelKey } from '../../api/agentModels.js';
 import { ModelPicker } from '../../providers/ModelPicker.js';
 import type { AgentModels, AgentThreadHeader, AgentThreadView } from '../../api/types.js';
@@ -6,7 +8,7 @@ import { Select } from '../../ui/Select.js';
 import { threadLabel, threadTree } from '../agentView.js';
 import { finishedReplies, firstLine } from '../mentions.js';
 import { ScopePreview } from './ScopePreview.js';
-import { keyOf, type ForkDraft, type NewDraft, type SelectionDraft } from './panelLogic.js';
+import { dialogModelLabel, keyOf, type ForkDraft, type NewDraft, type SelectionDraft } from './panelLogic.js';
 
 interface Props {
   thread: AgentThreadView | null;
@@ -80,42 +82,45 @@ export function ThreadDialogs(p: Props) {
         <div className="agent-dialog-bg" onClick={() => setForkDraft(null)}>
           <div className="agent-dialog" role="dialog" aria-label="Fork thread" onClick={(e) => e.stopPropagation()}>
             <h3>{forkDraft.keep === undefined ? 'Fork this thread' : 'Fork from this reply'}</h3>
-            <label className="field">
-              <span>Goal</span>
-              <input
-                value={forkDraft.goal}
-                placeholder={thread.goal || 'Same goal'}
-                onChange={(e) => setForkDraft({ ...forkDraft, goal: e.target.value })}
-              />
-            </label>
-            <label className="field">
-              <span>Scope</span>
-              <input value={forkDraft.scope} onChange={(e) => setForkDraft({ ...forkDraft, scope: e.target.value })} />
-            </label>
-            <div className="field">
-              <span>Model</span>
-              <DialogModel value={forkDraft.model} models={models} onPick={(model) => setForkDraft({ ...forkDraft, model })} />
-            </div>
-            <div className="field" role="radiogroup" aria-label="Start from">
-              <span>Start from</span>
-              {(
-                [
-                  ['full', 'Full history', 'Every message up to this point. Exact, costs more per turn.'],
-                  ['summary', 'Summary', 'The copy is compacted into a summary you can edit. Cheaper; uses the model once.'],
-                ] as const
-              ).map(([mode, label, hint]) => (
-                <button
-                  key={mode}
-                  role="radio"
-                  aria-checked={forkDraft.mode === mode}
-                  className={`choice${forkDraft.mode === mode ? ' on' : ''}`}
-                  onClick={() => setForkDraft({ ...forkDraft, mode })}
-                >
-                  <strong>{label}</strong>
-                  <small>{hint}</small>
-                </button>
-              ))}
-            </div>
+            <TaskModelTabs
+              model={forkDraft.model}
+              models={models}
+              onPick={(model) => setForkDraft({ ...forkDraft, model })}
+              task={
+                <>
+                  <label className="field">
+                    <span>Goal</span>
+                    <input value={forkDraft.goal} placeholder={thread.goal || 'Same goal'} onChange={(e) => setForkDraft({ ...forkDraft, goal: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Scope</span>
+                    <input value={forkDraft.scope} onChange={(e) => setForkDraft({ ...forkDraft, scope: e.target.value })} />
+                  </label>
+                  <div className="field" role="radiogroup" aria-label="Start from">
+                    <span>Start from</span>
+                    <div className="choice-row">
+                      {(
+                        [
+                          ['full', 'Full history', 'Every message up to this point. Exact, costs more per turn.'],
+                          ['summary', 'Summary', 'A summary you can edit. Cheaper; uses the model once.'],
+                        ] as const
+                      ).map(([mode, label, hint]) => (
+                        <button
+                          key={mode}
+                          role="radio"
+                          aria-checked={forkDraft.mode === mode}
+                          className={`choice${forkDraft.mode === mode ? ' on' : ''}`}
+                          onClick={() => setForkDraft({ ...forkDraft, mode })}
+                        >
+                          <strong>{label}</strong>
+                          <small>{hint}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              }
+            />
             <div className="row">
               <button onClick={() => setForkDraft(null)}>Cancel</button>
               <button className="primary" disabled={!!busy} onClick={() => void fork(forkDraft)}>
@@ -163,12 +168,7 @@ export function ThreadDialogs(p: Props) {
               </button>
             </div>
             {selectionDraft.where === 'new' && <ScopePreview scope={selectionDraft.scope} />}
-            {selectionDraft.where === 'new' && (
-              <div className="field">
-                <span>Model</span>
-                <DialogModel value={selectionDraft.model} models={models} onPick={(model) => setSelectionDraft({ ...selectionDraft, model })} />
-              </div>
-            )}
+            {selectionDraft.where === 'new' && <ModelLine value={selectionDraft.model} models={models} onPick={(model) => setSelectionDraft({ ...selectionDraft, model })} />}
             {selectionDraft.where === 'continue' && (
               <div className="field">
                 <span>Thread</span>
@@ -207,31 +207,36 @@ export function ThreadDialogs(p: Props) {
         <div className="agent-dialog-bg" onClick={() => setNewDraft(null)}>
           <div className="agent-dialog" role="dialog" aria-label="New thread" onClick={(e) => e.stopPropagation()}>
             <h3>{newDraft.title ?? 'New thread'}</h3>
-            <label className="field">
-              <span>Goal</span>
-              <input value={newDraft.goal} placeholder="Optional; re-sent every turn" onChange={(e) => setNewDraft({ ...newDraft, goal: e.target.value })} />
-            </label>
-            <label className="field">
-              <span>Scope</span>
-              <input value={newDraft.scope} onChange={(e) => setNewDraft({ ...newDraft, scope: e.target.value })} />
-            </label>
-            <ScopePreview scope={newDraft.scope} />
-            <div className="field">
-              <span>Model</span>
-              <DialogModel value={newDraft.model} models={models} onPick={(model) => setNewDraft({ ...newDraft, model })} />
-            </div>
-            <div className="field">
-              <span>Lead thread</span>
-              <button
-                role="switch"
-                aria-checked={!!newDraft.orchestrate}
-                className={`choice${newDraft.orchestrate ? ' on' : ''}`}
-                onClick={() => setNewDraft({ ...newDraft, orchestrate: !newDraft.orchestrate })}
-              >
-                <strong>{newDraft.orchestrate ? 'On: this thread may start threads' : 'Off'}</strong>
-                <small>A lead starts threads on components (each in its own worktree) and follows them. Their approvals come to you, not to the lead. Set only now.</small>
-              </button>
-            </div>
+            <TaskModelTabs
+              model={newDraft.model}
+              models={models}
+              onPick={(model) => setNewDraft({ ...newDraft, model })}
+              task={
+                <>
+                  <label className="field">
+                    <span>Goal</span>
+                    <input value={newDraft.goal} placeholder="Optional; re-sent every turn" onChange={(e) => setNewDraft({ ...newDraft, goal: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Scope</span>
+                    <input value={newDraft.scope} onChange={(e) => setNewDraft({ ...newDraft, scope: e.target.value })} />
+                  </label>
+                  <ScopePreview scope={newDraft.scope} />
+                  <div className="field">
+                    <span>Lead thread</span>
+                    <button
+                      role="switch"
+                      aria-checked={!!newDraft.orchestrate}
+                      className={`choice${newDraft.orchestrate ? ' on' : ''}`}
+                      onClick={() => setNewDraft({ ...newDraft, orchestrate: !newDraft.orchestrate })}
+                    >
+                      <strong>{newDraft.orchestrate ? 'On: this thread may start threads' : 'Off'}</strong>
+                      <small>A lead starts threads on components (each in its own worktree) and follows them. Their approvals come to you, not to the lead. Set only now.</small>
+                    </button>
+                  </div>
+                </>
+              }
+            />
             <div className="row">
               <button onClick={() => setNewDraft(null)}>Cancel</button>
               <button
@@ -259,6 +264,66 @@ function DialogModel({ value, models, onPick }: { value: string; models: AgentMo
   return (
     <div className="dialog-model">
       <ModelPicker current={parseModelKey(value) ?? { provider: '', model: '' }} models={models} locked={false} onPick={(choice) => onPick(modelKey(choice))} />
+    </div>
+  );
+}
+
+/** A dialog's two tabs: Task (what the thread does, opens first) and Model (the full
+ * picker). The Task tab shows the picked model in one line, so Start needs no visit to Model. */
+function TaskModelTabs({ task, model, models, onPick }: { task: ReactNode; model: string; models: AgentModels | null; onPick: (key: string) => void }) {
+  const [tab, setTab] = useState<'task' | 'model'>('task');
+  return (
+    <>
+      <div className="dialog-tabs" role="tablist" aria-label="Dialog sections">
+        {(
+          [
+            ['task', 'Task'],
+            ['model', 'Model'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="dialog-tab-body" role="tabpanel">
+        {tab === 'task' ? (
+          <>
+            {task}
+            <div className="field">
+              <span>Model</span>
+              <div className="dialog-model-line">
+                <span className="mono">{dialogModelLabel(model, models)}</span>
+                <button type="button" className="sm ghost" onClick={() => setTab('model')}>
+                  Change
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <DialogModel value={model} models={models} onPick={onPick} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The picked model in one line; Change opens the full picker in place. */
+function ModelLine({ value, models, onPick }: { value: string; models: AgentModels | null; onPick: (key: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="field">
+      <span>Model</span>
+      {open ? (
+        <DialogModel value={value} models={models} onPick={onPick} />
+      ) : (
+        <div className="dialog-model-line">
+          <span className="mono">{dialogModelLabel(value, models)}</span>
+          <button type="button" className="sm ghost" onClick={() => setOpen(true)}>
+            Change
+          </button>
+        </div>
+      )}
     </div>
   );
 }

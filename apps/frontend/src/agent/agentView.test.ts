@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, stalledText, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip, packTokens, toggleable, togglePart } from './agentView.js';
+import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, stalledText, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, switcherOptions, threadLabel, threadName, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip, packTokens, toggleable, togglePart } from './agentView.js';
 import type { AgentEvent, AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -170,12 +170,12 @@ describe('threadLabel', () => {
     expect(threadLabel(t({ created_ms: now - 5 * 60_000, scope: 'x' }), { ...ctx, scope: null }).detail).toBe('5m ago');
   });
 
-  it('adds the tokens and estimated cost, or n/a for a CLI instance', () => {
+  it('adds the tokens and estimated cost, and nothing for a CLI instance', () => {
     const usage = { input_tokens: 10_000, output_tokens: 2_000, cache_read_tokens: 0, cache_write_tokens: 0 };
     const priced = { tokensReported: true, microUsd: 80_000, priceSource: 'built-in 2026-11-10' };
     expect(threadLabel(t({ last_ms: now - hour, scope: 'apps/cli', usage, cost: priced }), ctx).detail).toBe('1h ago · 12.0k tok · ~$0.08');
     const cli = { tokensReported: false, microUsd: null, priceSource: null };
-    expect(threadLabel(t({ provider: 'cli:claude', last_ms: now - hour, scope: 'apps/cli', usage: { ...usage, input_tokens: 0, output_tokens: 0 }, cost: cli }), ctx).detail).toBe('1h ago · tokens n/a');
+    expect(threadLabel(t({ provider: 'cli:claude', last_ms: now - hour, scope: 'apps/cli', usage: { ...usage, input_tokens: 0, output_tokens: 0 }, cost: cli }), ctx).detail).toBe('1h ago');
   });
 
   it('reads ages as relative time', () => {
@@ -183,6 +183,27 @@ describe('threadLabel', () => {
     expect(timeAgo(now, now - 59 * 60_000)).toBe('59m ago');
     expect(timeAgo(now, now - 100 * 24 * hour)).toBe('3mo ago');
     expect(timeAgo(1000 * 24 * hour, 0)).toBe('2y ago');
+  });
+});
+
+describe('thread switcher', () => {
+  const ctx = { nowMs: 10_000_000, scope: null, mainId: 'main' };
+  const t = (id: string, over: Partial<AgentThreadHeader> = {}): AgentThreadHeader => ({ id, provider: 'p', model: 'm', created_ms: 1, goal: '', ...over }) as AgentThreadHeader;
+
+  it('names the main thread, an earlier main thread and a titled thread apart', () => {
+    expect(threadName(t('main', { goal: 'Main' }), 'main')).toBe('Main · you');
+    expect(threadName(t('old', { goal: 'Main' }), 'main')).toBe('Main (earlier)');
+    expect(threadName(t('named', { goal: 'Main', title: 'Main' }), 'main')).toBe('Main');
+    expect(threadName(t('x', { goal: 'Fix it' }), 'main')).toBe('Fix it');
+  });
+
+  it('folds empty threads into one disabled row, but keeps the open one, main and fork parents', () => {
+    const rows = [t('main'), t('e1'), t('e2'), t('open'), t('parent'), t('kid', { goal: 'Try', parent: 'parent' }), t('work', { goal: 'Work' })].map((thread) => ({ thread, depth: thread.parent ? 1 : 0 }));
+    const options = switcherOptions(rows, 'open', ctx);
+    expect(options.map((o) => o.value)).toEqual(['main', 'open', 'parent', 'kid', 'work', '']);
+    expect(options.at(-1)).toMatchObject({ label: '2 empty threads (in the Threads drawer)', disabled: true });
+    expect(options.find((o) => o.value === 'kid')?.label).toBe('\u2003└ Try');
+    expect(switcherOptions(rows.slice(0, 1), null, ctx).some((o) => o.disabled)).toBe(false);
   });
 });
 

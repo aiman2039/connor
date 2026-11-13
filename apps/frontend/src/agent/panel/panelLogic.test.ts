@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, isCommandLine, keyOf, messageBody, noModelError, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, dialogModelLabel, isCommandLine, keyOf, messageBody, noModelError, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -50,6 +50,16 @@ describe('plan panel texts', () => {
   });
 
   it('asks for a change of the picked step, or of the whole plan', () => {
+  });
+});
+
+describe('dialog model line', () => {
+  it('names the CLI instance, the API provider, or the default', () => {
+    const models = { instances: [{ id: 'claude', displayName: 'Claude Code' }] } as unknown as Parameters<typeof dialogModelLabel>[1];
+    expect(dialogModelLabel('cli:claude|opus', models)).toBe('Claude Code · opus');
+    expect(dialogModelLabel('cli:claude|', models)).toBe('Claude Code');
+    expect(dialogModelLabel('openrouter|anthropic/claude-haiku-5.5', null)).toBe('openrouter · anthropic/claude-haiku-5.5');
+    expect(dialogModelLabel('', models)).toBe('Default model');
   });
 });
 
