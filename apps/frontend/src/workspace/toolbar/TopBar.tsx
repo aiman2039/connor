@@ -5,7 +5,7 @@ import { Icon } from '../../ui/Icon.js';
 import { useUiMode } from '../../ui/uiMode.js';
 import { word } from '../../ui/words.js';
 import { healthClass, healthText, serverReachable } from '../health.js';
-import { setupSteps } from '../setupSteps.js';
+import { readyCli, setupSteps } from '../setupSteps.js';
 import { SetupChecklist } from './SetupChecklist.js';
 import type { AgentModels } from '../../api/types.js';
 import type { HealthState } from '../useHealth.js';
@@ -51,6 +51,9 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
   const { mode } = useUiMode();
   const simple = mode === 'simple';
   const steps = setupSteps({ healthState, gateOff, source, models });
+  // No API model, but new tasks start on a signed-in CLI: that is not a warning.
+  const cli = healthState === 'no-model' ? readyCli(models) : null;
+  const shownState: HealthState = cli ? 'ok' : healthState;
   // Simple mode: while setup is not done, one checklist says what is missing.
   const setup = simple && steps.some((st) => !st.done);
   return (
@@ -105,9 +108,12 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
       <div className="actions">
         {setup && <SetupChecklist steps={steps} onConnect={onConnect} trust={onTrust} />}
         {!setup && (
-          <span className={`status-item${healthClass(healthState)}`} title={health || 'Checking health…'}>
-            <span className={`health${healthClass(healthState)}`} />
-            {simple && healthState === 'no-model' ? word('noModel', mode) : healthText(healthState, modelAnswered)}
+          <span
+            className={`status-item${healthClass(shownState)}`}
+            title={cli ? `New tasks run on ${cli}. One-shot asks (explain, describe) need an API key.` : health || 'Checking health…'}
+          >
+            <span className={`health${healthClass(shownState)}`} />
+            {cli ? cli : simple && healthState === 'no-model' ? word('noModel', mode) : healthText(healthState, modelAnswered)}
           </span>
         )}
         {gateOff && reachable && !setup && (

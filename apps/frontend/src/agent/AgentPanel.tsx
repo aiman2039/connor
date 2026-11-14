@@ -290,7 +290,8 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
       });
       return;
     }
-    void startThread(request.scope, request.goal, request.context, undefined, undefined, request.message);
+    // The model list is read first: with no API key, the thread starts on a signed-in CLI.
+    void refreshModels().then((m) => startThread(request.scope, request.goal, request.context, keyOf(initialModel(m ?? models)), undefined, request.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 

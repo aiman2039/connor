@@ -266,7 +266,7 @@ export function ThreadDialogs(p: Props) {
 function DialogModel({ value, models, onPick }: { value: string; models: AgentModels | null; onPick: (key: string) => void }) {
   return (
     <div className="dialog-model">
-      <ModelPicker current={parseModelKey(value) ?? { provider: '', model: '' }} models={models} locked={false} onPick={(choice) => onPick(modelKey(choice))} />
+      <ModelPicker current={parseModelKey(value) ?? { provider: '', model: '' }} models={models} locked={false} pickCli onPick={(choice) => onPick(modelKey(choice))} />
     </div>
   );
 }

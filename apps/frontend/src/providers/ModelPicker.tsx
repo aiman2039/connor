@@ -22,6 +22,9 @@ interface Props {
   /** Every API provider with its key state at first (tests); absent = loaded from the server. */
   accounts?: PickerAccount[];
   nowMs?: number;
+  /** A dialog's picker: choosing a CLI provider also picks its CLI default, so the
+   *  dialog's Start uses the provider that shows as chosen. */
+  pickCli?: boolean;
 }
 
 /** A provider of the picker: an API account (billed per token with its key) or a CLI
@@ -78,10 +81,20 @@ export function pickerProviders(
   return [...api, ...cli];
 }
 
+/** What choosing CLI provider `p` picks in a dialog: its CLI default, unless it is off,
+ *  already the current provider or locked away by the managed settings. */
+export function cliDefaultPick(p: Pick<PickerProvider, 'id' | 'cli' | 'off'>, models: AgentModels | null, current: AgentModelChoice): AgentModelChoice | null {
+  if (!p.cli || p.off || current.provider === p.id) return null;
+  const instance = (models?.instances ?? []).find((i) => `cli:${i.id}` === p.id);
+  if (!instance) return null;
+  const choice = { provider: p.id, model: instance.driver };
+  return lockReason(models, choice) ? null : choice;
+}
+
 /** Pick a provider first (how the model is paid for), then one of its models. A provider's
  * models come from its own list, cached a day by the server; an id the list lacks can be
  * typed. A CLI instance has no list: it runs the model its CLI is set to. */
-export function ModelPicker({ current, models, locked, onPick, initial, accounts: initialAccounts, nowMs = Date.now() }: Props) {
+export function ModelPicker({ current, models, locked, onPick, initial, accounts: initialAccounts, nowMs = Date.now(), pickCli = false }: Props) {
   const [catalog, setCatalog] = useState<ModelCatalogReply | null>(initial ?? null);
   const [accounts, setAccounts] = useState<PickerAccount[]>(initialAccounts ?? []);
   const [query, setQuery] = useState('');
@@ -196,6 +209,8 @@ export function ModelPicker({ current, models, locked, onPick, initial, accounts
               onClick={() => {
                 setChosen(p.id);
                 setQuery('');
+                const choice = pickCli && !locked ? cliDefaultPick(p, models, current) : null;
+                if (choice) onPick?.(choice);
               }}
             >
               <span className="model-provider-name">{p.label}</span>
