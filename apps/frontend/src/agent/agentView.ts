@@ -21,6 +21,40 @@ export function describeApproval(approval: Approval): string {
   return `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
 }
 
+/** A permission request in plain words (Simple mode): what the agent wants, the command or
+ *  file it is about, what allowing does, and the labels of the three answers. */
+export function describeApprovalPlain(approval: Approval): { title: string; subject: string; effect: string; allow: string; always: string | null; deny: string } {
+  switch (approval.kind) {
+    case 'write':
+      return { title: 'The agent wants to change a file outside its area', subject: approval.path, effect: approval.reason, allow: 'Allow once', always: 'Let it work there too', deny: "Don't change it" };
+    case 'turn_gate':
+      return { title: "The agent wants to finish, but the project's checks did not pass", subject: '', effect: approval.reason, allow: 'Finish anyway', always: null, deny: 'Let it fix them' };
+    case 'unsandboxed':
+      return {
+        title: 'The agent wants to run a command outside the safety box',
+        subject: approval.argv.join(' '),
+        effect: 'The command tried to change files Connor protects. Allow only if you expected that.',
+        allow: 'Allow once',
+        always: 'Always allow this',
+        deny: "Don't run",
+      };
+    case 'mcp':
+      return { title: `The agent wants to use ${approval.tool} (${approval.server})`, subject: clip(JSON.stringify(approval.input ?? {}), 200), effect: 'A tool from a connected service.', allow: 'Allow once', always: 'Always allow this tool', deny: "Don't use it" };
+    default: {
+      const line = approval.argv.join(' ');
+      const checks = /\b(test|tests|vitest|jest|nextest|pytest|tsc|lint|eslint|clippy|check)\b/.test(line);
+      return {
+        title: checks ? 'The agent wants to run the tests' : 'The agent wants to run a command',
+        subject: line,
+        effect: checks ? "Checks the agent's change. Reads the project; changes nothing you keep." : 'It is not on the list of commands Connor runs without asking.',
+        allow: 'Allow once',
+        always: 'Always allow it in this task',
+        deny: "Don't run",
+      };
+    }
+  }
+}
+
 /** What "Allow always" does for this request. */
 export function alwaysLabel(approval: Approval): string {
   if (approval.kind === 'write') return 'Widen scope';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composerPlaceholder, delegatedParent, dialogModelLabel, isCommandLine, keyOf, messageBody, noModelError, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
+import { composerPlaceholder, delegatedParent, dialogModelLabel, nextSteps, workLine, isCommandLine, keyOf, messageBody, noModelError, planHeader, reusableMain, shownFromIndex } from './panelLogic.js';
 import type { AgentThreadHeader } from '../../api/types.js';
 
 describe('panel logic', () => {
@@ -81,3 +81,20 @@ describe('main thread', () => {
   });
 });
 
+
+describe('after a reply', () => {
+  const reply = { transcript: [{ kind: 'user' }, { kind: 'assistant' }] };
+  it('suggests next steps only once the agent has replied and waits', () => {
+    expect(nextSteps(reply, false).map((s) => s.id)).toEqual(['tests', 'explain']);
+    expect(nextSteps({ ...reply, worktree: { exists: true } }, false).map((s) => s.id)).toEqual(['changes', 'tests', 'explain']);
+    expect(nextSteps(reply, true)).toEqual([]);
+    expect(nextSteps({ ...reply, pending: { kind: 'command' } }, false)).toEqual([]);
+    expect(nextSteps({ transcript: [{ kind: 'assistant' }, { kind: 'tool_call' }] }, false)).toEqual([]);
+  });
+
+  it('says who did the work and what it cost, in money', () => {
+    expect(workLine('anthropic/claude-opus-5-5', { tokensReported: true, microUsd: 30_000 })).toBe('claude-opus-5-5 · about $0.03 so far');
+    expect(workLine('opus', { tokensReported: false, microUsd: null })).toBe('opus · included in your plan');
+    expect(workLine('m', { tokensReported: true, microUsd: null })).toBe('m');
+  });
+});

@@ -497,6 +497,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
               acceptRequest={acceptRequest}
               dismissRequest={dismissRequest}
               reveal={revealEntry?.id === thread.id ? revealEntry : null}
+              onShowChanges={() => void toggleDiff()}
             />
             <ApprovalBanner thread={thread} busy={busy} decide={decide} open={open} />
             <InterruptedWaitBanner thread={thread} busy={busy} resume={() => void run('Waiting on the threads again…', () => api.startAgent(thread.id, { resume_wait: {} }))} />

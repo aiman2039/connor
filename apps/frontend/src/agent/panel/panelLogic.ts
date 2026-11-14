@@ -1,4 +1,5 @@
 import { modelKey } from '../../api/agentModels.js';
+import { dollars } from '../../api/cost.js';
 import type { AgentModelChoice, AgentModels, AgentThreadHeader, ImageBody, PlanProposal } from '../../api/types.js';
 import { planParallel } from './planEdit.js';
 
@@ -109,3 +110,30 @@ export function reusableMain(threads: readonly Pick<AgentThreadHeader, 'id' | 'g
   return mains[0]?.id ?? null;
 }
 
+
+/** One suggested next step after a reply (Simple mode): show the change, or a message to send. */
+export interface NextStep {
+  id: 'changes' | 'tests' | 'explain';
+  label: string;
+  /** Put in the composer; none for a step that opens a view. */
+  text: string | null;
+}
+
+/** Up to three next steps once the agent has replied and waits: only when the last line is
+ *  its reply, nothing runs and nothing waits for an answer. "Show me the change" needs a
+ *  worktree that exists. */
+export function nextSteps(thread: { transcript: { kind: string }[]; pending?: unknown; worktree?: { exists: boolean } | null }, running: boolean): NextStep[] {
+  if (running || thread.pending || thread.transcript.at(-1)?.kind !== 'assistant') return [];
+  return [
+    ...(thread.worktree?.exists ? [{ id: 'changes' as const, label: 'Show me the change', text: null }] : []),
+    { id: 'tests', label: 'Run the tests', text: 'Run the tests and tell me in plain words if anything fails.' },
+    { id: 'explain', label: 'Explain what you did', text: 'Explain in plain words what you changed and why.' },
+  ];
+}
+
+/** Who did the work, under the last reply: the model and what the task cost so far. */
+export function workLine(model: string, cost: { microUsd?: number | null; tokensReported?: boolean } | undefined): string {
+  const name = model.split('/').pop() || model;
+  if (!cost || !cost.tokensReported) return `${name} · included in your plan`;
+  return cost.microUsd != null ? `${name} · ${dollars(cost.microUsd).replace('~', 'about ')} so far` : name;
+}
