@@ -147,15 +147,24 @@ export function useThreadActions(c: ActionInputs) {
     setDiffView(null);
   }
 
-  async function startThread(scope: string, goal: string, context?: string, model?: string, orchestrate?: boolean) {
+  /** Creates a thread; `message` (the start page's request) is sent as its first message. */
+  async function startThread(scope: string, goal: string, context?: string, model?: string, orchestrate?: boolean, message?: string) {
     setError('');
+    let made: AgentThreadView | null = null;
     await guarded(async () => {
       let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined, orchestrate);
       if (context?.trim()) created = await api.addAgentContext(created.id, context);
       setThread(created);
       setNotes(context?.trim() ? ['The selection is attached to your next message. Open “Context attached” to read or edit it.'] : []);
       await refreshList();
+      made = created;
     }, 'Creating thread…');
+    const first = message?.trim();
+    const id = (made as AgentThreadView | null)?.id;
+    if (first && id) {
+      remember(first);
+      void run('Agent working…', () => sendWithMentions(id, first));
+    }
   }
 
   /** `/issue <ref>`: a new thread from a GitHub issue or pull request. */

@@ -1,4 +1,4 @@
-import { Bot, Cpu, FileCode, GitCompare, ListChecks, MessageSquareText, Radar, Workflow, type LucideIcon } from 'lucide-react';
+import { Bot, Cpu, FileCode, GitCompare, House, ListChecks, MessageSquareText, Radar, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 
 import { useUiMode } from '../ui/uiMode.js';
@@ -18,6 +18,7 @@ interface Props {
 
 /** Each center view's icon; a view without one shows its label only. */
 const TAB_ICONS: Partial<Record<CenterView, LucideIcon>> = {
+  home: House,
   chart: Workflow,
   plan: ListChecks,
   fleet: Radar,
