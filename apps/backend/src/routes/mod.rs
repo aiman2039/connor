@@ -254,6 +254,7 @@ impl RouteHelpers {
     pub fn build_router(state: Arc<SharedState>, gate: AccessGate) -> Router {
         let api = Router::new()
             .route("/health", get(Self::health))
+            .route("/trust", post(Self::trust_repo))
             .route("/config/defaults", get(Self::config_defaults))
             .route(
                 "/agent-settings",
@@ -481,6 +482,21 @@ impl RouteHelpers {
             on: false,
             reason: Some(format!("state unknown: {err}")),
         })
+    }
+
+    /// `POST /api/trust`: the user trusts this repo from the web UI, the same record the
+    /// CLI's trust prompt writes (in the home folder, so a repo cannot trust itself). Only
+    /// the user's browser can call it: child processes never get the session token
+    /// (`ChildEnv::scrub`) and other origins are refused (`AccessGate`). Takes effect at
+    /// once; the next check and turn gate read the record.
+    async fn trust_repo(
+        State(state): State<Arc<SharedState>>,
+    ) -> Result<Json<replies::OkReply>, BackendError> {
+        let root = state.workspace_root.clone();
+        Self::off_loop(move || crate::scope::RepoTrust::trust(&root))
+            .await?
+            .map_err(|reason| BackendError::BadRequest { reason })?;
+        Ok(Json(replies::OkReply::DONE))
     }
 
     async fn health(State(state): State<Arc<SharedState>>) -> Json<HealthReply> {

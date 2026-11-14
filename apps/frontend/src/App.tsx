@@ -35,6 +35,7 @@ import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig, type P
 import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
 import { componentHues } from './ui/hue.js';
+import { untrustedNotice } from './workspace/setupSteps.js';
 import { useUiMode } from './ui/uiMode.js';
 import { Icon } from './ui/Icon.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
@@ -106,7 +107,8 @@ export default function App() {
   const graph = useGraphData();
   const { rootNodes, rootEdges, rootDeclared, rootGraph, graphModeRef, graphMode, ui, patchUi, source, graphCommit } = graph;
   const [busy, setBusy] = useState('');
-  const { toasts, setToasts, notify, notifyError, dismissToast } = useToasts();
+  // Simple mode: the setup checklist says the repo is not trusted, not a toast per request.
+  const { toasts, setToasts, notify, notifyError, dismissToast } = useToasts(uiMode.mode === 'simple' ? untrustedNotice : undefined);
   const [rightTab, setRightTab] = useState<RightTab>('agent');
   /** A chart pick shows the Inspector, except over an Agent tab that waits for an approval. */
   const showInspectorRef = useRef(() => setRightTab('inspector'));
@@ -975,6 +977,13 @@ export default function App() {
         graphCommit={graphCommit}
         onRescan={() => void generateGraph()}
         busy={Boolean(busy)}
+        onConnect={() => setActiveTab('providers')}
+        onTrust={async () => {
+          await api.trustRepo();
+          notify("Connor can now run this project's tests and tools.");
+          void refreshHealth();
+          void refreshCheck();
+        }}
       />
 
       {paletteOpen && (

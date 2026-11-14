@@ -5,6 +5,8 @@ import { Icon } from '../../ui/Icon.js';
 import { useUiMode } from '../../ui/uiMode.js';
 import { word } from '../../ui/words.js';
 import { healthClass, healthText, serverReachable } from '../health.js';
+import { setupSteps } from '../setupSteps.js';
+import { SetupChecklist } from './SetupChecklist.js';
 import type { HealthState } from '../useHealth.js';
 
 export type AppTab = 'workspace' | 'providers' | 'usage' | 'settings';
@@ -34,14 +36,20 @@ interface Props {
   /** Scans the repository again (the index badge). */
   onRescan: () => void;
   busy: boolean;
+  /** Simple mode's setup checklist: open the page to connect an AI; trust the repo. */
+  onConnect?: () => void;
+  onTrust?: () => Promise<void>;
 }
 
 /** The top bar (#666): serif brand, `repo / branch`, page tabs, the search field (⌘K),
  *  health, gate and index badges, the attention bell and Settings. */
-export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props) {
+export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy, onConnect = () => undefined, onTrust = async () => undefined }: Props) {
   const reachable = serverReachable(healthState);
   const { mode } = useUiMode();
   const simple = mode === 'simple';
+  const steps = setupSteps({ healthState, gateOff, source });
+  // Simple mode: while setup is not done, one checklist says what is missing.
+  const setup = simple && steps.some((st) => !st.done);
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -92,11 +100,14 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
         <kbd>⌘K</kbd>
       </button>
       <div className="actions">
-        <span className={`status-item${healthClass(healthState)}`} title={health || 'Checking health…'}>
-          <span className={`health${healthClass(healthState)}`} />
-          {simple && healthState === 'no-model' ? word('noModel', mode) : healthText(healthState, modelAnswered)}
-        </span>
-        {gateOff && reachable && (
+        {setup && <SetupChecklist steps={steps} onConnect={onConnect} trust={onTrust} />}
+        {!setup && (
+          <span className={`status-item${healthClass(healthState)}`} title={health || 'Checking health…'}>
+            <span className={`health${healthClass(healthState)}`} />
+            {simple && healthState === 'no-model' ? word('noModel', mode) : healthText(healthState, modelAnswered)}
+          </span>
+        )}
+        {gateOff && reachable && !setup && (
           <span className="status-item bad" title={gateOffHelp(gateOff)}>
             <ShieldOff size={12} aria-hidden="true" />
             {simple ? word('gateOff', mode) : `Gate off: ${gateOff}`}

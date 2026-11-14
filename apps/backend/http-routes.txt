@@ -127,4 +127,5 @@ POST /api/schedules/{id}/pause
 GET /api/search
 POST /api/spec/apply
 POST /api/spec/propose
+POST /api/trust
 GET /api/usage
