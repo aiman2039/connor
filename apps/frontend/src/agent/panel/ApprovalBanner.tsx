@@ -4,7 +4,8 @@ import type { AgentDecision, AgentThreadView } from '../../api/types.js';
 import type { RuleAction } from '../../api/generated.js';
 import { addRule, ruleMatchFor } from '../../permissions/permissions.js';
 import { describeError } from '../../ui/toasts.js';
-import { alwaysLabel, describeApproval } from '../agentView.js';
+import { alwaysLabel, describeApproval, describeApprovalPlain } from '../agentView.js';
+import { useUiMode } from '../../ui/uiMode.js';
 
 interface Props {
   thread: AgentThreadView;
@@ -40,7 +41,32 @@ export function InterruptedWaitBanner({ thread, busy, resume }: { thread: AgentT
 export function ApprovalBanner({ thread, busy, decide, open }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const { mode } = useUiMode();
   if (!thread.pending) return null;
+  if (mode === 'simple') {
+    const plain = describeApprovalPlain(thread.pending);
+    const off = !!busy && !thread.running;
+    return (
+      <div className="card approval-banner plain" role="alertdialog" aria-label={plain.title}>
+        <h3>{plain.title}</h3>
+        {plain.subject && <code className="approval-subject">{plain.subject}</code>}
+        <p className="muted">{plain.effect}</p>
+        <div className="row">
+          <button className="primary" disabled={off} onClick={() => decide('allow_once')}>
+            {plain.allow}
+          </button>
+          {plain.always && (
+            <button disabled={off} onClick={() => decide('allow_always')}>
+              {plain.always}
+            </button>
+          )}
+          <button className="ghost" disabled={off} onClick={() => decide('deny')}>
+            {plain.deny}
+          </button>
+        </div>
+      </div>
+    );
+  }
   const match = ruleMatchFor(thread.pending);
   const disabled = (!!busy && !thread.running) || saving;
   const always = async (action: RuleAction) => {

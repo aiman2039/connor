@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { describeApprovalPlain, NO_LIVE_REPLY } from './agent/agentView.js';
+import { Transcript } from './agent/panel/Transcript.js';
 import { cardFace, cardStatus } from './archview/cardStatus.js';
 import { UiModeProvider, type UiMode } from './ui/uiMode.js';
 import { CenterTabBar } from './workspace/CenterTabBar.js';
@@ -56,5 +58,59 @@ describe('Simple mode', () => {
   it('gives each card status a plain name', () => {
     const face = (status: 'approved' | 'draft', hasSpec: boolean | null) => cardFace(cardStatus({ status, freshness: { state: 'fresh' } } as never, hasSpec), 90).plain;
     expect([face('approved', true), face('draft', true), face('draft', false)]).toEqual(['Reviewed', 'Needs your review', 'Not described yet']);
+  });
+});
+
+describe('Simple mode conversation', () => {
+  it('says what a permission request is about, in plain words', () => {
+    const tests = describeApprovalPlain({ kind: 'command', argv: ['npx', 'vitest', 'run'] } as never);
+    expect(tests).toMatchObject({ title: 'The agent wants to run the tests', subject: 'npx vitest run', allow: 'Allow once', deny: "Don't run" });
+    expect(describeApprovalPlain({ kind: 'command', argv: ['rm', 'x'] } as never).title).toBe('The agent wants to run a command');
+    expect(describeApprovalPlain({ kind: 'turn_gate', reason: 'tests failed' } as never)).toMatchObject({ allow: 'Finish anyway', always: null, deny: 'Let it fix them' });
+    expect(describeApprovalPlain({ kind: 'write', path: 'apps/x.rs', reason: 'outside scope' } as never).always).toBe('Let it work there too');
+  });
+
+  it('folds tool calls into one activity row and offers next steps after the reply', () => {
+    const transcript = [
+      { kind: 'user', text: 'fix it' },
+      { kind: 'tool_call', id: '1', name: 'read_file', input: { path: 'src/a.ts' } },
+      { kind: 'tool_result', id: '1', content: 'x', is_error: false },
+      { kind: 'tool_call', id: '2', name: 'edit_file', input: { path: 'src/a.ts' } },
+      { kind: 'tool_result', id: '2', content: 'ok', is_error: false },
+      { kind: 'assistant', text: 'Done.' },
+    ];
+    const thread = { id: 't', scope: '.', model: 'anthropic/claude-opus-5-5', transcript, permissions: 'ask', notices: [] } as never;
+    const render = (mode: UiMode) =>
+      inMode(
+        mode,
+        <Transcript
+          thread={thread}
+          threads={[]}
+          requests={[]}
+          requestsOpen={false}
+          busy=""
+          running={false}
+          live={NO_LIVE_REPLY}
+          childLine={null}
+          shownFrom={0}
+          setClearedAt={noop}
+          notes={[]}
+          threadModel={null}
+          composerRef={{ current: null }}
+          setInput={noop}
+          setForkDraft={noop}
+          open={async () => undefined}
+          acceptRequest={async () => undefined}
+          dismissRequest={async () => undefined}
+        />,
+      );
+    const simple = render('simple');
+    expect(simple).toContain('Read 1 file · changed 1 file');
+    expect(simple).not.toContain('read_file {');
+    expect(simple).toContain('Run the tests');
+    expect(simple).toContain('claude-opus-5-5 · included in your plan');
+    const expert = render('expert');
+    expect(expert).toContain('read_file {');
+    expect(expert).not.toContain('Run the tests');
   });
 });
