@@ -1,6 +1,8 @@
 import { Bot, Cpu, FileCode, GitCompare, ListChecks, MessageSquareText, Radar, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 
+import { useUiMode } from '../ui/uiMode.js';
+import { word, type WordKey } from '../ui/words.js';
 import type { CenterTab, CenterView } from './centerTabs.js';
 
 interface Props {
@@ -40,7 +42,11 @@ function escapeTaken(e: KeyboardEvent): boolean {
 }
 
 /** The center pane's tab bar, on the chart and on every view that covers it: which view is open; Chart (or Esc) goes back. */
+/** Center views whose name Simple mode says in plain words. */
+const TAB_WORDS: Partial<Record<CenterView, WordKey>> = { chart: 'chart', fleet: 'fleet', diff: 'diff' };
+
 export function CenterTabBar({ tabs, active, onPick, tools, left, right }: Props) {
+  const { mode } = useUiMode();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !escapeTaken(e)) onPick('chart');
@@ -63,7 +69,7 @@ export function CenterTabBar({ tabs, active, onPick, tools, left, right }: Props
           onClick={() => t.id !== active && onPick(t.id)}
         >
           <ViewIcon view={t.id} />
-          {t.label}
+          {TAB_WORDS[t.id] ? word(TAB_WORDS[t.id]!, mode) : t.label}
         </button>
       ))}
       {tools && <div className="center-tabs-tools">{tools}</div>}

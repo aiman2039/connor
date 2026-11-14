@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { BlockedTarget } from '../api/types.js';
 import { displayScope } from '../chart/chartView.js';
 import { Resizer } from '../ui/Resizer.js';
+import { useUiMode } from '../ui/uiMode.js';
+import { word } from '../ui/words.js';
 
 export type RightTab = 'queue' | 'agent' | 'inspector' | 'claims' | 'plan';
 
@@ -53,13 +55,14 @@ export function Dock({ open, tab, setTab, resize, queueCount, claimCount, blocke
   // The queue row shows only while the thread has a queue (or it is open).
   const sub = current.sub;
   const showSub = sub !== null && (group === 'inspector' || queueCount > 0 || tab === 'queue');
+  const { mode } = useUiMode();
   return (
     <aside className="dock" hidden={!open}>
       <Resizer side="right" label="Resize the right panel" {...resize} />
       <div className="dock-tabs" role="tablist">
         {groups.map((g) => (
           <button key={g.id} role="tab" aria-selected={group === g.id} className={group === g.id ? 'active' : ''} onClick={() => setTab(g.id)}>
-            {g.label}
+            {g.id === 'inspector' ? word('inspector', mode) : g.label}
           </button>
         ))}
       </div>
@@ -69,7 +72,7 @@ export function Dock({ open, tab, setTab, resize, queueCount, claimCount, blocke
             {current.id === 'agent' ? 'Chat' : 'Details'}
           </button>
           <button className={tab === sub.id ? 'active' : ''} onClick={() => setTab(sub.id)}>
-            {sub.label}
+            {sub.id === 'claims' && mode === 'simple' ? 'Rules' : sub.label}
             <span className="dock-sub-count">{sub.id === 'queue' ? queueCount : claimCount}</span>
           </button>
         </div>

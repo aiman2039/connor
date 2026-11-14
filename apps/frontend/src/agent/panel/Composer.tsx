@@ -13,6 +13,8 @@ import { HistorySearch } from '../HistorySearch.js';
 import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
 import { composerPlaceholder, isCommandLine, planHeader } from './panelLogic.js';
 import type { ComposerState } from './useComposer.js';
+import { useUiMode } from '../../ui/uiMode.js';
+import { word } from '../../ui/words.js';
 
 interface Props {
   thread: AgentThreadView;
@@ -55,6 +57,7 @@ export function Composer(p: Props) {
   const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, dropQueued, sendQueue, setPlan, stopRun, submit, pickCommand } = p;
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
   const warning = promptWarning(preview);
+  const { mode } = useUiMode();
   /** The plan line shows when the thread has a plan or is in plan-only mode. */
   const planShown = Boolean(thread.proposal || thread.plan);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
@@ -348,7 +351,7 @@ export function Composer(p: Props) {
           title={thread.plan ? 'Plan only is on: the agent reads and proposes a plan, and changes nothing. Click to let it change files again (/plan off)' : 'Plan only: the agent reads and proposes a plan, and changes nothing (/plan). The view does not change.'}
           onClick={() => void setPlan(!thread.plan)}
         >
-          {thread.plan ? 'Plan only: on' : 'Plan only: off'}
+          {`${word('planOnly', mode)}: ${thread.plan ? 'on' : 'off'}`}
         </button>
         {running && (
           <button className="sm danger" title="Stop the run: a running command or model call ends now" onClick={() => void stopRun()}>

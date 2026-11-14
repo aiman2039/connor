@@ -48,11 +48,25 @@ export const RESCAN_COMMAND: CommandSpec = {
 };
 
 /** The ⌘K palette list: the server catalog plus the web UI's own commands. */
+/** ⌘K: switch the interface between Simple and Expert. */
+export const MODE_COMMAND: CommandSpec = {
+  name: 'interface',
+  aliases: ['simple', 'expert', 'mode'],
+  args: [],
+  summary: 'Switch the interface between Simple and Expert',
+  details: '',
+  group: 'chart',
+  surfaces: { tui: false, web: true },
+  needsThread: false,
+  readOnly: true,
+};
+
 export function paletteCommands(catalog: readonly CommandSpec[]): CommandSpec[] {
-  return catalog.some((c) => c.name === RESCAN_COMMAND.name) ? [...catalog] : [...catalog, RESCAN_COMMAND];
+  const extra = [RESCAN_COMMAND, MODE_COMMAND].filter((x) => !catalog.some((c) => c.name === x.name));
+  return [...catalog, ...extra];
 }
 
-export function useCommandPalette({ openClaims, showAgent, rescan }: { openClaims: () => void; showAgent: () => void; rescan: () => void }) {
+export function useCommandPalette({ openClaims, showAgent, rescan, toggleMode }: { openClaims: () => void; showAgent: () => void; rescan: () => void; toggleMode: () => void }) {
   /** Slash commands (GET /api/commands) for the agent composer and the ⌘K palette. */
   const [commandCatalog, setCommandCatalog] = useState<CommandCatalog | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -78,6 +92,10 @@ export function useCommandPalette({ openClaims, showAgent, rescan }: { openClaim
     if (spec === RESCAN_COMMAND) {
       setPaletteOpen(false);
       return rescan();
+    }
+    if (spec === MODE_COMMAND) {
+      setPaletteOpen(false);
+      return toggleMode();
     }
     const args = needsArgs(spec);
     setPaletteOpen(false);

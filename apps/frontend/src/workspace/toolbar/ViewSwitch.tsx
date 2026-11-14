@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { GraphMode } from '../../api/types.js';
 import { Popover } from '../../ui/Popover.js';
+import { useUiMode } from '../../ui/uiMode.js';
 import { modeLabel } from './ToolbarNav.js';
 
 /** A graph view the user can pick. Files are in the file explorer (the left panel), so
@@ -42,6 +43,9 @@ interface Props {
 /** The View menu: one dropdown for how the chart looks: the graph view, the edges to draw,
  *  and the layout. Its button names the view (`View: Components`). */
 export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks, show, layout, filtered = false }: Props) {
+  // Simple mode keeps the components map; the view menu returns when another view is on.
+  const { mode } = useUiMode();
+  if (mode === 'simple' && view === 'components') return null;
   return (
     <Popover label={`View: ${viewLabel(view)}`} className="view-menu" on={filtered} title={filtered ? 'How the chart looks; a filter is on' : 'How the chart looks: the view, the cards and edges shown, and the layout'} alignRight>
       <div className="popover-label">View</div>

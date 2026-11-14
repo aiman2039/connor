@@ -1,5 +1,6 @@
 import type { OutsidePref } from '../chart/density.js';
 import { Popover } from '../ui/Popover.js';
+import { useUiMode } from '../ui/uiMode.js';
 import { Select } from '../ui/Select.js';
 import { LENSES, layerLens, type Lens } from './lens.js';
 import { LensControls, type LensControlsProps } from './LensControls.js';
@@ -29,14 +30,17 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
     enabled && layerLens(lens) && controls.layer.on && 'layer',
     filters.trace.shown && 'trace',
   ].filter((x): x is string => Boolean(x));
+  const { mode } = useUiMode();
+  const simple = mode === 'simple';
   const current = enabled ? lens : 'structure';
   // The plan has its own tab (Plan, beside Chart): its board replaces the lens controls.
   if (enabled && lens === 'plan') return null;
-  const lenses = LENSES.filter((l) => l.id !== 'plan');
+  // Simple mode offers the lenses with a plain name, and none of the per-lens options.
+  const lenses = LENSES.filter((l) => l.id !== 'plan' && (!simple || l.simple || l.id === current)).map((l) => (simple && l.simple ? { ...l, ...l.simple } : l));
   const label = lenses.find((l) => l.id === current)?.label ?? current;
   return (
     <Popover
-      label={`Lens: ${label}${active.length ? ` · ${active.length}` : ''}`}
+      label={`${simple ? 'Show' : 'Lens'}: ${label}${active.length ? ` · ${active.length}` : ''}`}
       title={active.length ? `Lens: what the chart shows (keys 1–8). On: ${active.join(', ')}` : 'Lens: what the lines and colors on the chart show (keys 1–8)'}
       on={active.length > 0}
       className="overlays lens-menu"
@@ -47,15 +51,17 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
           <button key={l.id} type="button" className={l.id === current ? 'on' : ''} aria-pressed={l.id === current} disabled={!enabled} title={l.hint} onClick={() => l.id !== current && onLens(l.id)}>
             <span className="lens-name">{l.label}</span>
             <span className="lens-detail">{l.short}</span>
-            <kbd>{i + 1}</kbd>
+            {!simple && <kbd>{i + 1}</kbd>}
           </button>
         ))}
       </div>
-      <div className="overlay-grid">
-        {enabled && <LensControls lens={lens} {...controls} />}
-        <span className="overlay-sep" aria-hidden="true" />
-        <CardTools {...filters} />
-      </div>
+      {!simple && (
+        <div className="overlay-grid">
+          {enabled && <LensControls lens={lens} {...controls} />}
+          <span className="overlay-sep" aria-hidden="true" />
+          <CardTools {...filters} />
+        </div>
+      )}
     </Popover>
   );
 }

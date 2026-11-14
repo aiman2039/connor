@@ -7,6 +7,8 @@ import { mergeCommand, threadTitle } from '../agentView.js';
 import { RunOutput, useRunActions, type RunActionsState } from '../RunOutput.js';
 import { isLive, runStateLabel } from '../runActions.js';
 import { copyCd, openInTerminal } from './WorktreeTerminal.js';
+import { useUiMode } from '../../ui/uiMode.js';
+import { word } from '../../ui/words.js';
 import { ApplyPanel } from './ApplyPanel.js';
 
 interface Props {
@@ -44,21 +46,29 @@ export function StatusStrip(p: Props) {
   const live = wt?.exists ? thread.id : null;
   const run = useRunActions(live);
   const pr = usePrPanel(live, setInput);
+  const { mode } = useUiMode();
+  const simple = mode === 'simple';
   return (
     <>
       <div className="agent-strip" aria-label="Thread status">
-        {wt ? (
+        {wt && simple ? (
+          <span className="chip" title={`The agent works in a separate copy of the project (${wt.branch}); your files change only when you keep its changes`}>
+            {word('worktree', mode)}
+          </span>
+        ) : wt ? (
           <span className="agent-branch mono" title={`Branch of this thread's worktree ${wt.path}, from ${wt.base.slice(0, 10)}. Scope: ${thread.scope === '.' ? 'repo root' : thread.scope}`}>
             {wt.branch}
           </span>
         ) : (
-          <span className="mono agent-strip-scope" title="Scope">
-            {thread.scope === '.' ? 'repo root' : thread.scope}
+          <span className={simple ? 'agent-strip-scope' : 'mono agent-strip-scope'} title={word('scope', mode)}>
+            {thread.scope === '.' ? word('repoRoot', mode) : thread.scope}
           </span>
         )}
-        <span className="agent-strip-tokens" title="Tokens the last model call used">
-          {Math.round(thread.contextTokens / 1000)}k
-        </span>
+        {!simple && (
+          <span className="agent-strip-tokens" title="Tokens the last model call used">
+            {Math.round(thread.contextTokens / 1000)}k
+          </span>
+        )}
         {wt && !wt.exists && (
           <span className="chip muted" title="The folder was removed; the next run restores it from the branch">
             folder removed
@@ -159,6 +169,7 @@ export function StatusStrip(p: Props) {
  *  button. Closes on a pick, Escape or an outside click. */
 function ActionsButton({ children, worktree }: { children: (close: () => void) => ReactNode; worktree: boolean }) {
   const [open, setOpen] = useState(false);
+  const { mode } = useUiMode();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -178,7 +189,7 @@ function ActionsButton({ children, worktree }: { children: (close: () => void) =
   return (
     <div className="agent-menu-wrap" ref={ref}>
       <button className={`sm ghost${open ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open} title={worktree ? 'Thread actions: diff, merge, apply, run actions, pull request, checks, then inspect, compact, hand off, archive, delete' : 'Thread actions: inspect, compact, hand off, archive, delete'} onClick={() => setOpen((o) => !o)}>
-        Actions ▾
+        {word('actions', mode)} ▾
       </button>
       {open && children(() => setOpen(false))}
     </div>
@@ -207,6 +218,24 @@ export function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopy
     close();
     action();
   };
+  const { mode } = useUiMode();
+  if (mode === 'simple') {
+    // The same actions by what they do for the user's files; terminal and git helpers are Expert only.
+    return (
+      <>
+        <div className="agent-menu-label">This task's changes</div>
+        <button role="menuitem" className={diffOpen ? 'on' : ''} title="What the agent changed in its safe copy" onClick={pick(onDiff)}>
+          {diffOpen ? 'Hide changes' : 'See changes'}
+        </button>
+        <button role="menuitem" className={applying ? 'on' : ''} title="Preview, then confirm: copy these changes into your project" onClick={pick(onApply)}>
+          Keep changes…
+        </button>
+        <button role="menuitem" className={pr.draft ? 'on' : ''} disabled={!!pr.work} title="Open a pull request so someone can review the changes" onClick={pick(pr.toggleDraft)}>
+          {pr.forge.pr ? 'Update the review…' : 'Send for review…'}
+        </button>
+      </>
+    );
+  }
   return (
     <>
       <div className="agent-menu-label">Worktree</div>
