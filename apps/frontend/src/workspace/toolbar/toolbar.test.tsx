@@ -49,10 +49,10 @@ describe('canvas toolbar (#656)', () => {
     expect(html).toMatch(/<button class="badge index-badge ready"[^>]*>.*Code index ready/);
   });
 
-  it('adds rescan to the palette once', () => {
+  it('adds rescan and the interface switch to the palette once', () => {
     const other = { ...RESCAN_COMMAND, name: 'claims', aliases: [] };
-    expect(paletteCommands([other]).map((c) => c.name)).toEqual(['claims', 'rescan']);
-    expect(paletteCommands([RESCAN_COMMAND]).map((c) => c.name)).toEqual(['rescan']);
+    expect(paletteCommands([other]).map((c) => c.name)).toEqual(['claims', 'rescan', 'interface']);
+    expect(paletteCommands([RESCAN_COMMAND]).map((c) => c.name)).toEqual(['rescan', 'interface']);
   });
 
   it('shows the serif brand, repo / branch, the search field and the bell count; Settings is a page tab only (#666)', () => {

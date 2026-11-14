@@ -6,6 +6,7 @@ import { WorktreeTerminalButtons } from '../agent/panel/WorktreeTerminal.js';
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';
+import { useUiMode } from '../ui/uiMode.js';
 import { changedLine, fleetCards, offBoardLeads, workingChildren } from './fleet.js';
 import { stalledText } from './groups.js';
 
@@ -66,6 +67,7 @@ function useDetails(threads: AgentThreadHeader[], given: Record<string, CardDeta
  * pending request, the changes, and Approve once / Deny / Diff / Open. Live through the
  * thread list, which follows `thread.attention_changed`. */
 export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop, confirmStopAll }: Props) {
+  const { mode } = useUiMode();
   const cards = fleetCards(threads);
   const orphans = offBoardLeads(threads, cards);
   const shown = cards.flatMap((c) => [c.thread, ...c.children]);
@@ -254,7 +256,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
   return (
     <section className="fleet" aria-label="Fleet">
       <header className="fleet-head">
-        <h2>Fleet · Needs you</h2>
+        <h2>{mode === 'simple' ? 'All tasks' : 'Fleet · Needs you'}</h2>
         {cards.length > 0 && <span className="note">{`${shown.length} thread${shown.length === 1 ? '' : 's'}`}</span>}
         <button className="icon ghost" aria-label="Close the Fleet board" onClick={onClose}>
           ×

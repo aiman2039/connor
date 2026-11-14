@@ -8,6 +8,8 @@ import { Select } from '../../ui/Select.js';
 import { threadLabel, threadTree } from '../agentView.js';
 import { finishedReplies, firstLine } from '../mentions.js';
 import { ScopePreview } from './ScopePreview.js';
+import { useUiMode } from '../../ui/uiMode.js';
+import { word } from '../../ui/words.js';
 import { dialogModelLabel, keyOf, type ForkDraft, type NewDraft, type SelectionDraft } from './panelLogic.js';
 
 interface Props {
@@ -34,6 +36,7 @@ interface Props {
 
 /** The panel's dialogs: rewind to a reply, fork, agent with the chart selection, new thread. */
 export function ThreadDialogs(p: Props) {
+  const { mode } = useUiMode();
   const { thread, threads, busy, models, threadModel, showArchived, mainId, labelContext, rewindOpen, setRewindOpen, forkDraft, setForkDraft, selectionDraft, setSelectionDraft, newDraft, setNewDraft } = p;
   const { fork, startThread, continueWith } = p;
   return (
@@ -206,7 +209,7 @@ export function ThreadDialogs(p: Props) {
       {newDraft && (
         <div className="agent-dialog-bg" onClick={() => setNewDraft(null)}>
           <div className="agent-dialog" role="dialog" aria-label="New thread" onClick={(e) => e.stopPropagation()}>
-            <h3>{newDraft.title ?? 'New thread'}</h3>
+            <h3>{newDraft.title ?? word('newThread', mode)}</h3>
             <TaskModelTabs
               model={newDraft.model}
               models={models}

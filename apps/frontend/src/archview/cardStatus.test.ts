@@ -22,6 +22,6 @@ describe('card status', () => {
     const status = cardStatus({ status: 'approved', freshness: { state: 'fresh' } }, true);
     expect(cardStatusText(status, 92)).toBe('● Approved · 92%');
     expect(cardStatusText(status, null)).toBe('● Approved');
-    expect(cardFace(status, 92)).toEqual({ key: 'approved', text: '● Approved · 92%', title: 'Approved; the code facts match the approval · spec coverage 92%' });
+    expect(cardFace(status, 92)).toEqual({ key: 'approved', text: '● Approved · 92%', title: 'Approved; the code facts match the approval · spec coverage 92%', plain: 'Reviewed' });
   });
 });

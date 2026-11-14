@@ -2,6 +2,8 @@ import { ChartColumn, Check, LayoutGrid, Plug, Settings, ShieldOff } from 'lucid
 
 import { gateOffHelp } from '../../commands/modelCommands.js';
 import { Icon } from '../../ui/Icon.js';
+import { useUiMode } from '../../ui/uiMode.js';
+import { word } from '../../ui/words.js';
 import { healthClass, healthText, serverReachable } from '../health.js';
 import type { HealthState } from '../useHealth.js';
 
@@ -38,6 +40,8 @@ interface Props {
  *  health, gate and index badges, the attention bell and Settings. */
 export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props) {
   const reachable = serverReachable(healthState);
+  const { mode } = useUiMode();
+  const simple = mode === 'simple';
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -90,12 +94,12 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
       <div className="actions">
         <span className={`status-item${healthClass(healthState)}`} title={health || 'Checking health…'}>
           <span className={`health${healthClass(healthState)}`} />
-          {healthText(healthState, modelAnswered)}
+          {simple && healthState === 'no-model' ? word('noModel', mode) : healthText(healthState, modelAnswered)}
         </span>
         {gateOff && reachable && (
           <span className="status-item bad" title={gateOffHelp(gateOff)}>
             <ShieldOff size={12} aria-hidden="true" />
-            Gate off: {gateOff}
+            {simple ? word('gateOff', mode) : `Gate off: ${gateOff}`}
           </span>
         )}
         {reachable && (
@@ -109,7 +113,7 @@ export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch
             {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
           </button>
         )}
-        {graphCommit && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
+        {graphCommit && !simple && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
         <button
           className="icon ghost topbar-icon"
           title={attention ? `${attention} thread${attention === 1 ? '' : 's'} need you: open the Threads panel` : 'No thread needs you'}

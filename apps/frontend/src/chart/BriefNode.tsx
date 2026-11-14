@@ -1,6 +1,7 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import type { CSSProperties } from 'react';
 import { Icon } from '../ui/Icon.js';
+import { useUiMode } from '../ui/uiMode.js';
 import { pinPathFor, startPinDrag } from '../api/pinDrag.js';
 import { META_FILE } from '../files/componentFiles.js';
 import { PathIcon } from '../files/TreeIcon.js';
@@ -78,7 +79,7 @@ export interface BriefNodeData {
   fanOut?: number;
   /** Components view: the status line (`● Approved · 92%`), its color key and tooltip;
    *  the card then also shows its one-line purpose. */
-  face?: { key: string; text: string; title: string };
+  face?: { key: string; text: string; title: string; plain?: string };
   /** The spec's `icon <name>` (#824); the folder icon when absent. */
   icon?: string;
   /** The component's hue (`componentHues`): the icon tile's color. */
@@ -136,6 +137,7 @@ export function titleScale(zoom: number, detail: NodeDetail = 'auto'): number {
 
 export function BriefNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as BriefNodeData;
+  const { mode } = useUiMode();
   const isFolder = d.kind === 'folder';
   const isFile = d.kind === 'file';
   // Components-mode drill levels: the own-files group and stubs for outside components.
@@ -254,14 +256,14 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       {!compact && !d.dense && isSymbol && <p className="signature">{d.oneLiner}</p>}
       {face && !(!compact && !d.dense) && (
         <div className={`brief-status is-${face.key}`} title={d.rules ? `${face.title} · ${d.rules}` : face.title}>
-          {face.text}
+          {mode === 'simple' && face.plain ? face.plain : face.text}
         </div>
       )}
 
       {!compact && !d.dense && <div className="meta">
         {face && (
           <span className={`brief-status is-${face.key}`} title={[d.rules ? `${face.title} · ${d.rules}` : face.title, d.hasAgentsMd && 'has AGENTS.md', d.hasConnorFile && `has ${META_FILE}`].filter(Boolean).join(' · ')}>
-            {face.text}
+            {mode === 'simple' && face.plain ? face.plain : face.text}
           </span>
         )}
         {drillable && (

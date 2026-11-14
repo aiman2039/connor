@@ -5,6 +5,8 @@ import { displayScope } from '../chart/chartView.js';
 import { threadTitle } from '../agent/agentView.js';
 import { AttentionList } from '../attention/AttentionList.js';
 import { hueOf } from '../ui/hue.js';
+import { useUiMode } from '../ui/uiMode.js';
+import { word } from '../ui/words.js';
 import { ThreadSearchField, ThreadSearchResults } from './ThreadSearch.js';
 import { Icon } from '../ui/Icon.js';
 import { Resizer } from '../ui/Resizer.js';
@@ -50,6 +52,7 @@ export function Drawer(p: Props) {
   // The row that asks to confirm a delete; `dirty` once the server refused for local changes.
   const [confirm, setConfirm] = useState<{ id: string; dirty: boolean } | null>(null);
   const [query, setQuery] = useState('');
+  const { mode } = useUiMode();
   const remove = async (id: string, force: boolean) => {
     const result = await p.onDeleteThread(id, force);
     setConfirm(result === 'dirty' ? { id, dirty: true } : null);
@@ -65,7 +68,7 @@ export function Drawer(p: Props) {
 
       <div className="rail-toggle" role="tablist" aria-label="Rail list">
         <button role="tab" aria-selected={tab === 'threads'} className={tab === 'threads' ? 'active' : ''} onClick={() => show('threads')}>
-          Threads <span className="rail-toggle-count">{threads.length}</span>
+          {word('threads', mode)} <span className="rail-toggle-count">{threads.length}</span>
         </button>
         <button role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'active' : ''} onClick={() => show('files')}>
           Files

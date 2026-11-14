@@ -17,7 +17,12 @@ export interface CardFace {
   key: CardStatusKey;
   text: string;
   title: string;
+  /** The status in plain words, without the glyph or the coverage (Simple mode). */
+  plain: string;
 }
+
+/** A status in plain words. */
+const PLAIN: Record<CardStatusKey, string> = { approved: 'Reviewed', 'needs-ok': 'Needs your review', 'no-spec': 'Not described yet' };
 
 /** The status of a component: `Approved` only when the owner approved it and the code
  *  facts still match that approval; `No spec` when it has no `.connor.md` block (known
@@ -45,5 +50,5 @@ export function cardStatusText(status: CardStatus, coverage: number | null): str
 /** The face of a component card. */
 export function cardFace(status: CardStatus, coverage: number | null): CardFace {
   const title = coverage === null ? status.title : `${status.title} · spec coverage ${coverage}%`;
-  return { key: status.key, text: cardStatusText(status, coverage), title };
+  return { key: status.key, text: cardStatusText(status, coverage), title, plain: PLAIN[status.key] };
 }

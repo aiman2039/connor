@@ -35,6 +35,7 @@ import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig, type P
 import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
 import { componentHues } from './ui/hue.js';
+import { useUiMode } from './ui/uiMode.js';
 import { Icon } from './ui/Icon.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
 import { ToastStack } from './ui/ToastStack.js';
@@ -99,6 +100,7 @@ import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } fr
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('workspace');
+  const uiMode = useUiMode();
   const [goal, setGoal] = useState('');
   const [config, setConfig] = useState<HarnessConfig>(defaultConfig);
   const graph = useGraphData();
@@ -210,6 +212,7 @@ export default function App() {
       setDockOpen(true);
     },
     rescan: () => void generateGraph(),
+    toggleMode: () => uiMode.setMode(uiMode.mode === 'simple' ? 'expert' : 'simple'),
   });
 
   const { usageTotals, usageLogs, usageThreads, queueModels, refreshUsage } = useUsage(refreshHealth);
