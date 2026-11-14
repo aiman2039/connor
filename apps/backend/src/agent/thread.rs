@@ -107,6 +107,9 @@ pub struct AgentThread {
     /// "cancelled", and no further model call is made. Not saved.
     #[serde(skip)]
     pub cancel: Option<RunCancel>,
+    /// The pick for a paused `ask_user` question, set just before the run resumes. Not saved.
+    #[serde(skip)]
+    pub pending_answer: Option<super::QuestionAnswer>,
     /// The turn-end gate of the current turn; `None` until a call that can change files
     /// runs. Saved, so a paused or restarted run keeps its baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -172,6 +175,7 @@ impl AgentThread {
             notices: Vec::new(),
             notices_saved: 0,
             cancel: None,
+            pending_answer: None,
             turn_gate: None,
             handoff_seed: None,
             rate_limit: None,

@@ -71,7 +71,8 @@ export function isCommandLine(input: string): boolean {
 }
 
 /** The composer's placeholder text. */
-export function composerPlaceholder(pending: boolean, running: boolean): string {
+export function composerPlaceholder(pending: boolean | 'question', running: boolean): string {
+  if (pending === 'question') return 'Answer the question above first';
   return pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands, ! to run a command)';
 }
 

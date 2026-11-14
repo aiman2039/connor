@@ -95,6 +95,19 @@ impl PermissionView {
             Approval::TurnGate { reason } => format!(
                 "The turn-end gate holds this turn. Allow overrides it; deny sends the model back.\n{reason}"
             ),
+            // An ACP client offers only allow and deny: the choices are listed, and either
+            // answer lets the agent decide (the web UI can pick one).
+            Approval::Question {
+                question, choices, ..
+            } => format!(
+                "The agent asks: {question}\n{}\nPick a choice in the Connor web UI; Allow or Deny here lets the agent decide.",
+                choices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| format!("{}. {}", i + 1, c.label))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
         }
     }
 
@@ -105,6 +118,7 @@ impl PermissionView {
             Approval::Command { .. } => "Allow this command for the session",
             Approval::Unsandboxed { .. } => "Always run this command without the sandbox",
             Approval::Mcp { .. } => "Allow this MCP tool for the session",
+            Approval::Question { .. } => "Let the agent decide",
         };
         vec![
             PermissionOption::new(ALLOW_ONCE, "Allow once", PermissionOptionKind::AllowOnce),

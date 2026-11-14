@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::ask::{ASK_TOOL, AskHelpers, AskStep};
 use super::attachments::AttachmentStore;
 use super::cancel::RunCancel;
 use super::checks::ChecksHelpers;
@@ -902,6 +903,19 @@ impl AgentRunner<'_> {
                 let (content, is_error) = self.thread_tool(thread, call, on_event).await;
                 break 'run (content, is_error, false);
             }
+            if call.name == ASK_TOOL {
+                // A deny reaches `run_decided` and never gets here.
+                match AskHelpers::step(&call.input, gate == Gate::Check, &mut thread.pending_answer)
+                {
+                    AskStep::Ask(approval) => {
+                        return CallEnd::NeedsApproval {
+                            approval,
+                            child: None,
+                        };
+                    }
+                    AskStep::Done(content, is_error) => break 'run (content, is_error, false),
+                }
+            }
             if call.name == "todo" {
                 break 'run match TodoHelpers::parse(&call.input) {
                     Ok(items) => {
@@ -1210,7 +1224,8 @@ impl AgentRunner<'_> {
                     .allowed_mcp_tools
                     .insert((server.clone(), tool.clone()));
             }
-            Approval::TurnGate { .. } => {}
+            // A question is answered once; nothing to remember.
+            Approval::TurnGate { .. } | Approval::Question { .. } => {}
         }
     }
 

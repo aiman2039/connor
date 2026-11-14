@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, CommandRule, ContextUse, GrantKind, MentionSkip, PlanProposal, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, CommandRule, ContextUse, GrantKind, MentionSkip, PlanProposal, QuestionAnswer, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock } from './generated-config';
 import type { CatalogModel, InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -641,7 +641,12 @@ export type ImageBody = { media_type?: string, data: string, name?: string, };
  */
 export type AgentSendBody = { text: string, images?: Array<ImageBody>, };
 
-export type AgentDecisionBody = { decision: AgentDecision, };
+export type AgentDecisionBody = { decision: AgentDecision, 
+/**
+ * The user's pick for a paused `ask_user` question; when set, it answers the question
+ * and `decision` is not used.
+ */
+answer?: QuestionAnswer, };
 
 /**
  * `POST /api/agent/threads/{id}/command`: a `!cmd` from the composer.

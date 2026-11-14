@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { describeApprovalPlain, NO_LIVE_REPLY } from './agent/agentView.js';
 import { Transcript } from './agent/panel/Transcript.js';
+import { ApprovalBanner } from './agent/panel/ApprovalBanner.js';
 import { cardFace, cardStatus } from './archview/cardStatus.js';
 import { UiModeProvider, type UiMode } from './ui/uiMode.js';
 import { CenterTabBar } from './workspace/CenterTabBar.js';
@@ -112,5 +113,21 @@ describe('Simple mode conversation', () => {
     const expert = render('expert');
     expect(expert).toContain('read_file {');
     expect(expert).not.toContain('Run the tests');
+  });
+});
+
+describe('ask_user question', () => {
+  it('shows the choices and a note in both modes, and waits for a pick', () => {
+    const pending = { kind: 'question', question: 'Remember the folder for whom?', choices: [{ label: 'Just me', detail: 'This browser' }, { label: 'Everyone' }], allow_note: true };
+    const thread = { id: 't', running: false, pending } as never;
+    for (const mode of ['simple', 'expert'] as const) {
+      const html = inMode(mode, <ApprovalBanner thread={thread} busy="" decide={noop} open={async () => undefined} />);
+      expect(html).toContain('Remember the folder for whom?');
+      expect(html).toContain('Just me');
+      expect(html).toContain('This browser');
+      expect(html).toContain('aria-label="Note"');
+      expect(html).toMatch(/<button class="primary" disabled="">Send answer<\/button>/);
+      expect(html).toContain('Let the agent decide');
+    }
   });
 });

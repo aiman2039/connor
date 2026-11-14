@@ -872,6 +872,20 @@ impl Input {
                 ),
                 "always = the same as once",
             ),
+            Approval::Question {
+                question, choices, ..
+            } => (
+                format!(
+                    "the agent asks: {question}\n{}\n  pick a choice in the web UI; any answer here lets the agent decide",
+                    choices
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| format!("  {}. {}", i + 1, c.label))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+                "always = the same as once",
+            ),
         };
         Out::line(&format!("? permission: {what}"));
         loop {

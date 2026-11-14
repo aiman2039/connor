@@ -509,6 +509,19 @@ impl Render {
                 ),
                 "the same as once",
             ),
+            Approval::Question {
+                question, choices, ..
+            } => (
+                format!(
+                    "The agent asks: {question} ({}). Pick a choice in the web UI; an answer here lets the agent decide.",
+                    choices
+                        .iter()
+                        .map(|c| c.label.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                ),
+                "the same as once",
+            ),
         }
     }
 

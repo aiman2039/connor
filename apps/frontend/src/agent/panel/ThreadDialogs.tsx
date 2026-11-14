@@ -52,7 +52,7 @@ export function ThreadDialogs(p: Props) {
               if (e.key === 'Escape') setRewindOpen(false);
             }}
           >
-            <h3>Rewind to an earlier reply</h3>
+            <h3>{mode === 'simple' ? word('rewind', mode) : 'Rewind to an earlier reply'}</h3>
             <p className="muted">The pick continues in a new thread with the history up to that reply. This thread stays as it is.</p>
             <div className="rewind-list" role="list" aria-label="Finished replies">
               {finishedReplies(thread.transcript)

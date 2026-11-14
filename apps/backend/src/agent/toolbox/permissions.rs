@@ -70,7 +70,10 @@ impl PermissionMode {
                 }
                 Approval::Mcp { .. } => true,
                 Approval::Write { reason, .. } => reason.contains(OUTSIDE_SCOPE),
-                Approval::Unsandboxed { .. } | Approval::TurnGate { .. } => false,
+                // Only the user answers a question, also under `permissions: auto`.
+                Approval::Unsandboxed { .. }
+                | Approval::TurnGate { .. }
+                | Approval::Question { .. } => false,
             }
     }
 }
@@ -125,6 +128,12 @@ mod tests {
             },
             Approval::TurnGate {
                 reason: "new findings".to_string(),
+            },
+            // Only the user answers a question.
+            Approval::Question {
+                question: "which?".to_string(),
+                choices: Vec::new(),
+                allow_note: false,
             },
         ] {
             assert!(!auto.allows(&protected), "{protected:?}");

@@ -226,6 +226,8 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::PurposeChange,
         super::UsageLogEntry,
         crate::agent::Approval,
+        crate::agent::QuestionChoice,
+        crate::agent::QuestionAnswer,
         crate::agent::TodoStatus,
         crate::agent::TodoItem,
         crate::agent::PlanStepKind,

@@ -11,7 +11,25 @@ export type Approval = { "kind": "write", path: string, reason: string, } | { "k
 /**
  * New findings in the touched components, or why the gate could not verify.
  */
-reason: string, };
+reason: string, } | { "kind": "question", question: string, choices: Array<QuestionChoice>, 
+/**
+ * The user may add a note to the pick.
+ */
+allow_note: boolean, };
+
+/**
+ * One answer the user can pick.
+ */
+export type QuestionChoice = { label: string, 
+/**
+ * One line on what the choice means.
+ */
+detail?: string, };
+
+/**
+ * The user's pick: the 0-based choice, and a note when the question allows one.
+ */
+export type QuestionAnswer = { choice: number, note?: string, };
 
 export type TodoStatus = "pending" | "in_progress" | "done";
 

@@ -74,6 +74,8 @@ impl AgentRunner<'_> {
                 Some(vec![format!("mcp__{server}__{tool}")]),
             ),
             Approval::TurnGate { reason } => ("turn_gate", None, Some(reason.clone()), None),
+            // The question only: the user's pick is not feedback on a permission.
+            Approval::Question { question, .. } => ("question", None, Some(question.clone()), None),
         };
         PermissionSubject {
             kind: kind.to_string(),

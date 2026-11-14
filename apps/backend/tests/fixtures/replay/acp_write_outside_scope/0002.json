@@ -385,6 +385,50 @@
         }
       },
       {
+        "name": "ask_user",
+        "description": "Ask the user to choose when a decision is theirs (a behavior, a trade-off, which of two designs), not for things you can find out yourself. Give 2 to 6 short choices; the turn pauses until the user picks, and their pick (and a note, when allow_note is true) is the result. Only in this agent loop; agent CLIs keep their own prompts.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "One plain sentence the user answers"
+            },
+            "choices": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "A few words"
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "Optional: one line on what it means"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "allow_note": {
+              "type": "boolean",
+              "description": "Let the user add a note to the pick"
+            }
+          },
+          "required": [
+            "question",
+            "choices"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "connor_check",
         "description": "Run `connor check` (every stage) on the files as they are now and return the findings of one component and the components inside it: errors first, then warnings. Without `component`, the component that holds your scope. It changes no files. The first run builds the code index and can take a minute; later runs reuse it until the sources change.",
         "input_schema": {

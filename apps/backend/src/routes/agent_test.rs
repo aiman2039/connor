@@ -68,6 +68,7 @@ async fn the_cancel_route_stops_a_running_command() {
         AxumPath(id.clone()),
         Json(agent::AgentDecisionBody {
             decision: crate::agent::Decision::AllowOnce,
+            answer: None,
         }),
     ));
     let started = std::time::Instant::now();
@@ -186,6 +187,7 @@ async fn a_second_run_and_a_thread_change_are_refused_during_a_run() {
     assert_eq!(paused.end.tag(), "paused");
     let _ = start(agent::AgentStartBody::Decision(agent::AgentDecisionBody {
         decision: crate::agent::Decision::AllowOnce,
+        answer: None,
     }))
     .await
     .unwrap();
@@ -288,6 +290,7 @@ async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
         AxumPath(created.id.clone()),
         Json(agent::AgentDecisionBody {
             decision: crate::agent::Decision::AllowOnce,
+            answer: None,
         }),
     )
     .await
@@ -392,6 +395,7 @@ async fn agent_plan_and_bang_command_routes() {
         AxumPath(id.clone()),
         Json(agent::AgentDecisionBody {
             decision: crate::agent::Decision::AllowOnce,
+            answer: None,
         }),
     )
     .await
