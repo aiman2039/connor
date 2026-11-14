@@ -37,6 +37,7 @@ import { api } from './api/api.js';
 import { componentHues } from './ui/hue.js';
 import { untrustedNotice } from './workspace/setupSteps.js';
 import { taskGroup } from './workspace/taskGroups.js';
+import { StartPage, startAreas } from './workspace/StartPage.js';
 import { useUiMode } from './ui/uiMode.js';
 import { Icon } from './ui/Icon.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
@@ -228,6 +229,8 @@ export default function App() {
   showInspectorRef.current = () => setRightTab((tab) => inspectorTab(tab, activeBlocked));
   /** The Fleet / Needs-You board in the center pane. */
   const [fleetOpen, setFleetOpen] = useState(false);
+  /** Simple mode's start page (Home); it opens first. */
+  const [homeOpen, setHomeOpen] = useState(() => uiMode.mode === 'simple');
   const openFleet = () => {
     setActiveTab('workspace');
     setFleetOpen(true);
@@ -443,8 +446,9 @@ export default function App() {
     else void goToTrailIndex(trail, Math.max(0, trail.length - 2));
   };
   const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
-  const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), file: atFile });
-  const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), file: atFile ? level.path : null });
+  const simpleMode = uiMode.mode === 'simple';
+  const center = activeCenter({ page: activeTab === 'workspace' ? null : activeTab, fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), file: atFile, home: homeOpen && simpleMode });
+  const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), file: atFile ? level.path : null, home: simpleMode });
   /** A thread changed outside the Agent panel (its model, on the Providers page): it reloads it. */
   const [threadReload, setThreadReload] = useState<{ id: string; nonce: number } | null>(null);
   /** A thread deleted from the rail; the Agent panel closes it if open. */
@@ -488,6 +492,12 @@ export default function App() {
     const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
     setFleetOpen(false);
     setOpenMachine(null);
+    setHomeOpen(view === 'home');
+    if (view === 'home') {
+      if (agentCenterOpen) askAgent('close');
+      if (atFile) void goToTrailIndex(trail, Math.max(0, trail.length - 2));
+      return;
+    }
     if (view === 'diff' || view === 'review') {
       setRightTab('agent');
       setDockOpen(true);
@@ -1136,6 +1146,19 @@ export default function App() {
                   onClose={() => void goToTrailIndex(trail, Math.max(0, trail.length - 2))}
                 />
               </Suspense>
+            ) : center === 'home' ? (
+              <StartPage
+                repo={healthInfo.repo}
+                areas={graphMode === 'components' ? startAreas(rootNodes) : []}
+                hues={hues}
+                recent={visibleAgentThreads.slice(0, 5)}
+                onStart={(text, scope) => {
+                  agent.ask({ scope, goal: '', message: text });
+                  setDockOpen(true);
+                }}
+                onOpenTask={openThread}
+                onOpenMap={() => pickCenter('chart')}
+              />
             ) : planCanvas ? (
               <PlanCanvas
                 proposal={overlays.planProposal}

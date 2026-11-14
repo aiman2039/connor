@@ -3,7 +3,7 @@ import type { AgentCenterKind } from '../agent/agentView.js';
 /** A top-bar page shown in the center pane. */
 export type CenterPage = 'providers' | 'usage' | 'settings';
 
-export type CenterView = 'chart' | 'plan' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
+export type CenterView = 'home' | 'chart' | 'plan' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | CenterPage;
 
 /** The views that can cover the chart, as App holds them. */
 export interface CenterState {
@@ -15,6 +15,8 @@ export interface CenterState {
   machine: boolean;
   /** The chart is at a file level: the file editor shows. */
   file: boolean;
+  /** Simple mode's start page; every other view covers it. */
+  home?: boolean;
 }
 
 /** The view the center pane shows; the
@@ -25,6 +27,7 @@ export function activeCenter(s: CenterState): CenterView {
   if (s.agent) return s.agent;
   if (s.machine) return 'machine';
   if (s.file) return 'editor';
+  if (s.home) return 'home';
   return 'chart';
 }
 
@@ -44,6 +47,8 @@ export interface CenterAvail {
   worktree: boolean;
   /** The file the editor shows, or null. */
   file: string | null;
+  /** Simple mode: a Home tab first (the start page). */
+  home?: boolean;
 }
 
 /** The center tab bar: Chart, Plan and Fleet, plus the open view when it is none of them (a file, Agent, Diff, Review, Machine). A top-bar page
@@ -64,5 +69,6 @@ export function centerTabs(active: CenterView, a: CenterAvail): CenterTab[] {
     machine: { id: 'machine', label: 'Machine', title: 'The state machine diagram', off: null },
   };
   const more = extra[active];
-  return more ? [...tabs, more] : tabs;
+  const all = more ? [...tabs, more] : tabs;
+  return a.home ? [{ id: 'home', label: 'Home', title: 'Start a task: say what you want to change', off: null }, ...all] : all;
 }

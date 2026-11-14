@@ -46,6 +46,8 @@ export interface AgentScopeRequest {
   newThread?: boolean;
   /** The new-thread dialog's title ("Context for this component", #728). */
   title?: string;
+  /** Sent as the new thread's first message (the start page). */
+  message?: string;
 }
 
 /** A command from the ⌘K palette: run `line`, or put it in the composer for its arguments. */
@@ -288,7 +290,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
       });
       return;
     }
-    void startThread(request.scope, request.goal, request.context);
+    void startThread(request.scope, request.goal, request.context, undefined, undefined, request.message);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
