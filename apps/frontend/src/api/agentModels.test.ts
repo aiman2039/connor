@@ -78,6 +78,13 @@ describe('modelOptions and initialModel', () => {
     const api = { ...models, default: { provider: 'openrouter', model: 'm', instance: 'work' }, defaultProvider: 'openrouter:work' };
     expect(initialModel(api, null)).toEqual({ provider: 'openrouter:work', model: 'm' });
   });
+
+  it('with no API key, starts on a signed-in CLI, not the keyless default provider', () => {
+    const codex = { id: 'codex', driver: 'codex-cli', displayName: 'Codex', available: true, configDir: '~/.codex' };
+    const keyless = { default: null, defaultProvider: 'anthropic', available: [], providers: [], instances: [codex] };
+    expect(initialModel(keyless, null)).toEqual({ provider: 'cli:codex', model: 'codex-cli' });
+    expect(initialModel({ ...keyless, instances: [{ ...codex, available: false }] }, null)).toBeNull();
+  });
 });
 
 describe('quotaText', () => {

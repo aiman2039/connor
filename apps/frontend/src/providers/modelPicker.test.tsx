@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { agoText, catalogRows, contextText } from '../api/agentModels.js';
 import type { ModelCatalogReply } from '../api/generated.js';
-import { ModelPicker, noKeyHelp, pickerProviders } from './ModelPicker.js';
+import { cliDefaultPick, ModelPicker, noKeyHelp, pickerProviders } from './ModelPicker.js';
 
 const catalog: ModelCatalogReply = {
   providers: [
@@ -20,6 +20,16 @@ describe('model picker', () => {
     expect(catalogRows(catalog, current, 'alpha openrouter', null).map((r) => r.model)).toEqual(['a/alpha']);
     expect(catalogRows(catalog, current, '', 'anthropic').map((r) => r.model)).toEqual(['claude-x']);
     expect(catalogRows(catalog, { provider: 'openrouter', model: 'z/custom' }, '', null)[0]!.model).toBe('z/custom');
+  });
+
+  it("in a dialog, choosing a CLI provider picks its CLI default, so Start uses it", () => {
+    const models = { instances: [{ id: 'codex', driver: 'codex-cli', displayName: 'Codex', available: true, configDir: '' }] } as never;
+    const codex = { id: 'cli:codex', cli: true, off: null };
+    const claude = { provider: 'cli:claude', model: 'claude-cli' };
+    expect(cliDefaultPick(codex, models, claude)).toEqual({ provider: 'cli:codex', model: 'codex-cli' });
+    expect(cliDefaultPick(codex, models, { provider: 'cli:codex', model: 'gpt-5' })).toBeNull();
+    expect(cliDefaultPick({ ...codex, off: 'not signed in' }, models, claude)).toBeNull();
+    expect(cliDefaultPick({ id: 'openrouter', cli: false, off: null }, models, claude)).toBeNull();
   });
 
   it('formats context sizes and ages', () => {

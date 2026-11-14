@@ -14,7 +14,7 @@ const noop = () => undefined;
 const inMode = (mode: UiMode, node: React.ReactNode) => renderToStaticMarkup(<UiModeProvider initial={mode}>{node}</UiModeProvider>);
 const tabs = (mode: UiMode) =>
   inMode(mode, <CenterTabBar tabs={centerTabs('diff', { thread: true, worktree: true, file: null })} active="diff" onPick={noop} />);
-const top = (mode: UiMode) =>
+const top = (mode: UiMode, extra: Partial<React.ComponentProps<typeof TopBar>> = {}) =>
   inMode(
     mode,
     <TopBar
@@ -34,6 +34,7 @@ const top = (mode: UiMode) =>
       graphCommit="94dce9b3aa"
       onRescan={noop}
       busy={false}
+      {...extra}
     />,
   );
 
@@ -54,6 +55,21 @@ describe('Simple mode', () => {
     expect(expert).toContain('No model');
     expect(expert).toContain('Gate off: repo not trusted');
     expect(expert).toContain('94dce9b3');
+  });
+
+  it('shows a signed-in CLI as the AI, not "No model", when there is no API key', () => {
+    const models = {
+      default: null,
+      available: [],
+      providers: [],
+      instances: [{ id: 'codex', driver: 'codex-cli', displayName: 'Codex CLI', available: true, configDir: '~/.codex' }],
+    };
+    for (const mode of ['simple', 'expert'] as const) {
+      const html = top(mode, { gateOff: null, models });
+      expect(html).toContain('Codex CLI');
+      expect(html).not.toContain('No model');
+      expect(html).not.toContain('Connect an AI');
+    }
   });
 
   it('gives each card status a plain name', () => {

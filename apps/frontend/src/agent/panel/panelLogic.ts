@@ -126,7 +126,8 @@ export interface NextStep {
 export function nextSteps(thread: { transcript: { kind: string }[]; pending?: unknown; worktree?: { exists: boolean } | null }, running: boolean): NextStep[] {
   if (running || thread.pending || thread.transcript.at(-1)?.kind !== 'assistant') return [];
   return [
-    ...(thread.worktree?.exists ? [{ id: 'changes' as const, label: 'Show me the change', text: null }] : []),
+    // A reply with no tool call changed nothing: no "Show me the change".
+    ...(thread.worktree?.exists && thread.transcript.some((e) => e.kind === 'tool_call') ? [{ id: 'changes' as const, label: 'Show me the change', text: null }] : []),
     { id: 'tests', label: 'Run the tests', text: 'Run the tests and tell me in plain words if anything fails.' },
     { id: 'explain', label: 'Explain what you did', text: 'Explain in plain words what you changed and why.' },
   ];

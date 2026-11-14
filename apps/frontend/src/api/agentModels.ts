@@ -79,7 +79,7 @@ export function modelOptions(
 
 /** The model a new thread or fork starts with: the current thread's, else the server default. */
 export function initialModel(
-  models: Pick<AgentModels, 'default' | 'defaultProvider' | 'instances'> | null,
+  models: (Pick<AgentModels, 'default' | 'defaultProvider' | 'instances'> & { available?: AgentModels['available'] }) | null,
   current?: AgentModelChoice | null,
 ): AgentModelChoice | null {
   if (current) return { provider: current.provider, model: current.model };
@@ -89,7 +89,12 @@ export function initialModel(
     if (instance) return { provider: configured, model: instance.driver };
   }
   const fallback = models?.default;
-  if (!fallback) return null;
+  if (!fallback) {
+    // No server default with a key: what the main thread starts on (a keyed model, else a
+    // signed-in CLI), so a new thread does not fall back to a provider with no key.
+    const start = models ? mainThreadStart({ ...models, available: models.available ?? [] }) : null;
+    return start && (start.kind === 'pick' || start.kind === 'cli') ? start.choice : null;
+  }
   const provider = fallback.instance ? `${fallback.provider}:${fallback.instance}` : fallback.provider;
   return { provider, model: fallback.model };
 }
