@@ -284,6 +284,10 @@ pub struct ThreadSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub preview: Option<String>,
+    /// The agent's newest text reply, on one line, cut to 80 characters. `None` = none yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub last_reply: Option<String>,
     /// Last activity (the newest save), in ms. Old logs use the file time.
     pub last_ms: u64,
     /// The scope at the newest save; `None` = the log has no state record.
@@ -345,7 +349,17 @@ impl ThreadSummary {
 
     /// The first user text of `message` that is not a Connor note, on one line, cut.
     fn preview_of(message: &Message) -> Option<String> {
-        if message.role != Role::User {
+        Self::first_text(message, Role::User)
+    }
+
+    /// The first text the agent wrote in `message`, on one line, cut; `None` for a user
+    /// message or one with tool calls only.
+    fn reply_of(message: &Message) -> Option<String> {
+        Self::first_text(message, Role::Assistant)
+    }
+
+    fn first_text(message: &Message, role: Role) -> Option<String> {
+        if message.role != role {
             return None;
         }
         message.content.iter().find_map(|block| {
@@ -909,6 +923,22 @@ impl ThreadStore {
             })
             .chain(state.as_ref().and_then(|s| s.tail.clone()))
             .find_map(|message| ThreadSummary::preview_of(&message));
+        // Newest first: the unsaved tail, then the saved messages from the end; the scan stops
+        // at the first reply with text, so a long log is not parsed whole.
+        let last_reply = state
+            .as_ref()
+            .and_then(|s| s.tail.as_ref())
+            .and_then(ThreadSummary::reply_of)
+            .or_else(|| {
+                text.lines()
+                    .rev()
+                    .filter(|line| line.starts_with(MESSAGE_LINE))
+                    .filter_map(|line| match serde_json::from_str::<Record>(line) {
+                        Ok(Record::Message { message }) => Some(message),
+                        _ => None,
+                    })
+                    .find_map(|message| ThreadSummary::reply_of(&message))
+            });
         let status = Self::status_of(state.as_ref(), seen_ms);
         let saved_ms = state.as_ref().map_or(0, |s| s.saved_ms);
         let last_ms = if saved_ms > 0 {
@@ -928,6 +958,7 @@ impl ThreadStore {
             last_ms: last_ms.max(header.created_ms),
             header,
             preview,
+            last_reply,
             scope: state.map(|s| s.scope),
             status,
             usage,
@@ -2096,6 +2127,7 @@ mod tests {
         assert_eq!(busy_row.label(), Some(preview), "no goal = the preview");
         let empty_row = rows.iter().find(|r| r.header.id == "e1").unwrap();
         assert_eq!(empty_row.preview, None);
+        assert_eq!(busy_row.last_reply, None, "no reply yet");
         assert_eq!(empty_row.label(), None);
         assert_eq!(empty_row.scope.as_deref(), Some("apps/web"));
         assert!(empty_row.last_ms > 1_000_000, "a real save time");
@@ -2112,6 +2144,11 @@ mod tests {
         assert_eq!(rows[0].header.id, "b1");
         assert!(rows[0].last_ms > rows[1].last_ms);
         assert!(rows[0].preview.as_deref().unwrap().starts_with("Fix the"));
+        assert_eq!(
+            rows[0].last_reply.as_deref(),
+            Some("ok"),
+            "the newest reply, from the tail"
+        );
         let json = serde_json::to_value(&rows[1]).unwrap();
         assert_eq!(json["id"], "e1", "the header fields stay at the top level");
         assert!(json.get("preview").is_none());
@@ -2139,6 +2176,11 @@ mod tests {
         let rows = store.summaries().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].preview.as_deref(), Some("hello there"));
+        assert_eq!(
+            rows[0].last_reply.as_deref(),
+            Some("hi"),
+            "a saved reply when the tail is empty"
+        );
         assert_eq!(rows[0].scope.as_deref(), Some("crates/x"));
         assert!(
             rows[0].last_ms > 5,

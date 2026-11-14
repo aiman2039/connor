@@ -928,6 +928,10 @@ export type AgentThreadHeader = {
  */
 preview?: string, 
 /**
+ * The agent's newest text reply, on one line, cut to 80 characters. `None` = none yet.
+ */
+last_reply?: string, 
+/**
  * Last activity (the newest save), in ms. Old logs use the file time.
  */
 last_ms: number, 

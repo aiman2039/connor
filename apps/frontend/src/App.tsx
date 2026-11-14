@@ -36,6 +36,7 @@ import { addFolder, planNames, removeFolder } from './agent/panel/planEdit.js';
 import { api } from './api/api.js';
 import { componentHues } from './ui/hue.js';
 import { untrustedNotice } from './workspace/setupSteps.js';
+import { taskGroup } from './workspace/taskGroups.js';
 import { useUiMode } from './ui/uiMode.js';
 import { Icon } from './ui/Icon.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
@@ -233,6 +234,12 @@ export default function App() {
     void refreshAgentThreads();
   };
   const visibleAgentThreads = byAttention(agentThreads.filter((t) => !t.archived && !t.delegated_by_call));
+  // The browser tab says how many tasks need the user: "(2) Connor · …".
+  const needsYou = visibleAgentThreads.filter((t) => taskGroup(t) === 'needs').length;
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\) /, '');
+    document.title = needsYou > 0 ? `(${needsYou}) ${base}` : base;
+  }, [needsYou]);
 
   // Root shows the component skeleton; every drilled level replaces it with real folder contents.
   const nodes = level.kind === 'root' ? rootNodes : level.nodes;
@@ -1033,6 +1040,15 @@ export default function App() {
             nowMs={attention.nowMs}
             onFleet={openFleet}
             onDeleteThread={deleteThreadFromRail}
+            onArchiveDrafts={async (ids) => {
+              try {
+                await Promise.all(ids.map((id) => accountApi.archive(id, true)));
+                notify(`Archived ${ids.length} empty draft${ids.length === 1 ? '' : 's'} (/archive show lists them).`);
+              } catch (e) {
+                notifyError(e);
+              }
+              await refreshAgentThreads();
+            }}
             hues={hues}
           />
 
