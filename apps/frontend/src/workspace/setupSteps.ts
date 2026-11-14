@@ -1,3 +1,5 @@
+import { mainThreadStart } from '../api/agentModels.js';
+import type { AgentModels } from '../api/types.js';
 import type { HealthState } from './useHealth.js';
 
 /** One step of getting a project ready, as Simple mode's checklist shows it. */
@@ -15,18 +17,28 @@ export function untrusted(gateOff: string | null): boolean {
   return !!gateOff && /not trusted/i.test(gateOff);
 }
 
-/** The setup steps from the health reply and the graph source. */
-export function setupSteps({ healthState, gateOff, source }: { healthState: HealthState; gateOff: string | null; source: string }): SetupStep[] {
+/** The signed-in CLI a new task starts on when no API model has a key (as the main
+ *  thread picks it): the health reply's model is the API model only, so it says "no model". */
+export function readyCli(models: AgentModels | null | undefined): string | null {
+  if (!models) return null;
+  const start = mainThreadStart(models);
+  return start.kind === 'cli' ? start.name || start.choice.provider : null;
+}
+
+/** The setup steps from the health reply, the agent models and the graph source. */
+export function setupSteps({ healthState, gateOff, source, models }: { healthState: HealthState; gateOff: string | null; source: string; models?: AgentModels | null }): SetupStep[] {
   const reachable = healthState !== '' && healthState !== 'down' && healthState !== 'auth';
+  const cli = readyCli(models);
+  const noAi = healthState === 'no-model' && !cli;
   return [
     { id: 'project', title: 'Project opened', detail: reachable ? 'Connor is reading this project' : 'Waiting for the Connor server', done: reachable, action: null },
     { id: 'map', title: 'Project map built', detail: source ? 'The parts of the project are on the map' : 'Scanning the project…', done: !!source, action: null },
     {
       id: 'ai',
       title: 'Connect an AI',
-      detail: healthState === 'no-model' ? 'Use your Claude or ChatGPT subscription, or paste a key' : 'An AI is connected',
-      done: reachable && healthState !== 'no-model',
-      action: healthState === 'no-model' ? 'connect' : null,
+      detail: noAi ? 'Use your Claude or ChatGPT subscription, or paste a key' : cli && healthState === 'no-model' ? `Using ${cli}` : 'An AI is connected',
+      done: reachable && !noAi,
+      action: noAi ? 'connect' : null,
     },
     {
       id: 'trust',
