@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeError, isExpired, nextExpiry, pushToast, type Toast, type ToastLevel } from './toasts.js';
 
-/** Floating notices: info and warnings fade, errors stay until dismissed. */
-export function useToasts() {
+/** Floating notices: info and warnings fade, errors stay until dismissed. `skip`: notices
+ *  shown another way (Simple mode's setup checklist holds the untrusted-repo ones). */
+export function useToasts(skip?: (text: string) => boolean) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(0);
+  const skipRef = useRef(skip);
+  skipRef.current = skip;
   const notify = useCallback((text: string, level: ToastLevel = 'info') => {
-    if (!text) return;
+    if (!text || skipRef.current?.(text)) return;
     toastSeq.current += 1;
     const id = toastSeq.current;
     setToasts((prev) => pushToast(prev, text, level, id, Date.now()));

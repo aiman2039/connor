@@ -83,6 +83,8 @@ export const api = {
     post<LayoutSaved>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
   /** Chart search: folders, files and symbols matching `query`. */
   search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
+  /** The user trusts this repo: Connor may run its tests, hooks and tools. */
+  trustRepo: () => post<OkReply>('/api/trust', {}),
   /** Threads whose transcript, title or goal holds every term of `query`. */
   searchThreads: (query: string) => get<ThreadSearchReply>(`/api/agent/threads/search?q=${encodeURIComponent(query)}`),
   /** One folder or file level. `all`: the Files tree, with every entry (build output,

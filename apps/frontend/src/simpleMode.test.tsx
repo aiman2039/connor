@@ -42,10 +42,10 @@ describe('Simple mode', () => {
     for (const w of ['Chart<', 'Fleet<', 'Diff<']) expect(expert).toContain(w);
   });
 
-  it('says what is missing in the top bar and hides the commit; Expert shows both', () => {
+  it('folds what is missing into one setup checklist and hides the commit; Expert shows the chips', () => {
     const simple = top('simple');
-    expect(simple).toContain('Connect an AI');
-    expect(simple).toContain("Connor can&#x27;t run tests here yet");
+    expect(simple).toContain('Finish setup · 2 of 4');
+    expect(simple).not.toContain('Gate off');
     expect(simple).not.toContain('94dce9b3');
     const expert = top('expert');
     expect(expert).toContain('No model');
