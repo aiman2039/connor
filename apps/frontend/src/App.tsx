@@ -994,6 +994,7 @@ export default function App() {
         graphCommit={graphCommit}
         onRescan={() => void generateGraph()}
         busy={Boolean(busy)}
+        models={queueModels}
         onConnect={() => setActiveTab('providers')}
         onTrust={async () => {
           await api.trustRepo();

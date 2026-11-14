@@ -7,6 +7,7 @@ import { word } from '../../ui/words.js';
 import { healthClass, healthText, serverReachable } from '../health.js';
 import { setupSteps } from '../setupSteps.js';
 import { SetupChecklist } from './SetupChecklist.js';
+import type { AgentModels } from '../../api/types.js';
 import type { HealthState } from '../useHealth.js';
 
 export type AppTab = 'workspace' | 'providers' | 'usage' | 'settings';
@@ -39,15 +40,17 @@ interface Props {
   /** Simple mode's setup checklist: open the page to connect an AI; trust the repo. */
   onConnect?: () => void;
   onTrust?: () => Promise<void>;
+  /** The agent models: a CLI default provider counts as a connected AI. */
+  models?: AgentModels | null;
 }
 
 /** The top bar (#666): serif brand, `repo / branch`, page tabs, the search field (⌘K),
  *  health, gate and index badges, the attention bell and Settings. */
-export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy, onConnect = () => undefined, onTrust = async () => undefined }: Props) {
+export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy, onConnect = () => undefined, onTrust = async () => undefined, models }: Props) {
   const reachable = serverReachable(healthState);
   const { mode } = useUiMode();
   const simple = mode === 'simple';
-  const steps = setupSteps({ healthState, gateOff, source });
+  const steps = setupSteps({ healthState, gateOff, source, models });
   // Simple mode: while setup is not done, one checklist says what is missing.
   const setup = simple && steps.some((st) => !st.done);
   return (

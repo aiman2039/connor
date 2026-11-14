@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { setupSteps, untrusted, untrustedNotice } from './setupSteps.js';
+import { readyCli, setupSteps, untrusted, untrustedNotice } from './setupSteps.js';
 
 describe('setup checklist', () => {
   it('asks to connect an AI and to allow running tests on a fresh project', () => {
@@ -17,6 +17,16 @@ describe('setup checklist', () => {
     expect(setupSteps({ healthState: 'ok', gateOff: null, source: 'x' }).every((s) => s.done)).toBe(true);
     expect(setupSteps({ healthState: 'ok', gateOff: 'turned off in settings', source: 'x' }).every((s) => s.done)).toBe(true);
     expect(untrusted('repo not trusted')).toBe(true);
+  });
+
+  it('counts a signed-in CLI as a connected AI', () => {
+    const instance = { id: 'claude', driver: 'claude', displayName: 'Claude CLI', available: true, configDir: '~/.claude' };
+    const models = { default: null, defaultProvider: 'cli:claude', available: [], providers: [], instances: [instance] };
+    const ai = setupSteps({ healthState: 'no-model', gateOff: null, source: 'x', models }).find((s) => s.id === 'ai');
+    expect(ai).toMatchObject({ done: true, action: null, detail: 'Using Claude CLI' });
+    expect(readyCli({ ...models, instances: [{ ...instance, available: false }] })).toBeNull();
+    expect(readyCli({ ...models, defaultProvider: 'anthropic' })).toBe('Claude CLI');
+    expect(readyCli(null)).toBeNull();
   });
 
   it('waits while the server is down or the map is not built', () => {
