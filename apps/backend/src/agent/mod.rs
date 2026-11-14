@@ -31,9 +31,10 @@ use threads::{
     attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
     usage_report, wake,
 };
-use toolbox::{evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
+use toolbox::{ask, evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;
 
+pub use ask::{ASK_TOOL, AskHelpers, QuestionAnswer, QuestionChoice};
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
     MAX_IMAGES_PER_MESSAGE, NewImage,

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 
 import { parseModelKey, modelLabel } from '../../api/agentModels.js';
 import { api } from '../../api/api.js';
+import type { QuestionAnswer } from '../../api/generated.js';
 import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, AgentThreadView, ChangeRequest, CommandCatalog, QueuedMessage, WorktreeDiff } from '../../api/types.js';
 import { accountApi } from '../../commands/accountCommands.js';
 import { findCommand, suggestCommand } from '../../commands/commands.js';
@@ -590,7 +591,8 @@ export function useThreadActions(c: ActionInputs) {
     if (approved) send(approvalMessage(thread.proposal));
   }
 
-  function decide(decision: AgentDecision) {
+  /** Answers the pending request; `answer` is the pick for an `ask_user` question. */
+  function decide(decision: AgentDecision, answer?: QuestionAnswer) {
     if (!thread) return;
     if (thread.running) {
       // A CLI agent asks inside its run: the answer goes to that run, which this page
@@ -601,7 +603,7 @@ export function useThreadActions(c: ActionInputs) {
         .catch((e) => setError(describeError(e)));
       return;
     }
-    void run('Continuing…', () => api.startAgent(thread.id, { decision: { decision } }));
+    void run('Continuing…', () => api.startAgent(thread.id, { decision: answer ? { decision, answer } : { decision } }));
   }
 
   return {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { api } from '../../api/api.js';
+
 import type { AgentThreadView, WorktreeDiff } from '../../api/types.js';
 import { deleteConfirmText } from '../../commands/accountCommands.js';
 import { PrChips, PrDetails, usePrPanel, type PrState } from '../../forge/PrPanel.js';
@@ -124,11 +126,27 @@ export function StatusStrip(p: Props) {
         </ActionsButton>
       </div>
 
+      {simple && wt?.exists && !thread.running && (
+        <SafeCopyBanner
+          threadId={thread.id}
+          version={thread.transcript.length}
+          busy={!!busy}
+          onSee={() => void toggleDiff()}
+          onKeep={() => setApplying(true)}
+          onReview={pr.toggleDraft}
+          onThrowAway={() => setRemoving('confirm')}
+        />
+      )}
+
       {removing === 'confirm' && (
         <div className="agent-worktree" role="alertdialog" aria-label="Remove worktree">
-          <span className="muted">Delete the worktree folder? The branch is kept.</span>
+          <span className="muted">
+            {simple
+              ? `Throw away this task's safe copy? Its unsaved changes are lost; changes it saved stay on the branch ${wt?.branch ?? ''}.`
+              : 'Delete the worktree folder? The branch is kept.'}
+          </span>
           <button className="sm danger" onClick={() => void removeWorktree(false)}>
-            Remove
+            {simple ? 'Throw away' : 'Remove'}
           </button>
           <button className="sm" onClick={() => setRemoving('idle')}>Cancel</button>
         </div>
@@ -276,5 +294,46 @@ export function ActionsMenu({ applying, run, pr, close, diffOpen, onDiff, onCopy
         </button>
       )}
     </>
+  );
+}
+
+/** Simple mode: what the task changed in its safe copy, and what to do with it. Read again
+ *  after each run (`version` is the transcript length). Hidden while nothing changed. */
+function SafeCopyBanner(p: { threadId: string; version: number; busy: boolean; onSee: () => void; onKeep: () => void; onReview: () => void; onThrowAway: () => void }) {
+  const [files, setFiles] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .agentDiff(p.threadId)
+      .then((d) => live && setFiles(d.files.length))
+      .catch(() => live && setFiles(null));
+    return () => {
+      live = false;
+    };
+  }, [p.threadId, p.version]);
+  if (!files) return null;
+  return (
+    <div className="safe-copy" role="region" aria-label="This task's changes">
+      <span className="safe-copy-text">
+        <b>
+          This task changed {files} file{files === 1 ? '' : 's'}
+        </b>
+        <small>In a safe copy: your project changes only when you keep them.</small>
+      </span>
+      <span className="row">
+        <button className="sm" onClick={p.onSee}>
+          See changes
+        </button>
+        <button className="sm primary" disabled={p.busy} onClick={p.onKeep}>
+          Keep changes
+        </button>
+        <button className="sm" disabled={p.busy} onClick={p.onReview}>
+          Send for review
+        </button>
+        <button className="sm ghost" disabled={p.busy} onClick={p.onThrowAway}>
+          Throw away
+        </button>
+      </span>
+    </div>
   );
 }

@@ -38,6 +38,7 @@ describe('panel logic', () => {
   it('keys models and picks the placeholder', () => {
     expect(keyOf(null)).toBe('');
     expect(composerPlaceholder(true, true)).toBe('Answer the permission request first');
+    expect(composerPlaceholder('question', false)).toBe('Answer the question above first');
     expect(composerPlaceholder(false, true)).toContain('queues');
   });
 });

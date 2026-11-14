@@ -83,6 +83,8 @@ const PLAN_TOOLS: &[&str] = &[
     "load_rules",
     "todo",
     "propose_plan",
+    // Asking the user changes nothing.
+    super::ask::ASK_TOOL,
     SCIP_TOOL,
     // A lead thread's reads and its wait (#657), `thread_options` (#782) and
     // `stop_thread` (#779: stopping a child's run writes no file); `prompt_thread` is
@@ -170,6 +172,13 @@ pub enum Approval {
     TurnGate {
         /// New findings in the touched components, or why the gate could not verify.
         reason: String,
+    },
+    /// `ask_user`: a question with choices; the user's pick answers it.
+    Question {
+        question: String,
+        choices: Vec<super::ask::QuestionChoice>,
+        /// The user may add a note to the pick.
+        allow_note: bool,
     },
 }
 
@@ -289,6 +298,7 @@ impl ToolHelpers {
             ),
             TodoHelpers::spec(),
             ProposalHelpers::spec(),
+            super::ask::AskHelpers::spec(),
             CheckToolHelpers::spec(),
             ScipToolHelpers::spec(),
         ]
@@ -718,6 +728,9 @@ impl ToolHelpers {
             Approval::Write { path, .. } if !Self::in_scope(scope, path) => format!(
                 "denied by the user. `{path}` is outside your scope `{scope}`: do not edit it; to ask for this change, call `request_change` with the component that owns it."
             ),
+            Approval::Question { .. } => {
+                "The user chose not to answer; decide yourself and say what you chose.".to_string()
+            }
             _ => "denied by the user".to_string(),
         }
     }

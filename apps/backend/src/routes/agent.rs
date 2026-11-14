@@ -311,6 +311,11 @@ pub struct AgentSummaryBody {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentDecisionBody {
     pub decision: Decision,
+    /// The user's pick for a paused `ask_user` question; when set, it answers the question
+    /// and `decision` is not used.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub answer: Option<crate::agent::QuestionAnswer>,
 }
 
 /// `POST /api/agent/threads/{id}/start`: starts a run without waiting for it.
@@ -722,13 +727,35 @@ impl RouteHelpers {
     pub(super) fn start_input(body: AgentStartBody) -> Result<AgentInput, BackendError> {
         match body {
             AgentStartBody::Message(body) => Self::message_input(body),
-            AgentStartBody::Decision(AgentDecisionBody { decision }) => {
-                Ok(AgentInput::Decision(decision))
-            }
+            AgentStartBody::Decision(body) => Ok(Self::decision_input(body)),
             AgentStartBody::Command(body) => Self::command_input(body),
             AgentStartBody::Compact(AgentCompactBody { focus }) => Ok(AgentInput::Compact(focus)),
             AgentStartBody::ResumeWait(AgentResumeWaitBody {}) => Ok(AgentInput::ResumeWait),
         }
+    }
+
+    /// A decision, or the answer to a paused `ask_user` question.
+    pub(super) fn decision_input(body: AgentDecisionBody) -> AgentInput {
+        let AgentDecisionBody { decision, answer } = body;
+        answer.map_or(AgentInput::Decision(decision), AgentInput::Answer)
+    }
+
+    /// Refuses an answer when no question waits on the thread or the pick is not one of
+    /// its choices.
+    pub(super) fn check_answer(
+        state: &SharedState,
+        id: &str,
+        input: &AgentInput,
+    ) -> Result<(), BackendError> {
+        let AgentInput::Answer(answer) = input else {
+            return Ok(());
+        };
+        let (_, _, thread) = Self::read_thread(state, id)?;
+        let reason = match thread.pending.as_ref().map(crate::agent::Pending::approval) {
+            None => Some("nothing on this thread waits for an answer".to_string()),
+            Some(approval) => crate::agent::AskHelpers::refusal(approval, answer),
+        };
+        reason.map_or(Ok(()), |reason| Err(BackendError::BadRequest { reason }))
     }
 
     fn command_input(body: AgentCommandBody) -> Result<AgentInput, BackendError> {
@@ -1114,7 +1141,9 @@ impl RouteHelpers {
                 thread: Self::view(&root, &header, &thread),
             }));
         }
-        Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
+        let input = Self::decision_input(body);
+        Self::check_answer(&state, &id, &input)?;
+        Self::run_agent(&state, &id, input).await
     }
 
     /// Stops the run in progress on the thread: the model call or tool in progress stops,
@@ -1634,6 +1663,8 @@ pub(super) enum AgentInput {
         images: Vec<(Option<String>, Vec<u8>)>,
     },
     Decision(Decision),
+    /// The user's pick for the paused `ask_user` question.
+    Answer(crate::agent::QuestionAnswer),
     /// With the optional focus for the summary.
     Compact(Option<String>),
     /// `!cmd`.

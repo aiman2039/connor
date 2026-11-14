@@ -18,6 +18,7 @@ export function describeApproval(approval: Approval): string {
     return `The sandbox blocked a write by \`${approval.argv.join(' ')}\`. Run it without the sandbox?\n${approval.output}`;
   if (approval.kind === 'mcp')
     return `Call MCP tool \`${approval.tool}\` of server \`${approval.server}\` with ${clip(JSON.stringify(approval.input ?? {}), 400)}`;
+  if (approval.kind === 'question') return `The agent asks: ${approval.question}`;
   return `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
 }
 
@@ -38,6 +39,8 @@ export function describeApprovalPlain(approval: Approval): { title: string; subj
         always: 'Always allow this',
         deny: "Don't run",
       };
+    case 'question':
+      return { title: approval.question, subject: '', effect: 'The agent waits for your pick.', allow: 'Send answer', always: null, deny: 'Let the agent decide' };
     case 'mcp':
       return { title: `The agent wants to use ${approval.tool} (${approval.server})`, subject: clip(JSON.stringify(approval.input ?? {}), 200), effect: 'A tool from a connected service.', allow: 'Allow once', always: 'Always allow this tool', deny: "Don't use it" };
     default: {
@@ -61,6 +64,7 @@ export function alwaysLabel(approval: Approval): string {
   if (approval.kind === 'turn_gate') return 'Override';
   if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
   if (approval.kind === 'mcp') return 'Always allow this MCP tool';
+  if (approval.kind === 'question') return 'Answer';
   return 'Allow in this thread';
 }
 

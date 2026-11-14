@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import type { AgentDecision, AgentThreadView } from '../../api/types.js';
-import type { RuleAction } from '../../api/generated.js';
+import type { AgentDecision, AgentThreadView, Approval } from '../../api/types.js';
+import type { QuestionAnswer, RuleAction } from '../../api/generated.js';
 import { addRule, ruleMatchFor } from '../../permissions/permissions.js';
 import { describeError } from '../../ui/toasts.js';
 import { alwaysLabel, describeApproval, describeApprovalPlain } from '../agentView.js';
@@ -10,7 +10,7 @@ import { useUiMode } from '../../ui/uiMode.js';
 interface Props {
   thread: AgentThreadView;
   busy: string;
-  decide: (decision: AgentDecision) => void;
+  decide: (decision: AgentDecision, answer?: QuestionAnswer) => void;
   open: (id: string) => Promise<void>;
 }
 
@@ -43,6 +43,7 @@ export function ApprovalBanner({ thread, busy, decide, open }: Props) {
   const [error, setError] = useState('');
   const { mode } = useUiMode();
   if (!thread.pending) return null;
+  if (thread.pending.kind === 'question') return <QuestionCard question={thread.pending} busy={(!!busy && !thread.running) || saving} decide={decide} />;
   if (mode === 'simple') {
     const plain = describeApprovalPlain(thread.pending);
     const off = !!busy && !thread.running;
@@ -118,6 +119,37 @@ export function ApprovalBanner({ thread, busy, decide, open }: Props) {
       </div>
       {match && <p className="muted">Always allow and Always deny save a rule for every thread; change it in Settings → Permissions.</p>}
       {error && <p className="schedule-error">{error}</p>}
+    </div>
+  );
+}
+
+/** The agent's `ask_user` question: pick a choice (and add a note when it allows one), or
+ *  let the agent decide. The turn waits until one of the two. */
+function QuestionCard({ question, busy, decide }: { question: Extract<Approval, { kind: 'question' }>; busy: boolean; decide: Props['decide'] }) {
+  const [choice, setChoice] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  return (
+    <div className="card approval-banner question-card" role="alertdialog" aria-label={question.question}>
+      <h3>{question.question}</h3>
+      <div className="question-choices" role="radiogroup" aria-label="Choices">
+        {question.choices.map((c, i) => (
+          <button key={i} type="button" role="radio" aria-checked={choice === i} className={`choice${choice === i ? ' on' : ''}`} onClick={() => setChoice(i)}>
+            <strong>{c.label}</strong>
+            {c.detail && <small>{c.detail}</small>}
+          </button>
+        ))}
+      </div>
+      {question.allow_note && (
+        <textarea className="question-note" rows={2} value={note} placeholder="Add a note (optional)" aria-label="Note" onChange={(e) => setNote(e.target.value)} />
+      )}
+      <div className="row">
+        <button className="primary" disabled={busy || choice === null} onClick={() => choice !== null && decide('allow_once', { choice, ...(note.trim() ? { note: note.trim() } : {}) })}>
+          Send answer
+        </button>
+        <button className="ghost" disabled={busy} title="The agent picks and says what it chose" onClick={() => decide('deny')}>
+          Let the agent decide
+        </button>
+      </div>
     </div>
   );
 }

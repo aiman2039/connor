@@ -314,6 +314,7 @@ impl RouteHelpers {
         Json(body): Json<AgentStartBody>,
     ) -> Result<(StatusCode, Json<AgentRunStarted>), BackendError> {
         let input = Self::start_input(body)?;
+        Self::check_answer(&state, &id, &input)?;
         if let AgentInput::Decision(decision) = &input
             && state.agent_runs.cli_asks.answer(&id, *decision)
         {
@@ -497,6 +498,11 @@ impl RouteHelpers {
                     "no permission request of the CLI agent is waiting",
                 ));
             }
+            AgentInput::Answer(_) => {
+                return Err(Self::cli_refusal(
+                    "a CLI agent asks its questions in its own way",
+                ));
+            }
             AgentInput::Command(_) => {
                 return Err(Self::cli_refusal("`!cmd` does not run on a CLI thread"));
             }
@@ -636,6 +642,16 @@ impl RouteHelpers {
                     header,
                     thread,
                     decision,
+                };
+                Box::pin(runner.decide(input, &mut |e| live.push(e))).await
+            }
+            // The pick waits on the thread; the resumed `ask_user` call returns it.
+            AgentInput::Answer(answer) => {
+                thread.pending_answer = Some(answer);
+                let input = DecideInput {
+                    header,
+                    thread,
+                    decision: crate::agent::Decision::AllowOnce,
                 };
                 Box::pin(runner.decide(input, &mut |e| live.push(e))).await
             }

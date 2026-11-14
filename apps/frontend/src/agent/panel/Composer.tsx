@@ -226,7 +226,7 @@ export function Composer(p: Props) {
         value={input}
         rows={2}
         placeholder={
-          composerPlaceholder(!!thread.pending, running)
+          composerPlaceholder(thread.pending?.kind === 'question' ? 'question' : !!thread.pending, running)
         }
         disabled={(!!busy && !running) || !!thread.pending}
         aria-label="Message"

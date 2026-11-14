@@ -241,6 +241,7 @@ impl ThreadTools {
                 "a turn-end gate override ({})",
                 reason.lines().next().unwrap_or_default()
             ),
+            Approval::Question { question, .. } => format!("an answer to `{question}`"),
         }
     }
 

@@ -186,7 +186,7 @@ async fn tools_run_and_prompt_is_rebuilt_identically() {
     assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
     assert!(requests[0].system.contains("GOAL: Fix a"));
     assert!(!requests[0].system.contains("structured JSON"));
-    assert_eq!(requests[0].tool_names.len(), 14);
+    assert_eq!(requests[0].tool_names.len(), 15);
     assert_eq!(f.thread.messages.len(), 4);
     assert_eq!(
         tool_results(&f.thread.messages[2]),
@@ -1771,7 +1771,7 @@ async fn mcp_tools_are_offered_with_a_prefix_and_need_approval() {
         })
     );
     let names = &f.requests()[0].tool_names;
-    assert_eq!(names.len(), 15, "{names:?}");
+    assert_eq!(names.len(), 16, "{names:?}");
     assert_eq!(
         names.last().map(String::as_str),
         Some("mcp__fake__echo"),
@@ -1847,7 +1847,7 @@ async fn mcp_server_that_fails_is_a_notice_and_the_run_continues() {
         ]),
     );
     assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-    assert_eq!(f.requests()[0].tool_names.len(), 14);
+    assert_eq!(f.requests()[0].tool_names.len(), 15);
     let notice = f.events.iter().find_map(|e| match e {
         AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
         _ => None,
@@ -2850,5 +2850,48 @@ async fn parallel_children_that_ask_are_asked_in_call_order_across_restarts() {
     assert_eq!(
         std::fs::read_to_string(f.root.join("a/three.txt")).unwrap(),
         "3"
+    );
+}
+
+#[tokio::test]
+async fn ask_user_pauses_until_the_user_picks_and_the_pick_is_the_result() {
+    let question = json!({ "question": "For whom?", "choices": [{ "label": "Just me" }, { "label": "Everyone" }], "allow_note": true });
+    let results = |t: &AgentThread| t.messages.iter().flat_map(tool_results).collect::<Vec<_>>();
+    let mut f = Fixture::new(vec![call("c1", "ask_user", question.clone()), text("ok")]);
+    let end = f.send("go").await;
+    assert!(
+        matches!(&end, RunEnd::Paused(Approval::Question { choices, .. }) if choices.len() == 2),
+        "{end:?}"
+    );
+    f.thread.pending_answer = Some(crate::agent::QuestionAnswer {
+        choice: 1,
+        note: Some("all".into()),
+    });
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(
+        results(&f.thread),
+        vec![(
+            "The user chose: Everyone. Their note: all".to_string(),
+            false
+        )]
+    );
+    // Plan mode may ask; no answer (Deny) lets the agent decide.
+    let mut f = Fixture::new(vec![call("c1", "ask_user", question), text("I chose")]);
+    f.thread.plan = true;
+    assert!(matches!(
+        f.send("go").await,
+        RunEnd::Paused(Approval::Question { .. })
+    ));
+    assert_eq!(
+        f.resume(Decision::Deny).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert!(
+        results(&f.thread)[0]
+            .0
+            .starts_with("The user chose not to answer")
     );
 }

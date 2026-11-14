@@ -148,6 +148,7 @@ async fn a_queued_message_waits_through_an_approval_and_starts_when_the_run_ends
         AxumPath(id.clone()),
         Json(AgentDecisionBody {
             decision: crate::agent::Decision::AllowOnce,
+            answer: None,
         }),
     )
     .await
