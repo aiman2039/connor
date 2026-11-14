@@ -184,6 +184,7 @@ mod tests {
                 prompted_by_call: None,
             },
             preview: None,
+            last_reply: None,
             last_ms: 1,
             scope: None,
             status,

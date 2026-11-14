@@ -283,6 +283,8 @@ export interface AgentThreadHeader {
   archived?: boolean;
   /** The first user message, on one line, cut to 80 characters; absent = none yet. */
   preview?: string;
+  /** The agent's newest text reply, on one line, cut to 80 characters; absent = none yet. */
+  last_reply?: string;
   /** Last activity (the newest save), ms. */
   last_ms?: number;
   /** The thread's scope at its newest save. */
