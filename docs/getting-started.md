@@ -44,14 +44,19 @@ exits 2). The warning lists, one per line, the commands that install what is mis
 
 ## Install
 
-Prebuilt binaries for macOS arm64, macOS x86_64, Linux x86_64 and
-Linux arm64 (glibc) are published on GitHub Releases; `scripts/install.sh` downloads the
-right one, checks its sha256 and copies `connor` to `~/.local/bin`:
+Prebuilt binaries for macOS arm64 and x86_64, Linux x86_64 and arm64 (glibc), and
+Windows x86_64 are published on GitHub Releases; `scripts/install.sh` (macOS/Linux)
+downloads the right archive, checks its sha256 and copies `connor` to `~/.local/bin`:
 
     curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
 
+On Windows x86_64, use `scripts/install.ps1` in PowerShell:
+
+    irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 | iex
+
 While the repository is private, anonymous downloads fail: use
-`gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it.
+`gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` (or `*.zip` on
+Windows) and unpack it.
 
 Or build from source (needs only Rust, with the toolchain in `rust-toolchain.toml`):
 

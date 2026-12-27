@@ -81,23 +81,31 @@ asset() {
 }
 
 rust_analyzer() {
-  local tag=$1 base="https://github.com/rust-lang/rust-analyzer/releases/download/$1" t triple
+  local tag=$1 base="https://github.com/rust-lang/rust-analyzer/releases/download/$1" t triple kind url bin
   echo "// rust-analyzer $tag (no upstream checksum file: sha256 of the download)"
   for t in macos-aarch64:aarch64-apple-darwin macos-x86_64:x86_64-apple-darwin \
-    linux-x86_64:x86_64-unknown-linux-gnu linux-aarch64:aarch64-unknown-linux-gnu; do
+    linux-x86_64:x86_64-unknown-linux-gnu linux-aarch64:aarch64-unknown-linux-gnu \
+    windows-x86_64:x86_64-pc-windows-msvc; do
     triple=${t#*:}
-    asset "${t%%:*}" "$base/rust-analyzer-$triple.gz" Gz rust-analyzer
+    kind=Gz; url="$base/rust-analyzer-$triple.gz"; bin=rust-analyzer
+    case "${t%%:*}" in
+      windows-*) kind=Zip; url="$base/rust-analyzer-$triple.zip"; bin=rust-analyzer.exe ;;
+    esac
+    asset "${t%%:*}" "$url" "$kind" "$bin"
   done
 }
 
 bun() {
-  local version=$1 base="https://github.com/oven-sh/bun/releases/download/bun-v$1" t name
+  local version=$1 base="https://github.com/oven-sh/bun/releases/download/bun-v$1" t name bin
   fetch "$base/SHASUMS256.txt" "$WORK/SHASUMS256.txt"
   echo "// bun $version (checked against SHASUMS256.txt)"
   for t in macos-aarch64:bun-darwin-aarch64 macos-x86_64:bun-darwin-x64-baseline \
-    linux-x86_64:bun-linux-x64-baseline linux-aarch64:bun-linux-aarch64; do
+    linux-x86_64:bun-linux-x64-baseline linux-aarch64:bun-linux-aarch64 \
+    windows-x86_64:bun-windows-x64-baseline; do
     name=${t#*:}
-    asset "${t%%:*}" "$base/$name.zip" Zip "$name/bun" \
+    bin="$name/bun"
+    case "${t%%:*}" in windows-*) bin="$name/bun.exe" ;; esac
+    asset "${t%%:*}" "$base/$name.zip" Zip "$bin" \
       "$(awk -v f="$name.zip" '$2 == f { print $1 }' "$WORK/SHASUMS256.txt")"
   done
 }

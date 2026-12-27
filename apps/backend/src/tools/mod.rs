@@ -68,11 +68,12 @@ impl PinnedTool {
     /// The target of a Rust release triple (`aarch64-apple-darwin` -> `macos-aarch64`);
     /// a target name is returned as it is.
     pub fn target_of(name: &str) -> Option<&'static str> {
-        const TARGETS: [(&str, &str); 4] = [
+        const TARGETS: [(&str, &str); 5] = [
             ("aarch64-apple-darwin", "macos-aarch64"),
             ("x86_64-apple-darwin", "macos-x86_64"),
             ("x86_64-unknown-linux-gnu", "linux-x86_64"),
             ("aarch64-unknown-linux-gnu", "linux-aarch64"),
+            ("x86_64-pc-windows-msvc", "windows-x86_64"),
         ];
         TARGETS
             .iter()

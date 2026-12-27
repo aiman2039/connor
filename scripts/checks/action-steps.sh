@@ -3,7 +3,7 @@
 # steps with a fake `gh` that serves a local release and a fake `connor`, and checks what
 # they do (target, SHA-256 check, PATH, arguments, SARIF file, exit codes).
 # Run from the repo root: bash scripts/checks/action-steps.sh [action.yml]
-# Needs: bash, ruby (YAML), tar, sha256sum or shasum; shellcheck when installed.
+# Needs: bash, ruby (YAML), tar, zip, unzip, sha256sum or shasum; shellcheck when installed.
 # Each check is `test && ok || bad`; `ok` cannot fail.
 # shellcheck disable=SC2015,SC2181
 set -uo pipefail
@@ -55,6 +55,26 @@ chmod +x "$work/rel/$name/connor"
 tar -czf "$work/rel/$name.tar.gz" -C "$work/rel" "$name"
 (cd "$work/rel" && sha "$name.tar.gz" > "$name.tar.gz.sha256")
 good=$(cut -d' ' -f1 < "$work/rel/$name.tar.gz.sha256")
+namewin="connor-9.9.9-x86_64-pc-windows-msvc"
+mkdir -p "$work/rel/$namewin"
+cat > "$work/rel/$namewin/connor.exe" <<'EOF'
+#!/bin/sh
+[ "$1" = --version ] && { echo "connor 9.9.9"; exit 0; }
+echo "fake connor $*" >> "$FAKE_LOG"
+exit 0
+EOF
+chmod +x "$work/rel/$namewin/connor.exe"
+(cd "$work/rel" && zip -qr "$namewin.zip" "$namewin" && sha "$namewin.zip" > "$namewin.zip.sha256")
+good_win=$(cut -d' ' -f1 < "$work/rel/$namewin.zip.sha256")
+cat > "$work/fake/powershell" <<'EOF'
+#!/bin/bash
+args="$*"
+lit=${args#*LiteralPath \'}; lit=${lit%%\'*}
+dest=${args#*DestinationPath \'}; dest=${dest%%\'*}
+mkdir -p "$dest"
+unzip -q "$lit" -d "$dest"
+EOF
+chmod +x "$work/fake/powershell"
 cat > "$work/fake/gh" <<EOF
 #!/bin/bash
 # gh release download <tag> --repo R --pattern A --pattern B --dir D
@@ -94,10 +114,16 @@ run_install latest ""
 [ $? -ne 0 ] && grep -q "must be a release tag" "$work/out" && ok "install: unpinned version refused" || { bad "unpinned"; cat "$work/out"; }
 run_install v8.0.0 ""
 [ $? -ne 0 ] && grep -q "cannot download" "$work/out" && ok "install: missing release fails with a clear error" || { bad "missing release"; cat "$work/out"; }
-RUNNER_OS_SAVE=$ros; ros=Windows
+RUNNER_OS_SAVE=$ros; RUNNER_ARCH_SAVE=$rarch; ros=Windows; rarch=X64
 run_install v9.9.9 ""
-[ $? -ne 0 ] && grep -q "no connor release binary for Windows" "$work/out" && ok "install: unsupported runner refused" || { bad "windows"; cat "$work/out"; }
-ros=$RUNNER_OS_SAVE
+[ $? -eq 0 ] && [ -f "$work/tmp/connor-action/bin/connor" ] && [ -f "$work/tmp/connor-action/bin/connor.cmd" ] \
+  && grep -q "sha256 ok: $good_win" "$work/out" \
+  && ok "install: Windows archive .zip verified, wrappers on GITHUB_PATH" || { bad "windows"; cat "$work/out"; }
+ros=$RUNNER_OS_SAVE; rarch=$RUNNER_ARCH_SAVE
+RUNNER_OS_SAVE=$ros; ros=Linux; rarch=ARM
+run_install v9.9.9 ""
+[ $? -ne 0 ] && grep -q "no connor release binary for Linux/ARM" "$work/out" && ok "install: unsupported runner refused" || { bad "unsupported"; cat "$work/out"; }
+ros=$RUNNER_OS_SAVE; rarch=$RUNNER_ARCH_SAVE
 
 # The check and result steps with the fake connor on PATH.
 run_check() { # code sarif args

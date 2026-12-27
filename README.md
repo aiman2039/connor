@@ -11,24 +11,37 @@ Alpha: the API, file formats and commands may still change.
 
 ## Install
 
-Prebuilt releases for macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc). Each
-is standalone: the indexers `connor check` uses (rust-analyzer, scip-typescript,
-scip-python, scip-go, and the Bun that runs the JavaScript ones) ship pinned in the
-archive. No rustup component, Node, npm, Python or Go install needed.
+Prebuilt releases for macOS arm64 and x86_64, Linux x86_64 and arm64 (glibc), and
+Windows x86_64. Each is standalone: the indexers `connor check` uses (rust-analyzer,
+scip-typescript, scip-python, scip-go where upstream has a build, and the Bun that runs
+the JavaScript ones) ship pinned in the archive. No rustup component, Node, npm, Python
+or Go install needed.
 
-    curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
-    curl -fsSL .../scripts/install.sh | sh -s -- v0.1.0-alpha.1   # a given release
+| OS / CPU | Command |
+| --- | --- |
+| macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh \| sh` |
+| Windows x86_64 (PowerShell) | `irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 \| iex` |
 
-The script picks the archive for your OS/CPU from GitHub Releases (newest release,
-pre-releases included, unless you pass a tag or set `CONNOR_VERSION`), checks its
-sha256, unpacks it into `~/.local/share/connor/<version>` (`CONNOR_HOME_DIR`) and links
-`~/.local/bin/connor` (`CONNOR_INSTALL_DIR`). About 90 MB to download. No sudo.
+For a given release, use `sh -s -- v0.1.0-alpha.1` with `install.sh`, or set
+`$env:CONNOR_VERSION = 'v0.1.0-alpha.1'` before `install.ps1`. Both scripts pick the
+archive for your OS/CPU from GitHub Releases (newest release, pre-releases included,
+unless you pass a tag or set `CONNOR_VERSION`), check its sha256, unpack it under
+`CONNOR_HOME_DIR` (`~/.local/share/connor` on Unix, `%LOCALAPPDATA%\connor` on Windows)
+and put `connor` on `PATH` through `CONNOR_INSTALL_DIR` (`~/.local/bin` on Unix,
+`%LOCALAPPDATA%\connor\bin` on Windows). About 90 MB to download. No sudo or admin.
+
+Release assets are `connor-<version>-<target>.tar.gz` for macOS/Linux and `.zip` for
+Windows, each with a `.sha256` file, plus `SHA256SUMS.txt` with every archive. Targets:
+`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`,
+`aarch64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`. The Windows archive has
+rust-analyzer, scip-typescript, scip-python and `codex-acp`; upstream has no `scip-go`
+Windows build, so for Go on Windows use Go with
+`go install github.com/sourcegraph/scip-go/cmd/scip-go@latest`.
+
 While the repository is private, anonymous downloads fail: use
-`gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it,
-or build from source.
-
-Or build from source with `scripts/release.sh --install` (needs only Rust; see
-[Getting started](docs/getting-started.md)).
+`gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` (or
+`*.zip`) and unpack it, or build from source with `scripts/release.sh --install` (needs
+only Rust; see [Getting started](docs/getting-started.md)).
 
 ## Quick start
 
@@ -75,9 +88,10 @@ Project rules for contributors and agents: `AGENTS.md`, `rust.md`.
    `cargo check` to update `Cargo.lock`, and merge that to master.
 2. Tag it and push the tag: `git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`.
 
-`.github/workflows/release.yml` builds `connor-<version>-<target>.tar.gz` (+ `.sha256`) for
-each target, bundles the pinned indexers with `connor tools bundle`, and creates the
-GitHub Release with generated notes; it fails when the tag does not match the Cargo
-version. Versions below 1.0 or with a `-` suffix are marked pre-release. Dry run:
-Actions → Release → Run workflow with a tag or branch; it builds and uploads the archives
-as workflow artifacts, without a release.
+`.github/workflows/release.yml` builds `connor-<version>-<target>.tar.gz` (macOS/Linux)
+or `.zip` (Windows) with `.sha256` files for every target, bundles the pinned indexers
+with `connor tools bundle`, smoke-tests the archives on native runners, writes
+`SHA256SUMS.txt`, and creates the GitHub Release with generated notes; it fails when the
+tag does not match the Cargo version. Versions below 1.0 or with a `-` suffix are marked
+pre-release. Dry run: Actions → Release → Run workflow with a tag or branch; it builds
+and uploads the archives as workflow artifacts, without a release.
