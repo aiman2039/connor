@@ -1,5 +1,5 @@
 //! What `/status` shows for a thread: model and effort, scope, worktree, tokens, sandbox,
-//! and MCP servers. Shared by the terminal UI and `GET /api/agent/threads/{id}/status`.
+//! and MCP servers.
 
 use std::path::Path;
 

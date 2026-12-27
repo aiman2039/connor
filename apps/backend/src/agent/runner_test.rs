@@ -325,6 +325,16 @@ async fn a_cancel_stops_a_slow_model_call_and_keeps_the_message() {
     assert_eq!(f.thread.messages[0].role, Role::User);
 }
 
+/// A piece of a model call that streams: shown live, never kept after the call.
+fn is_stream_piece(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::MessageDelta { .. }
+            | AgentEvent::ReasoningDelta { .. }
+            | AgentEvent::StreamReset
+    )
+}
+
 /// The pieces of a streamed call reach the frontend in order, before the full message.
 /// They are not saved: the thread and the next request are the same as without them.
 #[tokio::test]
@@ -352,7 +362,7 @@ async fn stream_pieces_are_shown_live_and_never_saved_or_sent_to_the_model() {
     ));
     assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
 
-    let pieces: Vec<&AgentEvent> = f.events.iter().filter(|e| e.is_stream_piece()).collect();
+    let pieces: Vec<&AgentEvent> = f.events.iter().filter(|e| is_stream_piece(e)).collect();
     let piece = |text: &str| AgentEvent::MessageDelta {
         text: text.to_string(),
     };
@@ -375,9 +385,9 @@ async fn stream_pieces_are_shown_live_and_never_saved_or_sent_to_the_model() {
                 text: "done".to_string()
             })
     );
-    assert!(f.thread.notices.iter().all(|n| !n.event.is_stream_piece()));
+    assert!(f.thread.notices.iter().all(|n| !is_stream_piece(&n.event)));
     // Without the pieces, the run is the run of a client that does not stream.
-    let rest: Vec<&AgentEvent> = f.events.iter().filter(|e| !e.is_stream_piece()).collect();
+    let rest: Vec<&AgentEvent> = f.events.iter().filter(|e| !is_stream_piece(e)).collect();
     assert_eq!(rest, plain.events.iter().collect::<Vec<_>>());
     assert_eq!(f.thread.messages, plain.thread.messages);
     assert_eq!(f.thread.notices, plain.thread.notices);

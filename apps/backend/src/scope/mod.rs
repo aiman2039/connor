@@ -50,19 +50,6 @@ pub enum Freshness {
     },
 }
 
-impl Freshness {
-    pub fn is_stale(&self) -> bool {
-        matches!(self, Self::Stale { .. })
-    }
-
-    pub fn stale_reason(&self) -> Option<&str> {
-        match self {
-            Self::Stale { reason } => Some(reason),
-            Self::Unreviewed | Self::Fresh => None,
-        }
-    }
-}
-
 /// Per-folder `.connor.jsonc` metadata file stored alongside `AGENTS.md`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1407,15 +1394,6 @@ impl GraphScanHelpers {
                 nodes[node_idx].y = 60.0 + (depth as f64) * 195.0;
             }
         }
-    }
-
-    #[must_use]
-    pub fn resolve_workspace_root() -> PathBuf {
-        std::env::var("CONNOR_WORKSPACE")
-            .ok()
-            .map(PathBuf::from)
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."))
     }
 }
 

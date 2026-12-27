@@ -1,5 +1,5 @@
-//! `/run` (#522): the worktree's run actions (`scripts.run.<name>`), shared with the web
-//! UI's buttons through `RunActions`.
+//! `/run` (#522): the worktree's run actions (`scripts.run.<name>`), through
+//! `RunActions`.
 
 use connor_backend::agent::{RunActionState, RunActionView, RunActions};
 

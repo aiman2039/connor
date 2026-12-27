@@ -16,7 +16,7 @@ pub use notify::NotifySettings;
 pub struct HarnessConfig {
     #[serde(default = "ConfigHelpers::default_source")]
     pub source: String,
-    /// The model for this request; absent means the server's default.
+    /// The model for this request; absent means the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelOverride>,
 }
@@ -49,12 +49,6 @@ impl ConfigHelpers {
     #[must_use]
     pub fn default_source() -> String {
         "model".to_string()
-    }
-
-    /// True when a flow should call the configured model (`mock` stays deterministic).
-    #[must_use]
-    pub fn uses_model(source: &str) -> bool {
-        source == "model"
     }
 
     /// Rebuilds the system prompt on every turn. Never stored in conversation history.

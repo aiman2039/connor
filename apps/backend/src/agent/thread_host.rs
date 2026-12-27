@@ -103,8 +103,8 @@ pub trait ThreadHost: Send + Sync {
     /// Thread list rows, with `working` and `stalled_secs` for the runs of this host.
     fn rows(&self) -> Result<Vec<ThreadSummary>, String>;
 
-    /// Changes when a run of this host starts or ends or a thread is seen: the signal of
-    /// `GET /api/agent/attention/events`. `wait_threads` also looks every 5 s.
+    /// Changes when a run of this host starts or ends or a thread is seen.
+    /// `wait_threads` also looks every 5 s.
     fn changes(&self) -> watch::Receiver<u64>;
 
     /// The model pool the host builds children's clients from: `thread_options` (#782)

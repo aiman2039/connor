@@ -47,7 +47,7 @@ impl<'a> StatementInput<'a> {
 
 pub(in crate::check) struct StatementClaims;
 
-/// How the `holds` evidence of one check run stands (`GET /api/check` `evidence`).
+/// How the `holds` evidence of one check run stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceSummary {

@@ -131,7 +131,7 @@ pub struct RefreshAsk {
     pub schema: Value,
 }
 
-/// `POST /api/init/apply`, and the terminal's `y`.
+/// The proposal of `/init` the user accepted.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyProposal {

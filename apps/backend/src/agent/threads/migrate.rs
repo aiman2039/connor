@@ -130,22 +130,6 @@ pub struct ImportedThreadModel {
     pub model: String,
 }
 
-impl ImportedThreadModel {
-    /// The first curated model, for a server with no model configured; a chat on such a
-    /// thread reports the missing key, as any thread does when its key is gone.
-    #[must_use]
-    pub fn first_curated() -> Self {
-        let provider = Provider::Anthropic;
-        Self {
-            provider,
-            model: provider
-                .curated_models()
-                .first()
-                .map_or_default(|m| (*m).to_string()),
-        }
-    }
-}
-
 pub struct LegacyThreadImport;
 
 impl LegacyThreadImport {

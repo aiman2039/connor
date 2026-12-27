@@ -59,9 +59,6 @@ fn every_group_file_is_registered_once_and_holds_only_its_group() {
             assert_eq!(spec.group, *group, "/{} is in the wrong file", spec.name);
         }
     }
-    let view = CommandHelpers::catalog_view(CustomCommandSet::default());
-    assert_eq!(view.groups.len(), CommandGroup::ALL.len());
-    assert_eq!(view.commands.len(), CommandHelpers::catalog().len());
 }
 
 #[test]
@@ -179,7 +176,7 @@ fn usage_shows_required_and_optional_args() {
 }
 
 #[test]
-fn catalog_view_carries_the_custom_commands_next_to_the_built_ins() {
+fn a_custom_command_cannot_take_the_name_of_a_built_in() {
     let dir = crate::scope::TestRepo::new("catalog-custom");
     std::fs::create_dir_all(dir.join(".connor/commands")).unwrap();
     std::fs::write(
@@ -188,19 +185,13 @@ fn catalog_view_carries_the_custom_commands_next_to_the_built_ins() {
     )
     .unwrap();
     std::fs::write(dir.join(".connor/commands/init.md"), "shadow").unwrap();
-    let view = CommandHelpers::catalog_view(CustomCommands::load(&dir, "."));
-    assert!(view.commands.iter().any(|c| c.name == "init"));
-    let names: Vec<&str> = view
-        .custom
-        .commands
-        .iter()
-        .map(|c| c.name.as_str())
-        .collect();
+    let custom = CustomCommands::load(&dir, ".");
+    let names: Vec<&str> = custom.commands.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["ship"]);
-    assert!(view.custom.warnings[0].contains("`/init` is a built-in command"));
-    let json = serde_json::to_value(&view).unwrap();
-    assert_eq!(json["custom"]["commands"][0]["argumentHint"], "<version>");
-    assert_eq!(json["custom"]["commands"][0]["description"], "Ship it");
+    assert!(custom.warnings[0].contains("`/init` is a built-in command"));
+    let json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(json["commands"][0]["argumentHint"], "<version>");
+    assert_eq!(json["commands"][0]["description"], "Ship it");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

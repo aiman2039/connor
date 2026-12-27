@@ -1,6 +1,5 @@
 //! `icon <name>`: the picture of a component in the spec tools.
-//! Names are Lucide icons (ISC) in kebab case; the TUI draws them
-//! (`apps/frontend/src/files/componentIcons.ts`, which a test keeps in step with this list).
+//! Names are Lucide icons (ISC) in kebab case.
 
 /// The icons a spec may name, sorted.
 pub const ICONS: &[&str] = &[

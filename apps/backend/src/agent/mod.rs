@@ -68,9 +68,7 @@ pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{
     MAX_PIN_BYTES, MAX_PINS, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile, PromptParts,
 };
-pub use proposal::{
-    PlanLink, PlanPos, PlanPreview, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers,
-};
+pub use proposal::{PlanLink, PlanPos, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
 pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,

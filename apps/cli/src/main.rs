@@ -542,7 +542,7 @@ impl CheckCommand {
         };
         let report = CheckHelpers::run_with(&root, &ScipIndex::new(), &options)
             .map_err(|err| err.to_string())?;
-        // The findings trend of the chart; a failed save never fails the check.
+        // The findings trend; a failed save never fails the check.
         if let Err(err) = CheckHistory::record(&root, &report) {
             let _ = writeln!(
                 std::io::stderr(),

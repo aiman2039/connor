@@ -159,18 +159,6 @@ impl WorktreeScriptHelpers {
         }
     }
 
-    /// `true` when the setup of the worktree at `worktree_path` (repo-relative) ran and
-    /// failed.
-    pub fn setup_failed(main_root: &Path, worktree_path: &str) -> bool {
-        let Some(id) = Path::new(worktree_path).file_name() else {
-            return false;
-        };
-        std::fs::read_to_string(Self::record_path(main_root, &id.to_string_lossy()))
-            .ok()
-            .and_then(|text| serde_json::from_str::<SetupRecord>(&text).ok())
-            .is_some_and(|record| !record.ok)
-    }
-
     /// A restored worktree folder is new: its setup runs again.
     pub(crate) fn reset_setup(main_root: &Path, id: &str) {
         let _ = std::fs::remove_file(Self::record_path(main_root, id));
@@ -453,7 +441,6 @@ mod tests {
             "{notices:?}"
         );
         assert!(WorktreeHelpers::exists(&root, &worktree));
-        assert!(WorktreeScriptHelpers::setup_failed(&root, &worktree.path));
         assert!(
             WorktreeScriptHelpers::setup_with(&dir, true)
                 .await

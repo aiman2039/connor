@@ -144,7 +144,7 @@ pub(super) struct LoadedComponents {
 pub(super) struct ComponentHelpers;
 
 impl ComponentHelpers {
-    /// Facts for every folder from [`ScopeHelpers::walk_folders`] (shared with the chart).
+    /// Facts for every folder from [`ScopeHelpers::walk_folders`].
     pub(super) fn scan(workspace_root: &Path) -> Result<Vec<FolderFacts>, BackendError> {
         Ok(ScopeHelpers::walk_folders(workspace_root)?
             .into_iter()

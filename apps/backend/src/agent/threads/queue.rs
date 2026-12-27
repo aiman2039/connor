@@ -27,7 +27,7 @@ static QUEUE_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QueuedFrom {
-    /// The web or TUI composer.
+    /// The TUI composer.
     User,
     /// a lead's `prompt_thread`.
     Cli,

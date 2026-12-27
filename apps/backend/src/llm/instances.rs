@@ -282,10 +282,6 @@ pub struct InstanceStatus {
     pub adapter: Option<String>,
     /// The account's config folder.
     pub config_dir: String,
-    /// A CLI instance's last reported 5-hour and weekly quota windows (#669); set by the
-    /// routes from the repo's `.connor-state`, `None` for an API instance.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quota: Option<super::CliQuota>,
 }
 
 /// Looks up programs and folders; tests replace it.
@@ -455,22 +451,6 @@ impl ProviderInstances {
 
     pub fn get(&self, id: &str) -> Option<&ProviderInstance> {
         self.instances.iter().find(|i| i.id == id)
-    }
-
-    /// One status per CLI instance. Looks up programs and folders and asks the adapter
-    /// for `--version` (kept per adapter file): it never starts a session or a login.
-    /// (API instances: `ModelPool::instance_keys`.)
-    /// [`Self::statuses`] with each CLI instance's last reported quota from `root` (#669).
-    /// Reads saved reports only: no adapter session and no login.
-    pub fn statuses_with_quota(&self, host: &dyn InstanceHost, root: &Path) -> Vec<InstanceStatus> {
-        let quotas = super::CliQuotas::new(root);
-        let mut statuses = self.statuses(host);
-        for status in &mut statuses {
-            if status.driver.api_provider().is_none() {
-                status.quota = Some(quotas.load(&status.id));
-            }
-        }
-        statuses
     }
 
     pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus> {
@@ -704,7 +684,6 @@ impl ProviderInstance {
             adapter: launch.as_ref().ok().and_then(|l| l.argv.first().cloned()),
             reason: launch.err(),
             config_dir: Self::expand(&self.config_dir_on(host), home.as_deref()),
-            quota: None,
         }
     }
 

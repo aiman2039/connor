@@ -99,7 +99,7 @@ pub struct AgentThread {
     /// the rest.
     #[serde(skip)]
     pub notices_saved: usize,
-    /// Set by a frontend (Esc, ACP `session/cancel`, the web cancel route) to stop the run:
+    /// Set by a frontend (Esc, ACP `session/cancel`) to stop the run:
     /// a model call or tool in progress stops, tool calls not yet run are answered
     /// "cancelled", and no further model call is made. Not saved.
     #[serde(skip)]
@@ -202,7 +202,7 @@ impl AgentThread {
     }
 
     /// Answers the tool calls of the last message when no result was saved for them: a
-    /// run that was interrupted mid-step (a server restart, a crash). Without this the
+    /// run that was interrupted mid-step (a restart, a crash). Without this the
     /// next model request is invalid. A paused call keeps waiting for its decision.
     pub fn close_interrupted(&mut self) {
         if self.pending.is_some() {
@@ -233,7 +233,7 @@ impl AgentThread {
         self.cancel.as_ref().is_some_and(RunCancel::is_cancelled)
     }
 
-    /// Context for the next model call (e.g. what the user marked on the chart), sent as
+    /// Context for the next model call (e.g. the findings of `/review send`), sent as
     /// a `[context]` note at the start of the next user turn.
     pub fn add_context(&mut self, text: &str) {
         self.push_user_blocks(vec![ContentBlock::Text {
@@ -900,15 +900,6 @@ pub enum AgentEvent {
 }
 
 impl AgentEvent {
-    /// `true` for the pieces of a model call that streams (`MessageDelta`,
-    /// `ReasoningDelta`, `StreamReset`): shown live, never kept after the call.
-    pub fn is_stream_piece(&self) -> bool {
-        matches!(
-            self,
-            Self::MessageDelta { .. } | Self::ReasoningDelta { .. } | Self::StreamReset
-        )
-    }
-
     /// `true` for the events the frontends show as a notice line: these go into the
     /// thread log. Messages and tool calls are in the messages; usage, the todo list and
     /// the plan in the state record; context receipts and permission requests are not kept.

@@ -59,7 +59,7 @@ pub enum RunEvent {
     CommandDone,
     /// The user overrode the turn-end gate: the run ends, no model call follows.
     GateOverride,
-    /// The next run found the previous one stopped mid-step (a server restart, a crash).
+    /// The next run found the previous one stopped mid-step (a restart, a crash).
     Interrupted,
     /// The user resumes a lead's `wait_threads` call that a restart interrupted (#657).
     ResumeWait,

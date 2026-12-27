@@ -575,12 +575,6 @@ impl CheckHelpers {
         ClaimHelpers::summary(claims)
     }
 
-    /// True when a reference from component `from` to component `to` is a dependency:
-    /// not inside one component and not from a parent into its own descendant.
-    pub fn counts_as_dependency(from: &str, to: &str) -> bool {
-        DependencyHelpers::counts(from, to)
-    }
-
     /// What a report over the current state would be computed from (HEAD, uncommitted
     /// changes, specs and index keys). Does not run the indexers.
     pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot {

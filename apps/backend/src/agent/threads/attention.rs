@@ -76,7 +76,7 @@ impl ThreadRunStatus {
     }
 }
 
-/// One thread's attention state (`GET /api/agent/attention`, `thread.attention_changed`).
+/// One thread's attention state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ThreadAttention {
     pub id: String,
@@ -95,7 +95,7 @@ pub struct ThreadAttention {
     pub stalled_secs: Option<u64>,
 }
 
-/// `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
+/// The threads that are not idle, blocked first, and the
 /// count per state. Archived threads are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AttentionReport {

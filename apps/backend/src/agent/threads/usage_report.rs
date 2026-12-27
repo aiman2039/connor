@@ -1,5 +1,5 @@
 //! Tokens and estimated cost per provider instance and model, summed over the saved
-//! threads: `connor usage` and the `instances` of `GET /api/usage`.
+//! threads: `connor usage`.
 
 use std::collections::BTreeMap;
 

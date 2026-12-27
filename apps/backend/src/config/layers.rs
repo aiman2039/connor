@@ -295,13 +295,7 @@ impl LayeredSettings {
         }
     }
 
-    /// Why `wanted` cannot be used for `key` (a flag or a choice in the UI): the managed
-    /// file locks it to another value. `None` when it is free.
-    pub fn lock_conflict(key: &str, wanted: &str) -> Option<String> {
-        Self::global()?.conflict(key, wanted)
-    }
-
-    /// Why a model choice (a flag, `/model`, `/effort` or the web picker) cannot be used:
+    /// Why a model choice (a flag, `/model` or `/effort`) cannot be used:
     /// the first of `model.provider`, `model.name` and `model.effort` that the managed file
     /// locks to another value. `None` fields are not checked.
     pub fn model_conflict(

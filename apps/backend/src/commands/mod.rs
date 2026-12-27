@@ -285,22 +285,6 @@ pub enum CommandError {
     OpenQuote { name: &'static str },
 }
 
-/// A group and its `/help` heading, in catalog order.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct GroupView {
-    pub id: CommandGroup,
-    pub label: &'static str,
-}
-
-/// The command catalog shown by the TUI.
-#[derive(Clone, Debug, Serialize)]
-pub struct CommandCatalog {
-    pub groups: Vec<GroupView>,
-    pub commands: Vec<&'static CommandSpec>,
-    /// Custom commands of the thread's scope (`?thread=`), else of the repo root.
-    pub custom: CustomCommandSet,
-}
-
 /// Every group file, once, in `/help` order. A new group file adds one line here.
 const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::Thread, thread::COMMANDS),
@@ -328,21 +312,6 @@ impl CommandHelpers {
             .iter()
             .flat_map(|(_, commands)| commands.iter())
             .collect()
-    }
-
-    /// The catalog with its group headings and the custom commands (for the web).
-    pub fn catalog_view(custom: CustomCommandSet) -> CommandCatalog {
-        CommandCatalog {
-            groups: GROUPS
-                .iter()
-                .map(|(id, _)| GroupView {
-                    id: *id,
-                    label: id.label(),
-                })
-                .collect(),
-            commands: Self::catalog(),
-            custom,
-        }
     }
 
     /// The command with this name or alias (without `/`, any case).

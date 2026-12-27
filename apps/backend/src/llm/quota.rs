@@ -91,11 +91,6 @@ impl QuotaWindow {
         parts.join(", ")
     }
 
-    /// A 5-hour window.
-    pub fn is_five_hour(&self) -> bool {
-        self.kind == "five_hour"
-    }
-
     /// A weekly window (`seven_day` and its per-model variants).
     pub fn is_weekly(&self) -> bool {
         self.kind.starts_with("seven_day")
