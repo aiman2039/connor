@@ -482,6 +482,7 @@
   It mutates only the component files the `by` test files reference in the SCIP index, runs only those test files, and keeps its sandbox, report and vite/vitest caches in a temp dir (a wrapper vitest config moves the caches out of `node_modules`);
   a mutant the statement's `by` tests reach but none kills is C0038. A Stryker run cut by the limit has no result (`partial`).
   Code: `check/evidence/stryker.rs`.
+  Its test with the real tool runs only with `CONNOR_TEST_STRYKER_DIR=<folder with the npm tools>` (docs/check.md, "The real Stryker test"): run it when you change `stryker.rs`.
 
 ## Indexes
 

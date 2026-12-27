@@ -88,6 +88,19 @@ stopped by the limit reports the mutants tested so far, a `partial: …` line an
 full run exits 0 (C0038 does not fail the check). It runs nothing else: no other stage
 findings are printed, and only text output is supported.
 
+#### The real Stryker test
+
+Connor's own test of the Vitest side with the real tool is opt-in, because it needs npm
+packages this repo does not list. Install them in a folder outside the repo and name that
+folder in `CONNOR_TEST_STRYKER_DIR`:
+
+    dir=$(mktemp -d)
+    npm install --prefix "$dir" --save-exact @stryker-mutator/core@10.2.0 @stryker-mutator/vitest-runner@10.2.0 vitest@5.1.2
+    CONNOR_TEST_STRYKER_DIR="$dir" cargo nextest run -p connor-backend real_stryker --no-capture
+
+Without the variable the test skips and says so (nextest shows it with `--no-capture`). With
+the variable set, a folder without the tools fails the test.
+
 ### Spec consistency
 
 Stage 2 reads all specs as one propositional formula and gives it to the SAT solver

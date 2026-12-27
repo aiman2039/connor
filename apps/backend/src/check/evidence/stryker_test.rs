@@ -255,19 +255,31 @@ impl EvidenceRunner for Direct {
     }
 }
 
-/// A real Stryker run, when `apps/frontend` has Stryker and vitest installed (the project
-/// does not list them; see docs/check.md).
+/// The folder whose `node_modules` has Stryker, its vitest runner and vitest
+/// (docs/check.md, "The real Stryker test").
+const TOOLS_ENV: &str = "CONNOR_TEST_STRYKER_DIR";
+
+/// A real Stryker run with the tools of `CONNOR_TEST_STRYKER_DIR`. Skipped when it is not
+/// set; set without the tools in it is a failure, so the test cannot skip by mistake.
 #[test]
 fn real_stryker_names_the_vitest_test_that_misses_a_mutant() {
-    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/node_modules");
-    let Some(tool) = StrykerTool::find(&[modules.join(".bin")]) else {
-        crate::scope::test_skip::skipped("stryker not installed in apps/frontend");
+    let Some(tools) = std::env::var_os(TOOLS_ENV).filter(|dir| !dir.is_empty()) else {
+        crate::scope::test_skip::opt_in(&format!(
+            "{TOOLS_ENV} is not set (docs/check.md says how to install the tools)"
+        ));
         return;
     };
-    if !modules.join("vitest/package.json").is_file() {
-        crate::scope::test_skip::skipped("vitest not installed in apps/frontend");
-        return;
-    }
+    let modules = Path::new(&tools)
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("{TOOLS_ENV}={}: {err}", tools.display()))
+        .join("node_modules");
+    let tool = StrykerTool::find(&[modules.join(".bin")])
+        .unwrap_or_else(|| panic!("no stryker with its vitest runner in {}", modules.display()));
+    assert!(
+        modules.join("vitest/package.json").is_file(),
+        "no vitest in {}",
+        modules.display()
+    );
     let repo = crate::scope::TestRepo::new("stryker-real");
     let files = [
         (
