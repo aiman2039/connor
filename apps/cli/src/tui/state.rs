@@ -7,6 +7,7 @@ use connor_backend::commands::CustomCommandSet;
 
 use super::diff::Changes;
 use super::editor::Editor;
+use super::embedded::EmbeddedEditor;
 use super::history::HistorySearch;
 use super::keys::{KeyContext, View};
 use super::mention::MentionPicker;
@@ -248,6 +249,8 @@ pub struct App {
     pub custom: CustomCommandSet,
     /// `/login` asks for a key: the input shows dots, keys go to the controller's buffer.
     pub secret: Option<SecretPrompt>,
+    /// The in-app vim editor, while `/spec edit` or `/context edit` is open.
+    pub embedded: Option<EmbeddedEditor>,
 }
 
 impl App {

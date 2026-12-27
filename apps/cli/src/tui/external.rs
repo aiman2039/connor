@@ -1,11 +1,12 @@
 //! Text edited in `$VISUAL` / `$EDITOR` (fallback `vi`): Ctrl+G for the input, and
 //! `/summary edit` / `/context add` for commands. The caller leaves the
-//! full-screen terminal first and enters it again after.
+//! full-screen terminal first and enters it again after. `/spec edit` and
+//! `/context edit` open the in-app vim editor instead (see `tui::embedded`).
 
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What text edited in `$EDITOR` from a command becomes (`/summary edit`, `/context add`,
+/// What text edited from a command becomes (`/summary edit`, `/context add`,
 /// `/spec edit`, `/context edit`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditTarget {

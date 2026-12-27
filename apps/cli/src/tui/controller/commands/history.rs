@@ -24,21 +24,30 @@ impl Controller {
         }
     }
 
-    /// The edit the main loop should run in `$EDITOR` now, if any.
+    /// The edit the main loop should open now, if any.
     pub fn take_edit(&mut self) -> Option<EditRequest> {
         self.edit.take()
     }
 
-    /// Saves the text from `$EDITOR` (or reports why the editor failed).
-    pub fn finish_edit(&mut self, request: &EditRequest, text: Result<String, String>) {
+    /// Saves the text from the editor (or reports why the editor failed).
+    /// `Some(reason)` when nothing was saved, so the editor can show it too.
+    pub fn finish_edit(
+        &mut self,
+        request: &EditRequest,
+        text: Result<String, String>,
+    ) -> Option<String> {
         let result = text.and_then(|text| match &request.target {
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.add_context(&text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),
             EditTarget::Meta { folder } => self.save_meta(folder, &text),
         });
-        if let Err(reason) = result {
-            self.app.transcript.notice(reason);
+        match result {
+            Ok(()) => None,
+            Err(reason) => {
+                self.app.transcript.notice(reason.clone());
+                Some(reason)
+            }
         }
     }
 

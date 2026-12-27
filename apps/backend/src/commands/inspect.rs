@@ -36,7 +36,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("component | edit [component]", ArgKind::Text)])
     .details(
-        "Shows the component's `.connor.md`: the notes and the ```connor block (`uses`, `never`, `allow`, `flow`). Without a name, the component that holds the thread's scope. `/spec edit [component]` opens it in `$VISUAL` / `$EDITOR`, saves it and reports the C0008 problems of the block, if any.",
+        "Shows the component's `.connor.md`: the notes and the ```connor block (`uses`, `never`, `allow`, `flow`). Without a name, the component that holds the thread's scope. `/spec edit [component]` opens it in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both); a save reports the C0008 problems of the block, if any.",
     )
     .read_only(),
     CommandSpec::new(

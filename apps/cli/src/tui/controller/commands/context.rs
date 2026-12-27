@@ -190,7 +190,9 @@ impl Controller {
 
     /// The open thread (as last saved during a run), or what the next one starts with, and
     /// the folder it works in.
-    fn context_thread(&self) -> Result<(AgentThread, std::path::PathBuf), String> {
+    pub(in crate::tui::controller) fn context_thread(
+        &self,
+    ) -> Result<(AgentThread, std::path::PathBuf), String> {
         let Some(open) = &self.open else {
             let mut draft = AgentThread::new(
                 "draft".to_string(),
@@ -442,6 +444,17 @@ impl Controller {
             text: ContextLines::with_prompt(&text),
         });
         Ok(())
+    }
+
+    /// The `.connor.jsonc` of `folder` as it is on disk now, for the in-app editor.
+    pub(in crate::tui::controller) fn meta_file_text(
+        &self,
+        folder: &str,
+    ) -> Result<String, String> {
+        let (_, root) = self.context_thread()?;
+        let path = root.join(folder).join(META_FILE);
+        std::fs::read_to_string(&path)
+            .map_err(|err| format!("cannot read `{folder}/{META_FILE}`: {err}"))
     }
 
     /// Saves the edited `.connor.jsonc` only when Connor can read it.
