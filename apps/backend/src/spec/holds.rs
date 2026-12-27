@@ -126,7 +126,6 @@ pub struct StatementWriter;
 /// Statements waiting for the user: the exact lines a write would add to a spec, with the
 /// approval text an agent's spec write shows. Nothing is written until accepted.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StatementProposal {
     /// The component folder.

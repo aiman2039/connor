@@ -34,7 +34,6 @@ impl Controller {
             ("check", _) => self.start_check(cmd.arg(0)),
             ("fleet", _) => self.fleet_command(),
             ("permissions", _) => self.show_permissions(),
-            ("schedule", _) => self.schedule_command(cmd.arg(0)),
             ("scope", None) => self.show_scope(),
             ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),
             ("scope", Some(other)) => Err(format!(

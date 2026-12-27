@@ -1,8 +1,0 @@
-// Agent run engine metadata (JSONC)
-{
-  "title": "agent_runs",
-  "oneLiner": "Background tasks for agent runs, their event stream and cancel route.",
-  "paragraph": "A run takes the thread's locks and runs as a background task, so it outlives the request that started it. It saves after each step; clients follow it on GET …/events and stop it on POST …/cancel.",
-  "status": "approved",
-  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "routes::"]}]
-}

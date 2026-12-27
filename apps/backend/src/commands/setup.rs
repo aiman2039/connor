@@ -10,5 +10,5 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
 )
 .args(&[ArgSpec::optional("component", ArgKind::Component)])
 .details(
-    "Works on the component that holds the thread's scope, or the named component folder, in the main tree. Without a `.connor.md` it writes one as `connor init` does: title, one line, and `uses` from the real dependencies; no model is asked. With a `.connor.md` it asks the thread's model for better prose (purpose paragraph, notes for agents). The ```connor block stays as it is, except that missing real `uses` are added. The proposal shows as a diff and is written only when you confirm (terminal: y / n; web: Apply). The first run can take a while (code index).",
+    "Works on the component that holds the thread's scope, or the named component folder, in the main tree. Without a `.connor.md` it writes one as `connor init` does: title, one line, and `uses` from the real dependencies; no model is asked. With a `.connor.md` it asks the thread's model for better prose (purpose paragraph, notes for agents). The ```connor block stays as it is, except that missing real `uses` are added. The proposal shows as a diff and is written only when you confirm (y / n). The first run can take a while (code index).",
 )];

@@ -34,7 +34,6 @@ const SEEN_FILE: &str = "seen.json";
 /// Facts about a thread, written first. A later header record (a model, goal or title
 /// change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ThreadHeader {
     pub id: String,
     /// Re-sent to the model every turn (`/goal` changes it from the next model call).
@@ -42,14 +41,12 @@ pub struct ThreadHeader {
     /// A name for thread lists, separate from the goal (`/rename`). `None` = lists show
     /// the goal, else the first message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub title: Option<String>,
     pub provider: String,
     pub model: String,
     /// Reasoning effort for this thread (`low` … `max`); `None` = the default
     /// (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub effort: Option<String>,
     pub created_ms: u64,
     /// How the thread came to be; stored as the flat `parent` and `delegated_by_call`
@@ -59,30 +56,25 @@ pub struct ThreadHeader {
     /// The thread's own git worktree and branch. `None` (old threads, non-git repos,
     /// worktrees off) = the thread runs in the main tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub worktree: Option<ThreadWorktree>,
     /// Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
     /// the worktree stay.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub archived: bool,
     /// A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
-    /// and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread
+    /// and `wait_threads` (in `connor tui`). Only the user sets it, when the thread
     /// is made (`POST /api/agent/threads {"orchestrate": true}`,
-    /// `connor thread new --orchestrate`); no tool, repo file or setting changes it.
+    /// `/orchestrate`); no tool, repo file or setting changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub orchestrate: bool,
     /// Wake on child done (#780): when one of this lead's spawned children ends (done,
     /// error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by
     /// default; only the user sets it (`POST …/wake`, `/wake`), never a tool.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub wake_on_child_done: bool,
     /// The lead's last `prompt_thread` call that ran this spawned child (#657): a
     /// replayed call (after a restart) does not send the prompt twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub prompted_by_call: Option<String>,
 }
 
@@ -143,40 +135,17 @@ impl ThreadOrigin {
     }
 }
 
-/// In the TypeScript, a header's origin is the two flat fields it is stored as.
-#[cfg(test)]
-impl ts_rs::TS for ThreadOrigin {
-    type WithoutGenerics = Self;
-    type OptionInnerType = Self;
-
-    fn name(cfg: &ts_rs::Config) -> String {
-        <OriginFields as ts_rs::TS>::name(cfg)
-    }
-
-    fn inline(cfg: &ts_rs::Config) -> String {
-        <OriginFields as ts_rs::TS>::inline(cfg)
-    }
-
-    fn inline_flattened(cfg: &ts_rs::Config) -> String {
-        <OriginFields as ts_rs::TS>::inline_flattened(cfg)
-    }
-}
-
 /// The stored shape of [`ThreadOrigin`], unchanged so existing thread logs open and thread
 /// lists keep their JSON.
 #[derive(Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 struct OriginFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     parent: Option<String>,
     /// The parent's `delegate` tool call that started this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     delegated_by_call: Option<String>,
     /// The lead's `spawn_thread` tool call that started this thread (#657).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     spawned_by_call: Option<String>,
 }
 
@@ -275,24 +244,19 @@ const MAX_PREVIEW_CHARS: usize = 80;
 
 /// A thread list row: the newest header plus facts read from the log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "AgentThreadHeader"))]
 pub struct ThreadSummary {
     #[serde(flatten)]
     pub header: ThreadHeader,
     /// The first user message, on one line, cut to 80 characters. `None` = no message.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub preview: Option<String>,
     /// The agent's newest text reply, on one line, cut to 80 characters. `None` = none yet.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub last_reply: Option<String>,
     /// Last activity (the newest save), in ms. Old logs use the file time.
     pub last_ms: u64,
     /// The scope at the newest save; `None` = the log has no state record.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub scope: Option<String>,
     /// Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a
     /// frontend that knows of a run in progress sets `working`.
@@ -304,28 +268,19 @@ pub struct ThreadSummary {
     pub cost: CostEstimate,
     /// The rate limit the last run stopped on, while it still holds.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub rate_limit: Option<RateLimit>,
     /// Seconds a `working` run has gone without an event, once past the stall limit
     /// (`RunHeartbeat`). Set by the frontend that runs it, like `working`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub stalled_secs: Option<u64>,
-    /// A lead whose run stopped inside `wait_threads` (a restart of `connor serve`, #657):
+    /// A lead whose run stopped inside `wait_threads` (a restart, #657):
     /// the saved wait waits for the user's Resume. A frontend with the run live clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub interrupted_wait: bool,
-    /// The name of the schedule that started this thread (#784); `None` = the user did.
-    /// Set by the frontend from the schedules file, like `stalled_secs`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub scheduled: Option<String>,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadRunStatus {
     /// A run is in progress.
@@ -966,7 +921,6 @@ impl ThreadStore {
             rate_limit,
             stalled_secs: None,
             interrupted_wait,
-            scheduled: None,
         }
     }
 

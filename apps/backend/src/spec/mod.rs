@@ -137,8 +137,6 @@ pub const SPEC_FILE: &str = ".connor.md";
 
 /// A parsed spec. Every item keeps its 1-based line for diagnostics.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecView"))]
 pub struct Spec {
     pub component: String,
     pub purpose: Option<String>,
@@ -150,19 +148,16 @@ pub struct Spec {
     /// makes, so the index (built without them, #619) does not have them. `flow` and
     /// `expose` accept them as claims that are not checked against code.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Generated>>", optional))]
     pub generated: Vec<Generated>,
     /// `forbid unsafe, panic, index, blocking_in_async`: constructs the component's
     /// non-test Rust code must not have (C0035).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Forbid>>", optional))]
     pub forbids: Vec<Forbid>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
     pub machines: Vec<Machine>,
     /// `machine` blocks with `compose`: machines checked together (C0017).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Composition>>", optional))]
     pub compositions: Vec<Composition>,
     /// False when the root spec says `acyclic off` (no C0015 findings).
     pub acyclic: bool,
@@ -170,67 +165,52 @@ pub struct Spec {
     pub stability: Stability,
     /// Third-party packages and effects.
     #[serde(skip_serializing_if = "PackageRules::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<PackageRules>", optional))]
     pub packages: PackageRules,
     /// `layer <name>`: the component's layer. Child components inherit it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub layer: Option<Named>,
     /// `tag <name>, …`: the component's tags. Child components inherit them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Named>>", optional))]
     pub tags: Vec<Named>,
     /// Root only, `layers app > service > domain`: the layers from top to bottom. A
     /// component may depend on its own layer and the layers below it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Named>>", optional))]
     pub layers: Vec<Named>,
     /// Root only, `tag ui never tag infra`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<TagRule>>", optional))]
     pub tag_rules: Vec<TagRule>,
     /// Root only, `require <rule>`: opt-in rules for every component.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Required>>", optional))]
     pub requires: Vec<Required>,
     /// `require holds property|proof` (any component): each of its `holds` claims must
     /// reach at least this evidence tier (else C0040).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub holds_tier: Option<RequiredTier>,
     /// `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a
     /// job). With the root `require flows for entries`, a flow must start at each one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<EntryPoint>>", optional))]
     pub entries: Vec<EntryPoint>,
     /// `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Guard>>", optional))]
     pub guards: Vec<Guard>,
     /// `shared`: its line. Every component may use this one without a `uses` entry
     /// (no C0004); `never` and the layer rules still apply.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub shared: Option<usize>,
     /// `icon <name>`: the component's picture on the chart (a Lucide name from `icons::ICONS`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub icon: Option<Named>,
     /// `holds "<text>"` statements with the tests that prove them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Holds>>", optional))]
     pub holds: Vec<Holds>,
     /// `unverified "<text>" reason "<why>"` statements: true, but nothing proves them yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<Unverified>>", optional))]
     pub unverified: Vec<Unverified>,
 }
 
 /// `holds "<text>"` and its indented `by` lines: a behaviour of the component and the
 /// tests that prove it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecHolds"))]
 pub struct Holds {
     pub text: String,
     pub by: Vec<Evidence>,
@@ -239,8 +219,6 @@ pub struct Holds {
 
 /// One `by` line of a `holds`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecEvidence"))]
 pub struct Evidence {
     pub test: EvidenceTest,
     pub line: usize,
@@ -248,8 +226,6 @@ pub struct Evidence {
 
 /// The test a `by` line names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecEvidenceTest"))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EvidenceTest {
     /// `by <folder>.<path::test>`: a Rust test function, named like a flow step symbol.
@@ -274,8 +250,6 @@ impl Evidence {
 
 /// `unverified "<text>" reason "<why>"`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecUnverified"))]
 pub struct Unverified {
     pub text: String,
     pub reason: String,
@@ -294,8 +268,6 @@ impl Quote {
 
 /// `entry <folder>.<symbol>`: an entry point that is not an HTTP route.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecEntry"))]
 pub struct EntryPoint {
     pub endpoint: Endpoint,
     pub line: usize,
@@ -305,8 +277,6 @@ pub struct EntryPoint {
 /// `sink` passes through `gate`. Each end is a folder (every function in it) or a
 /// `folder.symbol` (a function, or every method of a type).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecGuard"))]
 pub struct Guard {
     pub from: Endpoint,
     pub sink: Endpoint,
@@ -328,8 +298,6 @@ impl Guard {
 
 /// One opt-in rule of the root spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecRequirement"))]
 #[serde(rename_all = "snake_case")]
 pub enum Requirement {
     /// `require allow until`: every `allow` needs an `until` date (else C0006).
@@ -384,8 +352,6 @@ impl Requirement {
 /// The least evidence tier that `require holds <tier>` asks of a component's `holds`
 /// claims. A higher tier is stricter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecHoldsTier"))]
 #[serde(rename_all = "snake_case")]
 pub enum HoldsTier {
     /// A test that uses a property-testing package, or a Kani proof.
@@ -406,8 +372,6 @@ impl HoldsTier {
 
 /// `require holds <tier>` and its line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecRequiredTier"))]
 pub struct RequiredTier {
     pub tier: HoldsTier,
     pub line: usize,
@@ -415,8 +379,6 @@ pub struct RequiredTier {
 
 /// `require <rule>` and its line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecRequired"))]
 pub struct Required {
     pub rule: Requirement,
     pub line: usize,
@@ -424,8 +386,6 @@ pub struct Required {
 
 /// How a public API change of the component is reported (C0013 or C0020).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecStability"))]
 #[serde(rename_all = "snake_case")]
 pub enum Stability {
     /// A breaking change (an item removed or changed) is C0013, an error.
@@ -437,8 +397,6 @@ pub enum Stability {
 
 /// A name with its line: a layer or a tag.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecNamed"))]
 pub struct Named {
     pub name: String,
     pub line: usize,
@@ -446,8 +404,6 @@ pub struct Named {
 
 /// `tag <from> never tag <to>`: a component tagged `from` must not depend on one tagged `to`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecTagRule"))]
 pub struct TagRule {
     pub from: String,
     pub to: String,
@@ -455,22 +411,17 @@ pub struct TagRule {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecFolderRef"))]
 pub struct FolderRef {
     pub folder: String,
     pub line: usize,
     /// `never direct <folder>`: forbids only a direct dependency, not a chain.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub direct: bool,
 }
 
 /// One `expose` name: a symbol of the component (`run`, `Type`, `Type::method`, `module`).
 /// It also exposes the members of a type and the items of a module it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecExposed"))]
 pub struct Exposed {
     pub name: String,
     pub line: usize,
@@ -479,8 +430,6 @@ pub struct Exposed {
 /// One `generated` name: a symbol of the component that a build script or a macro makes
 /// (`function`, `Type`, `Type::method`). A type covers its members.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecGenerated"))]
 pub struct Generated {
     pub name: String,
     /// What makes the symbol, as written after `by`.
@@ -516,25 +465,20 @@ impl Spec {
 
 /// `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SpecAllow {
     pub code: String,
     pub target: String,
     pub reason: String,
     /// Last day the allow covers its finding (UTC); after it, the allow is expired.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub until: Option<String>,
     /// The issue that tracks the end of the exception: `#123` or a link.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub issue: Option<String>,
     pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecFlow"))]
 pub struct Flow {
     pub name: String,
     pub line: usize,
@@ -545,19 +489,15 @@ pub struct Flow {
 /// One step of a flow: `[branch] <from> -> <to>` (a call), `=>` (a type or value use) or
 /// `~> <to> [within <n>]` (a chain of calls).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecFlowStep"))]
 pub struct FlowStep {
     pub from: Endpoint,
     pub to: Endpoint,
     pub kind: StepKind,
     /// `branch`: the step leaves an earlier point of the flow, not the previous step.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub branch: bool,
     /// `within <n>` of a `~>` step; `None` means [`FlowStep::DEFAULT_HOPS`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub within: Option<usize>,
     pub line: usize,
 }
@@ -592,8 +532,6 @@ impl FlowStep {
 
 /// What a step claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecStepKind"))]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
     /// `->`: `from` calls `to` directly.
@@ -617,8 +555,6 @@ impl StepKind {
 
 /// `emits <folder>.<symbol>`: the flow produces this symbol.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecFlowEmit"))]
 pub struct FlowEmit {
     pub event: Endpoint,
     pub line: usize,
@@ -627,8 +563,6 @@ pub struct FlowEmit {
 /// A `machine` block: one state machine, compared with its enum and transition table in
 /// the code and searched exhaustively (dead ends, unreachable states, invariant breaks).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecMachine"))]
 pub struct Machine {
     pub name: String,
     pub line: usize,
@@ -643,14 +577,11 @@ pub struct Machine {
     /// `var <name> <min>..<max> [= <initial>]`: bounded integers that guards read and
     /// updates write.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<MachineVar>>", optional))]
     pub vars: Vec<MachineVar>,
 }
 
 /// `var <name> <min>..<max> [= <initial>]`: an integer from `min` to `max`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecMachineVar"))]
 pub struct MachineVar {
     pub name: String,
     pub min: i32,
@@ -662,8 +593,6 @@ pub struct MachineVar {
 /// `<from> -> <to> on <event> [<guard>] / <updates>`; the guard and the updates are
 /// optional.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecTransition"))]
 pub struct Transition {
     pub from: String,
     pub to: String,
@@ -672,18 +601,14 @@ pub struct Transition {
     /// `[<var> <op> <n> and …]`: the transition can happen only when every test is true
     /// (on the values before it).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<VarTest>>", optional))]
     pub guard: Vec<VarTest>,
     /// `/ <var> = | += | -= <n>, …`: applied together when the transition happens.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<VarUpdate>>", optional))]
     pub updates: Vec<VarUpdate>,
 }
 
 /// `<var> <op> <n>`: a test of a machine variable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecVarTest"))]
 pub struct VarTest {
     pub var: String,
     pub op: CompareOp,
@@ -692,8 +617,6 @@ pub struct VarTest {
 
 /// `==`, `!=`, `<`, `<=`, `>`, `>=`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecCompareOp"))]
 #[serde(rename_all = "snake_case")]
 pub enum CompareOp {
     Eq,
@@ -706,8 +629,6 @@ pub enum CompareOp {
 
 /// `<var> = <n>`, `<var> += <n>` or `<var> -= <n>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecVarUpdate"))]
 pub struct VarUpdate {
     pub var: String,
     pub op: UpdateOp,
@@ -716,8 +637,6 @@ pub struct VarUpdate {
 
 /// `=`, `+=`, `-=`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecUpdateOp"))]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateOp {
     Set,
@@ -728,8 +647,6 @@ pub enum UpdateOp {
 /// `invariant <from> -> <to> via <state>`: every path passes through `state`.
 /// `invariant never <from> -> <to>`: no path exists (`via` is `None`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecInvariant"))]
 pub struct Invariant {
     pub from: String,
     pub to: String,
@@ -741,8 +658,6 @@ pub struct Invariant {
 /// event together (each machine that knows the event must take it at once). `connor check`
 /// model-checks its `always` and `eventually` properties with stateright (C0017).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecComposition"))]
 pub struct Composition {
     pub name: String,
     pub line: usize,
@@ -751,17 +666,13 @@ pub struct Composition {
     /// `bound <n>`: the most states the check visits; [`Composition::DEFAULT_BOUND`] when
     /// not written.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub bound: Option<usize>,
 }
 
 /// `compose` names: `<machine>` in the same component or `<folder>.<machine>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecMachineRef"))]
 pub struct MachineRef {
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub folder: Option<String>,
     pub name: String,
 }
@@ -769,8 +680,6 @@ pub struct MachineRef {
 /// `always <expr>` or `eventually <expr>`. The expression is `or` of `and` of atoms
 /// `[not] <machine>.<state>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecStateProperty"))]
 pub struct StateProperty {
     pub kind: PropertyKind,
     /// The expression as written.
@@ -782,8 +691,6 @@ pub struct StateProperty {
 
 /// `always`: every reachable state. `eventually`: every run that stops passes a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecPropertyKind"))]
 #[serde(rename_all = "snake_case")]
 pub enum PropertyKind {
     Always,
@@ -793,21 +700,16 @@ pub enum PropertyKind {
 /// `[not] <machine>.<state>`: the machine is (not) in the state. With `test`,
 /// `[not] <machine>.<var> <op> <n>`: `state` is the variable and the test is on its value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecStateAtom"))]
 pub struct StateAtom {
     pub machine: String,
     pub state: String,
     pub negated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub test: Option<VarTest>,
 }
 
 /// `folder` or `folder.symbol` (root: `.` or `.symbol`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecEndpoint"))]
 pub struct Endpoint {
     pub folder: String,
     pub symbol: Option<String>,

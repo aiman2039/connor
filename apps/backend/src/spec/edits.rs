@@ -1,4 +1,4 @@
-//! The rule edits the chart proposes for one `.connor.md` (`POST /api/spec/propose`).
+//! The rule edits proposed for one `.connor.md`.
 //! Each edit changes only lines inside the ```` ```connor ```` block; comments, blank
 //! lines and the order of all other lines are kept. A text that does not parse, an edit
 //! that does not apply, or a result that does not parse gives `None`.
@@ -12,7 +12,6 @@ use crate::scope::ScopeHelpers;
 
 /// One rule edit of a component's spec.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpecEdit {
     AddUses {
@@ -54,7 +53,6 @@ pub enum SpecEdit {
         target: String,
         reason: String,
         #[serde(default)]
-        #[cfg_attr(test, ts(optional))]
         until: Option<String>,
     },
     RemoveAllow {

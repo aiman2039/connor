@@ -17,8 +17,6 @@ pub const CATALOG_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// One model of a provider's list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(optional_fields))]
 pub struct CatalogModel {
     pub id: String,
     /// The provider's display name, when it gives one.

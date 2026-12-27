@@ -1,5 +1,0 @@
-// spec_api component metadata (JSONC)
-{
-  "title": "spec_api",
-  "oneLiner": "HTTP routes for rule edits from the chart: propose a reviewed .connor.md diff with a check preview, then apply it."
-}

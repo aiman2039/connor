@@ -15,9 +15,9 @@ use std::sync::Arc;
 use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
-    ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel, RunEnd,
-    RunHeartbeat, ThreadHeader, ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
+    ForgeStart, ForkHelpers, ForkInput, Gh, ImportedThreadModel, LegacyThreadImport, ModelFallback,
+    NewWorktree, RunCancel, RunEnd, RunHeartbeat, ThreadHeader, ThreadHost, ThreadLock,
+    ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -25,7 +25,6 @@ use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
     ApiAccount, ModelClient, ModelPool, ModelSettings, Provider, SystemHost,
 };
-use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
@@ -1086,15 +1085,19 @@ impl Controller {
     /// so do the rows of a lead's children that run here.
     fn mark_running(&self, threads: &mut [ThreadSummary]) {
         self.threads.mark(threads);
-        connor_backend::agent::ScheduleStore::new(&self.root).mark_rows(threads);
         let current = self.open.as_ref().map(|o| o.header.id.as_str());
         if self.app.status.running
             && let Some(row) = threads
                 .iter_mut()
                 .find(|t| Some(t.header.id.as_str()) == current)
         {
-            row.status = ThreadRunStatus::Working;
-            row.stalled_secs = self.app.status.stalled_secs;
+            if self.live_ask.is_some() {
+                row.status = ThreadRunStatus::Blocked;
+                row.stalled_secs = None;
+            } else {
+                row.status = ThreadRunStatus::Working;
+                row.stalled_secs = self.app.status.stalled_secs;
+            }
             // A live `wait_threads` saves its wait too; it is not interrupted.
             row.interrupted_wait = false;
         }
@@ -1193,7 +1196,6 @@ mod notify_tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
-            scheduled: None,
         }
     }
 

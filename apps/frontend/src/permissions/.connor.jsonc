@@ -1,6 +1,0 @@
-// Settings section for the user's permissions (#848): the default for commands, the command rules, and the open thread's grants.
-{
-  "title": "connor-frontend-permissions",
-  "oneLiner": "Settings section for the user's permissions: the default for commands, the command rules, and the open thread's grants.",
-  "status": "draft"
-}

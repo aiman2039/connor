@@ -6,8 +6,7 @@
 
 use connor_backend::agent::{DeleteInput, ThreadLifecycle, WorktreeHelpers};
 use connor_backend::commands::ParsedCommand;
-use connor_backend::llm::{ApiAccount, ModelChoice};
-use connor_backend::routes::ProvidersView;
+use connor_backend::llm::{ApiAccount, ModelChoice, ProvidersView};
 
 use super::Controller;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker, SecretPrompt};

@@ -27,8 +27,6 @@
 //! `approve`: 0 = approved, 2 = no component named or could not run.
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.
-//! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
-//! `schedule …`: 0 = done, 2 = refused (bad input, no such schedule) or could not run.
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
 //! `usage`: 0 = printed, 2 = could not run.
 //! `doctor`: 0 = healthy (warnings may be left), 1 = a needed capability is missing,
@@ -43,6 +41,7 @@ mod auto;
 mod baseline;
 mod chat;
 mod config;
+mod context;
 mod doctor;
 mod hooks;
 mod init_auto;
@@ -52,10 +51,7 @@ mod mutants;
 mod notify;
 mod render;
 mod sarif;
-mod schedule;
 mod semver;
-mod server;
-mod thread;
 mod tools;
 mod trace;
 mod trust;
@@ -80,16 +76,14 @@ use connor_backend::check::{
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
 use connor_backend::llm::ModelSettings;
-use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
 use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
+use context::{ContextArgs, ContextCommand};
 use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
-use schedule::{ScheduleArgs, ScheduleCommand};
-use thread::{ThreadArgs, ThreadCommand};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
@@ -119,16 +113,9 @@ struct Cli {
     /// does the same.
     #[arg(long = "skip-index", global = true, value_name = "LANGUAGE", value_parser = ["typescript", "rust", "python", "go"])]
     skip_index: Vec<String>,
-    /// Print a SKILL.md that teaches an outside agent (such as Claude Code) to drive
-    /// Connor threads with `connor thread`.
-    #[arg(long)]
-    skill: bool,
     #[command(subcommand)]
     command: Option<Commands>,
 }
-
-/// `connor --skill`.
-const SKILL_MD: &str = include_str!("skill.md");
 
 #[derive(Subcommand)]
 enum Commands {
@@ -138,6 +125,9 @@ enum Commands {
     Chat(Box<ChatArgs>),
     /// Full-screen terminal UI: thread tree, transcript, permission prompts, context view.
     Tui(Box<TuiArgs>),
+    /// Print the Scope Context Pack of a component folder (its spec, child components,
+    /// code edges, public API and findings) for an external agent or prompt.
+    Context(ContextArgs),
     /// Run as an Agent Client Protocol agent on stdin/stdout, for editors such as Zed.
     /// Model settings come from CONNOR_PROVIDER, CONNOR_MODEL, CONNOR_EFFORT and the
     /// provider API key. Logs go to stderr.
@@ -149,8 +139,6 @@ enum Commands {
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     /// `--auto` then has a model fill every component's `.connor.md`.
     Init(InitArgs),
-    /// Serve the web UI and API on 127.0.0.1 and print the URL to open (with a session token).
-    Serve(ServeArgs),
     /// Work with component specs (`.connor.md`).
     #[command(subcommand)]
     Spec(SpecCommands),
@@ -167,12 +155,6 @@ enum Commands {
     /// Git hooks that run `connor check`: install (default pre-push) or uninstall.
     #[command(subcommand)]
     Hooks(HooksCommands),
-    /// Drive the agent threads of a running `connor serve`: list, new, prompt, wait,
-    /// read, approve, deny, events. For scripts and outside agents (`connor --skill`).
-    Thread(ThreadArgs),
-    /// Scheduled runs (user timers): add, list, edit, pause, resume, rm. Only a running
-    /// `connor serve` runs them; each due run starts a new thread, shown in Fleet.
-    Schedule(ScheduleArgs),
     /// Layered settings: `config show --origin` prints each value and the file it came from.
     #[command(subcommand)]
     Config(ConfigCommands),
@@ -387,22 +369,16 @@ fn main() -> ExitCode {
         RepoTrust::assume_for_this_process();
     }
     let Some(command) = cli.command else {
-        let text = if cli.skill {
-            SKILL_MD
-        } else {
-            "error: name a command; see `connor --help`\n"
-        };
-        let _ = write!(std::io::stdout(), "{text}");
-        return if cli.skill {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(EXIT_FAILURE)
-        };
+        let _ = writeln!(
+            std::io::stdout(),
+            "error: name a command; see `connor --help`"
+        );
+        return ExitCode::from(EXIT_FAILURE);
     };
     let settings_root = match &command {
-        Commands::Serve(args) => args.root.clone(),
         Commands::Chat(args) => args.root.clone(),
         Commands::Tui(args) => args.root.clone(),
+        Commands::Context(args) => args.root.clone(),
         Commands::Usage(args) => args.root.clone(),
         Commands::Doctor(args) => args.root.clone(),
         _ => None,
@@ -429,10 +405,10 @@ impl Commands {
             Commands::Check(args) => CheckCommand::execute(&args),
             Commands::Chat(args) => ChatCommand::execute(&args),
             Commands::Tui(args) => TuiCommand::execute(&args),
+            Commands::Context(args) => ContextCommand::execute(&args),
             Commands::Acp(args) => AcpCommand::execute(&args),
             Commands::Providers => instance::InstanceCommand::list(),
             Commands::Init(args) => InitCommand::execute(&args),
-            Commands::Serve(args) => ServeCommand::execute(&args),
             Commands::Spec(SpecCommands::Mermaid {
                 root,
                 max_arrows,
@@ -446,8 +422,6 @@ impl Commands {
             Commands::Trace(command) => TraceCommand::execute(&command),
             Commands::Approve(args) => ApproveCommand::execute(&args),
             Commands::Hooks(command) => HooksCommand::execute(&command),
-            Commands::Thread(args) => ThreadCommand::execute(&args),
-            Commands::Schedule(args) => ScheduleCommand::execute(&args),
             Commands::Usage(args) => UsageCommand::execute(&args),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
             Commands::Tools(command) => tools::ToolsCommand::execute(&command),
@@ -948,41 +922,6 @@ impl SpecCommand {
             "warning: no verdicts on the diagrams: {reason}"
         );
         None
-    }
-}
-
-#[derive(clap::Args)]
-struct ServeArgs {
-    /// Repo root. Default: git top-level of the current directory.
-    #[arg(long)]
-    root: Option<PathBuf>,
-    /// Port on 127.0.0.1.
-    #[arg(long, default_value_t = 3001)]
-    port: u16,
-}
-
-struct ServeCommand;
-
-impl ServeCommand {
-    /// Runs until interrupted. `CONNOR_TOKEN` fixes the token; `off` disables it.
-    fn execute(args: &ServeArgs) -> Result<ExitCode, String> {
-        let root = RootHelpers::resolve(args.root.as_deref())?;
-        TrustGate::ensure(&root)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .map_err(|err| format!("cannot start runtime: {err}"))?;
-        runtime
-            .block_on(RouteHelpers::serve(
-                root,
-                args.port,
-                AccessGate::from_env(),
-                |url| {
-                    let _ = writeln!(std::io::stdout(), "Connor is running: open {url}");
-                },
-            ))
-            .map_err(|err| err.to_string())?;
-        Ok(ExitCode::SUCCESS)
     }
 }
 

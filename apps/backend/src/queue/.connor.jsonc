@@ -1,7 +1,6 @@
 // Review queue module metadata (JSONC)
 {
   "title": "queue",
-  "oneLiner": "The One-by-One review queue of an agent thread.",
-  "paragraph": "Items, their states (open, drafted, locked) and the per-thread queue file in .connor-state/queues. Model asks and the batch submit live in routes.",
+  "paragraph": "Items, their states (open, drafted, locked) and the per-thread queue file in .connor-state/queues. Model asks and the batch submit live in the queue module.",
   "status": "approved"
 }

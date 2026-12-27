@@ -1,6 +1,0 @@
-// model_catalog component metadata (JSONC)
-{
-  "title": "model_catalog",
-  "oneLiner": "HTTP route that lists every model of each provider with a key, cached a day.",
-  "status": "draft"
-}

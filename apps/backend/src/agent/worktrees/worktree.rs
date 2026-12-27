@@ -44,7 +44,6 @@ struct SpecNote {
 
 /// Where a thread works. Stored in the thread header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorktree {
     /// Repo-relative path, `.connor-state/worktrees/<id>`.
@@ -57,7 +56,6 @@ pub struct ThreadWorktree {
 
 /// What a thread changed against its base commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeDiff {
     pub branch: String,

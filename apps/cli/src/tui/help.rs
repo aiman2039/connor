@@ -182,8 +182,6 @@ mod tests {
         for want in ["Thread", "/new [goal]", "/quit", "Keys", "//text"] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
-        let web = HelpView::all(Surface::Web, &CustomCommandSet::default()).join("\n");
-        assert!(!web.contains("/quit"));
         assert!(text.contains("Custom: none"), "{text}");
         assert!(text.contains("/init [component]"), "{text}");
     }

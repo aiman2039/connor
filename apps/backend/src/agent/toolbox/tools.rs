@@ -28,7 +28,7 @@ use super::todo::TodoHelpers;
 use super::ts_verify::TsVerifyHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
-use crate::api::{BASELINE_FILE, WIRE_FILE};
+use crate::api::BASELINE_FILE;
 use crate::check::CheckTarget;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
@@ -152,7 +152,6 @@ struct WriteRequest<'a> {
 
 /// Something only the user can allow.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Approval {
     /// A write to this repo-relative path.
@@ -165,7 +164,6 @@ pub enum Approval {
     Mcp {
         server: String,
         tool: String,
-        #[cfg_attr(test, ts(type = "unknown"))]
         input: Value,
     },
     /// The turn-end gate holds the turn; allowing overrides it.
@@ -917,13 +915,13 @@ impl ToolHelpers {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        // Approval is the owner's (`connor approve`, the chart): refused even when the
+        // Approval is the owner's (`connor approve`): refused even when the
         // user would approve the write.
         if name == META_FILE {
             let current = std::fs::read_to_string(path).ok();
             if let Some(field) = ScopeHelpers::review_field_changed(current.as_deref(), proposed) {
                 return Err(format!(
-                    "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component (`connor approve` or Approve in the chart); keep `status`, `factsHash` and `facts` as they are"
+                    "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component (`connor approve`); keep `status`, `factsHash` and `facts` as they are"
                 ));
             }
         }
@@ -939,8 +937,6 @@ impl ToolHelpers {
             format!("`{name}` defines the component; changes need approval")
         } else if rel == BASELINE_FILE {
             format!("`{rel}` is the approved public API; changes need approval")
-        } else if rel == WIRE_FILE {
-            format!("`{rel}` is the approved HTTP wire snapshot; changes need approval")
         } else if rel == crate::config::LOCAL_FILE {
             format!(
                 "`{rel}` holds your settings and worktree scripts (they run unsandboxed); changes need approval"
@@ -1364,18 +1360,6 @@ pub(crate) mod tests {
             ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("approved public API")
         ));
         assert!(!root.join("connor-api.json").exists());
-        let out = run(
-            &root,
-            ".",
-            "write_file",
-            json!({ "path": "connor-wire.json", "content": "{}" }),
-        )
-        .await;
-        assert!(matches!(
-            out,
-            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("approved HTTP wire snapshot")
-        ));
-        assert!(!root.join("connor-wire.json").exists());
     }
 
     #[tokio::test]
@@ -1694,12 +1678,7 @@ pub(crate) mod tests {
             thread_id: "t1",
         };
         let touch = |target: &str| json!({ "argv": ["touch", target] });
-        for target in [
-            "a/.connor.jsonc",
-            "b/.connor.jsonc",
-            "connor-api.json",
-            "connor-wire.json",
-        ] {
+        for target in ["a/.connor.jsonc", "b/.connor.jsonc", "connor-api.json"] {
             let modified = || {
                 std::fs::metadata(root.join(target))
                     .ok()
@@ -1983,7 +1962,7 @@ pub(crate) mod tests {
             return;
         };
         let root = PathBuf::from(root);
-        // As `connor serve` and the CLI do before any child starts.
+        // As the CLI does before any child starts.
         crate::llm::ProviderKeys::protect();
         assert_eq!(std::env::var("ANTHROPIC_API_KEY").unwrap(), "anthropic-k");
         let script = "echo ${ANTHROPIC_API_KEY-none} ${OPENAI_API_KEY-none} ${OPENROUTER_API_KEY-none} ${OPENROUTER_WORK_KEY-none} ${PATH:+path}";

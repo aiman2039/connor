@@ -1120,8 +1120,8 @@ const C0026: &str = r#"C0026: `oneLiner` and the spec `purpose` say different th
 
 A component's summary line has one source: `purpose "<text>"` in the ```connor block
 of its `.connor.md`. The `oneLiner` in `.connor.jsonc` is optional; Connor reads it
-only when the spec has no `purpose`. When both exist and differ, the chart, the thread
-scope and `connor check` show the `purpose`, and C0026 says that the two drifted apart.
+only when the spec has no `purpose`. When both exist and differ, the thread scope
+and `connor check` show the `purpose`, and C0026 says that the two drifted apart.
 The Markdown heading and the prose of `.connor.md` are free text and are not compared.
 
 Why it matters: two copies of one sentence drift. A reader of `.connor.jsonc` sees a
@@ -1151,8 +1151,7 @@ with findings; `connor check --all` runs every stage.
 const C0027: &str = r#"C0027: an approved component's code facts changed since the approval (a warning).
 
 `status: approved` in `.connor.jsonc` says that a human checked the description (the
-`purpose` and the spec) against the code. `connor approve <component>` (or Approve in
-the chart) stores what the code was at that moment: the fingerprint `factsHash` and a
+`purpose` and the spec) against the code. `connor approve <component>` stores what the code was at that moment: the fingerprint `factsHash` and a
 short `facts` list (the component's real dependencies, its top-level public Rust items,
 and its manifest packages). C0027 reports an approved component whose facts differ from
 the stored ones, and names what changed. An approved component with no `factsHash` was
@@ -1205,8 +1204,7 @@ Example:
     error[C0028]: approved, but the code facts changed since: 1 new public item (`Function run`)
       --> a/.connor.jsonc
 
-Fix: review the description against the code, then run `connor approve a` (or Approve
-in the chart).
+Fix: review the description against the code, then run `connor approve a`.
 
 Suppress: you can suppress this finding. The target is the component itself:
 

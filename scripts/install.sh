@@ -126,10 +126,10 @@ esac
 cat <<MSG
 
 Next, in any git repo:
-  connor init     # component metadata, specs and AGENTS.md
-  connor check    # check the repo against its component rules
-  connor serve    # web UI; open the printed URL (it carries the session token)
-  connor chat     # scoped agent in the terminal
+  connor init              # component metadata, specs and AGENTS.md
+  connor check             # check the repo against its component rules
+  connor tui               # full-screen agent UI (works in Terminator panes)
+  connor context <folder>  # print the component scope context pack
 connor check indexes Rust, TypeScript, Python and Go with the indexers in this release.
 Set ANTHROPIC_API_KEY (or another provider, see the README) for the agent.
 MSG

@@ -470,7 +470,7 @@ impl Checks {
                 Finding::fail(
                     GROUP,
                     "provider instances",
-                    format!("{reason}: `connor providers`, `connor chat` and `connor serve` cannot read it"),
+                    format!("{reason}: `connor providers`, `connor chat` and `connor tui` cannot read it"),
                 )
                 .fix([
                     &format!("correct the JSONC in {file}, or remove the file"),
@@ -498,7 +498,7 @@ impl Checks {
                 Finding::warn(
                     GROUP,
                     "model",
-                    "no API key and no CLI instance: `connor check` and `connor init` work; the agent (`connor chat`, `connor tui`, the web agent panel) does not"
+                    "no API key and no CLI instance: `connor check` and `connor init` work; the agent (`connor chat`, `connor tui`) does not"
                         .to_string(),
                 )
                 .fix([

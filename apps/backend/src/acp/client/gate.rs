@@ -46,7 +46,7 @@ pub struct CliAsk {
 }
 
 impl CliAsk {
-    /// The request as one of Connor's approvals, so the web UI and the TUI show it with
+    /// The request as one of Connor's approvals, so the TUI shows it with
     /// their usual prompt: an edit with a path is a write, a command is a command, and
     /// any other tool shows as a tool call of the CLI agent (`server` = `cli`).
     pub fn approval(&self) -> Approval {
@@ -215,8 +215,8 @@ impl CliScope {
                 None => "runs a command".to_string(),
             },
             ToolKind::Fetch => "fetches from the network".to_string(),
-            // Connor's own `propose_plan` and `todo` change the thread's record only.
-            _ if Self::connor_state_tool(info) => return Verdict::Allow,
+            // Connor's own state and lead tools are checked by their implementation.
+            _ if Self::connor_state_tool(info) || Self::lead_tool(info) => return Verdict::Allow,
             _ => "a tool Connor cannot check".to_string(),
         };
         if self.auto && !protected {
@@ -245,8 +245,29 @@ impl CliScope {
     /// `true` for a call to Connor's `propose_plan` or `todo` tool (the turn's MCP server):
     /// the title names the tool, as a whole word (`mcp__connor__todo`, `connor: todo`).
     fn connor_state_tool(info: &ToolInfo) -> bool {
+        Self::names_tool(info, &["propose_plan", "todo"])
+    }
+
+    /// `true` for a call to one of Connor's lead tools (`list_threads`, `spawn_thread`, …):
+    /// plan restrictions on them are enforced in `LeadCall`.
+    fn lead_tool(info: &ToolInfo) -> bool {
+        Self::names_tool(
+            info,
+            &[
+                "spawn_thread",
+                "list_threads",
+                "read_thread",
+                "wait_threads",
+                "prompt_thread",
+                "thread_options",
+                "stop_thread",
+            ],
+        )
+    }
+
+    fn names_tool(info: &ToolInfo, names: &[&str]) -> bool {
         let title = info.title.to_ascii_lowercase();
-        ["propose_plan", "todo"].iter().any(|name| {
+        names.iter().any(|name| {
             title.match_indices(name).any(|(at, _)| {
                 let letter = |c: char| c.is_ascii_alphanumeric();
                 let before = title[..at].chars().next_back();
@@ -291,7 +312,7 @@ impl CliScope {
             },
             ToolKind::Edit | ToolKind::Delete | ToolKind::Move => refused("an edit"),
             ToolKind::Fetch => refused("a fetch"),
-            _ if Self::connor_state_tool(info) => Some(Verdict::Allow),
+            _ if Self::connor_state_tool(info) || Self::lead_tool(info) => Some(Verdict::Allow),
             _ => refused("this tool"),
         }
     }
@@ -646,5 +667,17 @@ mod tests {
             let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&inside)));
             assert!(matches!(verdict, Verdict::Deny(_)), "{kind:?}: {verdict:?}");
         }
+    }
+    #[test]
+    fn plan_mode_allows_connor_lead_tools_and_refuses_delegate() {
+        let (_repo, scope) = scope();
+        let planned = scope.in_plan_mode(true);
+        let mut lead = info(ToolKind::Other, &[]);
+        lead.title = "mcp__connor__list_threads".to_string();
+        assert_eq!(planned.judge("c1", &lead), Verdict::Allow);
+        lead.title = "mcp__connor__spawn_thread".to_string();
+        assert_eq!(planned.judge("c1", &lead), Verdict::Allow);
+        lead.title = "mcp__connor__delegate".to_string();
+        assert!(matches!(planned.judge("c1", &lead), Verdict::Deny(_)));
     }
 }

@@ -26,7 +26,6 @@ const IN_PROGRESS: [(&str, &str); 5] = [
 
 /// How the thread branch comes into the main checkout's branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum ApplyMethod {
     /// Move the main branch to the thread branch tip; only when it has no other commits.
@@ -59,7 +58,6 @@ impl ApplyMethod {
 
 /// One commit the apply brings in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyCommit {
     pub id: String,
@@ -69,7 +67,6 @@ pub struct ApplyCommit {
 
 /// What "Apply to main checkout" will do now. Nothing is written to make it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyPreview {
     /// The thread branch, `connor/<id>`.
@@ -102,7 +99,6 @@ pub struct ApplyPreview {
 
 /// What a confirmed apply did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyOutcome {
     pub method: ApplyMethod,

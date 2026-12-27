@@ -513,7 +513,7 @@ impl Render {
                 question, choices, ..
             } => (
                 format!(
-                    "The agent asks: {question} ({}). Pick a choice in the web UI; an answer here lets the agent decide.",
+                    "The agent asks: {question} ({}). Pick a choice in the TUI; an answer here lets the agent decide.",
                     choices
                         .iter()
                         .map(|c| c.label.as_str())

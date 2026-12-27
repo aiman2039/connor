@@ -77,7 +77,6 @@ const MAX_KEY_ENV_LEN: usize = 64;
 
 /// How an instance runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum InstanceDriver {
     /// The user's `claude` CLI through the `claude-agent-acp` adapter.
@@ -269,7 +268,6 @@ impl ApiInstance {
 
 /// Whether an instance can start now, and why not (`connor providers`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceStatus {
     pub id: String,
@@ -287,7 +285,6 @@ pub struct InstanceStatus {
     /// A CLI instance's last reported 5-hour and weekly quota windows (#669); set by the
     /// routes from the repo's `.connor-state`, `None` for an API instance.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub quota: Option<super::CliQuota>,
 }
 

@@ -1,5 +1,5 @@
 //! A read-only one-shot turn on a CLI instance, for the structured asks (`/review`,
-//! `/init`, `/bisect`, chart refresh) that API providers answer with one model call.
+//! `/init`, `/bisect`) that API providers answer with one model call.
 //!
 //! Each prompt is a new session in an empty scratch folder (no repo files, no Connor MCP
 //! tools) with a [`CliScope::read_only`] scope: every permission request (read, write,

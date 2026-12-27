@@ -50,14 +50,14 @@ fn show_origin_lists_layers_overrides_and_locks() {
             "{ \"model\": { \"provider\": \"anthropic\" } }",
         )],
     );
-    let shared = "{ \"title\": \"T\", \"watch\": \"off\" }";
+    let shared = "{ \"title\": \"T\", \"feedback\": \"off\" }";
     let repo = folder(
         "config-repo",
         &[
             (".connor.jsonc", shared),
             (
                 ".connor/settings.local.jsonc",
-                "{ \"watch\": \"on\", \"model\": { \"provider\": \"openai\" } }",
+                "{ \"feedback\": \"on\", \"model\": { \"provider\": \"openai\" } }",
             ),
         ],
     );
@@ -65,7 +65,7 @@ fn show_origin_lists_layers_overrides_and_locks() {
     let out = connor(&home, &["config", "show", "--origin", "--root", root]);
     let shown = text(&out);
     assert_eq!(out.status.code(), Some(0), "{shown}");
-    assert!(shown.contains("watch = on  [local "), "{shown}");
+    assert!(shown.contains("feedback = on  [local "), "{shown}");
     assert!(shown.contains("ignored: off from shared "), "{shown}");
     assert!(
         shown.contains("model.provider = anthropic  [managed "),
@@ -82,7 +82,7 @@ fn show_origin_lists_layers_overrides_and_locks() {
     );
 
     let plain = text(&connor(&home, &["config", "show", "--root", root]));
-    assert!(plain.contains("watch = on\n"), "{plain}");
+    assert!(plain.contains("feedback = on\n"), "{plain}");
     assert!(!plain.contains("ignored"), "{plain}");
 }
 

@@ -78,7 +78,7 @@ pub enum CliError {
 }
 
 /// An MCP server Connor gives the agent's session (#670): the per-turn `delegate` tool of
-/// `connor serve`, on 127.0.0.1 with a per-turn secret in `headers`. Passed only to an
+/// `connor tui`, on 127.0.0.1 with a per-turn secret in `headers`. Passed only to an
 /// adapter that takes HTTP MCP servers (`mcpCapabilities.http`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliMcp {

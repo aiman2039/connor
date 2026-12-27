@@ -78,7 +78,6 @@ impl ThreadRunStatus {
 
 /// One thread's attention state (`GET /api/agent/attention`, `thread.attention_changed`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ThreadAttention {
     pub id: String,
     pub status: ThreadRunStatus,
@@ -90,18 +89,15 @@ pub struct ThreadAttention {
     pub last_ms: u64,
     /// The rate limit the last run stopped on, while it holds: when it resets.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub rate_limit: Option<RateLimit>,
     /// A `working` run with no event for this many seconds (see [`STALL_AFTER`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub stalled_secs: Option<u64>,
 }
 
 /// `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
 /// count per state. Archived threads are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AttentionReport {
     pub threads: Vec<ThreadAttention>,
     pub blocked: usize,
@@ -245,7 +241,6 @@ mod tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
-            scheduled: None,
         }
     }
 

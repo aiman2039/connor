@@ -20,7 +20,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("edit", ArgKind::Text)])
     .details(
-        "The summary is sent with the system prompt. `/summary edit` opens it in the editor (web: the History view; terminal: $VISUAL or $EDITOR) and saves it; empty text removes it. Editing waits for a run to end.",
+        "The summary is sent with the system prompt. `/summary edit` opens it in $VISUAL or $EDITOR and saves it; empty text removes it. Editing waits for a run to end.",
     )
     .needs_thread()
     .read_only(),
@@ -50,7 +50,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("N", ArgKind::Text)])
     .details(
-        "`/copy` copies the last finished reply; `/copy 2` the one before. Terminal: OSC 52 (works over SSH when the terminal allows it) and `pbcopy`, `wl-copy` or `xclip` when found; it says which worked. Web: the browser clipboard.",
+        "`/copy` copies the last finished reply; `/copy 2` the one before. Uses OSC 52 (works over SSH when the terminal allows it) and `pbcopy`, `wl-copy` or `xclip` when found; it says which worked.",
     )
     .needs_thread()
     .read_only(),
@@ -64,7 +64,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         ArgSpec::optional("--force", ArgKind::Text),
     ])
     .details(
-        "Goal, scope, model, the summary, then the messages; tool calls are collapsed with cut results. Terminal: writes `connor-thread-<id>.md` (or `file`) in the current folder and refuses to overwrite a file unless `--force`. Web: downloads the file. API: `GET /api/agent/threads/{id}/export.md`.",
+        "Goal, scope, model, the summary, then the messages; tool calls are collapsed with cut results. Writes `connor-thread-<id>.md` (or `file`) in the current folder and refuses to overwrite a file unless `--force`.",
     )
     .needs_thread()
     .read_only(),

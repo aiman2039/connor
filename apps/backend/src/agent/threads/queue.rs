@@ -1,7 +1,7 @@
 //! The messages queued on a thread while it runs (#781): `.connor-state/threads/<id>.queue.json`
 //! beside the thread log, so they survive a restart and every frontend sees the same list.
 //!
-//! The process that runs the thread (`connor serve`, `connor tui`) starts the first queued
+//! The process that runs the thread (`connor tui`) starts the first queued
 //! message as the next run when a run ends done or at the step limit
 //! ([`ThreadQueue::drains_after`]). A pause for an approval, a cancel, a hook block or an
 //! error keeps the queue: the user decides. Nothing drains at start-up: after a restart a
@@ -25,12 +25,11 @@ static QUEUE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Who queued a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum QueuedFrom {
     /// The web or TUI composer.
     User,
-    /// `connor thread prompt --queue`.
+    /// a lead's `prompt_thread`.
     Cli,
     /// A lead's `prompt_thread` call (`lead` names it).
     Lead,
@@ -41,7 +40,6 @@ pub enum QueuedFrom {
 
 /// A message that waits for the thread's current run to end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueuedMessage {
     /// Unique in the thread's queue; `DELETE …/queued/{id}` drops it.
     pub id: u64,
@@ -49,12 +47,10 @@ pub struct QueuedMessage {
     pub from: QueuedFrom,
     /// The lead thread, when `from` is `lead`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub lead: Option<String>,
     /// The lead's `prompt_thread` call: a replayed call does not queue twice, and the
     /// child's `prompted_by_call` gets it when the message starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub call: Option<String>,
     pub queued_ms: u64,
 }

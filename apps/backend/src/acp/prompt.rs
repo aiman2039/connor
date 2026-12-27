@@ -96,11 +96,11 @@ impl PermissionView {
                 "The turn-end gate holds this turn. Allow overrides it; deny sends the model back.\n{reason}"
             ),
             // An ACP client offers only allow and deny: the choices are listed, and either
-            // answer lets the agent decide (the web UI can pick one).
+            // answer lets the agent decide (the TUI can pick one).
             Approval::Question {
                 question, choices, ..
             } => format!(
-                "The agent asks: {question}\n{}\nPick a choice in the Connor web UI; Allow or Deny here lets the agent decide.",
+                "The agent asks: {question}\n{}\nPick a choice in the Connor TUI; Allow or Deny here lets the agent decide.",
                 choices
                     .iter()
                     .enumerate()

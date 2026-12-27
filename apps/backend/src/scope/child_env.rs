@@ -1,6 +1,6 @@
 //! Secrets never reach a child process.
 //!
-//! `connor serve` reads its session token from `CONNOR_TOKEN`, and `connor thread` reads
+//! `CONNOR_TOKEN` and `CONNOR_URL` are local client settings, and a child reads
 //! `CONNOR_URL` (which carries `?token=`). A child inherits Connor's environment, so an
 //! agent command, a hook or an MCP server could read the token and call the API with it.
 //! The same holds for the provider API keys (`ANTHROPIC_API_KEY`, the `keyEnv` variables

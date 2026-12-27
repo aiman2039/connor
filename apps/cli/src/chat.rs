@@ -876,7 +876,7 @@ impl Input {
                 question, choices, ..
             } => (
                 format!(
-                    "the agent asks: {question}\n{}\n  pick a choice in the web UI; any answer here lets the agent decide",
+                    "the agent asks: {question}\n{}\n  pick a choice in the TUI; any answer here lets the agent decide",
                     choices
                         .iter()
                         .enumerate()

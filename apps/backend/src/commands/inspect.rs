@@ -1,8 +1,7 @@
-//! Inspect group (#263 P1): mcp, hooks, spec, components, claims (web), feedback, goal,
-//! rename.
+//! Inspect group (#263 P1): mcp, hooks, spec, components, feedback, goal, rename.
 //!
 //! The views only read. `/mcp restart`, `/spec edit` and a pick in `/components` act, so
-//! each surface makes the actions that change a thread wait for a run to end. `/goal`
+//! each action that changes a thread waits for a run to end. `/goal`
 //! with text and `/rename` change the thread header (a new header record; the last one
 //! wins).
 
@@ -37,7 +36,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("component | edit [component]", ArgKind::Text)])
     .details(
-        "Shows the component's `.connor.md`: the notes and the ```connor block (`uses`, `never`, `allow`, `flow`). Without a name, the component that holds the thread's scope. The web UI opens it in the file editor. In the terminal UI, `/spec edit [component]` opens it in `$VISUAL` / `$EDITOR`, saves it and reports the C0008 problems of the block, if any.",
+        "Shows the component's `.connor.md`: the notes and the ```connor block (`uses`, `never`, `allow`, `flow`). Without a name, the component that holds the thread's scope. `/spec edit [component]` opens it in `$VISUAL` / `$EDITOR`, saves it and reports the C0008 problems of the block, if any.",
     )
     .read_only(),
     CommandSpec::new(
@@ -46,18 +45,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "List the components; start a thread in one",
     )
     .details(
-        "Lists every folder with a `.connor.jsonc`: folder, title, one-liner, and the findings in its `.connor.jsonc` and `.connor.md` files. Enter (or \"New thread here\") starts a new thread scoped to the component. The web UI can also show it on the chart.",
+        "Lists every folder with a `.connor.jsonc`: folder, title, one-liner, and the findings in its `.connor.jsonc` and `.connor.md` files. Enter (or \"New thread here\") starts a new thread scoped to the component.",
     )
-    .read_only(),
-    CommandSpec::new(
-        "claims",
-        CommandGroup::Inspect,
-        "Show every spec claim and its place on the chart",
-    )
-    .details(
-        "Opens the Claims tab beside the inspector: every claim of the last `connor check` with its verdict and where it is on the chart (drawn, rolled into a card, or hidden by a filter), with filters for verdict, kind, component and placement. Select goes to a drawn claim; Show undoes the filter that hides one.",
-    )
-    .web_only()
     .read_only(),
     CommandSpec::new(
         "feedback",

@@ -95,17 +95,26 @@ impl Controller {
             .take_first(&id)
             .map_err(|err| err.to_string())?
             .ok_or("nothing is queued")?;
+        let restore = |this: &mut Self, item: &connor_backend::agent::QueuedMessage| {
+            let _ = ThreadQueue::open(&store).put_back(&id, item.clone());
+            this.reload_queue();
+        };
         if let Some(call) = &item.call
             && let Some(open) = self.open.as_mut()
         {
             // A lead's replayed call sees that this message ran.
             open.header.prompted_by_call = Some(call.clone());
-            store
-                .set_header(&open.header)
-                .map_err(|err| err.to_string())?;
+            if let Err(err) = store.set_header(&open.header) {
+                restore(self, &item);
+                return Err(err.to_string());
+            }
+        }
+        if let Err(err) = self.send(item.text.clone()) {
+            restore(self, &item);
+            return Err(err);
         }
         self.reload_queue();
-        self.send(item.text)
+        Ok(())
     }
 
     /// `/queue`: list the queue; `/queue send`: start the first message now;

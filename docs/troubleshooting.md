@@ -48,10 +48,10 @@ settings file is not valid, and reports the file.
 
 ## `warning: … not found; its components are not indexed`
 
-    warning: scip-typescript not found for apps/frontend; its components are not indexed: apps/frontend
+    warning: scip-typescript not found for web; its components are not indexed: web
       install one of:
         npm install -g @sourcegraph/scip-typescript
-        cd apps/frontend && npm install --save-dev @sourcegraph/scip-typescript
+        cd web && npm install --save-dev @sourcegraph/scip-typescript
       or let Connor fetch a pinned copy:   connor check --fetch-tools
       or skip TypeScript indexing:         connor check --skip-index typescript
       until then the dependency, flow and expose rules of these components are unverified, not passing
@@ -59,7 +59,7 @@ settings file is not valid, and reports the file.
 An indexer is not installed, so Connor did not index the code it covers. The lines name
 only what is missing, one fix per line, with the command you ran. To skip an indexer on
 purpose, pass `--skip-index typescript`, `rust`, `python` or `go` (repeatable; `connor init`,
-`connor check`, `connor serve`), or set `{ "index": { "skip": "typescript" } }` in
+`connor check`), or set `{ "index": { "skip": "typescript" } }` in
 `~/.connor/settings.jsonc`: nothing is asked or fetched, one `note:` line names the
 components that are not indexed, and they stay unverified (never a pass). `connor init` and
 `connor check` still run: the named components get no "declared but unused" finding, and
@@ -82,7 +82,7 @@ Intel macOS). Every archive is checked against its pinned sha256 and every npm p
 against the lockfile's sha512 before anything is installed. In a terminal, `connor check`
 and `connor init` ask once per tool; a no is remembered
 (`~/.connor/tools/<tool>/declined-<version>`; delete it to be asked again). Without a
-terminal (CI, `connor acp`, `connor serve`, the turn gate) Connor never downloads unless
+terminal (CI, `connor acp`, the turn gate) Connor never downloads unless
 you said so: `--fetch-tools`, `{ "tools": { "fetch": "on" } }` in
 `~/.connor/settings.jsonc` (`"off"`: never ask), or `connor tools install`. Only the user
 file counts: no repo file can make Connor download. `connor tools list` shows what is
@@ -94,9 +94,7 @@ or a parent folder in the repo, then on `PATH`, then the fetched copy (after the
 one, when the project has its `node_modules`). The repo's
 `package.json` and `node_modules` are never changed. The fetched copy is used only when
 the project has a `node_modules` (without it imports do not resolve; the warning then says
-to run `npm ci`). Or add `@sourcegraph/scip-typescript` as a dev dependency. In this repo:
-
-    cd apps/frontend && npm ci
+to run `npm ci`). Or add `@sourcegraph/scip-typescript` as a dev dependency.
 
 Rust: Connor uses the `rust-analyzer` on `PATH` when `rust-analyzer --version` runs in the
 repo (a rustup proxy without the component does not), else the fetched copy. Either way
@@ -125,39 +123,6 @@ fetches scip-go only when `go` is there). Or:
 An installed indexer failed (or `connor approve` / `connor api` met a missing one). Exit
 code 2 means the check could not run; it is not a finding. The message ends with the
 indexer's own error.
-
-## 401: missing or wrong session token
-
-    {"error":"missing or wrong session token; open the URL the server printed"}
-
-`connor serve` makes a new token on every start. Open the full URL it printed
-(`http://127.0.0.1:3001/?token=…`), not just `http://127.0.0.1:3001/`. After a restart,
-open the new URL. For scripts, send the header `x-connor-token: <token>`, or start the
-server with `CONNOR_TOKEN=<value>`.
-
-## 403: request from another origin refused
-
-    {"error":"request from another origin refused"}
-
-The request's `Origin` (or, for a POST without one, its `Referer`) is not the server's
-own `http://<host>:<port>`. Open the UI from the URL `connor serve` printed, not from
-another port or a page that embeds it. A script that sends an `Origin` header must send
-the server's own origin, or none.
-
-## "Backend unreachable or restarting"
-
-The web UI shows this when the API does not answer (a 5xx with an empty body, or a network
-error).
-
-- `connor serve` stopped: start it again and open the new URL.
-- With `scripts/run_local.sh`, cargo-watch rebuilds the backend after each Rust change.
-  Wait for the rebuild to finish, then retry.
-- Port in use: `connor serve --port 4000`.
-
-## "The Connor web UI is not built"
-
-The binary was built without the UI (for example with plain `cargo build`). Build with
-`scripts/release.sh`, which builds `apps/frontend` first.
 
 ## C0013 after an API change
 
@@ -199,7 +164,7 @@ then start a new thread (or use `--no-worktree`).
 
 Connor tells you: when a thread gets a worktree and the main checkout has uncommitted
 `.connor.md` or `.connor.jsonc` changes (new and deleted files count), the thread shows
-one notice at its first run, in `connor chat`, `connor tui` and the web UI, and keeps it
+one notice at its first run, in `connor chat` and `connor tui`, and keeps it
 in its log:
 
     Warning: the main checkout has uncommitted spec changes, and this thread's worktree does not have them (it starts from commit 80f81b24f375): `apps/api/.connor.md`, `.connor.jsonc`. The agent, the turn gate and `connor check` in this thread use the committed specs. To use the changes, commit them in the main checkout and start a new thread, or start the thread without a worktree (`--no-worktree`).

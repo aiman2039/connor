@@ -37,12 +37,32 @@ impl Controller {
         let mut rows = self.store.summaries().unwrap_or_default();
         self.mark_running(&mut rows);
         let mut details = HashMap::new();
+        let open = self.open.as_ref().map(|o| o.header.id.clone());
+        let live_approval = self
+            .live_ask
+            .is_some()
+            .then(|| self.app.modal.clone())
+            .flatten();
         for row in rows.iter().filter(|r| Self::on_board(r)) {
             let pending = (row.status == ThreadRunStatus::Blocked)
-                .then(|| self.store.load(&row.header.id).ok())
-                .flatten()
-                .and_then(|(_, thread, _)| thread.pending)
-                .map(|p| Render::describe(p.approval()).0);
+                .then(|| {
+                    self.threads
+                        .approval(&row.header.id)
+                        .or_else(|| {
+                            (open.as_deref() == Some(row.header.id.as_str()))
+                                .then(|| live_approval.clone())
+                                .flatten()
+                        })
+                        .map(|approval| Render::describe(&approval).0)
+                        .or_else(|| {
+                            self.store
+                                .load(&row.header.id)
+                                .ok()
+                                .and_then(|(_, thread, _)| thread.pending)
+                                .map(|p| Render::describe(p.approval()).0)
+                        })
+                })
+                .flatten();
             let changed = row
                 .header
                 .worktree
@@ -118,13 +138,8 @@ impl Controller {
             } else {
                 Self::status_word(row.status)
             };
-            let scheduled = row
-                .scheduled
-                .as_ref()
-                .map(|name| format!(" · scheduled ({name})"))
-                .unwrap_or_default();
             lines.push(format!(
-                "{indent}{:<8} {}{stalled}{scheduled}",
+                "{indent}{:<8} {}{stalled}",
                 word,
                 LineHelpers::cut(row.label().unwrap_or("Empty thread"), 70),
             ));
@@ -160,14 +175,27 @@ impl Controller {
                 ));
             }
         };
-        for row in shown.iter().filter(|r| parent_of(r).is_none()) {
-            push(row, 0, &mut lines);
-            for child in shown
-                .iter()
-                .filter(|c| parent_of(c).as_deref() == Some(row.header.id.as_str()))
-            {
-                push(child, 1, &mut lines);
+        let mut ordered: Vec<(&ThreadSummary, usize)> = Vec::new();
+        let mut seen = HashSet::new();
+        for root in shown.iter().filter(|r| parent_of(r).is_none()) {
+            let mut stack = vec![(*root, 0usize)];
+            while let Some((row, depth)) = stack.pop() {
+                if !seen.insert(row.header.id.as_str()) {
+                    continue;
+                }
+                ordered.push((row, depth));
+                let children: Vec<&ThreadSummary> = shown
+                    .iter()
+                    .copied()
+                    .filter(|c| parent_of(c).as_deref() == Some(row.header.id.as_str()))
+                    .collect();
+                for child in children.into_iter().rev() {
+                    stack.push((child, depth + 1));
+                }
             }
+        }
+        for (row, depth) in ordered {
+            push(row, depth, &mut lines);
         }
         Overlay {
             picker: Some(Picker {
@@ -234,8 +262,22 @@ impl Controller {
 
     fn fleet_decide(&mut self, id: &str, decision: Decision) -> Result<(), String> {
         let open = self.open.as_ref().map(|o| o.header.id.as_str());
+        if open == Some(id) && self.live_ask.is_some() {
+            self.decide(decision)?;
+            self.fleet_command()?;
+            self.app.flash = Some(format!(
+                "thread {id}: {}",
+                if decision == Decision::Deny {
+                    "denied"
+                } else {
+                    "approved"
+                }
+            ));
+            return Ok(());
+        }
+        let live_ask = self.threads.approval(id).is_some();
         let spawned = self.store.header(id).is_ok_and(|h| h.origin.is_spawned());
-        if spawned && open != Some(id) {
+        if open != Some(id) && (spawned || live_ask) {
             // A lead's child goes on here in the background; the lead's run is not touched.
             self.threads.decide(id, decision)?;
             self.fleet_command()?;
@@ -286,9 +328,10 @@ impl Controller {
             .unwrap_or_default()
             .iter()
             .filter(|r| {
-                r.header.origin.is_spawned()
+                (r.header.origin.is_spawned() || r.header.origin.is_delegated())
                     && r.header.origin.parent() == Some(lead)
                     && self.threads.is_running(&r.header.id)
+                    && self.threads.approval(&r.header.id).is_none()
             })
             .count()
     }

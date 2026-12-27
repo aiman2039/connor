@@ -10,7 +10,7 @@ use super::tools::ToolHelpers;
 use crate::check::{CheckHelpers, EvidenceMode, EvidenceRunner, RunOutput};
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 
-/// The evidence runner of `connor check --evidence`, the turn gate and the web UI.
+/// The evidence runner of `connor check --evidence` and the turn gate.
 pub struct SandboxedEvidence {
     root: PathBuf,
 }

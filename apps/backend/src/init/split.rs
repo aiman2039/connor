@@ -4,13 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::explore::ExplorerHelpers;
-
 /// A folder with fewer code files than this has nothing useful to split.
 const MIN_FILES: usize = 12;
 const MAX_ROUNDS: usize = 20;
 const SHARED: &str = "shared";
 const OTHER: &str = "other";
+/// Files larger than this are not read for imports.
+const MAX_PARSE_BYTES: u64 = 1024 * 1024;
+/// Code files of a folder, and the `(importer, imported)` pairs between them.
+type SiblingImports = (Vec<String>, Vec<(String, String)>);
 
 /// One proposed sub-folder and the files that would move to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,10 +36,107 @@ impl SplitHelpers {
     pub(super) fn propose(workspace_root: &Path, component: &str) -> Option<SplitProposal> {
         let src = format!("{component}/src");
         [src, component.to_string()].into_iter().find_map(|folder| {
-            let (files, imports) = ExplorerHelpers::sibling_imports(&workspace_root.join(&folder))?;
+            let (files, imports) = Self::sibling_imports(&workspace_root.join(&folder))?;
             let groups = Self::groups(&files, &imports);
             (groups.iter().filter(|g| Self::is_real(&g.name)).count() >= 2)
                 .then_some(SplitProposal { folder, groups })
+        })
+    }
+
+    /// Rust, TypeScript and JavaScript files directly in `dir`, sorted, and the
+    /// `(importer, imported)` pairs between them. `None` when `dir` cannot be read.
+    fn sibling_imports(dir: &Path) -> Option<SiblingImports> {
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| {
+                Self::language_for(name)
+                    .is_some_and(|l| matches!(l.as_str(), "Rust" | "TypeScript" | "JavaScript"))
+            })
+            .collect();
+        files.sort();
+        let mut imports = Vec::new();
+        let stems: Vec<(String, String)> = files
+            .iter()
+            .filter_map(|name| {
+                let stem = name.rsplit_once('.').map(|(stem, _)| stem.to_string())?;
+                if matches!(stem.as_str(), "index" | "mod" | "lib" | "main") {
+                    return None;
+                }
+                Some((stem, name.clone()))
+            })
+            .collect();
+        for source_name in &files {
+            let Some(source_lang) = Self::language_for(source_name) else {
+                continue;
+            };
+            let source_path = dir.join(source_name);
+            let Ok(meta) = std::fs::metadata(&source_path) else {
+                continue;
+            };
+            if meta.len() > MAX_PARSE_BYTES {
+                continue;
+            }
+            let Ok(source) = std::fs::read_to_string(&source_path) else {
+                continue;
+            };
+            for (stem, target_name) in &stems {
+                if target_name == source_name {
+                    continue;
+                }
+                let tokens = Self::import_tokens(source_lang.as_str(), stem);
+                if Self::first_matching_line(&source, &tokens).is_some() {
+                    imports.push((source_name.clone(), target_name.clone()));
+                }
+            }
+        }
+        Some((files, imports))
+    }
+
+    fn language_for(name: &str) -> Option<String> {
+        let ext = name.rsplit_once('.').map(|(_, ext)| ext)?;
+        let lang = match ext {
+            "rs" => "Rust",
+            "ts" | "tsx" | "mts" | "cts" => "TypeScript",
+            "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+            _ => return None,
+        };
+        Some(lang.to_string())
+    }
+
+    fn import_tokens(language: &str, stem: &str) -> Vec<String> {
+        match language {
+            "Rust" => vec![
+                format!("::{stem}::"),
+                format!("::{stem};"),
+                format!("mod {stem};"),
+                format!("use {stem}"),
+            ],
+            "TypeScript" | "JavaScript" => ["", ".js", ".jsx", ".mjs", ".ts", ".tsx"]
+                .iter()
+                .flat_map(|ext| [format!("/{stem}{ext}\""), format!("/{stem}{ext}'")])
+                .chain([format!("./{stem}/")])
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn first_matching_line(source: &str, tokens: &[String]) -> Option<usize> {
+        if tokens.is_empty() {
+            return None;
+        }
+        source.lines().enumerate().find_map(|(idx, line)| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") || trimmed.starts_with('*') {
+                return None;
+            }
+            if tokens.iter().any(|token| line.contains(token)) {
+                Some(idx + 1)
+            } else {
+                None
+            }
         })
     }
 

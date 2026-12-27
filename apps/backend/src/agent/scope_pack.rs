@@ -1,6 +1,6 @@
 //! The scope context pack (#724): what a thread knows about its component when it starts.
 //!
-//! One code path for every start (chart, file tree, CLI): the runner builds the pack the
+//! One code path for every start (CLI): the runner builds the pack the
 //! first time it builds a thread's system prompt and keeps it in the thread, so the system
 //! prompt stays byte-identical (prompt cache) until the scope changes. Sections:
 //! - spec: `.connor.jsonc` metadata and `.connor.md` of the scope and its parents, nearest

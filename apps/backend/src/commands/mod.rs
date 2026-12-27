@@ -1,4 +1,4 @@
-//! The slash-command catalog shared by `connor tui` and the web UI.
+//! The slash-command catalog used by `connor tui`.
 //!
 //! Each group of commands lives in its own file (`thread.rs`, `model.rs`, …) as a
 //! `COMMANDS` table, and [`GROUPS`] lists every file once. To add a command, add an
@@ -31,8 +31,6 @@ pub use mode::{ShellHelpers, ShellLine};
 
 /// What an argument names, so a surface can offer a picker for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "CommandArgKind"))]
 #[serde(rename_all = "lowercase")]
 pub enum ArgKind {
     /// Free text. As the last argument it takes the rest of the line.
@@ -46,8 +44,6 @@ pub enum ArgKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "CommandArg"))]
 pub struct ArgSpec {
     pub name: &'static str,
     pub kind: ArgKind,
@@ -74,7 +70,6 @@ impl ArgSpec {
 
 /// Where `/help` lists a command. One group per file in this module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum CommandGroup {
     Thread,
@@ -126,38 +121,32 @@ impl CommandGroup {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Tui,
-    Web,
 }
 
 impl Surface {
     pub fn label(self) -> &'static str {
         match self {
             Self::Tui => "the terminal UI",
-            Self::Web => "the web UI",
         }
     }
 }
 
 /// The surfaces that offer a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Surfaces {
     pub tui: bool,
-    pub web: bool,
 }
 
 impl Surfaces {
     pub fn has(self, surface: Surface) -> bool {
         match surface {
             Surface::Tui => self.tui,
-            Surface::Web => self.web,
         }
     }
 }
 
 /// One command. Build entries with [`CommandSpec::new`] and the `const` setters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CommandSpec {
     /// Without the `/`.
@@ -177,7 +166,7 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
-    /// A mutating command for both surfaces, with no aliases and no arguments.
+    /// A mutating command, with no aliases and no arguments.
     pub const fn new(name: &'static str, group: CommandGroup, summary: &'static str) -> Self {
         Self {
             name,
@@ -186,10 +175,7 @@ impl CommandSpec {
             summary,
             details: "",
             group,
-            surfaces: Surfaces {
-                tui: true,
-                web: true,
-            },
+            surfaces: Surfaces { tui: true },
             needs_thread: false,
             read_only: false,
         }
@@ -205,26 +191,6 @@ impl CommandSpec {
 
     pub const fn details(self, details: &'static str) -> Self {
         Self { details, ..self }
-    }
-
-    pub const fn tui_only(self) -> Self {
-        Self {
-            surfaces: Surfaces {
-                tui: true,
-                web: false,
-            },
-            ..self
-        }
-    }
-
-    pub const fn web_only(self) -> Self {
-        Self {
-            surfaces: Surfaces {
-                tui: false,
-                web: true,
-            },
-            ..self
-        }
     }
 
     pub const fn needs_thread(self) -> Self {
@@ -321,15 +287,13 @@ pub enum CommandError {
 
 /// A group and its `/help` heading, in catalog order.
 #[derive(Clone, Copy, Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GroupView {
     pub id: CommandGroup,
     pub label: &'static str,
 }
 
-/// `GET /api/commands`.
+/// The command catalog shown by the TUI.
 #[derive(Clone, Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CommandCatalog {
     pub groups: Vec<GroupView>,
     pub commands: Vec<&'static CommandSpec>,

@@ -1,5 +1,5 @@
 //! What a saved thread shows as: the lines a live run showed, rebuilt from the logged
-//! records. Shared by the terminal UI, the web thread view and ACP `session/load`.
+//! records. Shared by the terminal UI and ACP `session/load`.
 //!
 //! - A `[command] $ argv` note is the `!cmd` it came from: the command and its result.
 //! - `[context] [file …]` notes of `@path` mentions are one "attached: …" line.

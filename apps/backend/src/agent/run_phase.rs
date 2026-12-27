@@ -17,7 +17,6 @@ pub const RUN_PHASE_ENUM: &str = "apps/backend/src/agent.RunPhase";
 
 /// Where a run is. At rest a thread is `Idle` (nothing pending) or `Paused`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RunPhase {
     #[default]
@@ -30,7 +29,6 @@ pub enum RunPhase {
 
 /// What moves a run from one phase to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RunEvent {
     /// A user message starts a run.
@@ -140,7 +138,6 @@ pub struct IllegalTransition {
 
 /// One taken transition, as the thread log keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunTransition {
     pub from: RunPhase,
     pub event: RunEvent,
@@ -149,7 +146,6 @@ pub struct RunTransition {
 
 /// The phase of a thread's run for the frontends: the thread status and the run stream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunPhaseView {
     /// The `enum` endpoint of the spec machine the phase belongs to ([`RUN_PHASE_ENUM`]).
     pub machine: String,

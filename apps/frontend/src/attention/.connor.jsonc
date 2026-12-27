@@ -1,5 +1,0 @@
-// The needs-you view of agent threads: the left rail's Attention list and the Fleet board.
-{
-  "title": "connor-frontend-attention",
-  "oneLiner": "The needs-you view of agent threads: the left rail's Attention list and the Fleet board, from GET /api/agent/attention, the thread list and their SSE."
-}

@@ -29,7 +29,6 @@ const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
 
 /// Whether a human accepted a component's description. Stored in `.connor.jsonc`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum ComponentStatus {
     #[default]
@@ -39,7 +38,6 @@ pub enum ComponentStatus {
 
 /// How a component's description relates to the current code facts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum Freshness {
     /// No `factsHash`: the description was never reviewed against the code.
@@ -111,7 +109,7 @@ pub struct ConnorFolderMeta {
     pub copy: Vec<String>,
     /// Fingerprint of the code facts (dependencies, public items, manifest packages) the
     /// description was approved against. Differs from the current one = stale. Written
-    /// only by the owner (`connor approve`, the chart), never by an agent.
+    /// only by the owner (`connor approve`), never by an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts_hash: Option<String>,
     /// The facts behind `factsHash`, so a finding can name what changed. Written with it.
@@ -181,15 +179,12 @@ impl ScriptCommand {
 
 /// One `.connor.jsonc` `mcp` entry: a stdio MCP server.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerConfig {
     /// Program and arguments, run from the repo root without a shell.
     pub command: Vec<String>,
     /// Extra environment variables for the server.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<BTreeMap<String, String>>"))]
     pub env: BTreeMap<String, String>,
     /// Only these tools are given to the model. Absent = all tools of the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -204,8 +199,6 @@ pub struct McpServerConfig {
 
 /// One `.connor.jsonc` `checks` entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentCheck {
     /// Program and arguments, run from the repo root without a shell.
@@ -217,21 +210,15 @@ pub struct ComponentCheck {
 
 /// `.connor.jsonc` `prompt`: fixed text around prompts. Every field is optional.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "PromptWrapFields"))]
 #[serde(rename_all = "camelCase")]
 pub struct PromptWrap {
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub system_prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub system_suffix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub user_prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub user_suffix: String,
 }
 
@@ -301,7 +288,6 @@ impl PromptWrap {
 
 /// When a hook runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum HookEvent {
     /// Before a user message is sent. Can block it or add context.
@@ -327,7 +313,6 @@ impl HookEvent {
 
 /// One hook in `.connor.jsonc` `hooks`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HookEntry {
     pub event: HookEvent,
@@ -335,10 +320,8 @@ pub struct HookEntry {
     pub command: Vec<String>,
     /// For `pre_tool` / `post_tool`: only these tools. Empty = all tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub timeout_secs: Option<u64>,
 }
 
@@ -362,7 +345,6 @@ pub struct AllowEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InferredEdgeMeta {
     pub to: String,
@@ -375,7 +357,6 @@ pub struct InferredEdgeMeta {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FlowNode {
     pub id: String,
@@ -420,7 +401,6 @@ pub struct FlowNode {
     /// Component role for filtering (`rust-crate`, `rust-module`, `ts-package`, `root`,
     /// `folder`); set on component nodes only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub role: Option<String>,
 }
 
@@ -429,7 +409,6 @@ fn default_node_kind() -> String {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FlowEdge {
     pub from: String,
@@ -444,13 +423,11 @@ pub struct FlowEdge {
     /// Components mode: where the component pair of this edge is known from. Empty in
     /// the other modes.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<EdgeMark>>", optional))]
     pub marks: BTreeSet<EdgeMark>,
 }
 
 /// Where a chart edge is known from. An edge can carry more than one mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum EdgeMark {
     /// A `uses` line or a flow step in a `.connor.md`.

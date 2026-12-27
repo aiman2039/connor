@@ -59,15 +59,12 @@ const LIMIT_WORDS: [&str; 10] = [
 
 /// A rate limit a provider reported. Kept in the thread's state record until its next run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RateLimit {
     /// The HTTP status, when the limit came from an HTTP reply (429).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub status: Option<u16>,
     /// When the limit resets, in ms since the epoch; `None` = the provider did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub reset_ms: Option<u64>,
     /// When the limit was hit, in ms since the epoch.
     pub at_ms: u64,

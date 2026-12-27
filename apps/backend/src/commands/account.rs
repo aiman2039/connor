@@ -10,7 +10,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "List providers: where each key comes from, models, the default",
     )
     .details(
-        "For anthropic, openai and openrouter: whether the key comes from the environment variable or from `/login`, the curated models, and which provider has the server's default model. Keys are never shown.",
+        "For anthropic, openai and openrouter: whether the key comes from the environment variable or from `/login`, the curated models, and which provider has the default model. Keys are never shown.",
     )
     .read_only(),
     CommandSpec::new(
@@ -58,7 +58,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "Finds the terminal (iTerm2, Apple Terminal, WezTerm, Kitty, Alacritty, Ghostty, VS Code) and shows the setting that makes Shift+Enter send Esc+Enter, which the input reads as a new line (like Alt+Enter). For Kitty, Alacritty and Ghostty it can add the line to the config file after you confirm, with a backup first; for the others it prints what to change. Alt+Enter and Ctrl+J always add a new line.",
     )
-    .tui_only()
     .read_only(),
 ];
 
@@ -82,13 +81,12 @@ mod tests {
                 CommandGroup::Account
             );
         }
-        let Ok(CommandLine::Command(cmd)) = CommandHelpers::parse("/login openai", Surface::Web)
+        let Ok(CommandLine::Command(cmd)) = CommandHelpers::parse("/login openai", Surface::Tui)
         else {
             panic!("not a command");
         };
         assert_eq!(cmd.arg(0), Some("openai"));
         assert!(CommandHelpers::parse("/login", Surface::Tui).is_err());
-        assert!(CommandHelpers::parse("/terminal-setup", Surface::Web).is_err());
         assert!(CommandHelpers::find("delete").unwrap().needs_thread);
         assert!(!CommandHelpers::find("archive").unwrap().needs_thread);
         assert!(CommandHelpers::find("providers").unwrap().read_only);

@@ -13,11 +13,13 @@ mod child_keys;
 mod default_provider;
 mod instances;
 mod limits;
+mod models;
 mod one_shot;
 mod openai;
 mod opencode;
 mod pool;
 mod prices;
+mod providers_view;
 mod quota;
 mod replay;
 mod retry;
@@ -41,11 +43,13 @@ pub use instances::{
     PROVIDERS_FILE_ENV, ProviderInstance, ProviderInstances, SystemHost,
 };
 pub use limits::RateLimit;
+pub use models::{AgentModelOption, AgentModels};
 pub use one_shot::{OneShotClient, OneShotFn, OneShotFuture};
 pub use openai::{OpenAiClient, OpenAiConfig};
 pub use opencode::OpenCodeApprovals;
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use prices::{CostEstimate, ModelPrice, PRICES_AS_OF, PRICES_KEY, PriceRow, PriceTable};
+pub use providers_view::{KEY_NOTE, ProviderView, ProvidersView};
 pub use quota::{CLAUDE_RATE_LIMIT_META, CliQuota, CliQuotas, QuotaWindow};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
@@ -53,7 +57,6 @@ pub use settings::ModelSettings;
 pub use structured::{JsonAskInput, StructuredHelpers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     OpenAi,
@@ -218,7 +221,6 @@ pub struct ModelRequest<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
     EndTurn,
@@ -229,7 +231,6 @@ pub enum StopReason {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,

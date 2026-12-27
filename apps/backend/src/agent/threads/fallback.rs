@@ -300,7 +300,6 @@ mod tests {
             rate_limit: limit,
             stalled_secs: None,
             interrupted_wait: false,
-            scheduled: None,
         }
     }
 

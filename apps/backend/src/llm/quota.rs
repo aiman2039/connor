@@ -22,25 +22,20 @@ pub const CLAUDE_RATE_LIMIT_META: &str = "_claude/rateLimit";
 
 /// One quota window as the adapter reported it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaWindow {
     /// The adapter's name for the window (`five_hour`, `seven_day`, `seven_day_opus`).
     pub kind: String,
     /// The share used, exactly as reported (the SDK's `utilization`); `None` = not sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
     pub utilization: Option<serde_json::Number>,
     /// When the window resets (ms since the epoch); `None` = not sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
     pub resets_at_ms: Option<u64>,
     /// The adapter's status word (`allowed`, `allowed_warning`, `rejected`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub status: Option<String>,
     /// When Connor saw this report (ms since the epoch).
-    #[cfg_attr(test, ts(type = "number"))]
     pub seen_ms: u64,
 }
 
@@ -110,13 +105,10 @@ impl QuotaWindow {
 /// A CLI instance's last known quota: the 5-hour and weekly windows, each `None` (n/a)
 /// until the adapter has reported it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CliQuota {
-    #[cfg_attr(test, ts(optional))]
     pub five_hour: Option<QuotaWindow>,
     /// The `seven_day` window, else the last per-model weekly window.
-    #[cfg_attr(test, ts(optional))]
     pub weekly: Option<QuotaWindow>,
     /// Every window seen, by kind (`seven_day_opus` next to `seven_day`).
     #[serde(default)]

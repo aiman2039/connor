@@ -106,7 +106,6 @@ impl GateState {
 
 /// The gate state in the health and status replies: `turnGate: { on, reason }`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TurnGateView {
     pub on: bool,
     /// Why the gate is off; `None` when it is on.

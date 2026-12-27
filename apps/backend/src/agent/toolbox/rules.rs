@@ -5,7 +5,7 @@
 //! matches decides. The order for a command is: plan mode refuses, then a rule, then the
 //! fixed allowlist, then the `permissions` default.
 //!
-//! The rules and the mode the web UI sets are in `~/.connor/permissions.jsonc`, a file of
+//! The rules and the mode the TUI sets are in `~/.connor/permissions.jsonc`, a file of
 //! the user, never of the repo: a cloned repo cannot give itself a rule. Connor reads the
 //! file again at each decision, so a change applies to the next command.
 
@@ -22,7 +22,6 @@ pub const PERMISSIONS_FILE: &str = ".connor/permissions.jsonc";
 
 /// What a matching rule does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RuleAction {
     /// Run without asking.
@@ -35,7 +34,6 @@ pub enum RuleAction {
 
 /// One command rule.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CommandRule {
     /// The argv prefix as words, such as `git push`.
     #[serde(rename = "match")]
@@ -320,14 +318,13 @@ impl PermissionStore {
 
 /// Where the mode comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ModeSource {
     /// `~/.connor/settings.managed.jsonc`: locked.
     Managed,
     /// The `CONNOR_PERMISSIONS` variable.
     Env,
-    /// `~/.connor/permissions.jsonc`, the file the web UI writes.
+    /// `~/.connor/permissions.jsonc`, the file the TUI writes.
     File,
     /// `permissions` in `~/.connor/settings.jsonc`.
     Settings,
@@ -401,7 +398,6 @@ impl ModeSetting {
 
 /// `GET /api/agent/permissions`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionsView {
     /// `auto` or `ask`: the mode in force.
@@ -482,7 +478,7 @@ impl PermissionsView {
         out.push(
             "Always asked or refused: plan mode, rule files (.connor.md, .connor.jsonc, API snapshots), a command without the sandbox, the turn-end gate.".to_string(),
         );
-        out.push("Change them in the web UI: Settings > Permissions.".to_string());
+        out.push("Edit `~/.connor/permissions.jsonc` to change them.".to_string());
         out
     }
 }

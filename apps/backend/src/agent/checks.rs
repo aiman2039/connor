@@ -23,7 +23,6 @@ pub(super) const NOTE_PREFIXES: [&str; 4] = ["[hook]", "[check]", "[context]", "
 
 /// Result of one check command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CheckRun {
     pub component: String,
     pub command: String,

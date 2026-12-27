@@ -61,26 +61,6 @@ jobs:
       - run: cargo nextest run --workspace
       - run: cargo test --workspace --doc
 
-  frontend:
-    name: Frontend (build, test)
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: apps/frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-      - name: No native select (themed Select only)
-        run: sh scripts/checks/no-native-select.sh
-        working-directory: .
-
   sarah:
     name: sarah (size and folder limits)
     runs-on: ubuntu-24.04
@@ -114,14 +94,6 @@ jobs:
           # Both Rust jobs build the same workspace; save even when a later step fails.
           shared-key: workspace
           cache-on-failure: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/frontend/package-lock.json
-      - name: npm ci (scip-typescript)
-        run: npm ci
-        working-directory: apps/frontend
       - run: cargo build -q -p connor-cli
       - name: connor check
         run: |

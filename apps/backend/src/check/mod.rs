@@ -86,7 +86,7 @@ pub struct CheckReport {
     pub stopped_at: Option<Stage>,
     /// How each SCIP index was obtained; empty when no stage needed the code facts.
     pub index: Vec<crate::scip::IndexStatus>,
-    /// Cycles that C0015 reports here (not the allowed ones); the chart draws them.
+    /// Cycles that C0015 reports here (not the allowed ones).
     pub cycles: Vec<Cycle>,
     /// One verdict per spec claim, sorted by component and line.
     pub claims: Vec<Claim>,
@@ -94,7 +94,7 @@ pub struct CheckReport {
     pub exceptions: Vec<Exception>,
     /// What this report was computed from.
     pub snapshot: Snapshot,
-    /// What the specs cover, rule by rule (`connor check -v`, the chart).
+    /// What the specs cover, rule by rule (`connor check -v`).
     pub coverage: Coverage,
     /// Indexes not built because their indexer is not installed, with the components
     /// they cover. Their rules are unchecked, so the run did not verify everything.
@@ -106,7 +106,7 @@ pub struct CheckReport {
 pub enum CheckMode {
     /// Stop after the first stage with findings (the `connor check` default).
     FirstFailingStage,
-    /// Run every stage and report every finding (`connor check --all`, the web UI).
+    /// Run every stage and report every finding (`connor check --all`).
     AllStages,
 }
 

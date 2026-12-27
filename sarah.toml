@@ -23,7 +23,3 @@ path = "connor-api.json"
 max_file_tokens = 1000000
 max_file_lines = 100000
 
-# Vendored Material Icon Theme SVGs for the file tree (#718): one flat folder of assets, not code.
-[[folder]]
-path = "apps/frontend/src/files/langs"
-max_files = 130

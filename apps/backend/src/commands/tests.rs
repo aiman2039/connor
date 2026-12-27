@@ -34,11 +34,7 @@ fn every_command_has_a_summary_a_surface_and_sane_args() {
             "/{} has no summary",
             spec.name
         );
-        assert!(
-            spec.surfaces.tui || spec.surfaces.web,
-            "/{} is on no surface",
-            spec.name
-        );
+        assert!(spec.surfaces.tui, "/{} is on no surface", spec.name);
         let required: Vec<bool> = spec.args.iter().map(|a| a.required).collect();
         assert!(
             required.windows(2).all(|w| w[0] || !w[1]),
@@ -74,7 +70,6 @@ fn thread_group_has_the_core_commands() {
         let spec = CommandHelpers::find(name).unwrap();
         assert_eq!(spec.group, CommandGroup::Thread);
     }
-    assert!(!CommandHelpers::find("quit").unwrap().surfaces.web);
     assert!(CommandHelpers::find("fork").unwrap().needs_thread);
     assert!(CommandHelpers::find("help").unwrap().read_only);
     assert!(!CommandHelpers::find("new").unwrap().read_only);
@@ -101,11 +96,11 @@ fn parses_names_aliases_and_text_args() {
     let cmd = command("/new fix the parser's bug", Surface::Tui);
     assert_eq!(cmd.name(), "new");
     assert_eq!(cmd.args, ["fix the parser's bug"]);
-    let cmd = command("  /NEW \"quoted goal\"  ", Surface::Web);
+    let cmd = command("  /NEW \"quoted goal\"  ", Surface::Tui);
     assert_eq!(cmd.args, ["quoted goal"]);
     assert!(command("/new", Surface::Tui).args.is_empty());
     assert_eq!(command("/exit", Surface::Tui).name(), "quit");
-    assert_eq!(command("/resume", Surface::Web).name(), "threads");
+    assert_eq!(command("/resume", Surface::Tui).name(), "threads");
     assert_eq!(command("/help fork", Surface::Tui).arg(0), Some("fork"));
 }
 
@@ -150,8 +145,6 @@ fn unknown_commands_suggest_the_closest_name() {
     );
     assert_eq!(CommandHelpers::suggest("exot", Surface::Tui), Some("quit"));
     assert_eq!(CommandHelpers::suggest("zzzzzz", Surface::Tui), None);
-    let err = CommandHelpers::parse("/quit", Surface::Web).unwrap_err();
-    assert_eq!(err.to_string(), "`/quit` is not available in the web UI");
 }
 
 #[test]
@@ -167,9 +160,6 @@ fn completion_ranks_name_prefix_then_alias_then_substring() {
         .filter(|c| c.surfaces.tui)
         .count();
     assert_eq!(names("/", Surface::Tui).len(), tui);
-    assert!(!names("", Surface::Web).contains(&"quit"));
-    assert!(!names("", Surface::Tui).contains(&"claims"));
-    assert!(names("", Surface::Web).contains(&"claims"));
     assert_eq!(names("/f", Surface::Tui).first(), Some(&"fork"));
     assert_eq!(names("ex", Surface::Tui).first(), Some(&"export"));
     assert_eq!(names("exi", Surface::Tui).first(), Some(&"quit"));

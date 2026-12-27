@@ -8,9 +8,9 @@ use connor_backend::agent::{
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
-    ApiAccount, LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances, SystemHost,
+    AgentModels, ApiAccount, LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances,
+    SystemHost,
 };
-use connor_backend::routes::AgentModels;
 
 use super::Controller;
 use crate::tui::state::Overlay;

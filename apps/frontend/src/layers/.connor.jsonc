@@ -1,6 +1,0 @@
-// Spec layers for the chart and the matrix: the root order, each component's layer, upward edges.
-{
-  "title": "connor-frontend-layers",
-  "oneLiner": "Spec layers for the chart: the root order, each component's layer, upward edges.",
-  "status": "approved"
-}

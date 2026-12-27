@@ -22,7 +22,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("request", ArgKind::Text)])
     .details(
-        "Opens this thread's review queue (the web Queue tab; an overlay in the terminal). When the queue is empty, or with a request, the model adds review items for the request (default: the thread's goal). Answer items one by one, split (bisect) an unclear item into smaller ones, then submit the batch: answers are saved to the scope's `.connor.jsonc` and added to the thread as a `[context]` note. Terminal: 1-9 pick an option, `b` splits the selected item, `s` submits, `/bisect answer <n> <text>` gives a free answer, `/bisect reopen <n>` makes a submitted item editable.",
+        "Opens this thread's review queue (an overlay in the terminal). When the queue is empty, or with a request, the model adds review items for the request (default: the thread's goal). Answer items one by one, split (bisect) an unclear item into smaller ones, then submit the batch: answers are saved as `unverified` statements in the scope's `.connor.md` and added to the thread as a `[context]` note. 1-9 pick an option, `b` splits the selected item, `s` submits, `/bisect answer <n> <text>` gives a free answer, `/bisect reopen <n>` makes a submitted item editable.",
     )
     .needs_thread(),
 ];

@@ -18,7 +18,6 @@ const MAX_FILES: usize = 50;
 
 /// A drafted pull request; the user edits it and confirms before anything is pushed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrDraft {
     pub title: String,
@@ -51,7 +50,6 @@ pub struct CreatePr {
 
 /// One check run of the pull request's head commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrCheck {
     pub id: u64,
@@ -68,7 +66,6 @@ pub struct PrCheck {
 
 /// A review comment thread whose last word is not the author's: it waits for an answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrComment {
     pub id: u64,
@@ -84,7 +81,6 @@ pub struct PrComment {
 
 /// The checks panel of a thread with a pull request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrPanel {
     pub pr: ForgeLink,

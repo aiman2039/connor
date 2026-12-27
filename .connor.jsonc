@@ -1,8 +1,8 @@
 // Root workspace component metadata (JSONC)
 {
   "title": "Connor Harness Root",
-  "oneLiner": "Scoped Rust agent harness with React Flow canvas and One-by-One review queue.",
-  "paragraph": "Root workspace combining an Axum scope-enforcing backend, a CLI, and a React Flow + Bisect UI.",
+  "oneLiner": "Scoped Rust agent harness with a terminal UI and One-by-One review queue.",
+  "paragraph": "Root workspace combining a Rust scope-enforcing backend library and a CLI + TUI binary.",
   "status": "approved",
   "rules": [
     "Before building something new, check for a well-established existing package or library and prefer it.",

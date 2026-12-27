@@ -4,25 +4,30 @@
 //! process runs it at the same time.
 //!
 //! The runs end with the process. Quitting cancels them and waits until they saved; a
-//! killed process leaves them as `connor serve` does after a restart: the next run answers
+//! killed process leaves them as a restart does: the next run answers
 //! their open calls "interrupted", and a lead stopped inside `wait_threads` waits for the
 //! user's Resume (`/fleet`, `r`). Nothing runs again by itself.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use connor_backend::agent::{
-    AgentEvent, AgentRunner, ChildEnd, DecideInput, Decision, HostFuture, LeadWake, NewQueued,
-    NewWorktree, QueueOutcome, QueuedFrom, RunCancel, RunHeartbeat, RunLimits, SpawnedThread,
-    ThreadHeader, ThreadHost, ThreadLock, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn,
-    ThreadStore, ThreadSummary, WorktreeHelpers,
+use connor_backend::acp::client::{CliEvent, CliThreadTurn};
+use connor_backend::agent::cli_delegate::{
+    DELEGATE_WAIT, DelegateServer, ProposedPlan, TurnDelegates,
 };
-use connor_backend::config::HarnessConfig;
-use connor_backend::llm::{ApiAccount, ModelPool};
+use connor_backend::agent::{
+    AgentEvent, AgentRunner, Approval, ChildEnd, CliStates, DecideInput, Decision, HostFuture,
+    LeadWake, ModelFallback, NewQueued, NewWorktree, ProposalHelpers, QueueOutcome, QueuedFrom,
+    RunCancel, RunEnd, RunHeartbeat, RunLimits, SpawnedThread, ThreadHeader, ThreadHost,
+    ThreadLock, ThreadOrigin, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
+    ThreadSummary, TodoItem, WorktreeHelpers,
+};
+use connor_backend::config::{HarnessConfig, LayeredSettings};
+use connor_backend::llm::{ApiAccount, ModelPool, ProviderInstances, SystemHost};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 /// What a child's run does.
 enum ChildJob {
@@ -51,9 +56,13 @@ pub struct HostInput {
     pub worktree: bool,
 }
 
+/// A live CLI permission request of a background child, with its waiting reply.
+type Ask = (Approval, oneshot::Sender<Decision>);
+
 /// The state the run tasks share with the host.
 struct HostRuns {
     runs: Mutex<HashMap<String, ChildRun>>,
+    asks: Mutex<HashMap<String, Ask>>,
     signal: watch::Sender<u64>,
     /// Leads with wake on child done (#780) whose child ended here: when their wake may
     /// start (the end plus `LeadWake::SETTLE`, so children that end close together join).
@@ -62,9 +71,11 @@ struct HostRuns {
 
 impl HostRuns {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, ChildRun>> {
-        self.runs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.runs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn asks(&self) -> MutexGuard<'_, HashMap<String, Ask>> {
+        self.asks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn bump(&self) {
@@ -72,28 +83,49 @@ impl HostRuns {
     }
 
     fn wakes(&self) -> MutexGuard<'_, HashMap<String, Instant>> {
-        self.wakes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.wakes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold_ask(&self, id: &str, approval: Approval, reply: oneshot::Sender<Decision>) {
+        self.asks().insert(id.to_string(), (approval, reply));
+    }
+
+    fn take_ask(&self, id: &str) -> Option<oneshot::Sender<Decision>> {
+        self.asks().remove(id).map(|(_, reply)| reply)
+    }
+
+    fn drop_ask(&self, id: &str) -> bool {
+        self.asks().remove(id).is_some()
+    }
+
+    fn approval(&self, id: &str) -> Option<Approval> {
+        self.asks().get(id).map(|(approval, _)| approval.clone())
     }
 }
 
 /// The [`ThreadHost`] of `connor tui`.
+#[derive(Clone)]
 pub struct TuiThreads {
-    input: HostInput,
+    input: Arc<HostInput>,
     runs: Arc<HostRuns>,
 }
 
 impl TuiThreads {
     pub fn new(input: HostInput) -> Self {
         Self {
-            input,
+            input: Arc::new(input),
             runs: Arc::new(HostRuns {
                 runs: Mutex::default(),
+                asks: Mutex::default(),
                 signal: watch::Sender::new(0),
                 wakes: Mutex::default(),
             }),
         }
+    }
+
+    /// The shared host of one turn's `delegate` and lead tools.
+    pub fn host(&self) -> Arc<dyn ThreadHost> {
+        Arc::new(self.clone())
     }
 
     fn store(&self) -> ThreadStore {
@@ -110,41 +142,73 @@ impl TuiThreads {
         self.runs.lock().len()
     }
 
-    /// Marks the rows of the children running here `working` (with their stall time).
+    /// Marks the rows of the children running here `working` (with their stall time),
+    /// or `blocked` while a live CLI request waits for the user.
     pub fn mark(&self, rows: &mut [ThreadSummary]) {
         let runs = self.runs.lock();
+        let asks = self.runs.asks();
         let now = Instant::now();
         for row in rows {
             if let Some(run) = runs.get(&row.header.id) {
-                row.status = ThreadRunStatus::Working;
-                row.stalled_secs = run.beat.lock().ok().and_then(|beat| beat.stalled_secs(now));
                 row.interrupted_wait = false;
+                if asks.contains_key(&row.header.id) {
+                    row.status = ThreadRunStatus::Blocked;
+                    row.stalled_secs = None;
+                } else {
+                    row.status = ThreadRunStatus::Working;
+                    row.stalled_secs = run.beat.lock().ok().and_then(|beat| beat.stalled_secs(now));
+                }
             }
         }
+    }
+
+    /// The live CLI request of a background child, if it waits for the user.
+    pub fn approval(&self, id: &str) -> Option<Approval> {
+        self.runs.approval(id)
     }
 
     /// Fleet's "Stop children": cancels the runs here of `lead`'s children. Blocked
     /// children keep their requests. Returns how many it stopped.
     pub fn stop_children(&self, lead: &str) -> usize {
         let runs = self.runs.lock();
+        let asks = self.runs.asks();
         let mut stopped = 0;
-        for run in runs.values().filter(|r| r.lead == lead) {
+        for (id, run) in runs.iter() {
+            if run.lead != lead || asks.contains_key(id) {
+                continue;
+            }
             run.cancel.cancel();
             stopped += 1;
         }
         stopped
     }
 
-    /// Quitting: cancels every child run here (each saves when it stops).
+    /// Quitting: cancels every child run here (each saves when it stops). A CLI turn that
+    /// waits for the user's answer is denied, so its agent can end the turn.
     pub fn stop_all(&self) {
-        for run in self.runs.lock().values() {
+        let runs = self.runs.lock();
+        for (id, run) in runs.iter() {
+            drop(self.runs.take_ask(id));
             run.cancel.cancel();
         }
     }
 
-    /// The user's answer to a blocked child's request (Fleet `a`, `d`): its run goes on
-    /// here, in the background.
+    /// The user's answer to a blocked child's request (Fleet `a`, `d`): a CLI turn that
+    /// waits inside its run goes on, else the saved paused run goes on, in the background.
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), String> {
+        if let Some(reply) = self.runs.take_ask(id) {
+            if reply.send(decision).is_err() {
+                self.runs.bump();
+                return Err(format!("thread {id} no longer waits for a decision"));
+            }
+            if let Some(run) = self.runs.lock().get(id)
+                && let Ok(mut beat) = run.beat.lock()
+            {
+                beat.touch(Instant::now());
+            }
+            self.runs.bump();
+            return Ok(());
+        }
         let store = self.store();
         let lock = store.lock(id).map_err(|err| err.to_string())?;
         let (header, thread, _) = store.load(id).map_err(|err| err.to_string())?;
@@ -161,6 +225,9 @@ impl TuiThreads {
             .parent()
             .ok_or("only a lead's child runs here")?
             .to_string();
+        if CliStates::instance_of(&header.provider).is_some() {
+            return self.launch_cli(lock, header, lead, job);
+        }
         let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
         let client = self
@@ -246,6 +313,183 @@ impl TuiThreads {
         Ok(())
     }
 
+    /// Starts one turn of a CLI child (`cli:<id>`) in the background: its per-turn MCP
+    /// server offers `delegate`, `propose_plan` and `todo`, and its permission requests
+    /// wait as live asks that Fleet shows and answers.
+    fn launch_cli(
+        &self,
+        mut lock: ThreadLock,
+        header: ThreadHeader,
+        lead: String,
+        job: ChildJob,
+    ) -> Result<(), String> {
+        let ChildJob::Send(mut text) = job else {
+            return Err(format!(
+                "thread `{}` is a CLI thread and does not wait for a saved decision",
+                header.id
+            ));
+        };
+        let thread_root = WorktreeHelpers::thread_root(&self.input.root, header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
+        let (_, mut thread, saved) = self
+            .store()
+            .load(&header.id)
+            .map_err(|err| err.to_string())?;
+        let cancel = RunCancel::new();
+        thread.cancel = Some(cancel.clone());
+        let beat = Arc::new(Mutex::new(RunHeartbeat::new(Instant::now())));
+        self.runs.lock().insert(
+            header.id.clone(),
+            ChildRun {
+                lead,
+                cancel: cancel.clone(),
+                beat: Arc::clone(&beat),
+            },
+        );
+        self.runs.bump();
+        let host = self.host();
+        let runs = Arc::clone(&self.runs);
+        let root = self.input.root.clone();
+        self.input.handle.spawn(async move {
+            let id = header.id.clone();
+            let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
+            let mut ended: Option<ChildEnd>;
+            loop {
+                // A restart cut `delegate` calls of the last turn short: the agent hears it first.
+                if let Some(note) = TurnDelegates::interrupted_note(&root, &id) {
+                    thread.handoff_seed = Some(match thread.handoff_seed.take() {
+                        Some(seed) => format!("{seed}\n\n{note}"),
+                        None => note,
+                    });
+                }
+                let proposed: Arc<Mutex<Option<ProposedPlan>>> = Arc::default();
+                let listed: Arc<Mutex<Option<Vec<TodoItem>>>> = Arc::default();
+                let plan = thread.plan;
+                let delegates = TurnDelegates {
+                    host: Arc::clone(&host),
+                    main_root: root.clone(),
+                    thread_root: thread_root.clone(),
+                    parent_id: id.clone(),
+                    parent_scope: thread.scope.clone(),
+                    cancel: cancel.clone(),
+                    wait_limit: DELEGATE_WAIT,
+                    calls: Mutex::default(),
+                    ended: Notify::new(),
+                    lead: header.origin == ThreadOrigin::Root && header.orchestrate,
+                    plan,
+                    proposal: Arc::clone(&proposed),
+                    todos: Arc::clone(&listed),
+                };
+                let server = match DelegateServer::start(delegates).await {
+                    Ok(server) => Some(server),
+                    Err(err) => {
+                        let notice = AgentEvent::Notice {
+                            text: format!(
+                                "The delegate MCP server did not start: {err}. `delegate`, lead tools, `propose_plan` and `todo` are not available."
+                            ),
+                        };
+                        thread.note(&notice);
+                        None
+                    }
+                };
+                let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+                let notices: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
+                let turn = CliThreadTurn {
+                    workspace_root: &root,
+                    thread_root: &thread_root,
+                    header: &header,
+                    thread: &mut thread,
+                    text: &text,
+                    cancel: Some(&cancel),
+                    host: &SystemHost,
+                    mcp: server.as_ref().map(|s| &s.mcp),
+                }
+                .run(events_tx);
+                let forward = {
+                    let runs = Arc::clone(&runs);
+                    let id = id.clone();
+                    let beat = Arc::clone(&beat);
+                    let notices = Arc::clone(&notices);
+                    async move {
+                        while let Some(event) = events_rx.recv().await {
+                            match event {
+                                CliEvent::Agent(event) => {
+                                    if matches!(event, AgentEvent::Notice { .. })
+                                        && let Ok(mut saved) = notices.lock()
+                                    {
+                                        saved.push(event.clone());
+                                    }
+                                    if let Ok(mut beat) = beat.lock() {
+                                        beat.note(&event, Instant::now());
+                                    }
+                                }
+                                CliEvent::Ask { ask, reply } => {
+                                    let approval = ask.approval();
+                                    runs.hold_ask(&id, approval, reply);
+                                    if let Ok(mut beat) = beat.lock() {
+                                        beat.touch(Instant::now());
+                                    }
+                                    runs.bump();
+                                }
+                                CliEvent::State(_) => {}
+                            }
+                        }
+                    }
+                };
+                let (end, ()) = tokio::join!(turn, forward);
+                drop(server);
+                if runs.drop_ask(&id) {
+                    runs.bump();
+                }
+                let proposed = proposed
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                if let Some(ProposedPlan(proposal)) = proposed {
+                    let proposal =
+                        ProposalHelpers::keep_positions(proposal, thread.proposal.as_ref());
+                    thread.proposal.clone_from(&proposal);
+                }
+                let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
+                if let Some(items) = listed {
+                    thread.todos.clone_from(&items);
+                }
+                if let Ok(mut saved) = notices.lock() {
+                    for event in saved.drain(..) {
+                        thread.note(&event);
+                    }
+                }
+                let result: Result<RunEnd, String> = match end {
+                    Ok(end) => Ok(if end.cancelled {
+                        RunEnd::Cancelled
+                    } else {
+                        RunEnd::Done(end.stop)
+                    }),
+                    Err(err) => {
+                        let notice = AgentEvent::Notice {
+                            text: format!("error: {err}"),
+                        };
+                        thread.note(&notice);
+                        Err(err.to_string())
+                    }
+                };
+                let _ = saver.save(&mut thread);
+                let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
+                ended = ChildEnd::of(&result);
+                match Self::next_queued(&root, &id, drains, lock, &runs) {
+                    Some((next, next_text)) => {
+                        lock = next;
+                        text = next_text;
+                    }
+                    None => break,
+                }
+            }
+            Self::child_ended(&root, &id, ended, &runs).await;
+            runs.bump();
+        });
+        Ok(())
+    }
+
     /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
     /// `LeadWake::SETTLE` ago and the controller has not woken it since.
     pub fn wake_due(&self, lead: &str) -> bool {
@@ -318,14 +562,45 @@ impl TuiThreads {
         Some((lock, item.text))
     }
 
-    /// The child's provider and model: the lead's unless the call named others.
+    /// A CLI instance choice (`cli:<id>`): its `(provider, model)` when it can start, or
+    /// why not; `None` for any other provider.
+    fn cli_choice(provider: Option<&str>) -> Option<Result<(String, String), String>> {
+        let raw = provider?.trim();
+        let instance = CliStates::instance_of(raw)?;
+        if let Some(reason) = LayeredSettings::model_conflict(Some(raw), None, None) {
+            return Some(Err(reason));
+        }
+        let instances = ProviderInstances::load().map_err(|err| err.to_string());
+        Some(
+            instances
+                .and_then(|instances| ModelFallback::cli_thread(&instances, instance, &SystemHost)),
+        )
+    }
+
+    /// The child's provider and model: the lead's unless the call named others. A CLI
+    /// provider (`cli:<id>`) runs on the instance's own model; API choices obey the
+    /// managed locks and need a key.
     fn choose_model(&self, spawn: &mut ThreadSpawn) -> Result<(), String> {
         let header = &mut spawn.header;
         if let Some(model) = spawn.model.take() {
-            match (model.provider, model.model) {
-                (None, None) => {}
-                (None, Some(model)) => header.model = model,
-                (Some(provider), model) => {
+            let lead_cli = CliStates::instance_of(&header.provider).is_some();
+            let provider = model
+                .provider
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty());
+            let model = model
+                .model
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty());
+            if let Some(provider) = provider {
+                if let Some(cli) = Self::cli_choice(Some(&provider)) {
+                    (header.provider, header.model) = cli?;
+                } else {
+                    if let Some(reason) =
+                        LayeredSettings::model_conflict(Some(&provider), model.as_deref(), None)
+                    {
+                        return Err(reason);
+                    }
                     let lead = ApiAccount::parse(&header.provider);
                     let account = ApiAccount::parse(&provider)
                         .ok_or_else(|| format!("unknown provider `{provider}`"))?;
@@ -341,7 +616,20 @@ impl TuiThreads {
                     };
                     header.provider = account.label();
                 }
+            } else if let Some(model) = model
+                && !lead_cli
+            {
+                if let Some(reason) = LayeredSettings::model_conflict(None, Some(&model), None) {
+                    return Err(reason);
+                }
+                header.model = model;
             }
+        }
+        if CliStates::instance_of(&header.provider).is_some() {
+            if let Some(result) = Self::cli_choice(Some(&header.provider)) {
+                result?;
+            }
+            return Ok(());
         }
         let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
@@ -360,7 +648,7 @@ impl TuiThreads {
             from_branch,
             ..
         } = spawn;
-        if self.input.worktree {
+        if self.input.worktree && matches!(header.origin, ThreadOrigin::Spawned { .. }) {
             let (root, id) = (self.input.root.clone(), header.id.clone());
             header.worktree = tokio::task::spawn_blocking(move || {
                 WorktreeHelpers::create(NewWorktree {
@@ -449,6 +737,8 @@ impl ThreadHost for TuiThreads {
 
     fn cancel(&self, id: &str) -> bool {
         let runs = self.runs.lock();
+        // A CLI turn's waiting request is denied, so the agent can end its turn.
+        drop(self.runs.take_ask(id));
         runs.get(id).map(|run| run.cancel.cancel()).is_some()
     }
 
@@ -473,5 +763,152 @@ impl ThreadHost for TuiThreads {
     }
     fn pool(&self) -> Option<&ModelPool> {
         Some(&self.input.models)
+    }
+
+    fn runs_cli(&self) -> bool {
+        true
+    }
+
+    fn pending_approval(&self, id: &str) -> Option<Approval> {
+        self.approval(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use connor_backend::agent::{ThreadHeader, ThreadOrigin, ThreadSummary};
+
+    fn host() -> TuiThreads {
+        let root = connor_backend::scope::TestRepo::new("tui-host").canonical();
+        TuiThreads::new(HostInput {
+            handle: tokio::runtime::Handle::current(),
+            root: root.to_path_buf(),
+            config: Arc::new(HarnessConfig::default()),
+            models: Arc::new(ModelPool::offline()),
+            max_steps: 5,
+            compact_at_tokens: 0,
+            worktree: false,
+        })
+    }
+
+    fn row(id: &str, origin: ThreadOrigin) -> ThreadSummary {
+        ThreadSummary {
+            header: ThreadHeader {
+                id: id.to_string(),
+                goal: "g".to_string(),
+                title: None,
+                provider: "cli:fake".to_string(),
+                model: "m".to_string(),
+                effort: None,
+                created_ms: 1,
+                origin,
+                worktree: None,
+                archived: false,
+                orchestrate: false,
+                wake_on_child_done: false,
+                prompted_by_call: None,
+            },
+            preview: None,
+            last_reply: None,
+            last_ms: 1,
+            scope: Some("a".to_string()),
+            status: ThreadRunStatus::Working,
+            usage: Default::default(),
+            cost: Default::default(),
+            rate_limit: None,
+            stalled_secs: None,
+            interrupted_wait: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn live_asks_mark_a_child_blocked_and_answer_once() {
+        let host = host();
+        assert!(host.runs_cli());
+        host.runs.lock().insert(
+            "kid".to_string(),
+            ChildRun {
+                lead: "lead".to_string(),
+                cancel: RunCancel::new(),
+                beat: Arc::new(Mutex::new(RunHeartbeat::new(Instant::now()))),
+            },
+        );
+        let (reply, mut answer) = oneshot::channel();
+        host.runs.hold_ask(
+            "kid",
+            Approval::Command {
+                argv: vec!["git".to_string(), "push".to_string()],
+            },
+            reply,
+        );
+        assert!(host.approval("kid").is_some());
+        let mut rows = vec![row(
+            "kid",
+            ThreadOrigin::Spawned {
+                parent: "lead".to_string(),
+                call: "s1".to_string(),
+            },
+        )];
+        host.mark(&mut rows);
+        assert_eq!(rows[0].status, ThreadRunStatus::Blocked);
+        assert!(rows[0].stalled_secs.is_none());
+        host.decide("kid", Decision::AllowOnce).unwrap();
+        assert_eq!(answer.try_recv().unwrap(), Decision::AllowOnce);
+        assert!(host.approval("kid").is_none());
+        // A second answer finds no live request and no saved pending request.
+        assert!(host.decide("kid", Decision::Deny).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_dropped_ask_reports_that_nothing_waits() {
+        let host = host();
+        let (reply, answer) = oneshot::channel();
+        drop(answer);
+        host.runs.hold_ask(
+            "kid",
+            Approval::Write {
+                path: "b/x".to_string(),
+                reason: "outside".to_string(),
+            },
+            reply,
+        );
+        let err = host.decide("kid", Decision::Deny).unwrap_err();
+        assert!(err.contains("no longer waits"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn inherited_unavailable_cli_instance_is_refused_at_spawn() {
+        let host = host();
+        let mut spawn = ThreadSpawn {
+            header: ThreadHeader {
+                id: "kid".to_string(),
+                goal: "g".to_string(),
+                title: None,
+                provider: "cli:missing-instance".to_string(),
+                model: "m".to_string(),
+                effort: None,
+                created_ms: 1,
+                origin: ThreadOrigin::Spawned {
+                    parent: "lead".to_string(),
+                    call: "s1".to_string(),
+                },
+                worktree: None,
+                archived: false,
+                orchestrate: false,
+                wake_on_child_done: false,
+                prompted_by_call: None,
+            },
+            model: None,
+            thread: connor_backend::agent::AgentThread::new(
+                "kid".to_string(),
+                "a".to_string(),
+                "g".to_string(),
+            ),
+            prompt: "do".to_string(),
+            from_branch: None,
+        };
+        let err = host.choose_model(&mut spawn).unwrap_err();
+        assert!(err.contains("missing-instance"), "{err}");
     }
 }

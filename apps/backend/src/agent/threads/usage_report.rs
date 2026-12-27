@@ -10,7 +10,6 @@ use crate::llm::{CliQuota, CliQuotas, CostEstimate, PRICES_AS_OF, PriceRow, Pric
 
 /// One provider instance and model.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceUsage {
     /// `anthropic`, `openai`, `openrouter`, or `cli:<id>`.
@@ -22,13 +21,11 @@ pub struct InstanceUsage {
     pub cost: CostEstimate,
     /// A CLI instance's last reported quota windows (#669); `None` for an API instance.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub quota: Option<CliQuota>,
 }
 
 /// Usage per instance, most expensive first, with the price table it used.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UsageReport {
     /// The day of the built-in prices.
@@ -135,7 +132,6 @@ mod tests {
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
-            scheduled: None,
         }
     }
 

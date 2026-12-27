@@ -1,7 +1,0 @@
-// Routes module metadata (JSONC)
-{
-  "title": "routes",
-  "paragraph": "Exposes REST endpoints for the React Flow frontend and serves the built static assets.",
-  "status": "approved",
-  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "routes::"]}]
-}

@@ -86,7 +86,6 @@ pub struct McpStart<'a> {
 
 /// Whether a configured MCP server runs for a thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum McpState {
     Running {
@@ -105,7 +104,7 @@ pub enum McpState {
 }
 
 impl McpState {
-    /// The state's name, as sent to the web UI.
+    /// The state's name, as shown in the TUI.
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Running { .. } => "running",
@@ -118,7 +117,6 @@ impl McpState {
 
 /// One configured MCP server of a thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct McpServerState {
     pub name: String,
     #[serde(flatten)]
@@ -127,7 +125,6 @@ pub struct McpServerState {
     pub command: Vec<String>,
     /// The `tools` allowlist from `.connor.jsonc`; `None` = all tools.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub allowed: Option<Vec<String>>,
 }
 

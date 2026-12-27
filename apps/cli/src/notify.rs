@@ -181,16 +181,16 @@ mod tests {
 
     #[test]
     fn each_kind_can_be_turned_off() {
-        let all = NotifySettings::parse(None, None);
+        let all = NotifySettings::parse(None);
         assert_eq!(
             TerminalNotify::what(ThreadRunStatus::Error, all),
             Some("failed")
         );
         assert_eq!(TerminalNotify::what(ThreadRunStatus::Working, all), None);
-        let blocked = NotifySettings::parse(Some("blocked"), None);
+        let blocked = NotifySettings::parse(Some("blocked"));
         assert_eq!(TerminalNotify::what(ThreadRunStatus::Done, blocked), None);
         assert!(TerminalNotify::what(ThreadRunStatus::Blocked, blocked).is_some());
-        let off = NotifySettings::parse(Some("off"), None);
+        let off = NotifySettings::parse(Some("off"));
         assert_eq!(TerminalNotify::what(ThreadRunStatus::Blocked, off), None);
     }
 

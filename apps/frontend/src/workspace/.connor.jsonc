@@ -1,5 +1,0 @@
-// The workspace shell around the chart: top bar, side panels, canvas, footer, and the hooks that load their data.
-{
-  "title": "connor-frontend-workspace",
-  "oneLiner": "The workspace shell around the chart: top bar, side panels, canvas, footer, and the hooks that load their data."
-}

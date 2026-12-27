@@ -27,7 +27,6 @@ const MAX_FILE_BYTES: u64 = 64 * 1024;
 
 /// One custom command file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CustomCommand {
     /// The file stem, without the `/`.
@@ -67,7 +66,6 @@ impl CustomCommand {
 
 /// The custom commands for one scope, and why files were skipped.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CustomCommandSet {
     /// Sorted by name.
     pub commands: Vec<CustomCommand>,

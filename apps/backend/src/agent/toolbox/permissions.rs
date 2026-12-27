@@ -3,7 +3,7 @@
 //! `auto` (the default) runs commands, MCP tool calls and writes outside the scope without
 //! asking. `ask` stops for each one. In both modes these still ask or are refused: plan
 //! mode, a write to a file that defines or proves the rules (`.connor.md`, `.connor.jsonc`,
-//! the API and wire snapshots, the local settings file, a test behind a `holds`
+//! the API snapshot, the local settings file, a test behind a `holds`
 //! statement), a command the sandbox stopped (it would run without the sandbox), and the
 //! turn-end gate.
 

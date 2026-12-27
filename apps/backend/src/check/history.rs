@@ -1,5 +1,5 @@
 //! Findings trend: each full check run saves its finding count per component under the
-//! commit it ran on (HEAD), in `.connor-cache/check-history.json`. The chart reads it for
+//! commit it ran on (HEAD), in `.connor-cache/check-history.json`. It keeps the trend for
 //! the last commits. Old commits are not checked again: a commit with no saved run has
 //! no counts.
 
@@ -23,7 +23,6 @@ const TREND_MAX: usize = 100;
 
 /// The findings of one check run on one commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     /// When the run was saved (Unix ms).
@@ -35,7 +34,6 @@ pub struct HistoryEntry {
     /// Findings with a component (errors and warnings, after `allow`).
     pub total: usize,
     /// Component folder -> findings; components with none are left out.
-    #[cfg_attr(test, ts(type = "Record<string, number>"))]
     pub components: BTreeMap<String, usize>,
 }
 
@@ -48,7 +46,6 @@ struct HistoryFile {
 
 /// One commit of the trend, oldest first in [`FindingsTrend::commits`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TrendCommit {
     pub sha: String,
@@ -60,7 +57,6 @@ pub struct TrendCommit {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FindingsTrend {
     pub commits: Vec<TrendCommit>,
 }

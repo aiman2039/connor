@@ -1,6 +1,5 @@
 //! One user message of a saved thread that runs on a CLI instance (`provider` =
-//! `cli:<instance>`), for every frontend: `connor serve` (web UI), `connor tui` and
-//! `connor chat`.
+//! `cli:<instance>`), for every frontend: `connor tui` and `connor chat`.
 //!
 //! The turn continues the agent's own session from the thread's state record, keeps the
 //! user and agent text in the thread, saves each state report, applies the run
@@ -12,7 +11,7 @@
 //! - `pre_tool` / `post_tool` hooks, component checks, `!cmd` and `/compact` do not apply:
 //!   the agent's own tools run inside the CLI. Plan mode applies through the permission
 //!   gate ([`CliScope::in_plan_mode`]) and a note at the start of the prompt. `delegate` comes over MCP when
-//!   the frontend passes [`CliThreadTurn::mcp`] (#670, `connor serve`).
+//!   the frontend passes [`CliThreadTurn::mcp`] (#670, `connor tui`).
 
 use std::path::{Path, PathBuf};
 
@@ -58,28 +57,43 @@ impl CliThreadTurn<'_> {
         events: mpsc::UnboundedSender<CliEvent>,
     ) -> Result<CliTurnEnd, CliError> {
         let start = |reason: String| CliError::Start { reason };
-        let instance = CliStates::instance_of(&self.header.provider)
-            .ok_or_else(|| start(format!("thread {} is not a CLI thread", self.header.id)))?;
-        let instances = ProviderInstances::load().map_err(|err| start(err.to_string()))?;
-        let mut launch = instances
-            .get(instance)
-            .ok_or_else(|| start(format!("no instance `{instance}` in the providers file")))?
-            .launch(self.host)
-            .map_err(|reason| start(format!("instance `{instance}` is unavailable: {reason}")))?;
-        // The thread's model, when one was picked: the header holds the driver otherwise.
-        if self.header.model != launch.driver.as_str() {
-            launch.model = Some(self.header.model.clone());
-        }
-        let scope = CliScope::new(self.thread_root, &self.thread.scope)
-            .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
-            .in_plan_mode(self.thread.plan)
-            .auto_allow(PermissionMode::current() == PermissionMode::Auto);
-        let states = CliStates::new(self.workspace_root);
-        if states.load(&self.header.id).is_none() {
-            states
-                .create(&self.header.id, instance)
-                .map_err(|err| start(format!("cannot save the CLI state: {err}")))?;
-        }
+        let setup = (|| -> Result<(crate::llm::CliLaunch, CliScope, CliStates), CliError> {
+            let instance = CliStates::instance_of(&self.header.provider)
+                .ok_or_else(|| start(format!("thread {} is not a CLI thread", self.header.id)))?;
+            let instances = ProviderInstances::load().map_err(|err| start(err.to_string()))?;
+            let mut launch = instances
+                .get(instance)
+                .ok_or_else(|| start(format!("no instance `{instance}` in the providers file")))?
+                .launch(self.host)
+                .map_err(|reason| {
+                    start(format!("instance `{instance}` is unavailable: {reason}"))
+                })?;
+            // The thread's model, when one was picked: the header holds the driver otherwise.
+            if self.header.model != launch.driver.as_str() {
+                launch.model = Some(self.header.model.clone());
+            }
+            let scope = CliScope::new(self.thread_root, &self.thread.scope)
+                .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
+                .in_plan_mode(self.thread.plan)
+                .auto_allow(PermissionMode::current() == PermissionMode::Auto);
+            let states = CliStates::new(self.workspace_root);
+            if states.load(&self.header.id).is_none() {
+                states
+                    .create(&self.header.id, instance)
+                    .map_err(|err| start(format!("cannot save the CLI state: {err}")))?;
+            }
+            Ok((launch, scope, states))
+        })();
+        let (launch, scope, states) = match setup {
+            Ok(setup) => setup,
+            Err(err) => {
+                // A start failure is a failed run: list rows show `error`, not `idle`.
+                self.thread.run.start(false);
+                let _ = self.thread.run.apply(RunEvent::Send);
+                let _ = self.thread.run.apply(RunEvent::ModelError);
+                return Err(err);
+            }
+        };
         let baseline = Gate::baseline(self.thread_root).await;
         self.thread.rate_limit = None;
         self.thread.run.start(false);
@@ -129,12 +143,7 @@ impl CliThreadTurn<'_> {
             prompt
         };
         let mut end = pass.run(self.thread, &prompt).await;
-        if end.is_err()
-            && states
-                .load(&self.header.id)
-                .and_then(|r| r.session_id)
-                .is_none()
-        {
+        if end.is_err() {
             self.thread.handoff_seed = seed;
         }
         if let (Ok(first), Some(baseline)) = (&end, baseline)

@@ -1,6 +1,0 @@
-// Usage log metadata (JSONC)
-{
-  "title": "usage",
-  "oneLiner": "Token use per scoped turn: the log entries behind the Usage page.",
-  "paragraph": "Records one entry per scoped model ask (reported tokens, or an estimate when no model answered) and sums them for GET /api/usage. The per-thread and per-instance cost report lives with the saved threads."
-}

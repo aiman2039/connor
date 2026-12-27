@@ -1069,3 +1069,22 @@ fn missing_python_and_go_indexers_never_fail_init_or_check() {
          note: Go indexing skipped (`--skip-index go`); not indexed: gosvc (their rules are unverified)\n"
     );
 }
+
+#[test]
+fn context_prints_a_component_pack_and_refuses_bad_folders() {
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
+        ("a/.connor.md", "# a\n\n```connor\ncomponent a\n```\n"),
+    ]);
+    let root = dir.display().to_string();
+    let ok = connor(&["context", "a", "--root", root.as_str()]);
+    assert!(ok.status.success(), "{ok:?}");
+    let text = String::from_utf8_lossy(&ok.stdout);
+    assert!(text.contains("SCOPE CONTEXT PACK for `a`"), "{text}");
+    for bad in ["missing", "../outside", "/etc"] {
+        let out = connor(&["context", bad, "--root", root.as_str()]);
+        assert_eq!(out.status.code(), Some(2), "{bad}: {out:?}");
+        assert!(!out.status.success());
+    }
+}

@@ -16,15 +16,12 @@ use crate::scope::ScopeHelpers;
 
 /// Counts per thread, saved in the thread record.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ContextUse {
     /// Tool calls per tool name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<BTreeMap<String, u64>>", optional))]
     pub tools: BTreeMap<String, u64>,
     /// Per pack section: the tool calls that named something the section lists.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<BTreeMap<String, u64>>", optional))]
     pub pack: BTreeMap<String, u64>,
 }
 

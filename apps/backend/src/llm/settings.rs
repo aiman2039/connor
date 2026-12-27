@@ -3,7 +3,7 @@ use super::{
     ReplayClient,
 };
 
-/// Which provider and model to use. Shared by `connor chat` and the server.
+/// Which provider and model to use. Shared by `connor chat` and `connor tui`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelSettings {
     pub provider: Provider,

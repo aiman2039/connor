@@ -87,7 +87,7 @@ pub struct AgentRunner<'a> {
     /// the run ends.
     pub saver: Option<&'a ThreadSaver>,
     /// Starts and follows a lead thread's children (`spawn_thread` and the other thread
-    /// tools, #657); `None` = the frontend cannot host them (only `connor serve` can).
+    /// tools, #657); `None` = the frontend cannot host them (`connor tui` can).
     pub threads: Option<&'a dyn super::thread_host::ThreadHost>,
 }
 
@@ -149,7 +149,6 @@ enum GateStep {
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
 /// See [`AgentRunner::preview`].
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PromptPreview {
     /// The user message as it would be sent (prefix + text + suffix).
@@ -174,19 +173,16 @@ pub struct PromptPreview {
 
 /// One tool definition as the model gets it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolView {
     pub name: String,
     pub description: String,
-    #[cfg_attr(test, ts(type = "unknown"))]
     pub input_schema: Value,
     pub tokens: u64,
 }
 
 /// A folder's prompt wrap, for the preview.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct WrapSource {
     pub folder: String,
     pub prompt: PromptWrap,

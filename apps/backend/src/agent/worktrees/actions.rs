@@ -1,6 +1,6 @@
 //! Named run actions: `scripts.run.<name>` in the root `.connor.jsonc` of the main
 //! checkout, such as a dev server. The user starts and stops them in a thread worktree
-//! (buttons in the web UI, `/run <name>` in the terminal UI). They have no time limit.
+//! (`/run <name>` in the terminal UI). They have no time limit.
 //!
 //! Same rules as setup and archive ([`super::scripts`]): they run only in a trusted repo,
 //! and Connor reads them from the main checkout, never from the worktree the agent writes.
@@ -29,7 +29,6 @@ const POLL: Duration = Duration::from_millis(50);
 
 /// Where a run action is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RunActionState {
     /// Not started in this Connor process.
@@ -47,7 +46,6 @@ pub enum RunActionState {
 
 /// One `scripts.run.<name>` action of a worktree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RunActionView {
     pub name: String,

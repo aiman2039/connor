@@ -1,4 +1,4 @@
-//! `/archive` and `/delete` (#263 P2), shared by `connor tui` and the web routes.
+//! `/archive` and `/delete` (#263 P2) for `connor tui`.
 //!
 //! Archive sets a header flag: thread lists hide the thread, nothing else changes, and
 //! `/archive off` shows it again. Delete removes the thread log and the thread's own

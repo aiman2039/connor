@@ -12,14 +12,12 @@ use super::{
 
 /// A provider (or a named API instance of it) and a model id of that provider.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModelChoice {
     pub provider: Provider,
     pub model: String,
     /// A named API instance of the provider (`work` in `openrouter:work`); `None` = the
     /// provider's own key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub instance: Option<String>,
 }
 

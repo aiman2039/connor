@@ -5,7 +5,6 @@ use serde::Serialize;
 
 /// Where a third-party package comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum PackageManager {
     /// `crate:<name>`: a Rust crate (Cargo, or the standard library: `std`, `core`, `alloc`).
@@ -66,13 +65,11 @@ impl PackageManager {
 
 /// `crate:<name>[::<module>…]`, `npm:<name>`, `pypi:<name>` or `go:<path>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PackageRef {
     pub manager: PackageManager,
     pub name: String,
     /// Module path inside the package (`crate:std::fs` -> `["fs"]`); empty for all of it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub path: Vec<String>,
     pub line: usize,
 }
@@ -166,7 +163,6 @@ pub(super) const TRANSITIVE: &str = "transitive";
 
 /// `effect <name> = <package>, …`: a named set of packages (root spec only).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct EffectSet {
     pub name: String,
     pub members: Vec<PackageRef>,
@@ -176,33 +172,28 @@ pub struct EffectSet {
 /// `effects none` (empty `allowed`) or `effects net, fs`: the only effects the component's
 /// own code may have.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct EffectsDecl {
     pub allowed: Vec<String>,
     pub line: usize,
     /// `effects transitive …`: the functions the component's code calls, in any component,
     /// count too (#687).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub transitive: bool,
 }
 
 /// One name in `never effect <name>, …` or `never transitive effect <name>, …`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct EffectRef {
     pub name: String,
     pub line: usize,
     /// `never transitive effect`: a chain of non-test calls into another component that has
     /// the effect counts too (#687).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub transitive: bool,
 }
 
 /// All third-party rules of one spec.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PackageRules {
     /// `uses crate:…` / `uses npm:…`: once a component lists one package of a kind, every
     /// package of that kind it depends on must be listed.

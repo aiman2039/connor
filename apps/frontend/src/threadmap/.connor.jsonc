@@ -1,6 +1,0 @@
-// Thread overlay on the chart: what one agent thread touched, declared, requested and delegated.
-{
-  "title": "connor-frontend-threadmap",
-  "oneLiner": "Thread overlay on the chart: what one agent thread touched, declared, requested and delegated.",
-  "status": "approved"
-}

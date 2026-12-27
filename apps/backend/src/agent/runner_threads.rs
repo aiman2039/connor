@@ -1,24 +1,4 @@
 //! A lead thread's tools (#657): `spawn_thread`, `list_threads`, `read_thread`,
-//! `wait_threads`, `prompt_thread`, `thread_options` (#782) and `stop_thread` (#779). The model sees them only on a lead: a root thread whose header has
-//! `orchestrate` (set by the user), run by a frontend with a [`ThreadHost`] (`connor
-//! serve`). A child is a saved thread with its own worktree and run; its approvals go to
-//! the user, and no tool here can approve, deny or grant anything.
-//!
-//! Limits are constants, not settings (a repo file could otherwise widen the number of
-//! writers at once): [`SPAWN_MAX_WORKING`] children working at once, [`SPAWN_MAX_PER_TURN`]
-//! `spawn_thread` and `prompt_thread` calls per user turn, depth 1 (a child cannot be a
-//! lead). The cost cap on the children's model spend is user-level only
-//! (`threads.costCap`, [`COST_CAP_ENV`]; no repo file sets it). Children on CLI instances
-//! report no tokens, so a user-level cap on their runs holds them instead (#783,
-//! `threads.cliRuns`, [`CLI_RUNS_ENV`]).
-//!
-//! A lead on a CLI instance gets these tools over its turn's MCP server
-//! (`routes/cli_delegate`, #783): [`LeadCall`] is the one implementation both use.
-//!
-//! A `wait_threads` wait is saved in the lead (`AgentThread::parked_wait`). After a
-//! restart of `connor serve` nothing runs by itself: the lead shows an interrupted wait,
-//! and the user's Resume ([`AgentRunner::resume_wait`]) waits again on the same threads
-//! for the time left; no other call of that step runs again.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -182,8 +162,6 @@ impl ThreadTools {
         ]
     }
 
-    /// The note `stop_thread` left in a child that has not run since: `stopped by lead`
-    /// and the reason, on one line; `None` otherwise.
     fn stopped_note(thread: &AgentThread) -> Option<String> {
         let notes = thread.pending_context()?;
         notes
@@ -202,7 +180,6 @@ impl ThreadTools {
         }
     }
 
-    /// Working or waiting for an approval: counts toward [`SPAWN_MAX_WORKING`].
     fn runs(row: &ThreadSummary) -> bool {
         !row.header.archived
             && matches!(
@@ -211,24 +188,20 @@ impl ThreadTools {
             )
     }
 
-    /// Not idle or archived: must not overlap a new child.
     fn active(row: &ThreadSummary) -> bool {
         !row.header.archived && row.status != ThreadRunStatus::Idle
     }
 
-    /// True when one folder is the other or inside it; the repo root `.` holds all.
     fn overlap(a: &str, b: &str) -> bool {
         a == "." || b == "." || DelegateBatch::overlap(a, b)
     }
 
-    /// The children `lead` started, from the host's rows.
     fn children<'r>(rows: &'r [ThreadSummary], lead: &str) -> Vec<&'r ThreadSummary> {
         rows.iter()
             .filter(|r| matches!(&r.header.origin, ThreadOrigin::Spawned { parent, .. } if parent == lead))
             .collect()
     }
 
-    /// One line for a permission request: what the child waits for.
     fn asks(approval: &Approval) -> String {
         match approval {
             Approval::Write { path, .. } => format!("a write to `{path}`"),
@@ -255,7 +228,6 @@ impl ThreadTools {
             .ok_or_else(|| format!("missing string argument `{key}`"))
     }
 
-    /// The working limit: `children` other than `except` that work or wait for approval.
     fn working_budget(children: &[&ThreadSummary], except: Option<&str>) -> Result<(), String> {
         let running = children
             .iter()
@@ -269,8 +241,6 @@ impl ThreadTools {
         Ok(())
     }
 
-    /// No active child that writes (not in `readers`) other than `except` may overlap
-    /// `component`.
     fn no_overlap(
         children: &[&ThreadSummary],
         readers: &[String],
@@ -295,8 +265,6 @@ impl ThreadTools {
         Ok(())
     }
 
-    /// The cost cap in micro-USD from the setting's value: unset = the default, `off` = no
-    /// cap. A value that is not a positive number keeps the default.
     pub(super) fn cost_cap(value: Option<&str>) -> Option<u64> {
         let usd = match value.map(str::trim) {
             None | Some("") => COST_CAP_DEFAULT_USD,
@@ -314,7 +282,6 @@ impl ThreadTools {
         Some((usd * 1_000_000.0) as u64)
     }
 
-    /// The estimated spend of `children`, in micro-USD. A child without a price counts 0.
     fn spent(children: &[&ThreadSummary]) -> u64 {
         children.iter().filter_map(|r| r.cost.micro_usd).sum()
     }
@@ -323,7 +290,6 @@ impl ThreadTools {
         format!("${:.2}", micro as f64 / 1_000_000.0)
     }
 
-    /// The cost cap: refused once the children spent `cap` (micro-USD).
     fn cost_budget(children: &[&ThreadSummary], cap: Option<u64>) -> Result<(), String> {
         let Some(cap) = cap else {
             return Ok(());
@@ -521,7 +487,7 @@ impl ThreadTools {
                 "- CLI instances (`{cli}<id>`, the instance's own model): {used} of the user's {cap} CLI runs used; each spawn or prompt of such a thread is one run"
             )),
             None => refused.push(format!(
-                "- CLI instances (`{cli}<id>`): this frontend does not run them (`connor serve` does)"
+                "- CLI instances (`{cli}<id>`): this frontend does not run them"
             )),
         }
         if !allowed.is_empty() {
@@ -634,8 +600,28 @@ impl ThreadTools {
         }
     }
 
+    /// What a blocked child waits for: the saved pending request, or the live request of
+    /// a CLI child that runs in the host.
+    fn blocked_ask(
+        host: &dyn ThreadHost,
+        row: &ThreadSummary,
+        thread: &AgentThread,
+    ) -> Option<String> {
+        if row.status != ThreadRunStatus::Blocked {
+            return None;
+        }
+        thread
+            .pending
+            .as_ref()
+            .map(|pending| Self::asks(pending.approval()))
+            .or_else(|| {
+                host.pending_approval(&row.header.id)
+                    .map(|a| Self::asks(&a))
+            })
+    }
+
     /// One `list_threads` / `wait_threads` line for a child.
-    fn line(store: &ThreadStore, row: &ThreadSummary) -> String {
+    fn line(store: &ThreadStore, host: &dyn ThreadHost, row: &ThreadSummary) -> String {
         let mut line = format!("- `{}` {}", row.header.id, Self::status(row.status));
         if let Some(secs) = row.stalled_secs {
             line.push_str(&format!(" (stalled {secs} s)"));
@@ -665,13 +651,8 @@ impl ThreadTools {
                 "; {calls} model calls; files written: {}",
                 Self::files(&thread)
             ));
-            if row.status == ThreadRunStatus::Blocked
-                && let Some(pending) = &thread.pending
-            {
-                line.push_str(&format!(
-                    "; waits for the user to allow {}",
-                    Self::asks(pending.approval())
-                ));
+            if let Some(ask) = Self::blocked_ask(host, row, &thread) {
+                line.push_str(&format!("; waits for the user to allow {ask}"));
             }
             if let Some(note) = Self::stopped_note(&thread) {
                 line.push_str(&format!("; {note}"));
@@ -761,7 +742,7 @@ impl LeadCall<'_> {
         }
         if !self.host.runs_cli() {
             return Err(format!(
-                "provider `{provider}` is a CLI instance; this frontend does not run CLI threads (`connor serve` does): use an API provider"
+                "provider `{provider}` is a CLI instance; this frontend does not run CLI threads: use an API provider"
             ));
         }
         let cap = ThreadTools::cli_runs_cap();
@@ -787,6 +768,12 @@ impl LeadCall<'_> {
         let prompt = ThreadTools::text_arg(input, "prompt")?;
         let model = ThreadTools::child_model(input, LayeredSettings::global())?;
         let plan = input.get("plan").and_then(Value::as_bool) == Some(true);
+        if self.plan && !plan {
+            return Err(
+                "plan mode is on: `spawn_thread` needs `plan: true` (a read-only child)"
+                    .to_string(),
+            );
+        }
         let from = ThreadTools::text_arg(input, "from").ok();
         let component = ToolHelpers::spawn_target(
             &ToolContext {
@@ -881,6 +868,12 @@ impl LeadCall<'_> {
     /// (#783) when it is sent or queued, even if a queued one is later dropped.
     async fn prompt_thread(&self) -> Result<String, String> {
         self.header()?;
+        if self.plan {
+            return Err(
+                "plan mode is on: `prompt_thread` does not run. Only read tools, `propose_plan` and a read-only `spawn_thread` run"
+                    .to_string(),
+            );
+        }
         let host = self.host;
         let id = ThreadTools::text_arg(self.input, "id")?;
         let prompt = ThreadTools::text_arg(self.input, "prompt")?;
@@ -931,6 +924,11 @@ impl LeadCall<'_> {
                         .load(&id)
                         .ok()
                         .and_then(|(_, t, _)| t.pending.map(|p| ThreadTools::asks(p.approval())))
+                        .or_else(|| {
+                            self.host
+                                .pending_approval(&id)
+                                .map(|a| ThreadTools::asks(&a))
+                        })
                         .unwrap_or_else(|| "a request".to_string());
                     Ok(format!(
                         "thread `{id}` waits for the user to allow {asks}; you cannot answer it. Your prompt is queued (position {position}): it runs after the user decides and the run ends done. Tell the user"
@@ -983,6 +981,11 @@ impl LeadCall<'_> {
                     .load(&id)
                     .ok()
                     .and_then(|(_, t, _)| t.pending.map(|p| ThreadTools::asks(p.approval())))
+                    .or_else(|| {
+                        self.host
+                            .pending_approval(&id)
+                            .map(|a| ThreadTools::asks(&a))
+                    })
                     .unwrap_or_else(|| "a request".to_string());
                 return Err(format!(
                     "thread `{id}` is waiting for the user's approval of {asks}; ask the user. Its request stays theirs"
@@ -1073,7 +1076,7 @@ impl LeadCall<'_> {
         let store = self.store();
         let mut lines: Vec<String> = children
             .iter()
-            .map(|row| ThreadTools::line(&store, row))
+            .map(|row| ThreadTools::line(&store, self.host, row))
             .collect();
         let spent = ThreadTools::usd(ThreadTools::spent(&all));
         lines.push(match ThreadTools::cost_cap_now() {
@@ -1145,13 +1148,8 @@ impl LeadCall<'_> {
         };
         let (_, child, _) = self.store().load(&id).map_err(|err| err.to_string())?;
         let mut status = ThreadTools::status(row.status).to_string();
-        if row.status == ThreadRunStatus::Blocked
-            && let Some(pending) = &child.pending
-        {
-            status.push_str(&format!(
-                " (waits for the user to allow {})",
-                ThreadTools::asks(pending.approval())
-            ));
+        if let Some(ask) = ThreadTools::blocked_ask(self.host, row, &child) {
+            status.push_str(&format!(" (waits for the user to allow {ask})"));
         }
         if let Some(note) = ThreadTools::stopped_note(&child) {
             status.push_str(&format!(" ({note})"));
@@ -1260,7 +1258,7 @@ impl LeadCall<'_> {
                 };
                 let lines: Vec<String> = watched
                     .iter()
-                    .map(|row| ThreadTools::line(&store, row))
+                    .map(|row| ThreadTools::line(&store, host, row))
                     .collect();
                 return Ok(format!(
                     "{head}; {settled} of {} stopped working.\n{}\nA blocked thread waits for the user (Fleet, notifications); you cannot answer it.",
@@ -1298,7 +1296,7 @@ impl AgentRunner<'_> {
     ) -> Result<LeadCall<'c>, String> {
         let Some(host) = self.threads else {
             return Err(
-                "thread tools run only in `connor serve` and `connor tui`, for a thread the user started with orchestrate on"
+                "thread tools run only in `connor tui`, for a thread the user started with orchestrate on"
                     .to_string(),
             );
         };
@@ -1316,7 +1314,7 @@ impl AgentRunner<'_> {
     }
 
     /// The user's cost cap of this process (micro-USD); `None` = off. Lead tools
-    /// ([`LeadCall`]) and schedules (#784) read the same value.
+    /// ([`LeadCall`]) read the same value.
     pub fn cost_cap() -> Option<u64> {
         ThreadTools::cost_cap_now()
     }
@@ -1391,7 +1389,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<String, String> {
         let Some(host) = self.threads else {
-            return Err("thread tools run only in `connor serve` and `connor tui`".to_string());
+            return Err("thread tools run only in `connor tui`".to_string());
         };
         LeadCall::lead_header(self.workspace_root, &thread.id)?;
         let Some(wait) = thread.parked_wait.clone() else {
@@ -1431,7 +1429,7 @@ impl AgentRunner<'_> {
             .then_some(wait)
     }
 
-    /// The user's Resume of a lead's `wait_threads` call that a restart of `connor serve`
+    /// The user's Resume of a lead's `wait_threads` call that a restart
     /// interrupted (#657): waits again on the same threads until the saved deadline, then
     /// the model goes on. Never started without the user.
     /// The other calls of that step get the "interrupted" result: none runs again, so no

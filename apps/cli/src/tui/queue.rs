@@ -1,6 +1,6 @@
 //! The open thread's message queue (#781). The queue lives in the thread store
-//! (`ThreadQueue`, `.connor-state/threads/<id>.queue.json`), so `connor serve`, a lead and
-//! `connor thread prompt --queue` see the same list; the TUI shows a copy that it reads
+//! (`ThreadQueue`, `.connor-state/threads/<id>.queue.json`), so a lead and
+//! `connor tui` see the same list; the TUI shows a copy that it reads
 //! again after each change.
 
 use connor_backend::agent::{QueuedFrom, QueuedMessage};

@@ -31,7 +31,6 @@ const MAX_LINKS: usize = 30;
 
 /// What a step does to its files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum PlanStepKind {
     #[default]
@@ -53,7 +52,6 @@ impl PlanStepKind {
 
 /// Where the user put a step's card on the plan canvas (canvas pixels).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct PlanPos {
     pub x: i32,
@@ -61,7 +59,6 @@ pub struct PlanPos {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct PlanStep {
     pub text: String,
@@ -72,13 +69,11 @@ pub struct PlanStep {
     /// The card's place on the plan canvas; none = laid out automatically. Only the UI
     /// sets it; the model never sees it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub pos: Option<PlanPos>,
     /// The earlier steps (1-based) this one waits for; none = the step before it (plain
     /// order), empty = it starts at once. Steps that do not wait on each other may run in
     /// parallel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub after: Option<Vec<usize>>,
 }
 
@@ -106,7 +101,6 @@ impl PlanStep {
 /// the tests pass`) or a jump ahead. Steps still run in order; an arrow says when to go
 /// elsewhere.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct PlanLink {
     pub from: usize,
@@ -136,7 +130,6 @@ impl PlanLink {
 /// The plan of the thread: the model's (`propose_plan` tool; each call replaces it) or
 /// the user's (written or changed in the UI).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct PlanProposal {
     pub title: String,
@@ -146,12 +139,10 @@ pub struct PlanProposal {
     pub verify: String,
     /// Arrows between steps (loops, jumps); none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<PlanLink>>", optional))]
     pub links: Vec<PlanLink>,
     /// The user wrote or changed the plan and the agent has not been told yet: the next
     /// message carries it. Never set from a `propose_plan` call.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub edited_by_user: bool,
 }
 
@@ -203,7 +194,6 @@ impl PlanProposal {
 
 /// What approving the plan passes to the agent (`GET …/proposal/preview`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PlanPreview {
     /// The plan as the agent reads it, one line each.
     pub plan: Vec<String>,
@@ -238,7 +228,7 @@ impl ProposalHelpers {
     pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "propose_plan".to_string(),
-            description: "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the steps on the component chart. A plan with no steps clears it.".to_string(),
+            description: "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the steps in the TUI plan list. A plan with no steps clears it.".to_string(),
             input_schema: json!({ "type": "object", "properties": {
                 "title": { "type": "string", "description": "One line: what the plan achieves" },
                 "steps": { "type": "array", "items": { "type": "object", "properties": {

@@ -1,18 +1,22 @@
 //! Runs the agent on a background task and streams its events to the UI.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use connor_backend::acp::client::{CliEvent, CliThreadTurn};
+use connor_backend::agent::cli_delegate::{
+    DELEGATE_WAIT, DelegateServer, ProposedPlan, TurnDelegates,
+};
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, RunCancel, RunEnd,
-    RunLimits, ThreadHeader, ThreadHost, ThreadSaver, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, ProposalHelpers,
+    RunCancel, RunEnd, RunLimits, ThreadHeader, ThreadHost, ThreadOrigin, ThreadSaver, ThreadStore,
+    TodoItem,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use super::host::TuiThreads;
 
@@ -172,6 +176,7 @@ impl Bridge {
     pub fn start_cli(&self, run: CliRunInput) {
         let tx = self.tx.clone();
         let root = self.shared.root.clone();
+        let host = self.shared.threads.host();
         self.shared.handle.spawn(async move {
             let CliRunInput {
                 mut thread,
@@ -181,6 +186,44 @@ impl Bridge {
                 text,
                 cancel,
             } = run;
+            // A restart cut `delegate` calls of the last turn short: the agent hears it first.
+            if let Some(note) = TurnDelegates::interrupted_note(&root, &header.id) {
+                thread.handoff_seed = Some(match thread.handoff_seed.take() {
+                    Some(seed) => format!("{seed}\n\n{note}"),
+                    None => note,
+                });
+            }
+            let proposed: Arc<Mutex<Option<ProposedPlan>>> = Arc::default();
+            let listed: Arc<Mutex<Option<Vec<TodoItem>>>> = Arc::default();
+            let plan = thread.plan;
+            let delegates = TurnDelegates {
+                host,
+                main_root: root.clone(),
+                thread_root: thread_root.clone(),
+                parent_id: header.id.clone(),
+                parent_scope: thread.scope.clone(),
+                cancel: cancel.clone(),
+                wait_limit: DELEGATE_WAIT,
+                calls: Mutex::default(),
+                ended: Notify::new(),
+                lead: header.origin == ThreadOrigin::Root && header.orchestrate,
+                plan,
+                proposal: Arc::clone(&proposed),
+                todos: Arc::clone(&listed),
+            };
+            let server = match DelegateServer::start(delegates).await {
+                Ok(server) => Some(server),
+                Err(err) => {
+                    let notice = AgentEvent::Notice {
+                        text: format!(
+                            "The delegate MCP server did not start: {err}. `delegate`, lead tools, `propose_plan` and `todo` are not available."
+                        ),
+                    };
+                    thread.note(&notice);
+                    let _ = tx.send(BridgeMsg::Event(notice));
+                    None
+                }
+            };
             let (events, mut rx) = unbounded_channel();
             let turn = CliThreadTurn {
                 workspace_root: &root,
@@ -190,7 +233,7 @@ impl Bridge {
                 text: &text,
                 cancel: Some(&cancel),
                 host: &SystemHost,
-                mcp: None,
+                mcp: server.as_ref().map(|s| &s.mcp),
             }
             .run(events);
             let ui = tx.clone();
@@ -213,6 +256,23 @@ impl Bridge {
                 }
             };
             let (end, ()) = tokio::join!(turn, forward);
+            drop(server);
+            // The turn's `propose_plan` call (#844): saved with the thread, shown at once.
+            let proposed = proposed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(ProposedPlan(proposal)) = proposed {
+                let proposal = ProposalHelpers::keep_positions(proposal, thread.proposal.as_ref());
+                thread.proposal.clone_from(&proposal);
+                let _ = tx.send(BridgeMsg::Event(AgentEvent::Proposal { proposal }));
+            }
+            // The turn's `todo` calls: the last list is the thread's checklist.
+            let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(items) = listed {
+                thread.todos.clone_from(&items);
+                let _ = tx.send(BridgeMsg::Event(AgentEvent::Todo { items }));
+            }
             let result = end
                 .map(|end| {
                     if end.cancelled {

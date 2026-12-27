@@ -49,7 +49,7 @@ impl FakeHost {
         })
     }
 
-    /// A host that runs CLI threads, as `connor serve` does.
+    /// A host that runs CLI threads, as `connor tui` does.
     fn with_cli(root: &Path) -> Arc<Self> {
         let mut host = Arc::into_inner(Self::new(root, ThreadRunStatus::Done)).unwrap();
         host.cli = true;
@@ -298,7 +298,7 @@ impl Lead {
         self.run(host, None, false).await.unwrap()
     }
 
-    /// A run that saves the thread after each step, as `connor serve` does.
+    /// A run that saves the thread after each step, as `connor tui` does.
     async fn send_saved(&mut self, host: &dyn ThreadHost) -> RunEnd {
         let saver = ThreadSaver::new(ThreadStore::new(&self.root), 0);
         self.run(Some(host), Some(&saver), false).await.unwrap()
@@ -429,7 +429,7 @@ async fn only_a_lead_in_a_host_gets_the_thread_tools() {
     lead.send(None).await;
     assert!(!names(&lead).iter().any(|n| n == "spawn_thread"));
     assert!(lead.results()[0].1);
-    assert!(lead.results()[0].0.contains("only in `connor serve`"));
+    assert!(lead.results()[0].0.contains("only in `connor tui`"));
 
     // Orchestrate off: the model cannot turn it on.
     let mut lead = Lead::with_header(

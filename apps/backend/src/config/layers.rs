@@ -13,7 +13,7 @@
 //!
 //! A key is written as nested objects: `{ "model": { "provider": "openrouter" } }` sets
 //! `model.provider`. `true` / `false` mean `on` / `off`. `notify` is a value, or an object
-//! `{ "kinds": "blocked", "os": true }` that also sets `notify.os`.
+//! `{ "kinds": "blocked" }` that sets `notify.kinds`.
 //!
 //! Security: no key here makes Connor run repo code or turns a safety check off
 //! (`hooks`, `mcp`, `checks` stay in `.connor.jsonc` behind the repo trust gate; `copy` and
@@ -52,7 +52,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 14] = [
+pub const SETTING_KEYS: [SettingKey; 12] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -89,13 +89,6 @@ pub const SETTING_KEYS: [SettingKey; 14] = [
         user_only: false,
     },
     SettingKey {
-        key: "notify.os",
-        env: "CONNOR_NOTIFY_OS",
-        default: "off",
-        personal: true,
-        user_only: false,
-    },
-    SettingKey {
         key: "worktrees",
         env: "CONNOR_WORKTREES",
         default: "on",
@@ -105,13 +98,6 @@ pub const SETTING_KEYS: [SettingKey; 14] = [
     SettingKey {
         key: "feedback",
         env: "CONNOR_FEEDBACK",
-        default: "on",
-        personal: false,
-        user_only: false,
-    },
-    SettingKey {
-        key: "watch",
-        env: "CONNOR_WATCH",
         default: "on",
         personal: false,
         user_only: false,
@@ -153,8 +139,7 @@ pub const SETTING_KEYS: [SettingKey; 14] = [
     },
 ];
 
-/// Other paths of a key in the files: `notify` may also be written as `notify.kinds`, so
-/// that `{ "notify": { "kinds": "blocked", "os": true } }` sets both notify keys.
+/// Other paths of a key in the files: `notify` may also be written as `notify.kinds`.
 const ALIASES: [(&str, &str); 1] = [("notify", "notify.kinds")];
 
 /// `mcp.passKeys`: per MCP server, the provider key variables it may receive. Read only
@@ -170,7 +155,6 @@ pub struct McpPassKeys {
 
 /// A key that the managed file locks, for a UI that offers other values.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SettingLock {
     pub key: String,

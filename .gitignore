@@ -1,7 +1,5 @@
 /target
 /node_modules
-/apps/frontend/node_modules
-/apps/frontend/dist
 .DS_Store
 .env
 
@@ -16,3 +14,4 @@
 .playwright-cli/
 .playwright-mcp/
 output/
+/docs/mockups/

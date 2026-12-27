@@ -245,33 +245,152 @@ impl AttachmentHelpers {
                 bytes: bytes.len(),
             });
         }
-        let (media_type, ext) = match imagesize::image_type(bytes) {
-            Ok(imagesize::ImageType::Png) => ("image/png", "png"),
-            Ok(imagesize::ImageType::Jpeg) => ("image/jpeg", "jpg"),
-            Ok(imagesize::ImageType::Gif) => ("image/gif", "gif"),
-            Ok(imagesize::ImageType::Webp) => ("image/webp", "webp"),
-            Ok(other) => {
-                return Err(AttachmentError::Unsupported {
-                    name,
-                    detail: format!("{other:?}"),
-                });
-            }
-            Err(err) => {
-                return Err(AttachmentError::Unsupported {
-                    name,
-                    detail: err.to_string(),
-                });
-            }
-        };
-        let size = imagesize::blob_size(bytes).ok();
+        let info = Self::image_info(bytes).ok_or_else(|| AttachmentError::Unsupported {
+            name: name.clone(),
+            detail: "the bytes are not PNG, JPEG, GIF or WebP".to_string(),
+        })?;
         Ok(CheckedImage {
             name,
+            media_type: info.media_type,
+            ext: info.ext,
+            bytes: bytes.to_vec(),
+            width: info.width,
+            height: info.height,
+        })
+    }
+
+    /// The image kind and pixel size from the bytes (headers only).
+    fn image_info(bytes: &[u8]) -> Option<ImageInfo> {
+        if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+            if bytes.get(8..16) != Some(&b"\x00\x00\x00\x0dIHDR"[..]) {
+                return None;
+            }
+            let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+            let height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
+            return Some(ImageInfo::new(
+                "image/png",
+                "png",
+                Some(width),
+                Some(height),
+            ));
+        }
+        if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+            let width = u32::from(u16::from_le_bytes(bytes.get(6..8)?.try_into().ok()?));
+            let height = u32::from(u16::from_le_bytes(bytes.get(8..10)?.try_into().ok()?));
+            return Some(ImageInfo::new(
+                "image/gif",
+                "gif",
+                Some(width),
+                Some(height),
+            ));
+        }
+        if bytes.starts_with(&[0xFF, 0xD8]) {
+            let (width, height) = Self::jpeg_size(bytes);
+            return Some(ImageInfo::new("image/jpeg", "jpg", width, height));
+        }
+        if bytes.get(0..4) == Some(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+            let (width, height) = Self::webp_size(bytes);
+            return Some(ImageInfo::new("image/webp", "webp", width, height));
+        }
+        None
+    }
+
+    fn jpeg_size(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
+        let mut at = 2;
+        while at + 4 <= bytes.len() {
+            if bytes[at] != 0xFF {
+                at += 1;
+                continue;
+            }
+            while at + 1 < bytes.len() && bytes[at + 1] == 0xFF {
+                at += 1;
+            }
+            if at + 4 > bytes.len() {
+                break;
+            }
+            let marker = bytes[at + 1];
+            if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+                at += 2;
+                continue;
+            }
+            let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+            if len < 2 || at + 2 + len > bytes.len() {
+                break;
+            }
+            let is_sof = (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+            if is_sof && len >= 7 && at + 9 <= bytes.len() {
+                let height = u32::from(u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]));
+                let width = u32::from(u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]));
+                return (Some(width), Some(height));
+            }
+            at += 2 + len;
+        }
+        (None, None)
+    }
+
+    fn webp_size(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
+        match bytes.get(12..16) {
+            Some(b"VP8 ") => {
+                let word = |range: std::ops::Range<usize>| {
+                    bytes
+                        .get(range)
+                        .and_then(|b| <[u8; 2]>::try_from(b).ok())
+                        .map(u16::from_le_bytes)
+                };
+                match (word(26..28), word(28..30)) {
+                    (Some(width), Some(height)) => (
+                        Some(u32::from(width & 0x3FFF)),
+                        Some(u32::from(height & 0x3FFF)),
+                    ),
+                    _ => (None, None),
+                }
+            }
+            Some(b"VP8L") => {
+                let Some(bits) = bytes
+                    .get(21..25)
+                    .and_then(|b| <[u8; 4]>::try_from(b).ok())
+                    .map(u32::from_le_bytes)
+                else {
+                    return (None, None);
+                };
+                (Some((bits & 0x3FFF) + 1), Some(((bits >> 14) & 0x3FFF) + 1))
+            }
+            Some(b"VP8X") => {
+                let width = bytes
+                    .get(24..27)
+                    .and_then(|b| <[u8; 3]>::try_from(b).ok())
+                    .map(|b| u32::from_le_bytes([b[0], b[1], b[2], 0]) + 1);
+                let height = bytes
+                    .get(27..30)
+                    .and_then(|b| <[u8; 3]>::try_from(b).ok())
+                    .map(|b| u32::from_le_bytes([b[0], b[1], b[2], 0]) + 1);
+                (width, height)
+            }
+            _ => (None, None),
+        }
+    }
+}
+
+struct ImageInfo {
+    media_type: &'static str,
+    ext: &'static str,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+impl ImageInfo {
+    fn new(
+        media_type: &'static str,
+        ext: &'static str,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Self {
+        Self {
             media_type,
             ext,
-            bytes: bytes.to_vec(),
-            width: size.map(|s| s.width as u32),
-            height: size.map(|s| s.height as u32),
-        })
+            width,
+            height,
+        }
     }
 }
 
@@ -410,6 +529,46 @@ pub(crate) mod tests {
             Some(AttachmentHelpers::encode(&bytes).as_str())
         );
         assert_eq!(data(&messages[1]), None);
+    }
+
+    #[test]
+    fn reads_image_type_and_size_from_png_gif_jpeg_and_webp_headers() {
+        let info = |bytes: &[u8]| {
+            let out = AttachmentHelpers::check(&NewImage {
+                name: Some("img"),
+                bytes,
+            })
+            .unwrap();
+            (out.media_type, out.ext, out.width, out.height)
+        };
+        assert_eq!(info(&png()), ("image/png", "png", Some(2), Some(3)));
+        let gif = b"GIF89a\x20\x00\x10\x00";
+        assert_eq!(info(gif), ("image/gif", "gif", Some(32), Some(16)));
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFF, 0xC0, 0x00, 0x11, 0x08];
+        jpeg.extend(16u16.to_be_bytes());
+        jpeg.extend(32u16.to_be_bytes());
+        jpeg.resize(24, 0);
+        assert_eq!(info(&jpeg), ("image/jpeg", "jpg", Some(32), Some(16)));
+        let mut webp = b"RIFF".to_vec();
+        webp.extend(20u32.to_le_bytes());
+        webp.extend(b"WEBP");
+        webp.extend(b"VP8X");
+        webp.extend(10u32.to_le_bytes());
+        webp.extend([0; 4]);
+        webp.extend([31, 0, 0]);
+        webp.extend([15, 0, 0]);
+        assert_eq!(info(&webp), ("image/webp", "webp", Some(32), Some(16)));
+        let missing_ihdr = [
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0,
+        ];
+        assert!(
+            AttachmentHelpers::check(&NewImage {
+                name: Some("bad.png"),
+                bytes: &missing_ihdr,
+            })
+            .is_err()
+        );
     }
 
     #[test]

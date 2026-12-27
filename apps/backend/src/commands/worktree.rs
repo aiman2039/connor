@@ -32,9 +32,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("action", ArgKind::Text)])
     .details(
-        "Run actions are the named `scripts.run.<name>` commands in the root `.connor.jsonc` of the main checkout, such as a dev server. They run in the thread's worktree with `CONNOR_PORT` and the other worktree variables, only in a trusted repo. `/run` lists them with their state. `/run <name>` starts one, `/run <name> output` shows the end of its output, `/run <name> stop` sends SIGTERM to its process group and SIGKILL after 5 s. They also stop when the worktree is removed or Connor quits. The web UI shows them as buttons in the worktree row.",
+        "Run actions are the named `scripts.run.<name>` commands in the root `.connor.jsonc` of the main checkout, such as a dev server. They run in the thread's worktree with `CONNOR_PORT` and the other worktree variables, only in a trusted repo. `/run` lists them with their state. `/run <name>` starts one, `/run <name> output` shows the end of its output, `/run <name> stop` sends SIGTERM to its process group and SIGKILL after 5 s. They also stop when the worktree is removed or Connor quits.",
     )
-    .tui_only()
     .needs_thread()
     .read_only(),
 ];

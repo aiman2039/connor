@@ -30,7 +30,6 @@ pub const PRICES_KEY: &str = "prices";
 
 /// US dollars per million tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModelPrice {
     pub input: f64,
@@ -45,7 +44,6 @@ pub struct ModelPrice {
 
 /// One row of the price table.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PriceRow {
     pub model: String,
@@ -56,7 +54,6 @@ pub struct PriceRow {
 
 /// The estimated cost of some token use.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CostEstimate {
     /// `false` = the provider reports no token counts (a CLI instance): tokens are n/a.

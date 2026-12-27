@@ -49,7 +49,6 @@ pub(in crate::check) struct StatementClaims;
 
 /// How the `holds` evidence of one check run stands (`GET /api/check` `evidence`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceSummary {
     /// Statements whose every test passed at the current code (run now or cached).

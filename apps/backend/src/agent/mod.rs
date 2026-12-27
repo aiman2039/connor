@@ -2,6 +2,7 @@
 
 mod cancel;
 mod checks;
+pub mod cli_delegate;
 mod context_use;
 mod decisions;
 mod delegate;
@@ -16,7 +17,6 @@ mod prompt_parts;
 mod requests;
 mod run_phase;
 mod runner;
-mod schedules;
 mod scope_pack;
 mod status;
 mod thread;
@@ -86,11 +86,6 @@ pub use runner::{
     AgentError, AgentRunner, LeadCall, NOTHING_TO_WAIT, PromptPreview, ToolView, WrapSource,
 };
 pub use sandbox::Sandbox;
-pub use schedules::{
-    COST_WINDOW_MS, LATE_LIMIT_MS, MIN_INTERVAL_MINUTES, OutcomeKind, SCHEDULES_FILE, Schedule,
-    ScheduleBook, ScheduleClock, ScheduleError, ScheduleInput, ScheduleMark, ScheduleOutcome,
-    ScheduleStore, ScheduledRun, TickInput, Timer,
-};
 pub use scope_pack::{PackBudget, ScopePack};
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{
@@ -104,6 +99,7 @@ pub use thread::{
 pub use thread_host::{
     ChildModel, HostFuture, QueueOutcome, SpawnedThread, ThreadHost, ThreadSpawn,
 };
+pub use threads::migrate::{ImportedThreadModel, LegacyThreadImport};
 pub use todo::{TodoHelpers, TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{

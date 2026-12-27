@@ -1,8 +1,0 @@
-// Review queue HTTP API metadata (JSONC)
-{
-  "title": "queue_api",
-  "oneLiner": "HTTP routes and model asks of an agent thread's review queue.",
-  "paragraph": "Items, answers, splits and the batch submit of a thread's review queue, under /api/agent/threads/{id}/queue. The queue is in the queue module; the thread's scope and context live in the agent thread.",
-  "status": "approved",
-  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "queue"]}]
-}

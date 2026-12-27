@@ -18,7 +18,6 @@ use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Forbid, Machine, SPEC_FILE}
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ClaimKind {
     /// `uses <folder>`.
@@ -43,8 +42,6 @@ pub enum ClaimKind {
 
 /// The single verdict of a claim.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "ClaimVerdict"))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Verdict {
     /// The code matches the claim.
@@ -58,10 +55,8 @@ pub enum Verdict {
     Excepted {
         reason: String,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
         until: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
         issue: Option<String>,
     },
     /// The claim could not be checked.
@@ -83,8 +78,6 @@ impl Verdict {
 
 /// One claim of a component's spec, with its verdict.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "CheckClaim"))]
 #[serde(rename_all = "camelCase")]
 pub struct Claim {
     /// Stable across runs: component, kind and a key that does not depend on lines.
@@ -101,34 +94,28 @@ pub struct Claim {
     pub label: String,
     /// The flow or machine name.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub group: Option<String>,
     pub verdict: Verdict,
     /// Evidence (a code reference) or the finding's message.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub detail: Option<String>,
     /// A proven claim's backing references, in order: for a flow step one for `->` and
     /// `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for
     /// an `expose` line one use per name from another component. For an `expose` line with
     /// hidden uses (C0019), those uses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<WitnessHop>>", optional))]
     pub witness: Vec<WitnessHop>,
     /// A `never direct` claim: only direct dependencies count, not chains.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub direct: bool,
     /// A `holds` claim whose every `by` line names a usable test: how strong its strongest
     /// test is (`example`, `property`, `proof`). Absent on other claims.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub tier: Option<super::evidence::EvidenceTier>,
 }
 
 /// One reference of a witness path: `from` calls or uses `to` at `file:line`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WitnessHop {
     /// Node id of the enclosing function; `None` for code outside a function.
@@ -153,8 +140,6 @@ pub(super) type Witnesses = BTreeMap<String, Vec<WitnessHop>>;
 /// A finding that an `allow` covers, for what it does not show as a claim
 /// (an allowed undeclared dependency has no `uses` claim).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "CheckException"))]
 #[serde(rename_all = "camelCase")]
 pub struct Exception {
     pub code: Code,
@@ -163,11 +148,9 @@ pub struct Exception {
     pub reason: String,
     /// The last day the `allow` covers the finding.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub until: Option<String>,
     /// The issue that tracks the end of the exception.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub issue: Option<String>,
     pub file: String,
     pub line: Option<usize>,
@@ -175,8 +158,6 @@ pub struct Exception {
 
 /// What one list of claims was computed from.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "CheckSnapshot"))]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     /// HEAD; empty outside a git repo.

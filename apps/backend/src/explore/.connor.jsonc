@@ -1,8 +1,0 @@
-// Explorer module metadata (JSONC)
-{
-  "title": "explore",
-  "oneLiner": "Lazy drill-down levels: folder children, file entries, and tree-sitter symbols.",
-  "paragraph": "Serves GET /api/explore?path=... so the canvas can walk from component folders down to files and then to function, struct, trait, and class definitions with line numbers.",
-  "status": "approved",
-  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "explore::"]}]
-}

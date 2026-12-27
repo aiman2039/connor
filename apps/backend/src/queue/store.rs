@@ -1,5 +1,5 @@
 //! Saves each thread's queue in `.connor-state/queues/<thread id>.json`. A change holds
-//! a file lock from the load to the save, so `connor serve` and `connor tui` do not
+//! a file lock from the load to the save, so `connor tui` processes do not
 //! overwrite each other. The lock is short: a queue is never locked across a model call.
 
 use std::fs::{File, OpenOptions};
@@ -32,7 +32,6 @@ impl From<QueueStoreError> for String {
 
 /// How many items a thread's queue has; shown in thread lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct QueueCount {
     pub thread_id: String,

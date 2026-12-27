@@ -42,7 +42,6 @@ pub enum ForgeError {
 
 /// A GitHub issue or pull request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeLink {
     /// `owner/repo`, or `{owner}/{repo}` for the repo of the checkout (gh fills it in).
@@ -57,7 +56,6 @@ pub struct ForgeLink {
 
 /// What a thread is linked to on GitHub.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadForge {
     /// The issue the thread started from.

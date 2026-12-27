@@ -73,19 +73,6 @@ jobs:
           shared-key: release-${{ matrix.target }}
           cache-on-failure: true
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/frontend/package-lock.json
-
-      - name: Web UI (embedded into the binary)
-        working-directory: apps/frontend
-        run: |
-          npm ci
-          npm run build
-          test -f dist/index.html
-
       - name: cargo build --release
         run: cargo build --release --locked -p connor-cli --target ${{ matrix.target }}
 

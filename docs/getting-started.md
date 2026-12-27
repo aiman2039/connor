@@ -39,12 +39,12 @@ exits 2). The warning lists, one per line, the commands that install what is mis
 `--fetch-tools`, and `--skip-index typescript|rust|python|go` to skip that indexer on purpose. See
 [troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed).
 
-- An API key for the agent (`connor chat`, `connor tui`, `connor acp`, the agent panel).
+- An API key for the agent (`connor chat`, `connor tui`, `connor acp`).
   `connor check` and `connor init` need no key. See [agent.md](agent.md#providers).
 
 ## Install
 
-Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64, Linux x86_64 and
+Prebuilt binaries for macOS arm64, macOS x86_64, Linux x86_64 and
 Linux arm64 (glibc) are published on GitHub Releases; `scripts/install.sh` downloads the
 right one, checks its sha256 and copies `connor` to `~/.local/bin`:
 
@@ -53,12 +53,11 @@ right one, checks its sha256 and copies `connor` to `~/.local/bin`:
 While the repository is private, anonymous downloads fail: use
 `gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it.
 
-Or build from source (needs Rust, with the toolchain in `rust-toolchain.toml`, and Node 22
-with npm for the web UI):
+Or build from source (needs only Rust, with the toolchain in `rust-toolchain.toml`):
 
     git clone https://github.com/aiman2039/connor
     cd connor
-    scripts/release.sh            # builds the web UI, then target/release/connor
+    scripts/release.sh            # builds target/release/connor (Rust only)
     scripts/release.sh --install  # also copies it to ~/.local/bin/connor
 
 To make a source build standalone too, bundle the indexers beside it (what the release
@@ -66,9 +65,6 @@ does):
 
     target/release/connor tools bundle --target "$(rustc -vV | sed -n 's/^host: //p')" \
       --out target/release/tools
-
-The web UI is embedded in the binary. A plain `cargo build -p connor-cli` skips the UI
-build; `connor serve` then shows "The Connor web UI is not built".
 
 Check the install:
 
@@ -182,21 +178,36 @@ See [check.md](check.md).
 Commit the new files. Agent threads work in git worktrees made from `HEAD`, so a thread
 does not see `.connor.jsonc` or `.connor.md` changes that are not committed.
 
-### 5. Open the web UI
+### 5. Start the TUI
 
-    connor serve
+    connor tui
 
-It prints one URL:
+The TUI opens the thread tree, transcript, input and status footer. Type a message to
+start a thread in the scope, or use `/orchestrate` for a lead thread. See
+[interfaces.md](interfaces.md#connor-tui).
 
-    Connor is running: open http://127.0.0.1:3001/?token=94166be7…
+### 6. Print a component context pack
 
-Open that exact URL. The token sets a cookie; without it the API answers 401.
-`--port` changes the port. Stop with Ctrl+C. See [interfaces.md](interfaces.md).
+    connor context crates/app
+
+`connor context <folder>` prints the component Scope Context Pack: spec, child components,
+code edges, public API and no-index findings within the pack token budget. Use it in
+external agents and Terminator prompts.
+
+## Use with Terminator
+
+Connor stays a standalone binary on `PATH`.
+
+- Run `connor tui` in Terminator panes. The Terminator daemon keeps the PTY alive.
+- Run `connor check` from Terminator Tasks, Flows and Swarm checks (exit 0 clean,
+  1 findings, 2 could not run).
+- Run `connor context <folder>` from Terminator prompts or other agents.
+- Later, `connor check --format sarif` / `--format json` can feed Terminator Problems.
 
 ## Next
 
 - [components.md](components.md): `.connor.jsonc` and `.connor.md`.
 - [check.md](check.md): findings and fixes.
 - [agent.md](agent.md): the scoped agent.
-- [interfaces.md](interfaces.md): web UI, `connor chat`, `connor tui`, Zed.
+- [interfaces.md](interfaces.md): `connor chat`, `connor tui`, Terminator, Zed.
 - [troubleshooting.md](troubleshooting.md).

@@ -136,7 +136,7 @@ impl ReviewHelpers {
                 code,
                 message,
                 help: Some(format!(
-                    "review the description (`purpose`, spec) against the code, then run `connor approve {folder}` (or Approve in the chart)"
+                    "review the description (`purpose`, spec) against the code, then run `connor approve {folder}`"
                 )),
                 component: Some(folder.to_string()),
                 target: Some(folder.to_string()),

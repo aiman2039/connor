@@ -22,17 +22,17 @@ JSON with comments. Only `title` is required.
 | --- | --- | --- |
 | `title` | string | Short name. Required. |
 | `oneLiner` | string | One sentence. Optional: the `purpose` in `.connor.md` is the source of the summary line, and `oneLiner` is read only when the spec has no `purpose`. When both exist and differ, `connor check` gives the warning C0026 and `--fix` removes `oneLiner`. `connor init` does not write it. |
-| `paragraph` | string | Longer description, shown in the UI. |
-| `spec` | string[] | Old: short statements about the component, shown in the UI. Not checked, and a warning (C0031): write them as `holds` or `unverified` in `.connor.md` (`connor spec migrate` moves them). Read for one more release. |
-| `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve` or Approve in the chart). Any other value is an error. The web UI shows it. An agent can never change it, not even with approval. |
+| `paragraph` | string | Longer description, shown by `connor context` and in the TUI. |
+| `spec` | string[] | Old: short statements about the component. Not checked, and a warning (C0031): write them as `holds` or `unverified` in `.connor.md` (`connor spec migrate` moves them). Read for one more release. |
+| `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve`). Any other value is an error. An agent can never change it, not even with approval. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
 | `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages. Root first, joined by a blank line. |
 | `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |
 | `checks` | object[] | Commands run after an agent turn that wrote here. See [agent.md](agent.md#component-checks). |
 | `mcp` | object | MCP servers for the agent. See [agent.md](agent.md#mcp-servers). |
-| `factsHash` | string | Fingerprint of the code facts the description was approved against: the component's real dependencies, its top-level public Rust items and its manifest packages (the facts `connor check` computes). When they change, the chart marks the card stale and `connor check` gives C0027 for an approved component. Written by `connor approve` / the chart; an agent can never change it. |
-| `facts` | object | `{ uses, items, packages }`: the facts behind `factsHash`, so C0027 and the chart name what changed ("2 new dependencies (`a`, `b`)"). Written with `factsHash`. |
-| `inferredEdges` | object[] | Model-proposed edges that you approved or rejected in the UI. Written by Connor. |
+| `factsHash` | string | Fingerprint of the code facts the description was approved against: the component's real dependencies, its top-level public Rust items and its manifest packages (the facts `connor check` computes). When they change, `connor check` gives C0027 for an approved component. Written by `connor approve`; an agent can never change it. |
+| `facts` | object | `{ uses, items, packages }`: the facts behind `factsHash`, so C0027 names what changed ("2 new dependencies (`a`, `b`)"). Written with `factsHash`. |
+| `inferredEdges` | object[] | Model-proposed edges that you approved or rejected. Written by Connor. |
 | `declaredDeps`, `allow` | | Old format. Use `.connor.md` instead (C0009). `connor spec migrate` moves them. |
 
 `rules`, `prompt`, `hooks` and `mcp` apply to threads scoped to this folder or below.
@@ -92,9 +92,11 @@ Connor's native agent loop and its scoped tools (read anywhere; gated writes and
 ```connor
 component apps/backend/src/agent
 purpose "Connor's native agent loop and its scoped tools (read anywhere; gated writes and commands)."
-uses apps/backend/src/config, apps/backend/src/llm, apps/backend/src/scope, apps/backend/src/spec
+layer service
+effects fs, process
+uses apps/backend/src/check, apps/backend/src/llm, apps/backend/src/scope, apps/backend/src/spec
 # The agent reaches models only through llm; it never sees stored credentials.
-never apps/backend/src/routes
+never apps/cli
 ```
 ````
 
@@ -105,9 +107,9 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | Statement | Meaning |
 | --- | --- |
 | `component <folder>` | First line. Must be the folder that holds the file. |
-| `purpose "<text>"` | One-line purpose: the component's summary line (chart card, thread scope, `connor check` lists). Chart revisions write it here. |
+| `purpose "<text>"` | One-line purpose: the component's summary line (thread scope, `connor context`, `connor check` lists). |
 | `uses <folder>, <folder>` | Components this one may depend on. Each real dependency in non-test code must be listed (C0004), in every component, also one without a `uses` line; each entry must be used, tests included (C0005). `connor check --fix --fix-uses` (and `connor init` for new components) writes the missing entries from the code and prints the diff. |
-| `shared` | A module every component may use without a `uses` entry (e.g. `error`, `config`). A dependency on it is never C0004; `never`, the layers, `expose` (`require expose` asks a shared component for one) and the chart still apply: the chart shows a `shared` badge on the card instead of its incoming edges, which show on focus. Adding `shared` weakens the spec, removing it tightens. |
+| `shared` | A module every component may use without a `uses` entry (e.g. `error`, `config`). A dependency on it is never C0004; `never`, the layers and `expose` (`require expose` asks a shared component for one) still apply. Adding `shared` weakens the spec, removing it tightens. |
 | `never <folder>, <folder>` | Components this one must not depend on, directly or through other components, including folders inside them (C0010). |
 | `never direct <folder>, <folder>` | Same, but only for direct dependencies. Chains through other components are not reported. |
 | `expose <name>, <name>` | The only symbols of this component that other components may use (C0019). A name is a symbol (`run`), a type (`Store`, which also exposes its methods, fields and variants), a member (`Store::open`) or a module. Without `expose` there is no limit. Uses from the component's own sub-components, and uses of its test-only symbols (under a test attribute, in a test file, or in a module file declared as `#[cfg(test)] mod x;`), do not count. `connor api expose <folder>` proposes a first list. |
@@ -122,7 +124,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `never transitive effect <name>, <name>` | Same, and a chain of non-test calls into another component that has the effect counts too (C0023 with the shortest call chain). |
 | `layer <name>` | The component's layer. Child components without their own `layer` inherit it. The name must be in the root `layers` (C0024). |
 | `tag <name>, <name>` | The component's tags. Child components inherit them. |
-| `icon <name>` | The component's picture on the chart card and in the inspector, instead of the folder icon. One of: bell, book, bot, box, brain, chart-bar, clock, cloud, code, cpu, database, eye, file-text, git-branch, globe, hard-drive, key, layers, list-checks, lock, map, message-square, monitor, network, package, plug, scale, search, server, settings, shield, sparkles, terminal, users, workflow, wrench, zap (Lucide icons). Not inherited; any other name is a spec error. |
+| `icon <name>` | The component's icon name. One of: bell, book, bot, box, brain, chart-bar, clock, cloud, code, cpu, database, eye, file-text, git-branch, globe, hard-drive, key, layers, list-checks, lock, map, message-square, monitor, network, package, plug, scale, search, server, settings, shield, sparkles, terminal, users, workflow, wrench, zap (Lucide icons). Not inherited; any other name is a spec error. |
 | `layers <top> > <next> > …` | Root component only: the layers from top to bottom. A dependency from a lower layer to a higher one is C0024. |
 | `tag <a> never tag <b>` | Root component only: a component tagged `a` must not depend on one tagged `b` (C0024). |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
@@ -133,7 +135,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `require flows for entries` | Root component only: a flow step must name each HTTP route handler and each `entry` (else C0033). See "Spec coverage" in [check.md](check.md). |
 | `require boundary` / `layer` / `expose` / `effects` / `holds` | Root component only: every component but the root needs a `never`, a `layer` (its own or a parent's), an `expose` (only when a component other than its descendants and ancestors uses it: the uses `expose` limits), an `effects`, or a `holds`/`unverified` line (else C0034). Gaps listed in `connor-coverage.json` (`connor check --update-coverage`) do not fail. |
 | `require holds property` / `proof` | Any component, once: each of its own `holds` claims needs at least that evidence tier (`property`: a test that uses a property-testing package, or a Kani proof; `proof`: a Kani proof), else C0040. Not its children's claims, not `unverified` lines. Raising the tier tightens the spec, lowering it weakens. See [check.md](check.md). |
-| `entry <folder>.<symbol>` | An entry point that is not an HTTP route (a CLI command, a job). `connor check -v` counts it with the routes; under `require flows for entries` a flow must name it (C0033). |
+| `entry <folder>.<symbol>` | An entry point (a CLI command, a job). `connor check -v` counts it; under `require flows for entries` a flow must name it (C0033). |
 | `guard <from> -> <sink> via <gate>` | Every non-test call path from `from` to `sink` passes through `gate` (#686); else C0036 with the shortest bypass. Each end is `<folder>` (every function in it, sub-components included) or `<folder>.<symbol>` (a function, or every method of a type). See "Guards" below. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
@@ -143,7 +145,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `  emits <folder>.<symbol>` | The flow produces this symbol. It must exist (C0012) and a function of the flow must refer to it (C0011). |
 | `holds "<statement>"` | A behaviour of the component. The indented `by` lines below it name the tests that prove it (C0029, C0030). |
 | `  by <folder>.<test>` | A Rust test function of the component or a child: `apps/backend/src/init.tests::keeps_existing_file`. It must have `#[test]` (or `#[tokio::test]`) and not be `#[ignore]`d. |
-| `  by <file> "<test title>"` | A vitest test: `apps/frontend/src/chart/claims.test.ts "draws no edge"`. |
+| `  by <file> "<test title>"` | A vitest test: `web/src/claims.test.ts "draws no edge"`. |
 | `  by kani <folder>.<harness>` | A Kani bounded model-checking harness of the component or a child: a function with `#[kani::proof]` (usually behind `#[cfg(kani)]`), named by its name or `module::name`. `connor check --evidence` runs `cargo kani --harness <harness>` in the crate folder; without `cargo-kani` the claim stays `unchecked`. |
 | `unverified "<statement>" reason "<why>"` | A statement that no test proves yet. The reason is required and says what is missing. |
 | `machine <name>` | Start a state machine. The indented lines below it declare it. |
@@ -163,10 +165,6 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 
 A component never needs to list its own child folders in `uses`.
 
-HTTP edges in the chart are textual matches between frontend literals and route paths.
-They are not dependencies: `connor check` and `never` read only code references and Cargo
-dependencies, so an HTTP edge into a folder under `never` is not a finding.
-
 ### Dependencies
 
 Connor finds real dependencies from the code index (calls, type, constant, static and
@@ -175,8 +173,8 @@ enum-variant references) and from Cargo path dependencies.
 ```connor
 component apps/cli
 purpose "The `connor` binary."
-uses apps/backend, apps/backend/src/routes
-never apps/frontend
+uses apps/backend
+never apps/backend/src/review
 ```
 
 ### Third-party packages and effects
@@ -260,7 +258,7 @@ the guard is violated (C0036) and the message has the shortest such chain, one
 `file:line` per call. If not, the guard is `proven`, and its witness is the shortest
 path through the gate. With no path at all it is also `proven`, and its `detail` says
 so. Nothing runs: the search reads the cached index and takes milliseconds. Each guard
-is a claim (kind `guard`) on the chart, drawn from `from`'s folder to `sink`'s folder.
+is a claim (kind `guard`).
 
 A gate is a function on the path: `sink` must be called by the gate or by a function it
 calls. A check that returns before its caller makes the call (`if !trusted { return };
@@ -344,21 +342,10 @@ changes the body or attributes of a `by` test asks for approval and names the st
 (`Weakens: changes the test that proves "…"`); adding tests needs none. The agent's
 system prompt lists the statements of the components from the repo root to its scope. In
 an approval for a spec write, removing a `holds` or a `by` line, or turning a `holds` into
-`unverified`, is under `Weakens:`. The chart shows `holds 3/5` on a card and lists each
-statement with its verdict and tests in the inspector.
+`unverified`, is under `Weakens:`.
 
-Statements a model proposes (the answers of a submitted review queue, a chart revise or a
-description refresh) become `unverified "<text>" reason "proposed by model"` lines of the
-component's block only after the user accepts them. The web shows the exact lines the write
-adds, with the approval text an agent's spec write shows (`Tightens: adds …`), and Accept or
-Reject; nothing is written before Accept. A queue submit waits for the decision
-(`confirm` in its reply; Reject submits the answers without the lines; `/bisect submit
-accept` or `/bisect submit reject` in the TUI). A revise or refresh saves the title and
-paragraph and returns the lines as `statements`, with `purpose: {old, new}` when the model's
-summary differs from the spec's `purpose` (the card shows both; the spec keeps the old one
-until Accept). Accept sends them to `POST /api/graph/statements` (`folder`, `statements`,
-`purpose`). For a component without a spec the summary is `oneLiner` in `.connor.jsonc`:
-it waits the same way (`purpose.file` names the file) and is written only on Accept. A
+Statements a model proposes (for example the invariants of `connor init --auto`) become
+`unverified "<text>" reason "proposed by model"` lines of the component's block. A
 statement already in the block is not added twice. A reviewer turns one into a `holds` by
 naming the tests that prove it. No prose goes into `.connor.jsonc`.
 
@@ -439,32 +426,26 @@ value or changed updates weaken.
 transition that the table does not allow, and writes each transition to the thread log.
 `connor spec replay [<thread>]` checks the logged transitions against the table.
 `connor trace verify <log.jsonl>` does the same for any machine or `compose` block, from a
-`tracing` JSON-lines log (see [check.md](check.md#trace-verify)). In the web UI, the
-diagram of a composed machine lists the C0017 findings of its `compose` blocks; the shown
-one highlights the trace's states (numbered by their place in the trace) and the steps the
-machine takes.
+`tracing` JSON-lines log (see [check.md](check.md#trace-verify)).
 
 ## `/init`
 
-`/init [component]` in `connor tui` or the web agent composer works on the component that
+`/init [component]` in `connor tui` works on the component that
 holds the thread's scope, or the named component folder, in the main tree:
 
 - **No `.connor.md`:** Connor writes one as `connor init` does: the `title` as the
   heading, the `oneLiner` as prose and `purpose`, and `uses` from the real dependencies
   (the code index, as `connor check` sees them). No model is asked. The TUI shows the
-  new file; the web says where it is (`/spec` opens it).
+  new file.
 - **A `.connor.md` exists:** Connor asks the thread's model for better prose around the
   ```` ```connor ```` block: a purpose paragraph and notes for agents, from the component's
   file list, its real dependencies and the current text. The block is not sent back by the
   model: Connor keeps it as it is and only adds real dependencies that `uses` does not list
-  (never one under `never`). The proposal shows as a diff (TUI: an overlay, `y` writes,
-  `n` / `q` drops; web: a center view with Apply and Discard). Nothing is written before
-  you confirm, and Apply refuses when the file changed since the proposal or the block
-  changed other than in `uses`.
+  (never one under `never`). The proposal shows as a diff in an overlay (`y` writes,
+  `n` / `q` drops). Nothing is written before you confirm, and Apply refuses when the
+  file changed since the proposal or the block changed other than in `uses`.
 
-The first run can take a while (it builds the code index). API: `POST /api/init
-{thread?, component?}` → `{kind: "created", file, content}` or `{kind: "proposal", file,
-base, content, diff, addedUses}`; `POST /api/init/apply {component, base, content}`.
+The first run can take a while (it builds the code index).
 
 ## `connor init --auto`
 
@@ -504,8 +485,7 @@ report lists it with its `connor check --explain <code>` hint. The output names 
 code breaks a rule, spec findings the repair rounds could not fix, and warnings.
 
 `--dry-run` prints the diff and writes nothing (the check reads the changed specs from
-memory). Everything stays `draft` and nothing is committed. CLI only; the web UI has no
-"Auto init" action yet.
+memory). Everything stays `draft` and nothing is committed.
 
 ## Render the specs
 

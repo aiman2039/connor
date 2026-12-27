@@ -5,8 +5,6 @@ use serde::Serialize;
 
 /// One rule of a `forbid` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecForbidRule"))]
 #[serde(rename_all = "snake_case")]
 pub enum ForbidRule {
     /// An `unsafe` block, `unsafe fn`, `unsafe impl` or `unsafe trait`.
@@ -50,8 +48,6 @@ impl ForbidRule {
 
 /// One rule of a `forbid` line, with its line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SpecForbid"))]
 pub struct Forbid {
     pub rule: ForbidRule,
     pub line: usize,

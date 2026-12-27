@@ -17,22 +17,18 @@ const MAX_LABEL: usize = 80;
 
 /// One answer the user can pick.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QuestionChoice {
     pub label: String,
     /// One line on what the choice means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub detail: Option<String>,
 }
 
 /// The user's pick: the 0-based choice, and a note when the question allows one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QuestionAnswer {
     pub choice: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub note: Option<String>,
 }
 

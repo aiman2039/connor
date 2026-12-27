@@ -25,18 +25,21 @@ fn setup(home_files: &[(&str, &str)], repo_files: &[(&str, &str)]) -> (TestRepo,
 
 #[test]
 fn local_overrides_shared_without_changing_it() {
-    let shared = "// repo\n{ \"title\": \"x\", \"watch\": \"off\" }";
+    let shared = "// repo\n{ \"title\": \"x\", \"feedback\": \"off\" }";
     let (home, repo) = setup(
         &[],
-        &[(SHARED_FILE, shared), (LOCAL_FILE, "{ \"watch\": true }")],
+        &[
+            (SHARED_FILE, shared),
+            (LOCAL_FILE, "{ \"feedback\": true }"),
+        ],
     );
     let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
-    let watch = settings.resolve(key("watch"), &no_env);
-    assert_eq!(watch.value.as_deref(), Some("on"));
-    assert_eq!(watch.origin.layer, SettingsLayer::Local);
-    assert_eq!(watch.ignored.len(), 1);
-    assert_eq!(watch.ignored[0].origin.layer, SettingsLayer::Shared);
-    assert!(watch.ignored[0].reason.contains("overridden by local"));
+    let feedback = settings.resolve(key("feedback"), &no_env);
+    assert_eq!(feedback.value.as_deref(), Some("on"));
+    assert_eq!(feedback.origin.layer, SettingsLayer::Local);
+    assert_eq!(feedback.ignored.len(), 1);
+    assert_eq!(feedback.ignored[0].origin.layer, SettingsLayer::Shared);
+    assert!(feedback.ignored[0].reason.contains("overridden by local"));
     assert_eq!(
         std::fs::read_to_string(repo.join(SHARED_FILE)).unwrap(),
         shared
@@ -176,31 +179,21 @@ fn sources_put_env_after_managed() {
 }
 
 #[test]
-fn notify_object_sets_kinds_and_os() {
+fn notify_object_sets_kinds() {
     let (home, repo) = setup(
-        &[(
-            USER_FILE,
-            "{ \"notify\": { \"kinds\": \"blocked\", \"os\": true } }",
-        )],
+        &[(USER_FILE, "{ \"notify\": { \"kinds\": \"blocked\" } }")],
         &[],
     );
     let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
     let notify = settings.resolve(key("notify"), &no_env);
     assert_eq!(notify.value.as_deref(), Some("blocked"));
-    let os = settings.resolve(key("notify.os"), &no_env);
-    assert_eq!(
-        (os.value.as_deref(), os.origin.layer),
-        (Some("on"), SettingsLayer::User)
+    let (home, repo) = setup(
+        &[],
+        &[(SHARED_FILE, "{ \"notify\": { \"kinds\": \"done\" } }")],
     );
-    let env = |n: &str| (n == "CONNOR_NOTIFY_OS").then(|| "off".to_string());
-    assert_eq!(
-        settings.resolve(key("notify.os"), &env).value.as_deref(),
-        Some("off")
-    );
-    let (home, repo) = setup(&[], &[(SHARED_FILE, "{ \"notify\": { \"os\": true } }")]);
     let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
-    let os = settings.resolve(key("notify.os"), &no_env);
-    assert_eq!(os.value, None, "a per-machine key");
+    let notify = settings.resolve(key("notify"), &no_env);
+    assert_eq!(notify.value, None, "a per-machine key");
 }
 
 #[test]

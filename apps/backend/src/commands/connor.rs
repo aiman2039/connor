@@ -1,4 +1,4 @@
-//! Connor group (#269): requests, check, scope, permissions (#848), fleet, schedule (#784).
+//! Connor group (#269): requests, check, scope, permissions (#848), fleet.
 //!
 //! All three only read until the user picks an action. `/requests accept` opens a new
 //! thread and `/scope revoke` changes the open thread, so each surface makes those two
@@ -44,30 +44,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Show the permissions mode and your command rules",
     )
     .details(
-        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Change them in the web UI: Settings > Permissions.",
+        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Edit `~/.connor/permissions.jsonc` to change them.",
     )
-    .read_only()
-    .tui_only(),
+    .read_only(),
     CommandSpec::new(
         "fleet",
         CommandGroup::Connor,
         "Every thread that needs you or works, with approve, deny, diff and open",
     )
     .details(
-        "The Fleet / Needs-You board: blocked, error, done and working threads (delegated ones under their parent) with goal, scope, provider and model, the pending request, the files changed and stalled runs. Terminal: Enter opens a thread, `a` approves its request once, `d` denies it, `v` shows its diff. Web: the board in the center pane with Approve once, Deny, Diff and Open.",
+        "The Fleet / Needs-You board: blocked, error, done and working threads (delegated ones under their parent, recursively) with goal, scope, provider and model, the pending request, the files changed and stalled runs. Enter opens a thread, `a` approves its request once, `d` denies it, `v` shows its diff, `s` twice stops a lead's working children, `S` twice stops the lead and its children, `r` resumes an interrupted wait.",
     )
     .read_only(),
-    CommandSpec::new(
-        "schedule",
-        CommandGroup::Connor,
-        "Scheduled runs: list, add, edit, pause, resume or delete a timer",
-    )
-    .args(&[ArgSpec::optional(
-        "add|edit|pause|resume|rm …",
-        ArgKind::Text,
-    )])
-    .details(
-        "User timers (#784). `/schedule` lists them. `/schedule add <name> | <timer> | <prompt>` adds one for the open thread's scope (or the repo root); a timer is `every 30m`, `every 2h`, `daily 09:00` or `weekly mon 09:00` (local time, at least 15 minutes apart). `/schedule edit <id|name> name|timer|scope|prompt <value>`, `/schedule pause|resume|rm <id|name>`. Only `connor serve` runs them: each due run starts a new thread, marked scheduled in Fleet; a due time missed while the server is down is skipped. The web Settings page and `connor schedule` edit the same list.",
-    )
-    .tui_only(),
 ];

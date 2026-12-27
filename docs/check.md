@@ -33,10 +33,7 @@ The check runs four stages in order and stops after the first stage with finding
 `connor check --evidence` also runs the tests behind the `holds` statements (see
 `docs/components.md`), in the agent's sandbox and only in a trusted repo; a failing test is
 C0032. CI runs it with `--evidence`. Without the flag the check runs no tests: a statement is
-`proven` only from a pass cached at the current code. `GET /api/check` adds `evidence:
-{ passed, failed, notRun }` (statements, not tests); `POST /api/check/evidence
-{"component"?}` runs the evidence of one component (all when absent) and gives the same
-reply; the chart's `Run evidence` button on a card uses it.
+`proven` only from a pass cached at the current code.
 
 Each `holds` claim whose `by` lines all name usable tests has a `tier`, the strength of its
 strongest test: `example` (a plain `#[test]` or vitest test), `property` (the test's code
@@ -45,8 +42,7 @@ references of the index, not from the text) or `proof` (a Kani harness, `by kani
 <folder>.<harness>`). `--evidence` runs a harness with `cargo kani --harness <harness>` in
 the crate folder, in the sandbox and only in a trusted repo. When `cargo-kani` is not
 installed, the harness does not run and the claim is `unchecked` (`why` says how to install
-it), never `violated`. The Web UI shows the tier as a chip next to the verdict in the
-claims panel and the inspector's Rules section.
+it), never `violated`.
 
 A component may ask for a least tier with `require holds property` or `require holds
 proof` (any component, the root too; once per spec). Each of its own `holds` claims (not
@@ -83,8 +79,7 @@ tests. Connor looks `stryker` up in `node_modules/.bin` of that folder and of ea
 above it, then on `PATH`, and never installs it; a `node_modules/.bin/stryker` counts only
 with the vitest runner installed next to it. Without it that folder is `not checked: …`
 with the install command (`npm install --save-dev @stryker-mutator/core
-@stryker-mutator/vitest-runner`, in that folder); Connor's own `apps/frontend` does not list
-them, so install them there to mutate its tests. When some runs have their tool and others
+@stryker-mutator/vitest-runner`, in that folder). When some runs have their tool and others
 do not, the missing ones are `partial: not checked: …` lines (exit 2). Stryker writes its
 report only at the end, so a Stryker run cut by the time limit is `partial: vitest `<dir>`:
 no result: …` and reports no mutants; its progress line is printed when it ends. `--mutants-minutes <n>` (default 30) limits the whole
@@ -134,7 +129,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 
 ## Codes
 
-`connor check --explain <code>` prints the full page for a code, with an example. `GET /api/check/explain/{code}` returns the same page as `{code, text}` (404 for an unknown code); the chart opens it from an edge's `Why?`.
+`connor check --explain <code>` prints the full page for a code, with an example.
 
 | Code | Meaning | Typical fix | Suppress with `allow` | `--fix` |
 | --- | --- | --- | --- | --- |
@@ -156,21 +151,21 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0016 | A `machine` block and its enum or transition table differ (a guarded transition is compared by its `(From, Event, To)` shape only). | Change the block or the code so they match. | Yes (target = machine name) | No |
 | C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant (guards count as possibly true); or the stateright search of a `compose` block found a deadlock, a `var` update out of its range, a broken `always` / `eventually` property, or stopped at its `bound` (with a shortest trace). | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
-| C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
+| C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
 | C0020 | Warning: the public API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`, `never pypi:…`, `never go:…`), or one outside a closed `uses crate:` / `uses npm:` / `uses pypi:` / `uses go:` list. Read from the component's own manifest (`Cargo.toml`, `package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`; not dev sections, extras, `// indirect` or local packages, not the project's own package) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
 | C0022 | A `uses crate:…` / `npm:…` / `pypi:…` / `go:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list; with `transitive` (`never transitive effect`, `effects transitive …`), also a function it reaches through a chain of non-test calls (the message has the shortest chain, `file:line` per call). | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
 | C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
 | C0025 | Warning: an `allow` passed its `until` date. It covers nothing from the next day, so its finding is reported again; C0025 at the `allow` line says why. It does not fail the check by itself. | Fix the finding and delete the `allow`, or set a later `until`. | No | No |
-| C0026 | Warning: `.connor.jsonc` `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the one source of the summary line; the chart and the thread scope show it. The Markdown heading and prose of `.connor.md` are not compared. | Remove `oneLiner`. | No | Yes: removes `oneLiner` |
-| C0027 | Warning: a component with `status: approved` whose code facts (real dependencies, top-level public Rust items, manifest packages) differ from the ones stored at approval (`factsHash`, `facts`), or that has no `factsHash`. The message names what changed, e.g. `2 new dependencies (…), 1 new public item (…)`. | Review the description against the code, then `connor approve <component>` (or Approve in the chart). | Yes (target = the component itself) | No |
+| C0026 | Warning: `.connor.jsonc` `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the one source of the summary line; the thread scope and `connor context` show it. The Markdown heading and prose of `.connor.md` are not compared. | Remove `oneLiner`. | No | Yes: removes `oneLiner` |
+| C0027 | Warning: a component with `status: approved` whose code facts (real dependencies, top-level public Rust items, manifest packages) differ from the ones stored at approval (`factsHash`, `facts`), or that has no `factsHash`. The message names what changed, e.g. `2 new dependencies (…), 1 new public item (…)`. | Review the description against the code, then `connor approve <component>`. | Yes (target = the component itself) | No |
 | C0028 | C0027 as an error: the root spec says `require reviewed`. | As C0027. | Yes (target = the component itself) | No |
 | C0029 | A `holds` evidence line (`by …`) names no usable test: unknown or ambiguous name, a function without `#[test]`, an `#[ignore]`d test or one behind a `#[cfg(...)]` other than `cfg(test)`, a vitest title that is missing or `it.skip` / `it.todo` / `it.fails`, or a test outside the component and its children. | Name the test as it is in the code, or write `unverified "…" reason "…"`. | No | No |
 | C0030 | A `holds` statement has no `by` line. | Add `by` lines, or write `unverified "…" reason "…"`. | No | No |
 | C0031 | Warning: `.connor.jsonc` still has prose `spec` statements. Nothing checks them; they belong in the `.connor.md` block. | Run `connor spec migrate`. | No | No |
-| C0032 | A `holds` evidence test fails (`connor check --evidence`, `POST /api/check/evidence`, the turn gate), with the end of its output. | Fix the code; changing the test is a spec change. | No | No |
-| C0033 | Under the root `require flows for entries`: an entry point (an HTTP route handler, or the symbol of an `entry` line) that no flow step names. | Add a flow that starts at the handler. | Yes (target = the handler symbol, `Type::method`) | No |
+| C0032 | A `holds` evidence test fails (`connor check --evidence`, the turn gate), with the end of its output. | Fix the code; changing the test is a spec change. | No | No |
+| C0033 | Under the root `require flows for entries`: an HTTP route handler or an entry point (the symbol of an `entry` line) that no flow step names. | Add a flow that starts at the handler. | Yes (target = the handler symbol, `Type::method`) | No |
 | C0034 | Under a root `require boundary`, `layer`, `expose`, `effects` or `holds`: a component (not the root) without the line the rule asks for. | Add the line. | Yes (target = the rule, e.g. `boundary`) | No |
 | C0035 | A construct that a `forbid` line names, in the component's own non-test Rust or TypeScript code, at its `file:line`: `unsafe` (block, fn, impl, trait); `panic` (`.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`); `index` (`v[i]`, `&s[1..]`); `blocking_in_async` (a `std::sync` lock guard held across `.await`, or a blocking `std::fs` / `std::thread::sleep` call, in async code). TypeScript: `unsafe` (`any`, `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error`, `eval`, `new Function`); `panic` (`throw` outside `try`, non-null `x!`; not `as` casts); no `index`; `blocking_in_async` (a `fs` / `child_process` `*Sync` call in async code). Found with tree-sitter; the SCIP index, when it has the file, confirms the `std` / `@types/node` item. | Return an error, use `.get`, drop the guard before `.await`, use `tokio::fs` or `spawn_blocking`. | Yes, only with `until` (target = `<rule>:<file>`, e.g. `panic:a/src/lib.rs`) | No |
 | C0036 | A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches `sink` without passing `gate` (the message has the shortest bypass, `file:line` per call). A guard end that names no function is C0012. | Call the gate on that path, or change the guard. | Yes (target = the sink's folder) | No |
@@ -207,7 +202,7 @@ under `Weakens:` in the approval; an earlier or new `until` under `Tightens:`.
 
 `never <folder>` also fails on a chain of real dependencies through other components. The
 finding prints the shortest chain, first as a path (`` `apps/cli` → `apps/backend` →
-`apps/frontend` ``) and then with file and line per hop. A repo can get new C0010
+`crates/shared` ``) and then with file and line per hop. A repo can get new C0010
 findings after an upgrade. To keep the old behaviour for an entry, write
 `never direct <folder>`. Connor does not follow a package's `Cargo.toml` dependencies
 through a child component that uses its parent package.
@@ -239,9 +234,7 @@ tags:
 
 A component may depend on its own layer and the layers below it. A child component
 without its own `layer` or `tag` gets those of the nearest component above it, so a new
-component under `apps/web` is in the `app` layer and tagged `ui`. The chart draws the
-components by layer in the default Schematic lens and with "By layer" (Options of the Schematic and Code
-lenses, components view); a C0024 finding is red, an allowed one is not.
+component under `apps/web` is in the `app` layer and tagged `ui`.
 
 `connor check --explain C0006` lists every code that can be suppressed.
 
@@ -279,7 +272,7 @@ A finding in `diagnostics`:
 index was obtained and the verdict counts of the claims (see below) to the text output:
 
     ok: 26 components, no findings
-    index: rust (cached), ts apps/frontend (rebuilt 2.7s)
+    index: rust (cached), ts web (rebuilt 2.7s)
     claims: 40 proven, 0 violated, 0 open, 0 excepted, 0 unchecked
 
 With `holds` or `unverified` statements the line goes on:
@@ -335,7 +328,7 @@ Cargo dependency when no code reference exists (`to` and `toName` are then the p
 name). Its `from` and `fromName` are absent. It is the same on every run of the same
 code. An `expose` line has one hop per name on it that another component uses (the
 smallest reference); when another component uses a hidden symbol, the first line's
-witness is those uses instead, so a violated `expose` shows where. Each hop has `from` and `to` (node ids, the same as the graph's; `from` is absent
+witness is those uses instead, so a violated `expose` shows where. Each hop has `from` and `to` (node ids; `from` is absent
 for code outside a function), `fromName` and `toName` (`Type::method`), `fromFolder` and
 `toFolder` (the owning components), and `file` and `line` of the reference:
 
@@ -349,31 +342,22 @@ claims of stages that did not run are `unchecked`.
 
 `snapshot` ties a list of claims to the state it was computed from: `head`, `dirty`,
 `changes` (hash of uncommitted changes), `specs` (hash of every `.connor.md` and
-`.connor.jsonc`), `index` (the index fingerprint) and one `id` over all of them. The chart
-compares its snapshot `id` with the check's and warns when they differ.
+`.connor.jsonc`), `index` (the index fingerprint) and one `id` over all of them.
 
 `exceptions` lists every finding that an `allow` covers (each one with `code`, `component`,
 `target`, `reason`, `file` and `line`), including the ones with no claim of their own, such as
 an allowed C0004.
 
-`GET /api/check` returns the same `claims`, `exceptions` and `snapshot`; `connor spec mermaid`
-and `/check` in the TUI read the same list.
+`connor spec mermaid` and `/check` in the TUI read the same list.
 
 ## Findings trend
 
-Each `connor check` run that reaches the last stage, and each `GET /api/check` (not one
-with `thread`, which checks a thread's worktree), saves the
+Each `connor check` run that reaches the last stage saves the
 finding count per component under HEAD in `.connor-cache/check-history.json` (local,
 git-ignored by `connor init`; the newest 200 commits are kept). A run with uncommitted
 changes is marked `dirty` and does not replace a clean run of the same commit. A run that
 stopped at an earlier stage (default `connor check` with findings, no `--all`) saves
 nothing. A failed save is a warning and never fails the check.
-
-`GET /api/check/history?limit=N` (default 20, at most 100) returns the last `N` commits on
-HEAD's first-parent line, oldest first: `{commits: [{sha, subject, time, entry}]}`, with
-`entry` = `{atMs, dirty, index, total, components}` or `null` when no run was saved for that
-commit. Old commits are not checked again: only commits that had a check run have counts.
-The chart's History overlay reads it.
 
 ## Output as SARIF
 
@@ -434,7 +418,7 @@ Coverage counts the gaps, rule by rule:
 | `effects` | Each component but the root | It has an `effects` line. |
 | `holds` | Each component but the root | It has a `holds` or `unverified` line. |
 
-`connor check -v` prints the counts, `--format json` and `/api/check` give `coverage`
+`connor check -v` prints the counts, `--format json` gives `coverage`
 (`rules`: `rule`, `required`, `covered`, `total`, `gaps` with `file`, `line`, `component`,
 `target`, `label`, `baselined`). Without a `require` line nothing changes: no repo gets a
 new finding.
@@ -548,7 +532,7 @@ member.
     connor api diff          # what changed since the snapshot
     connor api diff --format json
 
-`api diff` exits 0 = no drift, 1 = drift (also wire changes, below), 2 = no baseline or
+`api diff` exits 0 = no drift, 1 = drift, 2 = no baseline or
 could not run.
 
 Each component's change has a semver class: an item removed or with a changed signature
@@ -580,39 +564,6 @@ component's `.connor.md` to start an `expose` list (C0019):
     $ connor api expose apps/backend/src/api
     apps/backend/src/api
       expose ApiBaseline, ApiHelpers, BASELINE_FILE, ComponentDrift
-
-### HTTP wire compatibility
-
-`connor-wire.json` at the repo root is a JSON Schema snapshot (draft 2020-12, one entry
-in `$defs` per type) of the request and reply types of an HTTP API, read from TypeScript
-type declarations such as the `ts-rs` files `cargo test` keeps in sync with the Rust
-types. Connor reads the `export type X = …;` text only: no index, no repo code, so
-`--wire` needs no trust. `x-connor.sources` (file globs, `*` in the file name only, inside
-the repo) and `x-connor.requests` (name patterns of the request bodies, `*` = any text) are
-kept in the file. A type a request body reaches is a request type, a type another type
-reaches is a reply type, a type reached from both is `both` (`x-direction`).
-
-    connor api snapshot --wire --wire-source 'apps/frontend/src/api/generated-*.ts' --wire-request '*Body'
-    connor api snapshot --wire   # later: same sources and patterns
-    connor api diff --wire       # changes since the snapshot; exits 0, 1 or 2 as api diff
-    connor api diff --wire --format json
-
-A change is breaking (`major`, `!`) when a client built against the snapshot can fail:
-
-| On | Breaking | Additive (`minor`, `+`) |
-|----|----------|-------------------------|
-| a reply (the server writes, an old client reads) | a field removed, a field now optional or nullable, an enum value or tagged-union variant added | a field added, a field now required or not nullable, a value or variant removed |
-| a request (an old client writes, the server reads) | a required field added, a field now required or not nullable, an enum value or variant removed | an optional field added, a field removed (the server ignores it), a field now optional or nullable, a value or variant added |
-
-A changed type (`string` to `number`), a removed type, and a change to a `both` type that
-breaks either side are breaking; an added type is additive. A tagged variant is matched
-by its string literal field (`kind=write`). Without `--wire`, `connor api diff` adds the
-wire changes after the component drift when `connor-wire.json` exists, and
-`connor api snapshot` rewrites it too. In this repo the snapshot covers the `ts-rs` types
-(`apps/frontend/src/api/generated-*.ts`), including every `*Body` request struct of
-`apps/backend/src/routes` (query-string structs such as `*Query` are not in it yet).
-Agents cannot write `connor-wire.json`: like `connor-api.json`, a write asks for approval
-and a sandboxed command cannot change it.
 
 ### Rust semver (`cargo-semver-checks`)
 
@@ -692,8 +643,7 @@ This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`)
 `CONNOR_TRUST_REPO=1`. The job:
 
 1. installs the pinned toolchain and `rust-analyzer`;
-2. runs `npm ci` in `apps/frontend` (for `scip-typescript`);
-3. builds `connor` and runs it twice: once as JSON to annotate the pull request, once as text for the log.
+2. builds `connor` and runs it twice: once as JSON to annotate the pull request, once as text for the log.
 
 ```yaml
 - run: cargo build -q -p connor-cli
@@ -808,7 +758,5 @@ install command; it does not install the hook.
 ### Is the turn-end gate on?
 
 The agent's turn-end gate is off when `CONNOR_TURN_GATE=off`, when the repo is not trusted,
-or when the repo has no components. Connor shows this: `GET /api/health` and the thread
-status (`/status`) have `turnGate: { on, reason }`; the web UI header shows
-`Gate off: <reason>` (hover for what to do), and the `connor tui` status line shows
-`gate off: <reason>`.
+or when the repo has no components. The thread status (`/status`) has
+`turnGate: { on, reason }`, and the `connor tui` status line shows `gate off: <reason>`.

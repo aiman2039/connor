@@ -12,19 +12,16 @@ pub use layers::{
 pub use notify::NotifySettings;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessConfig {
     #[serde(default = "ConfigHelpers::default_source")]
     pub source: String,
     /// The model for this request; absent means the server's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
     pub model: Option<ModelOverride>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModelOverride {
     pub provider: String,
     pub model: String,

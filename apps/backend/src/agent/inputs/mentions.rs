@@ -31,7 +31,6 @@ pub struct MentionText {
 
 /// A mention that was not attached, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MentionSkip {
     pub path: String,
     /// `not found`, `a folder`, `outside the repo`, `binary`, `too large`, or a read error.

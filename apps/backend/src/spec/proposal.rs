@@ -11,7 +11,6 @@ use crate::scope::{AtomicFile, ConnorMetaLock, META_FILE, ScopeHelpers};
 
 /// The summary a model proposed, with the one there now.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PurposeChange {
     /// The summary now; `None` when there is none.
@@ -23,7 +22,7 @@ pub struct PurposeChange {
 }
 
 impl StatementWriter {
-    /// What a chart revise or refresh would change: the new statements (as
+    /// What a spec refresh would change: the new statements (as
     /// [`StatementWriter::preview`]) and a summary that differs from the current one (the
     /// spec's `purpose`, or `oneLiner` in `.connor.jsonc` when the folder has no spec).
     /// `None` when nothing would change.

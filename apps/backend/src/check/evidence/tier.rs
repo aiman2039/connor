@@ -10,7 +10,6 @@ use crate::spec::{Holds, HoldsTier, RequiredTier};
 
 /// The evidence tier of a `holds` claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceTier {
     /// A plain `#[test]` or vitest test: one example.

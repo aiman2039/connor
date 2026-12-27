@@ -32,7 +32,6 @@ const LIFECYCLE: [&str; 4] = ["new", "enter", "exit", "close"];
 
 /// Calls observed from one component into another.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RuntimeEdge {
     pub from: String,
     pub to: String,
@@ -44,7 +43,6 @@ pub struct RuntimeEdge {
 
 /// Result of one trace import.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RuntimeReport {
     /// Sorted by `from`, then `to`.
     pub edges: Vec<RuntimeEdge>,

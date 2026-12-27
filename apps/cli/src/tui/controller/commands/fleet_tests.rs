@@ -107,3 +107,72 @@ async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() 
     assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
     assert!(c.app.modal.is_none());
 }
+
+#[test]
+fn fleet_shows_a_blocked_grandchild_under_its_parent() {
+    use std::collections::HashMap;
+
+    use connor_backend::agent::{ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadSummary};
+
+    let row = |id: &str, origin: ThreadOrigin, status| ThreadSummary {
+        header: ThreadHeader {
+            id: id.to_string(),
+            goal: format!("goal {id}"),
+            title: None,
+            provider: "cli:fake".to_string(),
+            model: "m".to_string(),
+            effort: None,
+            created_ms: 1,
+            origin,
+            worktree: None,
+            archived: false,
+            orchestrate: false,
+            wake_on_child_done: false,
+            prompted_by_call: None,
+        },
+        preview: None,
+        last_reply: None,
+        last_ms: 1,
+        scope: Some("a".to_string()),
+        status,
+        usage: Default::default(),
+        cost: Default::default(),
+        rate_limit: None,
+        stalled_secs: None,
+        interrupted_wait: false,
+    };
+    let rows = vec![
+        row("lead", ThreadOrigin::Root, ThreadRunStatus::Working),
+        row(
+            "child",
+            ThreadOrigin::Spawned {
+                parent: "lead".to_string(),
+                call: "s1".to_string(),
+            },
+            ThreadRunStatus::Working,
+        ),
+        row(
+            "grand",
+            ThreadOrigin::Delegated {
+                parent: "child".to_string(),
+                call: "mcp-1".to_string(),
+            },
+            ThreadRunStatus::Blocked,
+        ),
+    ];
+    let view = Controller::fleet_view(&rows, &HashMap::new(), 100);
+    let text = view.lines.join("\n");
+    assert!(text.contains("goal lead"), "{text}");
+    assert!(text.contains("goal child"), "{text}");
+    assert!(text.contains("goal grand"), "{text}");
+    assert!(text.contains("blocked  goal grand"), "{text}");
+    let ids: Vec<&str> = view
+        .picker
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.id.as_str())
+        .collect();
+    assert_eq!(ids, ["lead", "child", "grand"], "{text}");
+}

@@ -4,9 +4,8 @@
 //! `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` and
 //! `stop_thread`. A child's run must
 //! outlive the lead's tool call, so it needs a long-lived process: the frontend that runs
-//! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). `connor serve`
-//! (`routes`) and `connor tui` (its `host` module) do; without a host the tools are not
-//! offered.
+//! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). `connor tui`
+//! (its `host` module) does; without a host the tools are not offered.
 //!
 //! The host has no approve, deny or grant method: a child's permission requests go to
 //! the user (attention state `blocked`, notifications, the Fleet board), never to the lead.
@@ -16,6 +15,7 @@ use std::pin::Pin;
 
 use tokio::sync::watch;
 
+use super::Approval;
 use super::store::{ThreadHeader, ThreadSummary};
 use super::thread::AgentThread;
 use crate::llm::ModelPool;
@@ -113,9 +113,13 @@ pub trait ThreadHost: Send + Sync {
         None
     }
 
-    /// The host runs children on CLI instances (`cli:<id>`, #783). `connor serve` does;
-    /// `connor tui` does not.
+    /// The host runs children on CLI instances (`cli:<id>`, #783). `connor tui` does.
     fn runs_cli(&self) -> bool {
         false
+    }
+
+    /// A live permission request of a background child that waits in this host, if any.
+    fn pending_approval(&self, _id: &str) -> Option<Approval> {
+        None
     }
 }
