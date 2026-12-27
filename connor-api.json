@@ -18577,18 +18577,6 @@
       {
         "path": "connor_backend::scope",
         "kind": "Enum",
-        "name": "EdgeMark",
-        "signature": "pub enum EdgeMark"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Enum",
-        "name": "Freshness",
-        "signature": "pub enum Freshness"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Enum",
         "name": "HookEvent",
         "signature": "pub enum HookEvent"
       },
@@ -18655,18 +18643,6 @@
       {
         "path": "connor_backend::scope",
         "kind": "Struct",
-        "name": "FlowEdge",
-        "signature": "pub struct FlowEdge"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Struct",
-        "name": "FlowNode",
-        "signature": "pub struct FlowNode"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Struct",
         "name": "GraphScanHelpers",
         "signature": "pub struct GraphScanHelpers"
       },
@@ -18693,12 +18669,6 @@
         "kind": "Struct",
         "name": "PromptWrap",
         "signature": "pub struct PromptWrap"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Struct",
-        "name": "RepoGraphSnapshot",
-        "signature": "pub struct RepoGraphSnapshot"
       },
       {
         "path": "connor_backend::scope",
@@ -18891,240 +18861,6 @@
         "kind": "Field",
         "name": "title",
         "signature": "pub title: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::EdgeMark",
-        "kind": "EnumMember",
-        "name": "Code",
-        "signature": "Code"
-      },
-      {
-        "path": "connor_backend::scope::EdgeMark",
-        "kind": "EnumMember",
-        "name": "Declared",
-        "signature": "Declared"
-      },
-      {
-        "path": "connor_backend::scope::EdgeMark",
-        "kind": "EnumMember",
-        "name": "Runtime",
-        "signature": "Runtime"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "data_type",
-        "signature": "pub data_type: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "evidence",
-        "signature": "pub evidence: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "from",
-        "signature": "pub from: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "inferred",
-        "signature": "pub inferred: bool"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "kind",
-        "signature": "pub kind: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "label",
-        "signature": "pub label: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "marks",
-        "signature": "pub marks: BTreeSet<EdgeMark, Global>"
-      },
-      {
-        "path": "connor_backend::scope::FlowEdge",
-        "kind": "Field",
-        "name": "to",
-        "signature": "pub to: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "child_count",
-        "signature": "pub child_count: usize"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "entry",
-        "signature": "pub entry: bool"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "freshness",
-        "signature": "pub freshness: Freshness"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "has_agents_md",
-        "signature": "pub has_agents_md: bool"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "has_connor_file",
-        "signature": "pub has_connor_file: bool"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "kind",
-        "signature": "pub kind: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "language",
-        "signature": "pub language: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "line",
-        "signature": "pub line: Option<u32>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "loc",
-        "signature": "pub loc: usize"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "one_liner",
-        "signature": "pub one_liner: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "paragraph",
-        "signature": "pub paragraph: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "parent",
-        "signature": "pub parent: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "role",
-        "signature": "pub role: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "signature",
-        "signature": "pub signature: Option<String>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "slug",
-        "signature": "pub slug: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "spec",
-        "signature": "pub spec: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "status",
-        "signature": "pub status: ComponentStatus"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "x",
-        "signature": "pub x: f64"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "y",
-        "signature": "pub y: f64"
-      },
-      {
-        "path": "connor_backend::scope::Freshness",
-        "kind": "EnumMember",
-        "name": "Fresh",
-        "signature": "Fresh"
-      },
-      {
-        "path": "connor_backend::scope::Freshness",
-        "kind": "EnumMember",
-        "name": "Stale",
-        "signature": "Stale"
-      },
-      {
-        "path": "connor_backend::scope::Freshness",
-        "kind": "EnumMember",
-        "name": "Unreviewed",
-        "signature": "Unreviewed"
-      },
-      {
-        "path": "connor_backend::scope::Freshness::Stale",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::scope::GraphScanHelpers",
-        "kind": "StaticMethod",
-        "name": "assign_layout",
-        "signature": "pub fn assign_layout(nodes: &mut [FlowNode])"
-      },
-      {
-        "path": "connor_backend::scope::GraphScanHelpers",
-        "kind": "StaticMethod",
-        "name": "scan_workspace",
-        "signature": "pub fn scan_workspace(workspace_root: &Path) -> Result<RepoGraphSnapshot, BackendError>"
       },
       {
         "path": "connor_backend::scope::GraphScanHelpers",
@@ -19335,24 +19071,6 @@
         "kind": "StaticMethod",
         "name": "sources",
         "signature": "pub fn sources(workspace_root: &Path, scope: &str) -> Vec<(String, Self)>"
-      },
-      {
-        "path": "connor_backend::scope::RepoGraphSnapshot",
-        "kind": "Field",
-        "name": "edges",
-        "signature": "pub edges: Vec<FlowEdge, Global>"
-      },
-      {
-        "path": "connor_backend::scope::RepoGraphSnapshot",
-        "kind": "Field",
-        "name": "nodes",
-        "signature": "pub nodes: Vec<FlowNode, Global>"
-      },
-      {
-        "path": "connor_backend::scope::RepoGraphSnapshot",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: String"
       },
       {
         "path": "connor_backend::scope::ScopeHelpers",

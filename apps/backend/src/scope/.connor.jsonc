@@ -1,8 +1,8 @@
-// Scope & AST Graph scanner metadata (JSONC)
+// Scope metadata (JSONC)
 {
   "title": "scope",
-  "oneLiner": "Deterministic folder scanner, JSONC parser, tree-sitter AST analyzer, and write gate.",
-  "paragraph": "Builds the deterministic component skeleton from .connor.jsonc, AGENTS.md, Cargo/npm manifests, and tree-sitter Rust/TS imports.",
+  "oneLiner": "Deterministic folder scanner, JSONC parser, and write gate.",
+  "paragraph": "Walks the repo folders, reads and writes .connor.jsonc, collects the AGENTS.md rules, and gates writes outside the scope.",
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "scope::"]}]
 }

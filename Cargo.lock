@@ -556,7 +556,6 @@ dependencies = [
  "clap",
  "connor-backend",
  "crossterm",
- "futures-util",
  "ratatui",
  "reqwest",
  "serde",
