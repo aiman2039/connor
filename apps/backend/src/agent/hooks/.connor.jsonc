@@ -1,0 +1,6 @@
+// hooks component metadata (JSONC)
+{
+  "title": "hooks",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "agent::hooks"]}]
+}

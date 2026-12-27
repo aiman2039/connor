@@ -593,6 +593,19 @@ impl LayeredSettings {
             .collect()
     }
 
+    /// `key` in the files only the user or their admin writes (managed, then user), with
+    /// the file each value is from. Never a value from a file in the repo.
+    pub fn own_values(&self, key: &str) -> Vec<(PathBuf, Value)> {
+        [SettingsLayer::Managed, SettingsLayer::User]
+            .into_iter()
+            .filter_map(|layer| {
+                let file = self.layer(layer)?;
+                let value = file.value.as_ref()?.get(key)?.clone();
+                Some((file.path.clone(), value))
+            })
+            .collect()
+    }
+
     fn layer(&self, layer: SettingsLayer) -> Option<&LayerFile> {
         self.files.iter().find(|f| f.layer == layer)
     }

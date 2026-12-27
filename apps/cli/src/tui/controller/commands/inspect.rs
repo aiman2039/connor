@@ -203,10 +203,12 @@ impl Controller {
 
     fn hook_lines(hooks: &[HookView], notes: &[String], scope: &str, now: u64) -> Vec<String> {
         let mut lines = vec![if hooks.is_empty() {
-            format!("No hooks for scope `{scope}` (`.connor.jsonc` `hooks`, root → scope).")
+            format!(
+                "No hooks for scope `{scope}` (`hooks` in `.connor.jsonc`, root → scope, or in your `~/.connor/settings.jsonc`)."
+            )
         } else {
             format!(
-                "{} hook(s) for scope `{scope}`, root first · last result in this process",
+                "{} hook(s) for scope `{scope}`, yours first, then root first · last result in this process",
                 hooks.len()
             )
         }];
@@ -231,6 +233,7 @@ impl Controller {
                 Some(run) => {
                     let result = match run.result {
                         HookResult::Blocked => "blocked",
+                        HookResult::Allowed => "allowed",
                         HookResult::Context => "context",
                         HookResult::Failed => "failed",
                         HookResult::Ok => "ok",

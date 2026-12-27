@@ -331,6 +331,12 @@
       {
         "path": "connor_backend::acp::client::gate::CliScope",
         "kind": "Method",
+        "name": "with_hooks",
+        "signature": "pub fn with_hooks(self, thread: &AgentThread) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "Method",
         "name": "with_rules",
         "signature": "pub fn with_rules(self, rules: CommandRules) -> Self"
       },
@@ -947,132 +953,6 @@
         "kind": "Field",
         "name": "writable",
         "signature": "pub writable: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::hooks",
-        "kind": "Enum",
-        "name": "HookResult",
-        "signature": "pub enum HookResult"
-      },
-      {
-        "path": "connor_backend::agent::hooks",
-        "kind": "Struct",
-        "name": "HookHelpers",
-        "signature": "pub struct HookHelpers"
-      },
-      {
-        "path": "connor_backend::agent::hooks",
-        "kind": "Struct",
-        "name": "HookRun",
-        "signature": "pub struct HookRun"
-      },
-      {
-        "path": "connor_backend::agent::hooks",
-        "kind": "Struct",
-        "name": "HookView",
-        "signature": "pub struct HookView"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookHelpers",
-        "kind": "StaticMethod",
-        "name": "collect",
-        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (Vec<HookEntry>, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookHelpers",
-        "kind": "StaticMethod",
-        "name": "list",
-        "signature": "pub fn list(workspace_root: &Path, scope: &str) -> (Vec<HookView>, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookHelpers",
-        "kind": "StaticMethod",
-        "name": "matching",
-        "signature": "pub fn matching<'a>(hooks: &'a [HookEntry], event: HookEvent, tool: Option<&str>) -> Vec<&'a HookEntry>"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookHelpers",
-        "kind": "StaticMethod",
-        "name": "run",
-        "signature": "pub async fn run(workspace_root: &Path, hook: &HookEntry, payload: &Value) -> HookOutcome"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookResult",
-        "kind": "EnumMember",
-        "name": "Blocked",
-        "signature": "Blocked"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookResult",
-        "kind": "EnumMember",
-        "name": "Context",
-        "signature": "Context"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookResult",
-        "kind": "EnumMember",
-        "name": "Failed",
-        "signature": "Failed"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookResult",
-        "kind": "EnumMember",
-        "name": "Ok",
-        "signature": "Ok"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookRun",
-        "kind": "Field",
-        "name": "at_ms",
-        "signature": "pub at_ms: u64"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookRun",
-        "kind": "Field",
-        "name": "result",
-        "signature": "pub result: HookResult"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookRun",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "command",
-        "signature": "pub command: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "event",
-        "signature": "pub event: HookEvent"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: String"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "last",
-        "signature": "pub last: Option<HookRun>"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "timeout_secs",
-        "signature": "pub timeout_secs: u64"
-      },
-      {
-        "path": "connor_backend::agent::hooks::HookView",
-        "kind": "Field",
-        "name": "tools",
-        "signature": "pub tools: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::limits",
@@ -4779,6 +4659,236 @@
         "kind": "StaticMethod",
         "name": "worktree",
         "signature": "pub fn worktree(root: &Path, thread_id: &str, item: &ForgeItem) -> Result<Option<ThreadWorktree>, ForgeError>"
+      }
+    ],
+    "apps/backend/src/agent/hooks": [
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Enum",
+        "name": "HookResult",
+        "signature": "pub enum HookResult"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Enum",
+        "name": "PermissionAnswer",
+        "signature": "pub enum PermissionAnswer"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "HookHelpers",
+        "signature": "pub struct HookHelpers"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "HookRun",
+        "signature": "pub struct HookRun"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "HookView",
+        "signature": "pub struct HookView"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "PermissionAsk",
+        "signature": "pub struct PermissionAsk<'a>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "collect",
+        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (Vec<HookEntry>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "end_all_sessions",
+        "signature": "pub async fn end_all_sessions()"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "end_session",
+        "signature": "pub fn end_session(runtime: &tokio::runtime::Handle, thread_id: &str, reason: &'static str)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(workspace_root: &Path, scope: &str) -> (Vec<HookView>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "matching",
+        "signature": "pub fn matching<'a>(hooks: &'a [HookEntry], event: HookEvent, tool: Option<&str>) -> Vec<&'a HookEntry>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "notify",
+        "signature": "pub fn notify(workspace_root: &Path, hooks: &[HookEntry], (mut payload, approval): (Value, &Approval))"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "payload",
+        "signature": "pub fn payload(workspace_root: &Path, thread: &AgentThread, extra: Value) -> Value"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "permission",
+        "signature": "pub async fn permission(ask: PermissionAsk<'_>) -> (PermissionAnswer, Vec<AgentEvent>)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub async fn run(workspace_root: &Path, hook: &HookEntry, payload: &Value) -> HookOutcome"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Allowed",
+        "signature": "Allowed"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Ok",
+        "signature": "Ok"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: HookResult"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: HookEvent"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "last",
+        "signature": "pub last: Option<HookRun>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "timeout_secs",
+        "signature": "pub timeout_secs: u64"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAnswer",
+        "kind": "EnumMember",
+        "name": "Allow",
+        "signature": "Allow"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAnswer",
+        "kind": "EnumMember",
+        "name": "Ask",
+        "signature": "Ask"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAnswer",
+        "kind": "EnumMember",
+        "name": "Deny",
+        "signature": "Deny(String)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: &'a Approval"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "can_allow",
+        "signature": "pub can_allow: bool"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "hooks",
+        "signature": "pub hooks: &'a [HookEntry]"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "payload",
+        "signature": "pub payload: Value"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "tool",
+        "signature": "pub tool: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::hooks::PermissionAsk",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
       }
     ],
     "apps/backend/src/agent/inputs": [
@@ -12223,6 +12333,12 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "Method",
+        "name": "own_values",
+        "signature": "pub fn own_values(&self, key: &str) -> Vec<(PathBuf, Value)>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
         "name": "report",
         "signature": "pub fn report(&self, env: &dyn Fn(&str) -> Option<String>, origins: bool) -> String"
       },
@@ -19307,6 +19423,12 @@
       {
         "path": "connor_backend::scope::HookEntry",
         "kind": "Field",
+        "name": "home",
+        "signature": "pub home: Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scope::HookEntry",
+        "kind": "Field",
         "name": "timeout_secs",
         "signature": "pub timeout_secs: Option<u64>"
       },
@@ -19319,14 +19441,44 @@
       {
         "path": "connor_backend::scope::HookEvent",
         "kind": "EnumMember",
+        "name": "Notification",
+        "signature": "Notification"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "EnumMember",
+        "name": "PermissionRequest",
+        "signature": "PermissionRequest"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "EnumMember",
         "name": "PostTool",
         "signature": "PostTool"
       },
       {
         "path": "connor_backend::scope::HookEvent",
         "kind": "EnumMember",
+        "name": "PreCompact",
+        "signature": "PreCompact"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "EnumMember",
         "name": "PreTool",
         "signature": "PreTool"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "EnumMember",
+        "name": "SessionEnd",
+        "signature": "SessionEnd"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "EnumMember",
+        "name": "SessionStart",
+        "signature": "SessionStart"
       },
       {
         "path": "connor_backend::scope::HookEvent",
@@ -19345,6 +19497,12 @@
         "kind": "Method",
         "name": "as_str",
         "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::scope::HookEvent",
+        "kind": "Method",
+        "name": "can_block",
+        "signature": "pub fn can_block(self) -> bool"
       },
       {
         "path": "connor_backend::scope::InferredEdgeMeta",

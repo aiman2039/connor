@@ -43,6 +43,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use connor_backend::agent::HookHelpers;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
@@ -125,8 +126,10 @@ impl TuiCommand {
         }
         controller.warm_context();
         let mut guard = TerminalGuard::enter()?;
-        Self::run(&mut guard, &mut controller)?;
+        let ran = Self::run(&mut guard, &mut controller);
         drop(guard);
+        runtime.block_on(HookHelpers::end_all_sessions());
+        ran?;
         Ok(ExitCode::SUCCESS)
     }
 

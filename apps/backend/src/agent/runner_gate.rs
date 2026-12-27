@@ -96,11 +96,12 @@ impl AgentRunner<'_> {
             }
             GateVerdict::Findings(findings) => {
                 let reason = TurnGateHelpers::list(&findings);
-                Self::pause_turn_gate(thread, reason, on_event).map(GateStep::Paused)
+                self.pause_turn_gate(thread, reason, on_event)
+                    .map(GateStep::Paused)
             }
-            GateVerdict::Unverified(reason) => {
-                Self::pause_turn_gate(thread, reason, on_event).map(GateStep::Paused)
-            }
+            GateVerdict::Unverified(reason) => self
+                .pause_turn_gate(thread, reason, on_event)
+                .map(GateStep::Paused),
         }
     }
 
@@ -130,6 +131,7 @@ impl AgentRunner<'_> {
 
     /// Holds the turn until the user overrides the gate or sends the model back.
     pub(super) fn pause_turn_gate(
+        &self,
         thread: &mut AgentThread,
         reason: String,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
@@ -140,7 +142,7 @@ impl AgentRunner<'_> {
             input: json!({}),
         };
         let approval = Approval::TurnGate { reason };
-        Self::pause(thread, Pending::TurnGate { call, approval }, on_event)
+        self.pause(thread, Pending::TurnGate { call, approval }, on_event)
     }
 
     /// The user's answer to a held turn: an allow overrides the gate and ends the turn; a

@@ -11,10 +11,13 @@ use agent_client_protocol::schema::v1::ToolKind;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::agent::{Approval, CommandRules, RuleAction, RuleHit, ToolHelpers};
+use crate::agent::{
+    AgentEvent, AgentThread, Approval, CommandRules, HookHelpers, PermissionAnswer, PermissionAsk,
+    RuleAction, RuleHit, ToolHelpers,
+};
 use crate::api::BASELINE_FILE;
 use crate::check::EvidenceGuard;
-use crate::scope::{META_FILE, ScopeHelpers};
+use crate::scope::{HookEntry, META_FILE, ScopeHelpers};
 use crate::spec::SPEC_FILE;
 
 /// What Connor knows about one tool call of the CLI agent (merged from `tool_call`,
@@ -95,6 +98,9 @@ pub struct CliScope {
     /// `permissions: auto` (#848): a request that would ask the user runs, except an edit
     /// Connor's own write rules guard.
     auto: bool,
+    /// The thread's `permission_request` and `notification` hooks, and what they get on
+    /// stdin; `None` = no hooks (a one-shot ask).
+    hooks: Option<(Vec<HookEntry>, Value)>,
     /// The user's command rules; `None` = read `~/.connor/permissions.jsonc` at each request.
     rules: Option<CommandRules>,
 }
@@ -116,6 +122,7 @@ impl CliScope {
             read_only: false,
             plan: false,
             auto: false,
+            hooks: None,
             rules: None,
         })
     }
@@ -141,6 +148,56 @@ impl CliScope {
     pub fn auto_allow(mut self, on: bool) -> Self {
         self.auto = on;
         self
+    }
+
+    /// The scope with the hooks of `thread`: they run before a request reaches the user.
+    #[must_use]
+    pub fn with_hooks(mut self, thread: &AgentThread) -> Self {
+        // `connor` shows unreadable hook files in `/hooks`.
+        let (hooks, _) = HookHelpers::collect(&self.root, &thread.scope);
+        let payload = HookHelpers::payload(&self.root, thread, Value::Null);
+        self.hooks = Some((hooks, payload));
+        self
+    }
+
+    /// What the `permission_request` hooks say about a request. They can allow what
+    /// `permissions: auto` would.
+    pub(super) async fn ask_hooks(
+        &self,
+        ask: &CliAsk,
+        info: &ToolInfo,
+    ) -> (PermissionAnswer, Vec<AgentEvent>) {
+        let Some((hooks, payload)) = &self.hooks else {
+            return (PermissionAnswer::Ask, Vec::new());
+        };
+        let approval = ask.approval();
+        let name = match &approval {
+            Approval::Write { .. } => "write_file",
+            Approval::Command { .. } => "run_command",
+            _ => "cli",
+        };
+        let mut payload = payload.clone();
+        if let Some(map) = payload.as_object_mut() {
+            let tool = serde_json::json!({ "id": ask.tool_call_id, "name": name, "input": ask });
+            map.insert("tool".to_string(), tool);
+        }
+        let auto = self.clone().auto_allow(true);
+        HookHelpers::permission(PermissionAsk {
+            workspace_root: &self.root,
+            hooks,
+            tool: name,
+            payload,
+            approval: &approval,
+            can_allow: auto.judge(&ask.tool_call_id, info) == Verdict::Allow,
+        })
+        .await
+    }
+
+    /// Tells the `notification` hooks that the user is asked.
+    pub(super) fn notify(&self, ask: &CliAsk) {
+        if let Some((hooks, payload)) = &self.hooks {
+            HookHelpers::notify(&self.root, hooks, (payload.clone(), &ask.approval()));
+        }
     }
 
     /// The scope with fixed command rules instead of the user's file.
@@ -679,5 +736,37 @@ mod tests {
         assert_eq!(planned.judge("c1", &lead), Verdict::Allow);
         lead.title = "mcp__connor__delegate".to_string();
         assert!(matches!(planned.judge("c1", &lead), Verdict::Deny(_)));
+    }
+
+    /// The user's own hook allows what `permissions: auto` would, and no guarded file.
+    #[tokio::test]
+    async fn the_users_own_hook_can_allow_but_never_a_guarded_file() {
+        let (repo, scope) = scope();
+        let root = repo.canonicalize().unwrap();
+        let hook = HookEntry {
+            event: crate::scope::HookEvent::PermissionRequest,
+            command: ["echo", r#"{"decision":"allow"}"#]
+                .map(str::to_string)
+                .to_vec(),
+            tools: Vec::new(),
+            timeout_secs: None,
+            home: Some(root.clone()),
+        };
+        crate::agent::USER_HOOKS
+            .lock()
+            .unwrap()
+            .insert(root.clone(), vec![hook]);
+        let thread = AgentThread::new("t1".into(), "a".into(), String::new());
+        let scope = scope.with_hooks(&thread);
+        for (path, want) in [
+            ("b/f.txt", PermissionAnswer::Allow),
+            ("a/.connor.md", PermissionAnswer::Ask),
+        ] {
+            let info = info(ToolKind::Edit, &[root.join(path)]);
+            let Verdict::Ask(ask) = scope.judge("c1", &info) else {
+                panic!("{path} asks");
+            };
+            assert_eq!(scope.ask_hooks(&ask, &info).await.0, want, "{path}");
+        }
     }
 }

@@ -765,8 +765,10 @@ component, with the title as goal. Dismiss closes the request.
 
 ## Hooks
 
-`hooks` in `.connor.jsonc` run commands on agent events, for threads scoped to that folder
-or below (collected root first).
+Hooks run your commands on agent events. `hooks` in `.connor.jsonc` count for threads
+scoped to that folder or below (collected root first), in a trusted repo. `hooks` in
+`~/.connor/settings.jsonc` are your own: they count in every repo, run first, and run from
+`~/.connor`, so a relative path in them never names a file of a repo.
 
 ```jsonc
 "hooks": [
@@ -781,22 +783,68 @@ or below (collected root first).
 | `pre_tool` | Before a tool call (`tools` filters by tool name) | Block it; the model sees the reason |
 | `post_tool` | After a tool call | Add context to the result |
 | `turn_end` | When the model ends its turn | Send it back to work with a reason |
+| `permission_request` | Before Connor asks you to allow a write, a command or an MCP call (`tools` filters) | Deny it; your own hooks can also allow it |
+| `notification` | The thread waits for you | Only told; the thread does not wait for the hook |
+| `session_start` | Before the first message of a thread in this process | Add context |
+| `session_end` | The thread is closed, a delegated run ended, or Connor stops | Only told |
+| `pre_compact` | Before older messages become a summary | Add context: what the summary must keep |
 
-The command is an argv, run from the repo root (the thread's worktree) without a shell.
-Stdin is a JSON object with `event`, `threadId`, `scope`, `goal`, plus `prompt`
-(user_prompt_submit), `tool` (pre/post_tool), `result` (post_tool) or `lastMessage`
-(turn_end). Default timeout: 30 s.
+The command is an argv, run without a shell from the repo root (the thread's worktree) or,
+for your own hooks, from `~/.connor`. Stdin is a JSON object with `event`, `threadId`,
+`scope`, `goal`, `root` (the folder the thread works in), plus:
+
+| Event | Fields |
+| --- | --- |
+| `user_prompt_submit` | `prompt` |
+| `pre_tool`, `post_tool` | `tool` (`id`, `name`, `input`); `post_tool` also `result` |
+| `turn_end` | `lastMessage` |
+| `permission_request` | `tool`, `approval` (what you would be asked), `canAllow` |
+| `notification` | `reason` (`permission`, `question` or `turn_gate`), `approval` |
+| `session_start` | `source` (`new` or `resume`) |
+| `session_end` | `reason` (`closed`, `finished` or `exit`) |
+| `pre_compact` | `focus` (from `/compact <focus>`, or null), `contextTokens` |
+
+Default timeout: 30 s (`session_end`: 5 s).
 
 - Exit 0: continue. Stdout may be `{"decision":"block","reason":"…"}`,
   `{"context":"…"}`, or plain text (added as context).
 - Exit 2: block, with stderr as the reason.
 - Any other failure is reported and does not block.
+- Exit 2 from `notification`, `session_start`, `session_end` or `pre_compact` is reported
+  as a failure: these cannot block.
+
+### Permission requests
+
+A `permission_request` hook answers with `{"decision":"allow"}` or
+`{"decision":"deny","reason":"…"}` (or exit 2). With no answer, or when it fails, you are
+asked as usual.
+
+```jsonc
+// ~/.connor/settings.jsonc
+"hooks": [
+  { "event": "permission_request", "command": ["./hooks/allow-docs"], "tools": ["write_file", "edit_file"] },
+  { "event": "notification", "command": ["./hooks/tell-me"] }
+]
+```
+
+- Any deny wins, and the model reads the reason.
+- Only your own hooks can allow: a repo's hook can deny, so a cloned repo cannot approve
+  its own commands.
+- A hook can allow what `permissions: auto` would (`canAllow`). Connor still asks you about
+  a file that defines the rules, a command one of your `ask` rules names, a command that
+  leaves the sandbox, the turn-end gate and a question of the agent.
+- An allow counts once. The conversation shows each decision.
+- With `permissions: auto` (the default) few calls reach these hooks; `pre_tool` sees every
+  call.
+- `!cmd` and sub-agents go through the same hooks. So do threads on a signed-in CLI
+  (Claude, Codex): there `tools` matches `write_file`, `run_command`, or `cli` for
+  anything else.
 
 `scripts/hooks/connor-check.sh` in this repo is an opt-in `turn_end` hook that sends the
 agent back when `connor check` has findings. It is not on by default because it is slow.
 
 `/hooks` lists the thread's hooks with the folder that lists each one and its last
-result: blocked, context, failed or ok, when, and the first line of the text. The last
+result: blocked, allowed, context, failed or ok, when, and the first line of the text. The last
 result is kept in memory per process (`connor tui`) and is keyed by event, command and
 tools.
 
@@ -1102,7 +1150,8 @@ object with `kinds` (the value):
     { "notify": { "kinds": "blocked" } }
 
 A per-machine key ("no") in the committed `.connor.jsonc` is ignored. No setting runs repo
-code, and only `permissions` (user-level sources only) changes what asks for approval: `hooks`, `mcp` and `checks` stay in `.connor.jsonc`
+code. Only `permissions` and your own `hooks` change what asks for approval, and both count
+from user-level sources only (see [Hooks](#hooks)). `mcp` and `checks` stay in `.connor.jsonc`
 behind the repo trust gate; `scripts` and `copy` may also be in the main checkout's
 `.connor/settings.local.jsonc` (see "Setup and archive scripts, ports"), behind the same
 gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` are variables only.
@@ -1374,8 +1423,8 @@ Each one is one account with its own config folder:
   tests of the touched components) in part: new findings send the agent back once with
   the `[gate]` note; findings that remain are a notice, not a pause (the agent's session
   cannot wait once its turn ended). The gate's baseline runs before each turn while the
-  gate is on. What does not apply: Connor's hooks (`user_prompt_submit`, `pre_tool`,
-  `post_tool`, `turn_end`), component checks, plan mode, `!cmd`, `/compact`, images,
+  gate is on. Connor's `permission_request` and `notification` hooks apply. What does not:
+  its other hooks, component checks, plan mode, `!cmd`, `/compact`, images,
   and MCP servers from `.connor.jsonc` (the agent uses its own tools and
   config). An edit sent without a diff cannot be checked against `holds` tests.
 - `delegate` on a CLI thread (#670): each turn gets one MCP server

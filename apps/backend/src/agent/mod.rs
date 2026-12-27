@@ -57,7 +57,9 @@ pub use forge::{
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use handoff::HandoffHelpers;
-pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
+#[cfg(test)]
+pub(crate) use hooks::USER_HOOKS;
+pub use hooks::{HookHelpers, HookResult, HookRun, HookView, PermissionAnswer, PermissionAsk};
 pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};

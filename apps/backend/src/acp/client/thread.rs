@@ -8,8 +8,8 @@
 //! - The gate sends the agent back once with the `[gate]` note. If the findings remain,
 //!   they are a notice: a CLI turn does not pause on the gate, because the agent session
 //!   cannot wait for a decision once its turn has ended.
-//! - `pre_tool` / `post_tool` hooks, component checks, `!cmd` and `/compact` do not apply:
-//!   the agent's own tools run inside the CLI. Plan mode applies through the permission
+//! - Of the hooks only `permission_request` and `notification` run, and component checks,
+//!   `!cmd` and `/compact` do not apply: the agent's own tools run inside the CLI. Plan mode applies through the permission
 //!   gate ([`CliScope::in_plan_mode`]) and a note at the start of the prompt. `delegate` comes over MCP when
 //!   the frontend passes [`CliThreadTurn::mcp`] (#670, `connor tui`).
 
@@ -75,6 +75,7 @@ impl CliThreadTurn<'_> {
             let scope = CliScope::new(self.thread_root, &self.thread.scope)
                 .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
                 .in_plan_mode(self.thread.plan)
+                .with_hooks(self.thread)
                 .auto_allow(PermissionMode::current() == PermissionMode::Auto);
             let states = CliStates::new(self.workspace_root);
             if states.load(&self.header.id).is_none() {

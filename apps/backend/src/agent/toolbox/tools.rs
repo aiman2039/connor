@@ -2111,16 +2111,5 @@ pub(crate) mod tests {
                 "{text}"
             );
         }
-        let hook = crate::scope::HookEntry {
-            event: crate::scope::HookEvent::PreTool,
-            command: vec!["sh".to_string(), "-c".to_string(), script.to_string()],
-            tools: vec![],
-            timeout_secs: None,
-        };
-        let outcome = crate::agent::HookHelpers::run(&root, &hook, &json!({})).await;
-        assert_eq!(
-            format!("{outcome:?}"),
-            format!("Continue {{ context: Some({seen:?}) }}")
-        );
     }
 }

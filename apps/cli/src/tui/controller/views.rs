@@ -162,6 +162,7 @@ impl Controller {
 
     /// No thread is open any more.
     pub(super) fn close_thread(&mut self) {
+        self.end_session();
         self.open = None;
         let show_output = self.app.transcript.show_output;
         self.app.transcript = Transcript {

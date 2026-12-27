@@ -59,7 +59,8 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<bool, AgentError> {
         let tokens_before = Self::history_tokens(thread);
-        let Some(summary) = self.summarize(thread, focus, cut).await? else {
+        let focus = self.compact_focus(thread, focus, on_event).await;
+        let Some(summary) = self.summarize(thread, focus.as_deref(), cut).await? else {
             return Ok(false);
         };
         let removed_messages = Self::apply_cut(thread, cut);
