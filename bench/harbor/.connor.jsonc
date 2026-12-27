@@ -1,0 +1,6 @@
+// bench/harbor component metadata (JSONC)
+{
+  "title": "harbor",
+  "oneLiner": "Harbor adapter that runs `connor chat` in benchmark containers.",
+  "status": "draft"
+}
