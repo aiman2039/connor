@@ -1,22 +1,25 @@
 //! Key → action mapping. Pure: the state it needs comes in as [`KeyContext`].
+//!
+//! Three rules: letters always type, Esc always goes back one step (it stops the run only
+//! when nothing is open), and a request is answered only with Enter or a number.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// The pane that gets keys.
+/// The full-width view on screen; Tab goes to the next one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Focus {
-    Threads,
-    Transcript,
+pub enum View {
     #[default]
-    Input,
+    Chat,
+    Changes,
+    Threads,
 }
 
-impl Focus {
+impl View {
     pub fn next(self) -> Self {
         match self {
-            Self::Threads => Self::Transcript,
-            Self::Transcript => Self::Input,
-            Self::Input => Self::Threads,
+            Self::Chat => Self::Changes,
+            Self::Changes => Self::Threads,
+            Self::Threads => Self::Chat,
         }
     }
 }
@@ -28,45 +31,50 @@ pub enum Action {
     QuitAsk,
     /// Stop the run after the current step.
     Cancel,
-    /// Tab: the next pane (Shift+Tab is plan mode, so panes move one way).
-    FocusNext,
+    /// Tab: Chat, Changes, Threads.
+    NextView,
+    /// Esc in Changes or Threads: back to Chat (a filter goes first).
+    Back,
     /// Shift+Tab: plan mode on or off.
     TogglePlan,
-    /// Ctrl+T: show or fold the todo list above the input.
-    ToggleTodos,
+    /// Ctrl+O: the full output of every step.
+    ToggleOutput,
+    /// The choice in the open window, list or view; else scroll one line.
     Up,
     Down,
     PageUp,
     PageDown,
-    /// Threads: open the selected thread.
+    /// Threads: Enter opens the selected thread, `/` shows what can be done with it, and
+    /// letters filter.
     Open,
-    /// Transcript: expand or collapse the selected tool result.
-    Toggle,
-    NewThread,
-    Fork,
-    ToggleContext,
-    /// Panes: the `/diff` view of the open thread.
-    Diff,
-    /// Diff view: select the previous / next file and scroll to it.
-    PrevFile,
-    NextFile,
-    /// Enter in an overlay: diff view: scroll to the selected file; `/requests`,
-    /// `/check`: act on the selected row.
-    JumpFile,
-    /// Close the open overlay (context, help).
+    ThreadMenu,
+    ThreadType(char),
+    ThreadErase,
+    /// Changes: Enter shows what can be done with the file.
+    FileMenu,
+    /// `/` outside the chat: the menu; Esc comes back here.
+    OpenMenu,
+    /// The start screen: another recent thread, or open it.
+    RecentUp,
+    RecentDown,
+    RecentOpen,
+    /// Close the open window (or go back to the one before it).
     CloseOverlay,
-    /// `d` in an overlay with pickable rows: dismiss the row (`/requests`).
-    OverlayDismiss,
-    /// `y` in an overlay that asks (`/init` proposal): do it. `n` closes.
-    OverlayConfirm,
-    /// Another letter or digit in an overlay: acts on the selected row (`/review` `s`,
-    /// `/bisect` 1-9 `b` `s`).
-    OverlayKey(char),
-    /// `?` on an empty input: the help overlay.
+    /// Enter in a window: act on the selected row.
+    OverlayPick,
+    /// A list over the view: Enter, ← → for its extra setting, Space, letters filter.
+    SheetClose,
+    SheetPick,
+    SheetLeft,
+    SheetRight,
+    SheetToggle,
+    SheetType(char),
+    SheetErase,
+    /// `?` on an empty input: the keys.
     Help,
     PopupUp,
     PopupDown,
-    /// Tab in the `/` popup: put the selected command in the input.
+    /// Tab in the menu: put the selected command in the input.
     Complete,
     ClosePopup,
     /// The choice panel: move, pick the selected option, pick by number, close, and go
@@ -77,7 +85,7 @@ pub enum Action {
     PanelNumber(usize),
     PanelClose,
     PanelOpen,
-    /// A letter while a request waits: it goes to the input, which gets the keys.
+    /// A letter while a request waits, or outside the chat: it goes to the input.
     TypeInstead(char),
     Send,
     /// ↑ in the input: the line above, or an older history entry on the first line.
@@ -123,21 +131,28 @@ pub enum Action {
 }
 
 /// What decides how a key maps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyContext {
-    pub focus: Focus,
+    pub view: View,
     /// The choice panel gets the keys.
     pub panel: bool,
     /// The panel takes Enter and numbers (false just after a request appeared).
     pub panel_ready: bool,
+    /// The panel is a request: a letter starts a message instead.
+    pub panel_types: bool,
     /// The open thread waits for the user (also while the panel has no keys).
     pub request: bool,
-    /// The context or help view is open.
+    /// A window with text is open.
     pub overlay: bool,
+    /// A list is open, and whether letters filter it.
+    pub sheet: bool,
+    pub sheet_filter: bool,
     pub running: bool,
-    /// The `/` popup lists at least one command.
-    pub popup: bool,
+    /// The `/` menu is open.
+    pub menu: bool,
     pub input_empty: bool,
+    /// The start screen offers recent threads.
+    pub start: bool,
     /// Ctrl+R reverse search is open.
     pub search: bool,
     /// The `@` file picker lists at least one file.
@@ -151,85 +166,153 @@ pub struct KeyMap;
 impl KeyMap {
     pub fn action(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && matches!(key.code, KeyCode::Char('q')) {
-            return Some(Action::Quit);
-        }
-        if ctrl && key.code == KeyCode::Char('l') {
-            return Some(Action::Redraw);
-        }
-        if ctrl && key.code == KeyCode::Char('z') {
-            return Some(Action::Suspend);
+        match key.code {
+            KeyCode::Char('q') if ctrl => return Some(Action::Quit),
+            KeyCode::Char('l') if ctrl => return Some(Action::Redraw),
+            KeyCode::Char('z') if ctrl => return Some(Action::Suspend),
+            _ => {}
         }
         if ctx.secret {
             return Self::secret(key);
         }
-        if ctrl && key.code == KeyCode::Char('c') {
-            return Some(if ctx.running {
-                Action::Cancel
-            } else {
-                Action::QuitAsk
-            });
-        }
-        if ctrl && key.code == KeyCode::Char('d') {
-            return Some(Action::QuitAsk);
+        match key.code {
+            KeyCode::Char('c') if ctrl && ctx.running => return Some(Action::Cancel),
+            KeyCode::Char('c' | 'd') if ctrl => return Some(Action::QuitAsk),
+            KeyCode::Char('o') if ctrl => return Some(Action::ToggleOutput),
+            _ => {}
         }
         if ctx.panel {
             return Self::panel(ctx, key);
+        }
+        if ctx.overlay {
+            return Self::overlay(key);
+        }
+        if ctx.sheet {
+            return Self::sheet(ctx, key);
         }
         if ctx.search {
             return Self::search(key);
         }
         if ctx.mention
-            && ctx.focus == Focus::Input
             && let Some(action) = Self::mention(key)
         {
             return Some(action);
         }
-        if ctx.popup
-            && ctx.focus == Focus::Input
-            && let Some(action) = Self::popup(key)
+        if ctx.menu
+            && let Some(action) = Self::menu(key)
         {
             return Some(action);
         }
-        if key.code == KeyCode::Esc {
-            // What is open closes first; only then Esc stops the run.
-            return if ctx.overlay {
-                Some(Action::CloseOverlay)
-            } else if ctx.request {
-                Some(Action::PanelOpen)
-            } else if ctx.running {
-                Some(Action::Cancel)
-            } else if ctx.focus == Focus::Input && ctx.input_empty {
-                Some(Action::EscapeEmpty)
-            } else {
-                None
-            };
-        }
-        if ctx.overlay {
-            return Self::overlay(key);
-        }
         match key.code {
-            KeyCode::Tab => return Some(Action::FocusNext),
-            KeyCode::BackTab => return Some(Action::TogglePlan),
-            KeyCode::Char('t') if ctrl => return Some(Action::ToggleTodos),
-            _ => {}
+            KeyCode::Esc => Self::escape(ctx),
+            KeyCode::Tab => Some(Action::NextView),
+            KeyCode::BackTab => Some(Action::TogglePlan),
+            _ => match ctx.view {
+                View::Chat => Self::chat(ctx, key),
+                View::Changes => Self::changes(key),
+                View::Threads => Self::threads(key),
+            },
         }
-        match ctx.focus {
-            Focus::Input if ctx.input_empty && key.code == KeyCode::Char('?') => Some(Action::Help),
-            Focus::Input => Self::input(key),
-            Focus::Threads | Focus::Transcript => Self::pane(ctx.focus, key),
+    }
+
+    /// Nothing is open over the view.
+    fn escape(ctx: KeyContext) -> Option<Action> {
+        if ctx.view != View::Chat {
+            Some(Action::Back)
+        } else if ctx.request {
+            Some(Action::PanelOpen)
+        } else if ctx.running {
+            Some(Action::Cancel)
+        } else {
+            ctx.input_empty.then_some(Action::EscapeEmpty)
+        }
+    }
+
+    /// ↑↓ and PgUp/PgDn, the same everywhere.
+    fn moves(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Up => Some(Action::Up),
+            KeyCode::Down => Some(Action::Down),
+            KeyCode::PageUp => Some(Action::PageUp),
+            KeyCode::PageDown => Some(Action::PageDown),
+            _ => None,
+        }
+    }
+
+    /// A typed character (no Ctrl).
+    fn typed(key: KeyEvent) -> Option<char> {
+        match key.code {
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn chat(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
+        if ctx.input_empty && key.code == KeyCode::Char('?') {
+            return Some(Action::Help);
+        }
+        if ctx.start && ctx.input_empty {
+            match key.code {
+                KeyCode::Up => return Some(Action::RecentUp),
+                KeyCode::Down => return Some(Action::RecentDown),
+                KeyCode::Enter if key.modifiers.is_empty() => return Some(Action::RecentOpen),
+                _ => {}
+            }
+        }
+        Self::input(key)
+    }
+
+    fn changes(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Enter => Some(Action::FileMenu),
+            KeyCode::Char('/') => Some(Action::OpenMenu),
+            KeyCode::Char('?') => Some(Action::Help),
+            _ => Self::moves(key).or_else(|| Self::typed(key).map(Action::TypeInstead)),
+        }
+    }
+
+    fn threads(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Enter => Some(Action::Open),
+            KeyCode::Char('/') => Some(Action::ThreadMenu),
+            KeyCode::Backspace => Some(Action::ThreadErase),
+            _ => Self::moves(key).or_else(|| Self::typed(key).map(Action::ThreadType)),
         }
     }
 
     /// ↑↓ select, Tab completes, Esc closes; Enter falls through to Send, which runs
     /// the selected command.
-    fn popup(key: KeyEvent) -> Option<Action> {
+    fn menu(key: KeyEvent) -> Option<Action> {
         match key.code {
             KeyCode::Up => Some(Action::PopupUp),
             KeyCode::Down => Some(Action::PopupDown),
             KeyCode::Tab => Some(Action::Complete),
             KeyCode::Esc => Some(Action::ClosePopup),
             _ => None,
+        }
+    }
+
+    fn sheet(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Esc => Some(Action::SheetClose),
+            KeyCode::Enter => Some(Action::SheetPick),
+            KeyCode::Left => Some(Action::SheetLeft),
+            KeyCode::Right => Some(Action::SheetRight),
+            KeyCode::Backspace if ctx.sheet_filter => Some(Action::SheetErase),
+            KeyCode::Char(' ') if !ctx.sheet_filter => Some(Action::SheetToggle),
+            _ => Self::moves(key).or_else(|| {
+                Self::typed(key)
+                    .filter(|_| ctx.sheet_filter)
+                    .map(Action::SheetType)
+            }),
+        }
+    }
+
+    fn overlay(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Esc => Some(Action::CloseOverlay),
+            KeyCode::Enter => Some(Action::OverlayPick),
+            _ => Self::moves(key),
         }
     }
 
@@ -273,7 +356,7 @@ impl KeyMap {
         }
     }
 
-    /// ↑↓ and Enter, or a number. A letter never answers: with a request open it starts a
+    /// ↑↓ and Enter, or a number. A letter never answers: on a request it starts a
     /// message instead.
     fn panel(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -288,40 +371,7 @@ impl KeyMap {
             KeyCode::Char(c @ '1'..='9') if ctx.panel_ready => {
                 Some(Action::PanelNumber(c as usize - '0' as usize))
             }
-            KeyCode::Char(c) if ctx.request => Some(Action::TypeInstead(c)),
-            _ => None,
-        }
-    }
-
-    fn overlay(key: KeyEvent) -> Option<Action> {
-        match key.code {
-            KeyCode::Char('c' | 'q' | 'n') => Some(Action::CloseOverlay),
-            KeyCode::Char('d') => Some(Action::OverlayDismiss),
-            KeyCode::Char('y') => Some(Action::OverlayConfirm),
-            KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
-            KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
-            KeyCode::PageUp => Some(Action::PageUp),
-            KeyCode::Left | KeyCode::Char('h') => Some(Action::PrevFile),
-            KeyCode::Right | KeyCode::Char('l') => Some(Action::NextFile),
-            KeyCode::Enter => Some(Action::JumpFile),
-            KeyCode::PageDown => Some(Action::PageDown),
-            KeyCode::Char(c) if c.is_ascii_alphanumeric() => Some(Action::OverlayKey(c)),
-            _ => None,
-        }
-    }
-
-    fn pane(focus: Focus, key: KeyEvent) -> Option<Action> {
-        match key.code {
-            KeyCode::Char('c') => Some(Action::ToggleContext),
-            KeyCode::Char('n') => Some(Action::NewThread),
-            KeyCode::Char('f') => Some(Action::Fork),
-            KeyCode::Char('d') => Some(Action::Diff),
-            KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
-            KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
-            KeyCode::PageUp => Some(Action::PageUp),
-            KeyCode::PageDown => Some(Action::PageDown),
-            KeyCode::Enter if focus == Focus::Threads => Some(Action::Open),
-            KeyCode::Enter => Some(Action::Toggle),
+            KeyCode::Char(c) if ctx.panel_types => Some(Action::TypeInstead(c)),
             _ => None,
         }
     }
@@ -363,19 +413,12 @@ impl KeyMap {
 mod tests {
     use super::*;
 
-    fn ctx(focus: Focus) -> KeyContext {
+    fn ctx(view: View) -> KeyContext {
         KeyContext {
-            focus,
-            panel: false,
+            view,
             panel_ready: true,
-            request: false,
-            overlay: false,
-            running: false,
-            popup: false,
             input_empty: true,
-            search: false,
-            mention: false,
-            secret: false,
+            ..KeyContext::default()
         }
     }
 
@@ -383,269 +426,208 @@ mod tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn act(ctx: KeyContext, code: KeyCode) -> Option<Action> {
+        KeyMap::action(ctx, key(code))
+    }
+
     #[test]
-    fn letters_type_in_the_input_and_act_in_panes() {
-        let n = key(KeyCode::Char('n'));
+    fn letters_always_type() {
+        for c in ['q', 'n', 'c', 'f', 'd', 'a'] {
+            let code = KeyCode::Char(c);
+            assert_eq!(act(ctx(View::Chat), code), Some(Action::Insert(c)));
+            assert_eq!(act(ctx(View::Threads), code), Some(Action::ThreadType(c)));
+            assert_eq!(act(ctx(View::Changes), code), Some(Action::TypeInstead(c)));
+            let overlay = KeyContext {
+                overlay: true,
+                ..ctx(View::Chat)
+            };
+            assert_eq!(act(overlay, code), None);
+        }
+        assert_eq!(act(ctx(View::Chat), KeyCode::Enter), Some(Action::Send));
+        assert_eq!(act(ctx(View::Threads), KeyCode::Enter), Some(Action::Open));
         assert_eq!(
-            KeyMap::action(ctx(Focus::Input), n),
-            Some(Action::Insert('n'))
-        );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), n),
-            Some(Action::NewThread)
-        );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Enter)),
-            Some(Action::Open)
-        );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Transcript), key(KeyCode::Enter)),
-            Some(Action::Toggle)
-        );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Input), key(KeyCode::Enter)),
-            Some(Action::Send)
+            act(ctx(View::Changes), KeyCode::Enter),
+            Some(Action::FileMenu)
         );
         assert_eq!(
             KeyMap::action(
-                ctx(Focus::Input),
+                ctx(View::Chat),
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)
             ),
             Some(Action::Newline)
         );
+        let slash = KeyCode::Char('/');
+        assert_eq!(act(ctx(View::Threads), slash), Some(Action::ThreadMenu));
+        assert_eq!(act(ctx(View::Changes), slash), Some(Action::OpenMenu));
     }
 
     #[test]
     fn a_request_is_answered_by_enter_or_a_number_never_by_a_letter() {
         let panel = KeyContext {
             panel: true,
+            panel_types: true,
             request: true,
             running: true,
-            ..ctx(Focus::Input)
+            ..ctx(View::Chat)
         };
         for c in ['o', 'a', 'd', 'y', 'q'] {
-            assert_eq!(
-                KeyMap::action(panel, key(KeyCode::Char(c))),
-                Some(Action::TypeInstead(c))
-            );
+            assert_eq!(act(panel, KeyCode::Char(c)), Some(Action::TypeInstead(c)));
         }
-        assert_eq!(
-            KeyMap::action(panel, key(KeyCode::Enter)),
-            Some(Action::PanelPick)
-        );
-        assert_eq!(
-            KeyMap::action(panel, key(KeyCode::Char('2'))),
-            Some(Action::PanelNumber(2))
-        );
-        assert_eq!(
-            KeyMap::action(panel, key(KeyCode::PageUp)),
-            Some(Action::PageUp)
-        );
+        assert_eq!(act(panel, KeyCode::Enter), Some(Action::PanelPick));
+        assert_eq!(act(panel, KeyCode::Char('2')), Some(Action::PanelNumber(2)));
+        assert_eq!(act(panel, KeyCode::PageUp), Some(Action::PageUp));
         // Just after it appeared, Enter does nothing and a number is typed text.
         let new = KeyContext {
             panel_ready: false,
             ..panel
         };
-        assert_eq!(KeyMap::action(new, key(KeyCode::Enter)), None);
-        assert_eq!(
-            KeyMap::action(new, key(KeyCode::Char('2'))),
-            Some(Action::TypeInstead('2'))
-        );
+        assert_eq!(act(new, KeyCode::Enter), None);
+        assert_eq!(act(new, KeyCode::Char('2')), Some(Action::TypeInstead('2')));
         // A confirmation ignores letters.
         let confirm = KeyContext {
-            request: false,
+            panel_types: false,
             ..panel
         };
-        assert_eq!(KeyMap::action(confirm, key(KeyCode::Char('d'))), None);
+        assert_eq!(act(confirm, KeyCode::Char('d')), None);
     }
 
     #[test]
     fn esc_closes_what_is_open_before_it_stops_a_run() {
-        let esc = key(KeyCode::Esc);
         let running = KeyContext {
             running: true,
-            ..ctx(Focus::Input)
+            ..ctx(View::Chat)
         };
-        assert_eq!(KeyMap::action(running, esc), Some(Action::Cancel));
-        let overlay = KeyContext {
-            overlay: true,
-            ..running
+        let esc = |ctx| act(ctx, KeyCode::Esc);
+        assert_eq!(esc(running), Some(Action::Cancel));
+        let open = |change: fn(&mut KeyContext)| {
+            let mut ctx = running;
+            change(&mut ctx);
+            ctx
         };
-        assert_eq!(KeyMap::action(overlay, esc), Some(Action::CloseOverlay));
-        let panel = KeyContext {
-            panel: true,
-            request: true,
-            ..running
-        };
-        assert_eq!(KeyMap::action(panel, esc), Some(Action::PanelClose));
-        let waiting = KeyContext {
-            request: true,
-            input_empty: false,
-            ..running
-        };
-        assert_eq!(KeyMap::action(waiting, esc), Some(Action::PanelOpen));
-        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(KeyMap::action(overlay, ctrl_c), Some(Action::Cancel));
+        assert_eq!(esc(open(|c| c.overlay = true)), Some(Action::CloseOverlay));
+        assert_eq!(esc(open(|c| c.sheet = true)), Some(Action::SheetClose));
+        assert_eq!(esc(open(|c| c.menu = true)), Some(Action::ClosePopup));
+        assert_eq!(esc(open(|c| c.panel = true)), Some(Action::PanelClose));
+        assert_eq!(esc(open(|c| c.request = true)), Some(Action::PanelOpen));
+        assert_eq!(esc(open(|c| c.view = View::Changes)), Some(Action::Back));
+        assert_eq!(esc(open(|c| c.view = View::Threads)), Some(Action::Back));
+        let overlay = open(|c| c.overlay = true);
+        assert_eq!(KeyMap::action(overlay, ctrl('c')), Some(Action::Cancel));
         assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), ctrl_c),
+            KeyMap::action(ctx(View::Threads), ctrl('c')),
             Some(Action::QuitAsk)
         );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Char('q'))),
-            None
-        );
     }
 
     #[test]
-    fn popup_takes_arrows_tab_and_esc_and_question_mark_opens_help() {
-        let popup = KeyContext {
-            popup: true,
+    fn the_menu_takes_arrows_tab_and_esc_and_question_mark_opens_help() {
+        let menu = KeyContext {
+            menu: true,
             input_empty: false,
-            ..ctx(Focus::Input)
+            ..ctx(View::Chat)
         };
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Down)),
-            Some(Action::PopupDown)
-        );
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Up)),
-            Some(Action::PopupUp)
-        );
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Tab)),
-            Some(Action::Complete)
-        );
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Esc)),
-            Some(Action::ClosePopup)
-        );
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Enter)),
-            Some(Action::Send)
-        );
-        assert_eq!(
-            KeyMap::action(popup, key(KeyCode::Char('h'))),
-            Some(Action::Insert('h'))
-        );
-        // Without the popup Tab moves focus; `?` opens help only on an empty input.
+        for (code, want) in [
+            (KeyCode::Down, Action::PopupDown),
+            (KeyCode::Up, Action::PopupUp),
+            (KeyCode::Tab, Action::Complete),
+            (KeyCode::Esc, Action::ClosePopup),
+            (KeyCode::Enter, Action::Send),
+            (KeyCode::Char('h'), Action::Insert('h')),
+        ] {
+            assert_eq!(act(menu, code), Some(want));
+        }
+        // Without the menu Tab goes to the next view; `?` opens help only on an empty input.
         let typing = KeyContext {
             input_empty: false,
-            ..ctx(Focus::Input)
+            ..ctx(View::Chat)
         };
-        assert_eq!(
-            KeyMap::action(typing, key(KeyCode::Tab)),
-            Some(Action::FocusNext)
-        );
-        assert_eq!(
-            KeyMap::action(typing, key(KeyCode::Char('?'))),
-            Some(Action::Insert('?'))
-        );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Input), key(KeyCode::Char('?'))),
-            Some(Action::Help)
-        );
-        let overlay = KeyContext {
-            overlay: true,
-            ..ctx(Focus::Input)
-        };
-        assert_eq!(
-            KeyMap::action(overlay, key(KeyCode::Esc)),
-            Some(Action::CloseOverlay)
-        );
-        assert_eq!(
-            KeyMap::action(overlay, key(KeyCode::Char('q'))),
-            Some(Action::CloseOverlay)
-        );
-        assert_eq!(
-            KeyMap::action(overlay, key(KeyCode::Enter)),
-            Some(Action::JumpFile)
-        );
-        assert_eq!(
-            KeyMap::action(overlay, key(KeyCode::Char('d'))),
-            Some(Action::OverlayDismiss)
-        );
-        for c in ['s', 'b', '1', '9'] {
-            assert_eq!(
-                KeyMap::action(overlay, key(KeyCode::Char(c))),
-                Some(Action::OverlayKey(c))
-            );
-        }
+        assert_eq!(act(typing, KeyCode::Tab), Some(Action::NextView));
+        assert_eq!(act(typing, KeyCode::Char('?')), Some(Action::Insert('?')));
+        assert_eq!(act(ctx(View::Chat), KeyCode::Char('?')), Some(Action::Help));
     }
 
     #[test]
-    fn arrows_recall_history_unless_the_popup_is_open_and_search_takes_keys() {
-        let input = ctx(Focus::Input);
-        assert_eq!(
-            KeyMap::action(input, key(KeyCode::Up)),
-            Some(Action::InputUp)
-        );
-        assert_eq!(
-            KeyMap::action(input, key(KeyCode::Down)),
-            Some(Action::InputDown)
-        );
-        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    fn a_list_filters_by_letters_or_toggles_with_space() {
+        let list = KeyContext {
+            sheet: true,
+            sheet_filter: true,
+            ..ctx(View::Chat)
+        };
+        assert_eq!(act(list, KeyCode::Char('g')), Some(Action::SheetType('g')));
+        assert_eq!(act(list, KeyCode::Char(' ')), Some(Action::SheetType(' ')));
+        assert_eq!(act(list, KeyCode::Right), Some(Action::SheetRight));
+        assert_eq!(act(list, KeyCode::Enter), Some(Action::SheetPick));
+        let fixed = KeyContext {
+            sheet_filter: false,
+            ..list
+        };
+        assert_eq!(act(fixed, KeyCode::Char('g')), None);
+        assert_eq!(act(fixed, KeyCode::Char(' ')), Some(Action::SheetToggle));
+        assert_eq!(act(fixed, KeyCode::Up), Some(Action::Up));
+    }
+
+    #[test]
+    fn arrows_recall_history_and_search_takes_keys() {
+        let input = ctx(View::Chat);
+        assert_eq!(act(input, KeyCode::Up), Some(Action::InputUp));
+        assert_eq!(act(input, KeyCode::Down), Some(Action::InputDown));
+        let start = KeyContext {
+            start: true,
+            ..input
+        };
+        assert_eq!(act(start, KeyCode::Up), Some(Action::RecentUp));
+        assert_eq!(act(start, KeyCode::Enter), Some(Action::RecentOpen));
+        let typing = KeyContext {
+            input_empty: false,
+            ..start
+        };
+        assert_eq!(act(typing, KeyCode::Enter), Some(Action::Send));
         assert_eq!(KeyMap::action(input, ctrl('r')), Some(Action::Search));
         assert_eq!(
             KeyMap::action(input, ctrl('g')),
             Some(Action::ExternalEditor)
         );
-        assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Up)),
-            Some(Action::Up)
-        );
+        assert_eq!(act(ctx(View::Threads), KeyCode::Up), Some(Action::Up));
         let search = KeyContext {
             search: true,
             running: true,
             ..input
         };
         assert_eq!(
-            KeyMap::action(search, key(KeyCode::Char('x'))),
+            act(search, KeyCode::Char('x')),
             Some(Action::SearchType('x'))
         );
         assert_eq!(KeyMap::action(search, ctrl('r')), Some(Action::Search));
-        assert_eq!(
-            KeyMap::action(search, key(KeyCode::Esc)),
-            Some(Action::SearchCancel)
-        );
-        assert_eq!(
-            KeyMap::action(search, key(KeyCode::Enter)),
-            Some(Action::SearchAccept)
-        );
-        // Shift+Tab toggles plan mode in every pane; panes move with Tab only.
-        assert_eq!(
-            KeyMap::action(input, key(KeyCode::BackTab)),
-            Some(Action::TogglePlan)
-        );
-        let threads = KeyContext {
-            focus: Focus::Threads,
-            ..input
-        };
-        assert_eq!(
-            KeyMap::action(threads, key(KeyCode::BackTab)),
-            Some(Action::TogglePlan)
-        );
-        assert_eq!(KeyMap::action(input, ctrl('t')), Some(Action::ToggleTodos));
+        assert_eq!(act(search, KeyCode::Esc), Some(Action::SearchCancel));
+        assert_eq!(act(search, KeyCode::Enter), Some(Action::SearchAccept));
+        for view in [View::Chat, View::Changes, View::Threads] {
+            assert_eq!(act(ctx(view), KeyCode::BackTab), Some(Action::TogglePlan));
+            assert_eq!(
+                KeyMap::action(ctx(view), ctrl('o')),
+                Some(Action::ToggleOutput)
+            );
+        }
     }
 
     #[test]
     fn mention_picker_redraw_suspend_stash_and_esc_esc() {
-        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-        let input = ctx(Focus::Input);
+        let input = ctx(View::Chat);
         assert_eq!(KeyMap::action(input, ctrl('l')), Some(Action::Redraw));
         assert_eq!(
-            KeyMap::action(ctx(Focus::Threads), ctrl('z')),
+            KeyMap::action(ctx(View::Threads), ctrl('z')),
             Some(Action::Suspend)
         );
         assert_eq!(KeyMap::action(input, ctrl('s')), Some(Action::Stash));
-        assert_eq!(
-            KeyMap::action(input, key(KeyCode::Esc)),
-            Some(Action::EscapeEmpty)
-        );
+        assert_eq!(act(input, KeyCode::Esc), Some(Action::EscapeEmpty));
         let typing = KeyContext {
             input_empty: false,
             ..input
         };
-        assert_eq!(KeyMap::action(typing, key(KeyCode::Esc)), None);
+        assert_eq!(act(typing, KeyCode::Esc), None);
         let picker = KeyContext {
             mention: true,
             ..typing
@@ -656,20 +638,17 @@ mod tests {
             (KeyCode::Tab, Action::MentionPick),
             (KeyCode::Enter, Action::MentionPick),
             (KeyCode::Esc, Action::MentionClose),
+            (KeyCode::Char('x'), Action::Insert('x')),
         ] {
-            assert_eq!(KeyMap::action(picker, key(code)), Some(want));
+            assert_eq!(act(picker, code), Some(want));
         }
-        assert_eq!(
-            KeyMap::action(picker, key(KeyCode::Char('x'))),
-            Some(Action::Insert('x'))
-        );
     }
 
     #[test]
     fn the_login_prompt_takes_every_key_it_needs() {
         let secret = KeyContext {
             secret: true,
-            ..ctx(Focus::Threads)
+            ..ctx(View::Threads)
         };
         for (code, want) in [
             (KeyCode::Char('q'), Some(Action::SecretType('q'))),
@@ -682,7 +661,6 @@ mod tests {
         ] {
             assert_eq!(KeyMap::action(secret, key(code)), want, "{code:?}");
         }
-        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
         assert_eq!(
             KeyMap::action(secret, ctrl('c')),
             Some(Action::SecretCancel)

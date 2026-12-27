@@ -24,8 +24,6 @@ pub struct ToolEntry {
     pub input: String,
     pub status: ToolStatus,
     pub result: Option<String>,
-    /// Show the full result under the call.
-    pub expanded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,8 +56,8 @@ impl TokenUse {
 #[derive(Debug, Default)]
 pub struct Transcript {
     pub entries: Vec<Entry>,
-    /// Entry under the cursor when the transcript has focus.
-    pub selected: Option<usize>,
+    /// Ctrl+O: every step with its full output.
+    pub show_output: bool,
     /// Lines scrolled up from the bottom.
     pub scroll: usize,
     pub tokens: TokenUse,
@@ -124,7 +122,6 @@ impl Transcript {
                 ToolStatus::Ok
             },
             result: Some(run.output.to_string()),
-            expanded: false,
         }));
     }
 
@@ -149,7 +146,6 @@ impl Transcript {
                 input: input.to_string(),
                 status: ToolStatus::Running,
                 result: None,
-                expanded: false,
             })),
             (
                 _,
@@ -226,7 +222,6 @@ impl Transcript {
                 input: input.to_string(),
                 status: ToolStatus::Running,
                 result: None,
-                expanded: false,
             })),
             AgentEvent::ToolResult {
                 id,
@@ -304,8 +299,8 @@ impl Transcript {
                 Some(proposal) => proposal.lines().join("\n"),
                 None => "plan cleared".to_string(),
             }),
-            // Shown as the checklist above the input (the controller keeps it); the
-            // context receipt is in the context view (`c`); the run phase is not shown.
+            // Shown as the step line above the message (the controller keeps it); the
+            // context receipt is in the context view (`/context`); the run phase is not shown.
             AgentEvent::Todo { .. }
             | AgentEvent::Context { .. }
             | AgentEvent::MessageDelta { .. }
@@ -336,34 +331,8 @@ impl Transcript {
     /// opening the thread again shows all of it.
     pub fn clear_view(&mut self) {
         self.entries.clear();
-        self.selected = None;
         self.scroll = 0;
         self.notice("view cleared; the history is kept (open the thread again to see it)".into());
-    }
-
-    /// Expands or collapses the selected tool result.
-    pub fn toggle_selected(&mut self) {
-        if let Some(Entry::Tool(tool)) = self.selected.and_then(|i| self.entries.get_mut(i)) {
-            tool.expanded = !tool.expanded;
-        }
-    }
-
-    pub fn select_prev(&mut self) {
-        let last = self.entries.len().checked_sub(1);
-        self.selected = match (self.selected, last) {
-            (_, None) => None,
-            (None, Some(last)) => Some(last),
-            (Some(i), Some(_)) => Some(i.saturating_sub(1)),
-        };
-    }
-
-    pub fn select_next(&mut self) {
-        let last = self.entries.len().checked_sub(1);
-        self.selected = match (self.selected, last) {
-            (_, None) => None,
-            (None, Some(last)) => Some(last),
-            (Some(i), Some(last)) => Some((i + 1).min(last)),
-        };
     }
 
     fn finish_tool(&mut self, id: &str, content: &str, is_error: bool) {
@@ -547,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_history_pairs_calls_with_results_and_toggles() {
+    fn saved_history_pairs_calls_with_results() {
         let msg = |role, content| Message {
             role,
             content,
@@ -585,16 +554,11 @@ mod tests {
         ];
         let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
         thread.messages = messages.to_vec();
-        let mut t = Transcript::from_thread(&thread);
+        let t = Transcript::from_thread(&thread);
         assert_eq!(t.entries.len(), 3);
         assert_eq!(t.entries[0], Entry::User("do it".into()));
         assert_eq!(t.entries[2], Entry::Assistant("done".into()));
-        t.select_prev();
-        t.select_prev();
-        assert_eq!(t.selected, Some(1));
-        t.toggle_selected();
         let tool = tool_at(&t, 1);
-        assert!(tool.expanded);
         assert_eq!(tool.status, ToolStatus::Ok);
     }
 }

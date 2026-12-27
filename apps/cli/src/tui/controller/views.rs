@@ -1,0 +1,469 @@
+//! What the three views show and what their keys do: the open thread's status and changes,
+//! the thread list, the start screen, and the command line that takes the place of a draft.
+
+use std::collections::HashMap;
+
+use connor_backend::agent::{
+    PermissionStore, PermissionsView, ThreadRunStatus, ThreadSummary, ThreadWorktree,
+    TurnGateHelpers, WorktreeHelpers,
+};
+use connor_backend::llm::ApiAccount;
+
+use super::Controller;
+use crate::tui::diff::{ChangedFile, Changes, DiffHelpers, DiffKind, DiffLine};
+use crate::tui::keys::View;
+use crate::tui::menu::MenuHelpers;
+use crate::tui::panel::{Panel, PanelAct, PanelOption};
+use crate::tui::sheet::SheetKind;
+use crate::tui::state::{Popup, Status};
+use crate::tui::transcript::{Entry, Transcript};
+use crate::tui::tree::{TreeHelpers, TreeInput};
+
+/// Threads whose changed files are counted when the list opens.
+const COUNTED: usize = 12;
+
+impl Controller {
+    // ----- moving between views -----
+
+    /// Tab. Without a thread there are no changes to look at.
+    pub(super) fn next_view(&mut self) {
+        let next = match self.app.view.next() {
+            View::Changes if self.open.is_none() => View::Threads,
+            next => next,
+        };
+        self.show_view(next);
+    }
+
+    pub(super) fn show_view(&mut self, view: View) {
+        match view {
+            View::Chat => {}
+            View::Changes => self.refresh_changes(),
+            View::Threads => {
+                self.app.thread_query.clear();
+                self.app.thread_cursor = 0;
+                self.refresh_threads();
+                self.app.thread_cursor = 0;
+                self.count_changes();
+            }
+        }
+        self.app.view = view;
+    }
+
+    /// Esc in Changes or Threads.
+    pub(super) fn back(&mut self) {
+        if self.app.view == View::Threads && !self.app.thread_query.is_empty() {
+            self.app.thread_query.clear();
+            self.app.thread_cursor = 0;
+        } else {
+            self.app.view = View::Chat;
+        }
+    }
+
+    /// The first line of a notice added after `before` entries.
+    pub(super) fn new_notice(&self, before: usize) -> Option<String> {
+        let entries = &self.app.transcript.entries;
+        entries.get(before..)?.iter().rev().find_map(|e| match e {
+            Entry::Notice(text) => text.lines().next().map(str::to_string),
+            _ => None,
+        })
+    }
+
+    // ----- a command line over a draft -----
+
+    /// `/` in Changes: the menu, over the draft.
+    pub(super) fn open_menu(&mut self) {
+        self.draft_line("/");
+    }
+
+    /// Puts a command line in the message; what was there comes back after it.
+    pub(super) fn draft_line(&mut self, line: &str) {
+        let view = self.app.view;
+        let draft = self.app.input.take();
+        if self.held.is_none() {
+            self.held = Some((view, draft));
+        }
+        self.app.view = View::Chat;
+        self.app.overlay = None;
+        self.app.sheet = None;
+        self.app.input.restore(line.to_string());
+        self.reopen_popup();
+        self.reload_custom();
+    }
+
+    /// The command line was erased or closed: the draft and the view it covered.
+    pub(super) fn drop_line(&mut self) {
+        if let Some((view, draft)) = self.held.take() {
+            self.app.input.restore(draft);
+            self.app.view = view;
+            self.app.popup.closed = true;
+        }
+    }
+
+    /// Esc in the menu.
+    pub(super) fn close_popup(&mut self) {
+        if self.held.is_some() {
+            self.app.input.take();
+            self.drop_line();
+        } else if !MenuHelpers::known(
+            self.app.input.text().trim_start_matches('/'),
+            &self.app.custom,
+        ) {
+            self.app.input.take();
+            self.app.popup = Popup::default();
+        } else {
+            self.app.popup.closed = true;
+        }
+    }
+
+    // ----- the thread list -----
+
+    /// A typed character (`Some`) or Backspace (`None`) in the thread list.
+    pub(super) fn filter_threads(&mut self, c: Option<char>) {
+        match c {
+            Some(c) => self.app.thread_query.push(c),
+            None => {
+                self.app.thread_query.pop();
+            }
+        }
+        self.app.thread_cursor = 0;
+    }
+
+    /// Opens the thread; the open one just comes back on screen.
+    pub(super) fn go_to_thread(&mut self, id: &str) -> Result<(), String> {
+        if self.open.as_ref().is_some_and(|o| o.header.id == id) {
+            self.app.view = View::Chat;
+            return Ok(());
+        }
+        if self.threads.is_running(id) {
+            return Err(
+                "This thread works in the background for its lead. Open it when it stops, or press / on its lead to stop it"
+                    .to_string(),
+            );
+        }
+        self.open_thread(id)
+    }
+
+    /// "+ New thread": the start screen. The thread is made with its first message.
+    pub(super) fn leave_thread(&mut self) -> Result<(), String> {
+        self.not_running("start a new thread")?;
+        self.close_thread();
+        self.app.view = View::Chat;
+        Ok(())
+    }
+
+    /// No thread is open any more.
+    pub(super) fn close_thread(&mut self) {
+        self.open = None;
+        let show_output = self.app.transcript.show_output;
+        self.app.transcript = Transcript {
+            show_output,
+            ..Transcript::default()
+        };
+        self.app.request = None;
+        self.app.telling = false;
+        self.app.todos.clear();
+        self.app.changes = Changes::default();
+        self.app.recent_cursor = 0;
+        self.app.status = self.status();
+        self.reload_queue();
+        self.refresh_threads();
+    }
+
+    pub(super) fn refresh_threads(&mut self) {
+        self.listed_at = std::time::Instant::now();
+        let mut threads = self.store.summaries().unwrap_or_default();
+        let current = self.open.as_ref().map(|o| o.header.id.clone());
+        self.notify_background(&threads, current.as_deref());
+        self.mark_running(&mut threads);
+        // Archived threads are hidden unless `/archive show`; the open one stays listed.
+        threads.retain(|t| {
+            self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()
+        });
+        let waits = self.wait_texts(&threads);
+        let rows = TreeHelpers::rows(&TreeInput {
+            threads: &threads,
+            now_ms: Self::now_ms(),
+            waits: &waits,
+        });
+        let selected = self.app.selected_thread();
+        self.app.set_threads(rows, selected.as_deref());
+        self.app.status.title = self.title();
+    }
+
+    /// What each blocked thread waits for, in one line. A thread that is not open is read
+    /// once per save.
+    fn wait_texts(&mut self, threads: &[ThreadSummary]) -> HashMap<String, String> {
+        let mut texts = HashMap::new();
+        let mut read = HashMap::new();
+        for thread in threads {
+            if thread.status != ThreadRunStatus::Blocked {
+                continue;
+            }
+            let id = &thread.header.id;
+            let scope = thread.scope.as_deref().unwrap_or(".");
+            let here = self.open.as_ref().is_some_and(|o| o.header.id == *id);
+            let live = self.threads.approval(id).or_else(|| {
+                let request = self.app.request.as_ref().filter(|_| here)?;
+                request.approval.clone()
+            });
+            let text = if let Some(approval) = live {
+                Panel::one_line(&approval, scope)
+            } else {
+                let known = self.waits.get(id).filter(|(at, _)| *at == thread.last_ms);
+                let text = known.map(|(_, text)| text.clone()).or_else(|| {
+                    let (_, thread, _) = self.store.load(id).ok()?;
+                    Some(Panel::one_line(thread.pending?.approval(), scope))
+                });
+                let Some(text) = text else { continue };
+                read.insert(id.clone(), (thread.last_ms, text.clone()));
+                text
+            };
+            texts.insert(id.clone(), text);
+        }
+        self.waits = read;
+        texts
+    }
+
+    /// How many files the listed threads changed, read at the same time.
+    fn count_changes(&mut self) {
+        let mut worktrees: Vec<(String, ThreadWorktree)> = Vec::new();
+        for row in &self.app.threads {
+            if worktrees.len() == COUNTED {
+                break;
+            }
+            let worktree = self.store.header(&row.id).ok().and_then(|h| h.worktree);
+            if let Some(worktree) = worktree.filter(|w| WorktreeHelpers::exists(&self.root, w)) {
+                worktrees.push((row.id.clone(), worktree));
+            }
+        }
+        let root = &self.root;
+        self.app.changed = std::thread::scope(|scope| {
+            let jobs: Vec<_> = worktrees
+                .iter()
+                .map(|(id, worktree)| {
+                    let count = move || {
+                        let diff = WorktreeHelpers::diff(root, worktree).ok()?;
+                        Some((id.clone(), diff.files.len()))
+                    };
+                    scope.spawn(count)
+                })
+                .collect();
+            jobs.into_iter()
+                .filter_map(|job| job.join().ok().flatten())
+                .collect()
+        });
+    }
+
+    // ----- the open thread's status and changes -----
+
+    /// The thread's name: its title, its goal, or the first message.
+    pub(super) fn title(&self) -> String {
+        let Some(open) = &self.open else {
+            return String::new();
+        };
+        let first = self.app.transcript.entries.iter().find_map(|e| match e {
+            Entry::User(text) => Some(text.as_str()),
+            _ => None,
+        });
+        TreeHelpers::name(open.header.label().or(first).unwrap_or("New thread"))
+    }
+
+    pub(super) fn status(&self) -> Status {
+        let gate_root = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
+        let gate_off = TurnGateHelpers::state(gate_root)
+            .off_reason()
+            .map(str::to_string);
+        let permission = PermissionStore::user()
+            .map(|store| PermissionsView::of(&store).mode)
+            .unwrap_or_default();
+        let common = Status {
+            gate_off,
+            permission,
+            compact_at: self.compact_at_tokens,
+            title: self.title(),
+            ..Status::default()
+        };
+        let Some(open) = &self.open else {
+            let settings = &self.defaults.settings;
+            return Status {
+                model: settings.model.clone(),
+                effort: settings
+                    .provider
+                    .supports_effort()
+                    .then(|| settings.effort.clone()),
+                scope: self.defaults.scope.clone(),
+                plan: self.app.status.plan,
+                ..common
+            };
+        };
+        let header = &open.header;
+        let supports_effort =
+            ApiAccount::parse(&header.provider).is_some_and(|a| a.provider.supports_effort());
+        Status {
+            model: header.model.clone(),
+            effort: supports_effort.then(|| {
+                let default = self.models.default_effort();
+                header.effort.clone().unwrap_or_else(|| default.to_string())
+            }),
+            priced: Some((header.provider.clone(), header.model.clone())),
+            scope: self.scope(),
+            branch: header.worktree.as_ref().map(|w| w.branch.clone()),
+            thread_id: Some(header.id.clone()),
+            running: self.app.status.running,
+            cancelling: self.app.status.cancelling,
+            stalled_secs: self.app.status.stalled_secs,
+            plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
+            ..common
+        }
+    }
+
+    /// Reads the open thread's worktree again, keeping the file and line on screen.
+    pub(super) fn refresh_changes(&mut self) {
+        let next = self.read_changes();
+        self.app.changes = self.app.changes.renewed(next);
+    }
+
+    fn read_changes(&self) -> Changes {
+        let note = |text: String| Changes {
+            note: Some(text),
+            ..Changes::default()
+        };
+        let Some(open) = &self.open else {
+            return note("No thread is open.".to_string());
+        };
+        let Some(worktree) = &open.header.worktree else {
+            return note(
+                "This thread edits your main checkout directly. `git diff` shows what changed."
+                    .to_string(),
+            );
+        };
+        if !WorktreeHelpers::exists(&self.root, worktree) {
+            return note(Self::removed_worktree(worktree));
+        }
+        let diff = match WorktreeHelpers::diff(&self.root, worktree) {
+            Ok(diff) => diff,
+            Err(err) => return note(err.to_string()),
+        };
+        let mut files = DiffHelpers::files(&diff.diff);
+        // A diff over the size limit names the files it left out.
+        for path in &diff.files {
+            if !files.iter().any(|f| f.path == *path) {
+                files.push(ChangedFile {
+                    path: path.clone(),
+                    lines: vec![DiffLine {
+                        kind: DiffKind::Note,
+                        number: None,
+                        text: "Not shown: the changes are too large.".to_string(),
+                    }],
+                    ..ChangedFile::default()
+                });
+            }
+        }
+        Changes {
+            files,
+            branch: diff.branch,
+            truncated: diff.truncated,
+            ..Changes::default()
+        }
+    }
+
+    pub(super) fn removed_worktree(worktree: &ThreadWorktree) -> String {
+        format!(
+            "the worktree folder {} was removed; the next message restores it from `{}`",
+            worktree.path, worktree.branch
+        )
+    }
+
+    /// Enter in Changes: what comes next.
+    pub(super) fn file_menu(&mut self) -> Result<(), String> {
+        let file = self.app.changes.file().ok_or("there are no changes yet")?;
+        let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+        let options = vec![
+            PanelOption::new("Review all changes", PanelAct::Run("review".to_string())),
+            PanelOption::new(
+                "Apply all changes to your main checkout",
+                PanelAct::Run("worktree apply".to_string()),
+            )
+            .detail("shows what will happen first"),
+            PanelOption::new(
+                format!("Undo the changes to {name}"),
+                PanelAct::AskUndo(file.path.clone()),
+            ),
+        ];
+        self.app.choice = Some(Panel::menu(file.path.clone(), Vec::new(), options));
+        Ok(())
+    }
+
+    pub(super) fn ask_undo(&mut self, path: String) {
+        self.app.choice = Some(Panel::confirm(
+            format!("Undo the changes to {path}?"),
+            vec!["The file goes back to how it was when this thread started.".to_string()],
+            vec![
+                PanelOption::new("Keep them", PanelAct::Close),
+                PanelOption::new("Undo them", PanelAct::UndoFile(path)),
+            ],
+        ));
+    }
+
+    /// Puts the file back and tells the model, so it does not trust what it wrote.
+    pub(super) fn undo_file(&mut self, path: &str) -> Result<(), String> {
+        self.not_running("undo changes")?;
+        if self.app.request.is_some() {
+            return Err("answer the waiting request first".to_string());
+        }
+        let open = self.open.as_ref().ok_or("open a thread first")?;
+        let worktree = open.header.worktree.as_ref();
+        let worktree = worktree.ok_or("this thread has no worktree")?;
+        WorktreeHelpers::undo_file(&self.root, worktree, path).map_err(|err| err.to_string())?;
+        self.change_thread("undo changes", |thread| {
+            thread.add_context(&format!(
+                "The user undid your changes to `{path}`: it is as it was when this thread started. Read it again before you edit it."
+            ));
+        })?;
+        self.refresh_changes();
+        self.app.flash = Some(format!("Undid the changes to {path}"));
+        Ok(())
+    }
+}
+
+/// Keys in a list over the view (models, permissions, context).
+impl Controller {
+    pub(super) fn sheet_side(&mut self, delta: isize) {
+        if let Some(sheet) = &mut self.app.sheet {
+            sheet.side(delta);
+        }
+    }
+
+    /// A typed character (`Some`) or Backspace (`None`) in the filter.
+    pub(super) fn sheet_type(&mut self, c: Option<char>) {
+        let Some(sheet) = &mut self.app.sheet else {
+            return;
+        };
+        if let Some(query) = &mut sheet.query {
+            match c {
+                Some(c) => query.push(c),
+                None => {
+                    query.pop();
+                }
+            }
+            sheet.selected = 0;
+        }
+    }
+
+    /// Enter in a list.
+    pub(super) fn sheet_pick(&mut self) -> Result<(), String> {
+        let Some(sheet) = &self.app.sheet else {
+            return Ok(());
+        };
+        let Some(item) = sheet.picked() else {
+            return Ok(());
+        };
+        let choice = sheet.choice.as_ref();
+        let extra = choice.and_then(|c| c.options.get(c.selected).cloned());
+        match sheet.kind {
+            SheetKind::Models => self.pick_model(&item.id, extra.as_deref()),
+            SheetKind::Permissions => self.set_permission_mode(&item.id),
+            SheetKind::Context => self.context_pick(),
+        }
+    }
+}

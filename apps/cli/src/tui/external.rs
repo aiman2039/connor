@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// What text edited in `$EDITOR` from a command becomes (`/summary edit`, `/context add`,
-/// `/spec edit`).
+/// `/spec edit`, `/context edit`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditTarget {
     /// The open thread's summary (empty removes it).
@@ -15,6 +15,9 @@ pub enum EditTarget {
     Context,
     /// The `.connor.md` of this component folder (in the main tree).
     Spec { folder: String },
+    /// The `.connor.jsonc` of this folder of the thread's checkout: the text Connor puts
+    /// around messages (`/context edit`).
+    Meta { folder: String },
 }
 
 /// An edit a command asked for, with the text the editor starts from.

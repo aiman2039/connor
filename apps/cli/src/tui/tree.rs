@@ -1,9 +1,29 @@
-//! The thread list as a tree: forks and handoffs sit under their parent.
+//! The thread list as a tree: forks and handoffs sit under their parent, threads that
+//! need the user come first.
 
 use std::collections::{HashMap, HashSet};
 
-use connor_backend::agent::{AttentionHelpers, ThreadRunStatus, ThreadSummary};
+use connor_backend::agent::{ThreadRunStatus, ThreadSummary};
 use connor_backend::llm::RateLimit;
+
+/// Where a thread is listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ThreadGroup {
+    /// Waits for the user, or failed.
+    Needs,
+    Working,
+    Recent,
+}
+
+impl ThreadGroup {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Needs => "Needs you",
+            Self::Working => "Working",
+            Self::Recent => "Recent",
+        }
+    }
+}
 
 /// One visible row of the thread list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,31 +31,68 @@ pub struct TreeRow {
     pub id: String,
     pub depth: usize,
     pub label: String,
-    /// Shown dimmed after the label: the age, and a scope other than the open one.
-    pub detail: String,
+    /// The best group of the thread and those under it.
+    pub group: ThreadGroup,
+    /// The thread itself needs the user.
+    pub waits: bool,
+    /// What it waits for or does; empty = nothing to say.
+    pub reason: String,
+    /// `3h ago`.
+    pub age: String,
+    /// Shown dimmed: the scope, when it is not the whole repo.
+    pub place: String,
+}
+
+/// Input for [`TreeHelpers::rows`].
+pub struct TreeInput<'a> {
+    pub threads: &'a [ThreadSummary],
+    pub now_ms: u64,
+    /// What a blocked thread waits for, by thread id ("Wants to edit b/x.txt").
+    pub waits: &'a HashMap<String, String>,
 }
 
 pub struct TreeHelpers;
 
 impl TreeHelpers {
-    /// Rows in display order: each root, then its children depth-first. Siblings come by
-    /// attention (blocked, error, done, working, idle: the best state of the thread and
-    /// those under it), then newest activity first. A thread whose parent is not in the
-    /// list is a root. `scope` = the open thread's scope (rows in another scope name theirs).
-    pub fn rows(threads: &[ThreadSummary], now_ms: u64, scope: &str) -> Vec<TreeRow> {
+    /// Rows in display order: each root, then its children depth-first. Roots come by
+    /// group (needs the user, works, the rest), then newest first; siblings too. A thread
+    /// whose parent is not in the list is a root.
+    pub fn rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
+        let threads = input.threads;
         let ids: HashSet<&str> = threads.iter().map(|t| t.header.id.as_str()).collect();
-        let ranks = AttentionHelpers::subtree_ranks(threads);
         let mut children: HashMap<&str, Vec<&ThreadSummary>> = HashMap::new();
         let mut roots = Vec::new();
+        let mut parents: HashMap<&str, &str> = HashMap::new();
         for thread in threads {
             match thread.header.origin.parent().filter(|p| ids.contains(p)) {
-                Some(parent) => children.entry(parent).or_default().push(thread),
+                Some(parent) => {
+                    parents.insert(thread.header.id.as_str(), parent);
+                    children.entry(parent).or_default().push(thread);
+                }
                 None => roots.push(thread),
             }
         }
-        let rank = |t: &ThreadSummary| ranks.get(t.header.id.as_str()).copied();
+        // A thread lifts everything above it.
+        let mut groups: HashMap<&str, ThreadGroup> = HashMap::new();
+        for thread in threads {
+            let own = Self::group(thread);
+            let mut at = Some(thread.header.id.as_str());
+            let mut steps = 0;
+            while let Some(id) = at.filter(|_| steps <= threads.len()) {
+                let group = groups.entry(id).or_insert(own);
+                *group = own.min(*group);
+                at = parents.get(id).copied();
+                steps += 1;
+            }
+        }
+        let group = |t: &ThreadSummary| {
+            groups
+                .get(t.header.id.as_str())
+                .copied()
+                .unwrap_or(ThreadGroup::Recent)
+        };
         let newest = |a: &&ThreadSummary, b: &&ThreadSummary| {
-            (rank(a), b.last_ms, &b.header.id).cmp(&(rank(b), a.last_ms, &a.header.id))
+            (group(a), b.last_ms, &b.header.id).cmp(&(group(b), a.last_ms, &a.header.id))
         };
         roots.sort_by(newest);
         for list in children.values_mut() {
@@ -43,19 +100,33 @@ impl TreeHelpers {
         }
         // A parent cycle leaves threads unreachable from a root: they come last, as roots.
         let mut rest: Vec<&ThreadSummary> = threads.iter().rev().collect();
-        let mut rows = Vec::with_capacity(threads.len());
+        let mut rows: Vec<TreeRow> = Vec::with_capacity(threads.len());
         let mut stack: Vec<(&ThreadSummary, usize)> =
             roots.into_iter().rev().map(|t| (t, 0)).collect();
         let mut seen = HashSet::new();
+        // Rows below a root are listed with it.
+        let mut root_group = ThreadGroup::Recent;
         while let Some((thread, depth)) = stack.pop().or_else(|| rest.pop().map(|t| (t, 0))) {
             if !seen.insert(thread.header.id.as_str()) {
                 continue;
             }
+            if depth == 0 {
+                root_group = group(thread);
+            }
+            let waits = Self::group(thread) == ThreadGroup::Needs;
             rows.push(TreeRow {
                 id: thread.header.id.clone(),
                 depth,
                 label: Self::label(thread),
-                detail: Self::detail(thread, now_ms, scope),
+                group: root_group,
+                waits,
+                reason: Self::reason(thread, input),
+                age: Self::ago(input.now_ms, thread.last_ms),
+                place: thread
+                    .scope
+                    .clone()
+                    .filter(|s| s != ".")
+                    .unwrap_or_default(),
             });
             if let Some(kids) = children.get(thread.header.id.as_str()) {
                 stack.extend(kids.iter().rev().map(|k| (*k, depth + 1)));
@@ -64,45 +135,63 @@ impl TreeHelpers {
         rows
     }
 
-    /// The title (`/rename`), else the goal, else the first message, else "Empty thread".
-    fn label(thread: &ThreadSummary) -> String {
-        let label = thread.label().unwrap_or("Empty thread");
-        if thread.header.archived {
-            format!("{label} [archived]")
-        } else {
-            label.to_string()
+    fn group(thread: &ThreadSummary) -> ThreadGroup {
+        match thread.status {
+            _ if thread.interrupted_wait => ThreadGroup::Needs,
+            ThreadRunStatus::Blocked | ThreadRunStatus::Error => ThreadGroup::Needs,
+            ThreadRunStatus::Working => ThreadGroup::Working,
+            ThreadRunStatus::Done | ThreadRunStatus::Idle => ThreadGroup::Recent,
         }
     }
 
-    /// The status when it is not idle, a rate limit and its reset, `3h ago`, then the scope when it is not `scope`.
-    fn detail(thread: &ThreadSummary, now_ms: u64, scope: &str) -> String {
-        let status = match thread.status {
-            ThreadRunStatus::Working => "working · ",
-            ThreadRunStatus::Blocked => "blocked · ",
-            ThreadRunStatus::Done => "done · ",
-            ThreadRunStatus::Error => "error · ",
-            ThreadRunStatus::Idle => "",
-        };
-        let limit = match &thread.rate_limit {
-            Some(RateLimit {
-                reset_ms: Some(reset),
-                ..
-            }) => format!(
-                "rate limit, resets in {} · ",
-                RateLimit::span(reset.saturating_sub(now_ms))
+    /// The title (`/rename`), else the goal, else the first message, else "Empty thread";
+    /// without `code` marks and with a capital first letter.
+    fn label(thread: &ThreadSummary) -> String {
+        let label = Self::name(thread.label().unwrap_or("Empty thread"));
+        if thread.header.archived {
+            format!("{label} [archived]")
+        } else {
+            label
+        }
+    }
+
+    pub fn name(text: &str) -> String {
+        let line = text.trim().lines().next().unwrap_or_default();
+        let line = line.replace('`', "");
+        let mut chars = line.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    }
+
+    fn reason(thread: &ThreadSummary, input: &TreeInput<'_>) -> String {
+        match (&thread.rate_limit, thread.status) {
+            _ if thread.interrupted_wait => {
+                "Stopped while it waited for its threads. / resumes it".to_string()
+            }
+            (
+                Some(RateLimit {
+                    reset_ms: Some(reset),
+                    ..
+                }),
+                ThreadRunStatus::Error,
+            ) => format!(
+                "Rate limit, resets in {}",
+                RateLimit::span(reset.saturating_sub(input.now_ms))
             ),
-            Some(_) => "rate limit · ".to_string(),
-            None => String::new(),
-        };
-        let stalled = thread
-            .stalled_secs
-            .map(|secs| format!("stalled {} · ", RateLimit::span(secs * 1000)))
-            .unwrap_or_default();
-        let status = format!("{status}{stalled}{limit}");
-        let ago = Self::ago(now_ms, thread.last_ms);
-        match thread.scope.as_deref().filter(|s| *s != scope) {
-            Some(own) => format!("{status}{ago} · {own}"),
-            None => format!("{status}{ago}"),
+            (Some(_), ThreadRunStatus::Error) => "Rate limit".to_string(),
+            (_, ThreadRunStatus::Error) => "Stopped by an error".to_string(),
+            (_, ThreadRunStatus::Blocked) => input
+                .waits
+                .get(&thread.header.id)
+                .cloned()
+                .unwrap_or_else(|| "Waits for your answer".to_string()),
+            (_, ThreadRunStatus::Working) => thread.stalled_secs.map_or_else(String::new, |secs| {
+                format!("Quiet for {}", RateLimit::span(secs * 1000))
+            }),
+            (_, ThreadRunStatus::Done) => "Finished since you last looked".to_string(),
+            (_, ThreadRunStatus::Idle) => String::new(),
         }
     }
 
@@ -173,6 +262,14 @@ mod tests {
         }
     }
 
+    fn rows(threads: &[ThreadSummary], now_ms: u64) -> Vec<TreeRow> {
+        TreeHelpers::rows(&TreeInput {
+            threads,
+            now_ms,
+            waits: &HashMap::new(),
+        })
+    }
+
     #[test]
     fn children_follow_their_parent_newest_first_and_orphans_are_roots() {
         let mut named = row("b", None, 2 * HOUR);
@@ -191,7 +288,7 @@ mod tests {
             chatted,
             empty,
         ];
-        let rows = TreeHelpers::rows(&threads, 8 * HOUR, ".");
+        let rows = rows(&threads, 8 * HOUR);
         let order: Vec<(&str, usize)> = rows.iter().map(|r| (r.id.as_str(), r.depth)).collect();
         assert_eq!(
             order,
@@ -206,20 +303,20 @@ mod tests {
             ]
         );
         assert_eq!(
-            (rows[0].label.as_str(), rows[0].detail.as_str()),
-            ("goal a", "1h ago")
+            (rows[0].label.as_str(), rows[0].age.as_str()),
+            ("Goal a", "1h ago")
         );
         assert_eq!(rows[5].label, "Named b", "the title wins over the goal");
         assert_eq!(
-            rows[4].label, "fix the parser",
+            rows[4].label, "Fix the parser",
             "no goal = the first message"
         );
         assert_eq!(
-            rows[4].detail, "2h ago · apps/web",
-            "another scope is named"
+            (rows[4].place.as_str(), rows[0].place.as_str()),
+            ("apps/web", "")
         );
         assert_eq!(rows[6].label, "Empty thread [archived]", "never the raw id");
-        assert_eq!(rows[6].detail, "7h ago");
+        assert!(rows.iter().all(|r| r.reason.is_empty() && !r.waits));
     }
 
     #[test]
@@ -234,20 +331,35 @@ mod tests {
             with("fin", None, 2 * HOUR, ThreadRunStatus::Done),
             with("old", None, HOUR, ThreadRunStatus::Idle),
             with("ask", Some("old"), HOUR, ThreadRunStatus::Blocked),
-            with("bad", None, HOUR, ThreadRunStatus::Error),
+            with("bad", None, 2 * HOUR, ThreadRunStatus::Error),
         ];
-        let rows = TreeHelpers::rows(&threads, 10 * HOUR, ".");
-        let order: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let waits = HashMap::from([("ask".to_string(), "Wants to run ls".to_string())]);
+        let rows = TreeHelpers::rows(&TreeInput {
+            threads: &threads,
+            now_ms: 10 * HOUR,
+            waits: &waits,
+        });
+        let got: Vec<(&str, ThreadGroup, &str)> = rows
+            .iter()
+            .map(|r| (r.id.as_str(), r.group, r.reason.as_str()))
+            .collect();
         assert_eq!(
-            order,
-            ["old", "ask", "bad", "fin", "run", "new"],
+            got,
+            [
+                ("bad", ThreadGroup::Needs, "Stopped by an error"),
+                ("old", ThreadGroup::Needs, ""),
+                ("ask", ThreadGroup::Needs, "Wants to run ls"),
+                ("run", ThreadGroup::Working, ""),
+                ("new", ThreadGroup::Recent, ""),
+                ("fin", ThreadGroup::Recent, "Finished since you last looked"),
+            ],
             "a blocked fork lifts its root"
         );
-        assert_eq!(rows[2].detail, "error · 9h ago");
+        assert!(!rows[1].waits && rows[2].waits);
     }
 
     #[test]
-    fn a_rate_limited_thread_shows_when_the_limit_resets() {
+    fn a_rate_limited_or_quiet_thread_says_so() {
         let limit = |reset_ms| RateLimit {
             status: Some(429),
             reset_ms,
@@ -259,25 +371,23 @@ mod tests {
             rate_limit: Some(limit(reset_ms)),
             ..row("bad", None, 9 * HOUR)
         };
-        let threads = [with(Some(10 * HOUR + 12 * 60_000))];
-        let rows = TreeHelpers::rows(&threads, 10 * HOUR, ".");
+        let reason = |thread| rows(&[thread], 10 * HOUR)[0].reason.clone();
         assert_eq!(
-            rows[0].detail,
-            "error · rate limit, resets in 12 min · 1h ago"
+            reason(with(Some(10 * HOUR + 12 * 60_000))),
+            "Rate limit, resets in 12 min"
         );
-        let rows = TreeHelpers::rows(&[with(None)], 10 * HOUR, ".");
-        assert_eq!(rows[0].detail, "error · rate limit · 1h ago");
-    }
-
-    #[test]
-    fn a_stalled_run_shows_how_long_it_has_been_quiet() {
+        assert_eq!(reason(with(None)), "Rate limit");
         let stalled = ThreadSummary {
             status: ThreadRunStatus::Working,
             stalled_secs: Some(180),
             ..row("run", None, 9 * HOUR)
         };
-        let rows = TreeHelpers::rows(&[stalled], 10 * HOUR, ".");
-        assert_eq!(rows[0].detail, "working · stalled 3 min · 1h ago");
+        assert_eq!(reason(stalled), "Quiet for 3 min");
+        let parked = ThreadSummary {
+            interrupted_wait: true,
+            ..row("lead", None, 9 * HOUR)
+        };
+        assert!(rows(&[parked], 10 * HOUR)[0].waits);
     }
 
     #[test]

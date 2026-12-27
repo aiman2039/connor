@@ -2,8 +2,8 @@
 //!
 //! `/init` reads the code on a background task ([`Controller::poll_init`] shows the
 //! result). A missing `.connor.md` is written at once; for an existing one the thread's
-//! model proposes new prose, the overlay shows the diff, and `y` writes it (`n` / `q`
-//! drop it). A custom command sends its expanded prompt as the user message; its `scope`
+//! model proposes new prose, the window shows the diff and asks whether to write
+//! it. A custom command sends its expanded prompt as the user message; its `scope`
 //! starts a new thread there, its `model` switches the thread first.
 
 use std::sync::Arc;
@@ -17,6 +17,7 @@ use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
+use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::Overlay;
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
@@ -182,6 +183,18 @@ impl Controller {
             }
             Ok(InitDone::Proposal(proposal)) => {
                 self.app.overlay = Some(Self::proposal_view(&proposal));
+                self.app.sheet = None;
+                self.app.choice = Some(
+                    Panel::menu(
+                        format!("Write this to {}?", proposal.file),
+                        Vec::new(),
+                        vec![
+                            PanelOption::new("Write it", PanelAct::WriteProposal),
+                            PanelOption::new("Drop it", PanelAct::Close),
+                        ],
+                    )
+                    .of_window(),
+                );
                 self.init_proposal = Some(proposal);
             }
             Err(reason) => {
@@ -196,7 +209,7 @@ impl Controller {
     fn proposal_view(proposal: &SpecProposal) -> Overlay {
         let mut lines = vec![
             format!(
-                "Proposed `{}`: y writes it · n / q drops it. The ```connor block stays as it is{}.",
+                "Proposed `{}`. The ```connor block stays as it is{}.",
                 proposal.file,
                 if proposal.added_uses.is_empty() {
                     String::new()
@@ -210,20 +223,17 @@ impl Controller {
             String::new(),
         ];
         lines.extend(proposal.diff.lines().map(str::to_string));
-        Overlay::new(INIT_TITLE, lines)
+        Overlay {
+            diff: true,
+            ..Overlay::new(INIT_TITLE, lines)
+        }
     }
 
-    /// `y` in an overlay: writes the `/init` proposal it shows.
-    pub(in crate::tui::controller) fn overlay_confirm(&mut self) -> Result<(), String> {
-        let shown = self
-            .app
-            .overlay
-            .as_ref()
-            .is_some_and(|v| v.title == INIT_TITLE);
-        let Some(proposal) = self.init_proposal.take().filter(|_| shown) else {
+    /// "Write it" under the `/init` proposal.
+    pub(in crate::tui::controller) fn write_proposal(&mut self) -> Result<(), String> {
+        let Some(proposal) = self.init_proposal.take() else {
             return Ok(());
         };
-        self.app.overlay = None;
         let SpecProposal {
             component,
             base,

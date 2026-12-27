@@ -36,11 +36,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "context",
         CommandGroup::History,
-        "Show the context view; `/context add <text>`, `/context clear`",
+        "Show what Connor sends besides your messages; switch parts off, pin files",
     )
-    .args(&[ArgSpec::optional("add <text> | clear", ArgKind::Text)])
+    .args(&[ArgSpec::optional("add <text> | clear | pin <path> | unpin <path> | on <part> | off <part> | edit", ArgKind::Text)])
     .details(
-        "`/context` shows what goes into the prompt (system prompt parts, wraps, hooks, summary, pending context). `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens $EDITOR. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
+        "`/context` lists what goes to the model besides your messages: the text around each message, the parts of the system prompt, pinned files, and notes that wait for your next message. Space turns a part off or on for this thread; Enter shows its text. `/context off <part>` and `/context on <part>` do the same by name. `/context pin <path>` adds a file to the system prompt (at most 8, 16 KB each), `/context unpin <path>` removes it. `/context edit` opens the `.connor.jsonc` that holds the prefixes and suffixes. `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens $EDITOR. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
     )
     .read_only(),
     CommandSpec::new(

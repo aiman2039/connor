@@ -1,0 +1,456 @@
+//! Transcript entries as wrapped, styled lines for a given width.
+
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+
+use super::steps::Steps;
+use crate::tui::transcript::{Entry, ToolEntry, Transcript};
+
+/// Names longer than this are not a column: the text after them wraps to the left edge.
+const COLUMN: usize = 20;
+/// The live reasoning shows at most this many lines (its end).
+const LIVE_REASONING_LINES: usize = 6;
+/// The user's messages: a tinted row that reads on light and dark terminals.
+const USER_ROW: Style = Style::new().fg(Color::Indexed(255)).bg(Color::Indexed(238));
+
+/// Side text: hints, group titles, ages.
+pub const DIM: Style = Style::new().fg(Color::DarkGray);
+/// The selected row and the active view.
+pub const ACCENT: Style = Style::new().fg(Color::Cyan);
+
+/// What the last laid block was: steps and notices follow their own kind without a gap.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Block {
+    Text,
+    Step,
+    Notice,
+}
+
+pub struct LineHelpers;
+
+impl LineHelpers {
+    /// The conversation: messages, one line per step (reads in a row fold), notices, and
+    /// the reply that streams now.
+    pub fn layout(transcript: &Transcript, width: usize) -> Vec<Line<'static>> {
+        let width = width.max(8);
+        let all = transcript.show_output;
+        let mut lines = Vec::new();
+        let mut last = None;
+        let mut reads: Vec<&ToolEntry> = Vec::new();
+        let mut own_command = false;
+        for entry in &transcript.entries {
+            if let Entry::Tool(tool) = entry
+                && Steps::hidden(tool)
+            {
+                continue;
+            }
+            if let Entry::Tool(tool) = entry
+                && Steps::folds(tool)
+                && !all
+            {
+                reads.push(tool);
+                continue;
+            }
+            Self::flush_reads(&mut reads, &mut lines, &mut last, width);
+            let (kind, block) = match entry {
+                Entry::User(text) => (Block::Text, Self::user(text, width)),
+                Entry::Assistant(text) => (Block::Text, Self::markdown(text, width)),
+                Entry::Notice(text) => (Block::Notice, Self::notice(text, width)),
+                // The output of a command the user typed belongs under it.
+                Entry::Tool(tool) if own_command => (Block::Text, Steps::output(tool, width, all)),
+                Entry::Tool(tool) => {
+                    let mut block = vec![Steps::line(tool, width)];
+                    if all {
+                        block.extend(Steps::output(tool, width, true));
+                    }
+                    (Block::Step, block)
+                }
+            };
+            if own_command && matches!(entry, Entry::Tool(_)) {
+                lines.extend(block);
+                last = Some(kind);
+            } else {
+                Self::add(&mut lines, &mut last, kind, block);
+            }
+            own_command = matches!(entry, Entry::User(text) if text.starts_with("! "));
+        }
+        Self::flush_reads(&mut reads, &mut lines, &mut last, width);
+        let live = Self::live(transcript, width);
+        if !live.is_empty() {
+            Self::add(&mut lines, &mut last, Block::Text, live);
+        }
+        lines
+    }
+
+    fn add(
+        lines: &mut Vec<Line<'static>>,
+        last: &mut Option<Block>,
+        kind: Block,
+        block: Vec<Line<'static>>,
+    ) {
+        if last.is_some_and(|l| l != kind || kind == Block::Text) {
+            lines.push(Line::raw(""));
+        }
+        lines.extend(block);
+        *last = Some(kind);
+    }
+
+    fn flush_reads(
+        reads: &mut Vec<&ToolEntry>,
+        lines: &mut Vec<Line<'static>>,
+        last: &mut Option<Block>,
+        width: usize,
+    ) {
+        if !reads.is_empty() {
+            Self::add(lines, last, Block::Step, vec![Steps::reads(reads, width)]);
+            reads.clear();
+        }
+    }
+
+    /// The reply that streams now: the end of its reasoning, then its text so far. Not an
+    /// entry: the full message replaces it.
+    fn live(transcript: &Transcript, width: usize) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        let live = &transcript.live;
+        if let Some(child) = &live.child {
+            lines.extend(
+                Self::wrap(child, width.saturating_sub(2))
+                    .into_iter()
+                    .map(|l| Line::styled(format!(" {l}"), Style::new().fg(Color::Cyan))),
+            );
+        }
+        if !live.reasoning.trim().is_empty() {
+            let thought = Style::new()
+                .fg(Color::DarkGray)
+                .add_modifier(Modifier::ITALIC);
+            let wrapped = Self::wrap(live.reasoning.trim(), width.saturating_sub(2));
+            let skip = wrapped.len().saturating_sub(LIVE_REASONING_LINES);
+            lines.extend(
+                wrapped
+                    .into_iter()
+                    .skip(skip)
+                    .map(|l| Line::styled(format!(" {l}"), thought)),
+            );
+        }
+        if !live.text.trim().is_empty() {
+            if !lines.is_empty() {
+                lines.push(Line::raw(""));
+            }
+            lines.extend(Self::markdown(&live.text, width));
+        }
+        lines
+    }
+
+    fn user(text: &str, width: usize) -> Vec<Line<'static>> {
+        Self::wrap(text, width.saturating_sub(2))
+            .into_iter()
+            .map(|l| Line::styled(format!(" {l:<0$}", width.saturating_sub(1)), USER_ROW))
+            .collect()
+    }
+
+    /// Yellow when something went wrong, else dim.
+    fn notice(text: &str, width: usize) -> Vec<Line<'static>> {
+        const TROUBLE: [&str; 5] = ["error:", "stopped", "declined:", "cannot ", "check `"];
+        let trouble = TROUBLE.iter().any(|t| text.starts_with(t)) && !text.ends_with(" passed");
+        let style = Style::new().fg(if trouble {
+            Color::Yellow
+        } else {
+            Color::DarkGray
+        });
+        Self::wrap(text, width.saturating_sub(2))
+            .into_iter()
+            .map(|l| Line::styled(format!(" {l}"), style))
+            .collect()
+    }
+
+    /// A reply: `code` in color, **bold**, headings bold, fenced blocks as they are.
+    pub fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
+        let room = width.saturating_sub(2);
+        let code = Style::new().fg(Color::Cyan);
+        let mut out = Vec::new();
+        let mut fenced = false;
+        for raw in text.trim_end().lines() {
+            if raw.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if fenced {
+                out.extend(
+                    Self::wrap(raw, room.saturating_sub(2))
+                        .into_iter()
+                        .map(|l| Line::styled(format!("   {l}"), code)),
+                );
+                continue;
+            }
+            let title = raw.trim_start_matches('#');
+            let heading = title.len() < raw.len() && title.starts_with(' ');
+            let (line, base) = if heading {
+                (title.trim(), Style::new().add_modifier(Modifier::BOLD))
+            } else {
+                (raw, Style::new())
+            };
+            for row in Self::wrap_styled(&Self::inline(line, base, code), room) {
+                let mut spans = vec![Span::raw(" ")];
+                spans.extend(row);
+                out.push(Line::from(spans));
+            }
+        }
+        out
+    }
+
+    /// The characters of a line with the style of its `code` and **bold** parts. A mark
+    /// without its closing mark stays as it is.
+    fn inline(line: &str, base: Style, code: Style) -> Vec<(char, Style)> {
+        let mut out = Vec::new();
+        let mut rest = line;
+        while !rest.is_empty() {
+            let part = ["`", "**"].into_iter().find_map(|mark| {
+                let inner = rest.strip_prefix(mark)?;
+                let end = inner.find(mark).filter(|e| *e > 0)?;
+                Some((mark, &inner[..end], &inner[end + mark.len()..]))
+            });
+            if let Some((mark, inner, after)) = part {
+                let style = if mark == "`" {
+                    code
+                } else {
+                    base.add_modifier(Modifier::BOLD)
+                };
+                out.extend(inner.chars().map(|c| (c, style)));
+                rest = after;
+            } else {
+                let mut chars = rest.chars();
+                out.extend(chars.next().map(|c| (c, base)));
+                rest = chars.as_str();
+            }
+        }
+        out
+    }
+
+    /// [`Self::wrap`] for styled characters: rows of spans.
+    fn wrap_styled(chars: &[(char, Style)], width: usize) -> Vec<Vec<Span<'static>>> {
+        let plain: String = chars.iter().map(|(c, _)| *c).collect();
+        let mut at = 0;
+        let mut rows = Vec::new();
+        for row in Self::wrap(&plain, width) {
+            // The wrap drops the space it breaks at.
+            while at < chars.len() && row.chars().next().is_some_and(|c| c != chars[at].0) {
+                at += 1;
+            }
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            for (c, style) in chars.iter().skip(at).take(row.chars().count()) {
+                match spans.last_mut() {
+                    Some(span) if span.style == *style => span.content.to_mut().push(*c),
+                    _ => spans.push(Span::styled(c.to_string(), *style)),
+                }
+            }
+            at += row.chars().count();
+            rows.push(spans);
+        }
+        rows
+    }
+
+    /// `+2 −1`, green and red.
+    pub fn counts(added: usize, removed: usize) -> Vec<Span<'static>> {
+        vec![
+            Span::styled(format!("+{added}"), Style::new().fg(Color::Green)),
+            Span::styled(format!(" −{removed}"), Style::new().fg(Color::Red)),
+        ]
+    }
+
+    /// `text` cut to `max` chars with an ellipsis.
+    pub fn cut(text: &str, max: usize) -> String {
+        let one_line = text.replace('\n', " ⏎ ");
+        if one_line.chars().count() <= max {
+            return one_line;
+        }
+        let keep = max.saturating_sub(1);
+        format!("{}…", one_line.chars().take(keep).collect::<String>())
+    }
+
+    /// Word wrap by chars; words longer than `width` are split. The first row keeps the
+    /// spaces the line starts with.
+    pub fn wrap(text: &str, width: usize) -> Vec<String> {
+        let width = width.max(1);
+        let mut out = Vec::new();
+        for raw in text.lines() {
+            let rest = raw.trim_start_matches(' ');
+            let mut len = Some(raw.len() - rest.len())
+                .filter(|indent| *indent < width)
+                .unwrap_or(0);
+            let mut line = " ".repeat(len);
+            // No word on this row yet.
+            let mut empty = true;
+            for word in rest.split(' ') {
+                let mut word: Vec<char> = word.chars().collect();
+                if !empty && len + 1 + word.len() > width {
+                    out.push(std::mem::take(&mut line));
+                    len = 0;
+                    empty = true;
+                }
+                if !empty {
+                    line.push(' ');
+                    len += 1;
+                }
+                while len + word.len() > width {
+                    let rest = word.split_off(width - len);
+                    line.extend(word);
+                    out.push(std::mem::take(&mut line));
+                    len = 0;
+                    word = rest;
+                }
+                empty = empty && word.is_empty();
+                len += word.len();
+                line.extend(word);
+            }
+            out.push(line);
+        }
+        if out.is_empty() {
+            out.push(String::new());
+        }
+        out
+    }
+
+    /// [`Self::wrap`] where every row keeps the indent of the line.
+    pub fn wrap_hanging(line: &str, width: usize) -> Vec<String> {
+        let text = line.trim_start_matches(' ');
+        let mut indent = (line.len() - text.len()).min(width / 2);
+        let mut first = " ".repeat(indent);
+        let mut text = text;
+        // `Name       what it is`: the rows go on below "what it is".
+        if let Some(gap) = text.find("  ") {
+            let after = text[gap..].trim_start_matches(' ');
+            let (name, column) = text.split_at(text.len() - after.len());
+            let at = indent + name.chars().count();
+            if !after.is_empty() && at <= COLUMN.min(width / 2) {
+                first.push_str(name);
+                (indent, text) = (at, column);
+            }
+        }
+        Self::wrap(text, width.saturating_sub(indent))
+            .into_iter()
+            .enumerate()
+            .map(|(n, row)| {
+                if n == 0 {
+                    format!("{first}{row}")
+                } else {
+                    format!("{}{row}", " ".repeat(indent))
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::transcript::ToolStatus;
+
+    #[test]
+    fn wraps_words_and_splits_long_ones() {
+        assert_eq!(
+            LineHelpers::wrap("aa bb cc\n\nabcdefgh", 5),
+            ["aa bb", "cc", "", "abcde", "fgh"]
+        );
+        assert_eq!(LineHelpers::wrap("  let x = 1;", 9), ["  let x =", "1;"]);
+        assert_eq!(LineHelpers::wrap_hanging("  aa bb", 5), ["  aa", "  bb"]);
+        assert_eq!(
+            LineHelpers::wrap_hanging(" Tab  next view", 12),
+            [" Tab  next", "      view"]
+        );
+        assert_eq!(LineHelpers::cut("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn a_streamed_reply_is_laid_out_under_the_entries() {
+        let mut t = Transcript::default();
+        t.push(Entry::User("hello".into()));
+        t.live.reasoning = (1..=9)
+            .map(|i| format!("thought {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        t.live.text = "Hi th".into();
+        let text = plain(&t, 40);
+        // The end of the reasoning, then the text so far.
+        assert_eq!(text[2], " thought 4");
+        assert_eq!(text[7..], [" thought 9", "", " Hi th"]);
+    }
+
+    fn plain(t: &Transcript, width: usize) -> Vec<String> {
+        LineHelpers::layout(t, width)
+            .iter()
+            .map(|l| l.to_string().trim_end().to_string())
+            .collect()
+    }
+
+    fn tool(name: &str, input: &str) -> Entry {
+        Entry::Tool(ToolEntry {
+            id: "1".into(),
+            name: name.into(),
+            input: input.into(),
+            status: ToolStatus::Ok,
+            result: Some("out".into()),
+        })
+    }
+
+    #[test]
+    fn steps_fold_and_ctrl_o_shows_their_output() {
+        let mut t = Transcript::default();
+        t.push(Entry::User("go".into()));
+        t.push(tool("read_file", r#"{"path":"a/x.rs"}"#));
+        t.push(tool("todo", "{}"));
+        t.push(tool("read_file", r#"{"path":"a/y.rs"}"#));
+        t.push(tool("run_command", r#"{"argv":["ls"]}"#));
+        t.push(Entry::Assistant("Done with `x`.".into()));
+        assert_eq!(
+            plain(&t, 40),
+            [
+                " go",
+                "",
+                " Read x.rs and y.rs",
+                " Ran ls",
+                "",
+                " Done with x."
+            ]
+        );
+        t.show_output = true;
+        let text = plain(&t, 40);
+        assert_eq!(text[2..5], [" Read a/x.rs", "   out", " Read a/y.rs"]);
+    }
+
+    #[test]
+    fn the_output_of_the_users_command_is_under_it() {
+        let mut t = Transcript::default();
+        t.push(Entry::User("! ls".into()));
+        t.push(tool("run_command", r#"{"argv":["ls"]}"#));
+        assert_eq!(plain(&t, 40), [" ! ls", "   out"]);
+    }
+
+    #[test]
+    fn replies_keep_their_code_and_bold_across_a_wrap() {
+        let lines = LineHelpers::markdown(
+            "# Title\nUse `cargo test` and **do it**\n```\nlet x;\n```",
+            16,
+        );
+        let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            text,
+            [" Title", " Use cargo test", " and do it", "   let x;"]
+        );
+        let code = &lines[1].spans[2];
+        assert_eq!(
+            (code.content.as_ref(), code.style.fg),
+            ("cargo test", Some(Color::Cyan))
+        );
+        assert!(
+            lines[2].spans[2]
+                .style
+                .add_modifier
+                .contains(Modifier::BOLD)
+        );
+        // A lone mark is text.
+        assert_eq!(
+            LineHelpers::markdown("2 ** 3 `", 40)[0].to_string(),
+            " 2 ** 3 `"
+        );
+    }
+}

@@ -8,7 +8,7 @@ use connor_backend::llm::{ModelSettings, Provider};
 use serde_json::json;
 
 use super::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-use super::keys::{Action, Focus, KeyMap};
+use super::keys::{Action, KeyMap, View};
 use super::transcript::{Entry, ToolStatus};
 use super::{ScriptedTurn, TuiCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -113,7 +113,7 @@ async fn quitting_while_idle_takes_ctrl_c_twice() {
 async fn one_turn_with_a_permission_prompt() {
     let root = repo();
     let mut c = controller(&root);
-    assert_eq!(c.app.focus, Focus::Input);
+    assert_eq!(c.app.view, View::Chat);
     for ch in "write it".chars() {
         press(&mut c, KeyCode::Char(ch));
     }
@@ -132,7 +132,10 @@ async fn one_turn_with_a_permission_prompt() {
     )));
     // The panel shows the edit itself, and names what "from now on" would open.
     let panel = c.app.request.as_ref().unwrap();
-    assert!(panel.body.iter().any(|(_, l)| l == "+hi"), "{panel:?}");
+    assert!(
+        panel.body.iter().any(|(_, l)| l.ends_with("+ hi")),
+        "{panel:?}"
+    );
     assert!(panel.options[1].label.contains("the whole repo"));
     // A letter never answers: it starts a message, and Enter queues it.
     type_text(&mut c, "also");
@@ -159,9 +162,12 @@ async fn one_turn_with_a_permission_prompt() {
     let headers = ThreadStore::new(&root).list().unwrap();
     assert_eq!(headers.len(), 1);
     assert_eq!(c.app.threads.len(), 1);
-    c.dispatch(Action::FocusNext);
-    assert_eq!(c.app.focus, Focus::Threads);
-    c.dispatch(Action::Open);
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.view, View::Changes);
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.view, View::Threads);
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.view, View::Chat);
     assert!(
         c.app
             .transcript
@@ -170,8 +176,8 @@ async fn one_turn_with_a_permission_prompt() {
     );
 
     // Fork after the last finished reply: a child thread in the tree.
-    c.dispatch(Action::FocusNext);
-    c.dispatch(Action::Fork);
+    type_text(&mut c, "/fork");
+    press(&mut c, KeyCode::Enter);
     assert_eq!(c.app.threads.len(), 2);
     assert_eq!(c.app.threads[1].depth, 1);
 }
@@ -189,21 +195,22 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
 
     // `/` lists every terminal command; Tab completes, Esc closes, typing reopens.
     press(&mut c, KeyCode::Char('/'));
-    let all = c.app.popup_matches().len();
-    assert!(all >= 6, "popup lists {all} commands");
+    assert!(c.app.menu_open());
+    let short = c.app.menu_rows().len();
+    assert!(short >= 6, "the menu starts with {short} rows");
     press(&mut c, KeyCode::Down);
     assert_eq!(c.app.popup.selected, 1);
     type_text(&mut c, "th");
     assert_eq!(
-        c.app.popup_selection().map(|s| s.name).as_deref(),
+        c.app.popup_selection().map(|s| s.line).as_deref(),
         Some("threads")
     );
     press(&mut c, KeyCode::Tab);
     assert_eq!(c.app.input.text(), "/threads");
     press(&mut c, KeyCode::Esc);
-    assert!(c.app.popup_matches().is_empty(), "Esc closes the popup");
+    assert!(!c.app.menu_open(), "Esc closes the menu");
     press(&mut c, KeyCode::Backspace);
-    assert!(!c.app.popup_matches().is_empty(), "typing opens it again");
+    assert!(c.app.menu_open(), "typing opens it again");
     c.app.input.take();
 
     // Unknown command: footer error with a suggestion; the input stays.
@@ -223,13 +230,13 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     );
     c.app.input.take();
 
-    // `?` on an empty input and `/help new` open the help overlay; q closes it.
+    // `?` on an empty input and `/help new` open the help window; Esc closes it.
     press(&mut c, KeyCode::Char('?'));
     assert_eq!(
         c.app.overlay.as_ref().map(|o| o.title.as_str()),
         Some("Help")
     );
-    press(&mut c, KeyCode::Char('q'));
+    press(&mut c, KeyCode::Esc);
     assert!(c.app.overlay.is_none());
     type_text(&mut c, "/help new");
     press(&mut c, KeyCode::Enter);
@@ -247,8 +254,9 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     // Enter on the popup runs the selected command: `/thr` → `/threads`.
     type_text(&mut c, "/thr");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.focus, Focus::Threads);
-    c.app.focus = Focus::Input;
+    assert_eq!(c.app.view, View::Threads);
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.view, View::Chat);
 
     // `//` sends a literal `/` to the model.
     type_text(&mut c, "//etc is a folder");
@@ -431,7 +439,7 @@ async fn arrows_cycle_this_threads_history_and_ctrl_r_searches_it() {
     press(&mut c, KeyCode::Up);
     assert_eq!(c.app.input.text(), "/help");
     assert!(
-        c.app.popup_matches().is_empty(),
+        !c.app.menu_open(),
         "a recalled command keeps the popup closed"
     );
     press(&mut c, KeyCode::Up);
@@ -547,4 +555,44 @@ async fn a_cli_agents_live_ask_shows_the_prompt_and_the_key_answers_it() {
     assert!(c.app.request.is_none());
     assert!(!c.app.status.running);
     assert_eq!(answer.await.unwrap(), connor_backend::agent::Decision::Deny);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_from_another_view_gives_the_draft_back() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([reply("one")]));
+    type_text(&mut c, "first");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    type_text(&mut c, "my draft");
+
+    // `/` in Changes opens the menu; Esc goes back to the view and keeps the draft.
+    press(&mut c, KeyCode::Tab);
+    press(&mut c, KeyCode::Char('/'));
+    assert!(c.app.menu_open());
+    type_text(&mut c, "stat");
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.view, View::Changes);
+    assert_eq!(c.app.input.text(), "my draft");
+
+    // A command that runs gives it back too.
+    press(&mut c, KeyCode::Char('/'));
+    type_text(&mut c, "status");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(
+        c.app.overlay.take().map(|o| o.title).as_deref(),
+        Some("Status")
+    );
+    assert_eq!(c.app.input.text(), "my draft");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_in_the_menu_drops_a_search_and_keeps_a_whole_command() {
+    let mut c = controller(&repo());
+    type_text(&mut c, "/mod");
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.input.text(), "");
+    type_text(&mut c, "/new");
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.input.text(), "/new");
 }

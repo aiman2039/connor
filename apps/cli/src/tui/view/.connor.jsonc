@@ -1,0 +1,6 @@
+// view component metadata (JSONC), written by `connor init`
+{
+  "title": "view",
+  "oneLiner": "Draws the terminal UI from its state; reads state and changes nothing.",
+  "status": "draft"
+}

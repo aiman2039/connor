@@ -352,11 +352,11 @@ mod tests {
         assert!(c.app.overlay.is_none());
         press(&mut c, KeyCode::Esc);
         let overlay = c.app.overlay.as_ref().unwrap();
-        assert_eq!(overlay.title, "Rewind");
+        assert_eq!(overlay.title, "Go back to an earlier reply");
         assert_eq!(overlay.picker.as_ref().unwrap().kind, PickKind::Rewind);
         let text = overlay.lines.join("\n");
         assert!(
-            text.contains(" 1. second answer\n   2. first answer"),
+            text.contains(" 1. second answer\n 2. first answer"),
             "{text}"
         );
 

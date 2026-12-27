@@ -505,13 +505,15 @@ impl ToolHelpers {
         if let Some(approval) = Self::write_gate(ctx, &write, gate)? {
             return Ok(ToolOutcome::NeedsApproval(approval));
         }
+        let before = std::fs::read_to_string(&path).unwrap_or_default();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| format!("cannot create folder: {err}"))?;
         }
         std::fs::write(&path, content.as_bytes()).map_err(|err| format!("cannot write: {err}"))?;
         Ok(ToolOutcome::ok(format!(
-            "wrote {rel} ({} bytes)",
+            "wrote {rel} ({}, {} bytes)",
+            Self::line_counts(&before, &content),
             content.len()
         )))
     }
@@ -529,7 +531,7 @@ impl ToolHelpers {
                 "`{rel}` is larger than {MAX_READ_BYTES} bytes, too large to edit"
             ));
         }
-        let edited = Self::apply_hunks(&rel, text, &hunks, replace_all)?;
+        let edited = Self::apply_hunks(&rel, text.clone(), &hunks, replace_all)?;
         let write = WriteRequest {
             rel: &rel,
             path: &path,
@@ -539,10 +541,22 @@ impl ToolHelpers {
             return Ok(ToolOutcome::NeedsApproval(approval));
         }
         std::fs::write(&path, &edited).map_err(|err| format!("cannot write: {err}"))?;
+        let counts = Self::line_counts(&text, &edited);
         Ok(ToolOutcome::ok(match hunks.len() {
-            1 => format!("edited {rel}"),
-            n => format!("edited {rel} ({n} hunks)"),
+            1 => format!("edited {rel} ({counts})"),
+            n => format!("edited {rel} ({counts}, {n} hunks)"),
         }))
+    }
+
+    /// `+2 -1`: the lines a change adds and removes.
+    fn line_counts(before: &str, after: &str) -> String {
+        let diff = similar::TextDiff::from_lines(before, after);
+        let count = |tag| diff.iter_all_changes().filter(|c| c.tag() == tag).count();
+        format!(
+            "+{} -{}",
+            count(similar::ChangeTag::Insert),
+            count(similar::ChangeTag::Delete)
+        )
     }
 
     /// The unified diff a `write_file` or `edit_file` call would make now, for the
@@ -1294,7 +1308,7 @@ pub(crate) mod tests {
             json!({ "path": "a/new/f.rs", "content": "x" }),
         )
         .await;
-        assert_eq!(content(&out), ("wrote a/new/f.rs (1 bytes)", false));
+        assert_eq!(content(&out), ("wrote a/new/f.rs (+1 -0, 1 bytes)", false));
         assert_eq!(
             std::fs::read_to_string(root.join("a/new/f.rs")).unwrap(),
             "x"
@@ -1453,7 +1467,7 @@ pub(crate) mod tests {
         let out = run(&root, "a", "edit_file", edit("missing")).await;
         assert!(content(&out).1);
         let out = run(&root, "a", "edit_file", edit("fn two() {}")).await;
-        assert_eq!(content(&out), ("edited a/src/lib.rs", false));
+        assert_eq!(content(&out), ("edited a/src/lib.rs (+1 -1)", false));
         assert_eq!(
             std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
             "fn one() {}\nfn 2() {}\nfn one() {}\n"
@@ -1465,7 +1479,7 @@ pub(crate) mod tests {
         let root = repo();
         let input = json!({ "path": "a/src/lib.rs", "old_string": "one", "new_string": "uno", "replace_all": true });
         let out = run(&root, "a", "edit_file", input).await;
-        assert_eq!(content(&out), ("edited a/src/lib.rs", false));
+        assert_eq!(content(&out), ("edited a/src/lib.rs (+2 -2)", false));
         assert_eq!(
             std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
             "fn uno() {}\nfn two() {}\nfn uno() {}\n"
@@ -1503,7 +1517,10 @@ pub(crate) mod tests {
             { "old_string": "fn 2() {}", "new_string": "fn 2() { one() }" },
             { "old_string": "fn one() {}\nfn 2", "new_string": "fn 1() {}\nfn 2" } ] });
         let out = run(&root, "a", "edit_file", ok).await;
-        assert_eq!(content(&out), ("edited a/src/lib.rs (3 hunks)", false));
+        assert_eq!(
+            content(&out),
+            ("edited a/src/lib.rs (+2 -2, 3 hunks)", false)
+        );
         assert_eq!(
             std::fs::read_to_string(&lib).unwrap(),
             "fn 1() {}\nfn 2() { one() }\nfn one() {}\n"
@@ -1536,7 +1553,10 @@ pub(crate) mod tests {
             thread_id: "t",
         };
         let out = ToolHelpers::execute(&ctx, "edit_file", &input, Gate::Approved).await;
-        assert_eq!(content(&out), ("edited a/src/lib.rs (2 hunks)", false));
+        assert_eq!(
+            content(&out),
+            ("edited a/src/lib.rs (+1 -1, 2 hunks)", false)
+        );
         assert_eq!(
             std::fs::read_to_string(&lib).unwrap(),
             "fn one() {}\nfn 3() {}\nfn one() {}\n"

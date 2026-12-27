@@ -1,6 +1,7 @@
 //! The choice panel: what opens it, and what each option does.
 
 use connor_backend::agent::{Approval, Decision, QuestionAnswer, ToolHelpers};
+use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 
 use super::Controller;
 use crate::tui::panel::{Panel, PanelAct, RequestInput};
@@ -71,8 +72,19 @@ impl Controller {
         else {
             return Ok(());
         };
-        // A confirmation closes with any pick; a request closes when it is answered.
-        self.app.choice = None;
+        // A confirmation closes with any pick, and the window it belongs to closes with it;
+        // a request closes when it is answered.
+        if self.app.choice.take().is_some_and(|panel| panel.window) {
+            self.app.overlay = None;
+        }
+        let result = self.run_act(act);
+        // Whatever was picked, the proposal is written or dropped now.
+        self.init_proposal = None;
+        result
+    }
+
+    /// Does what an option or a row of a window says.
+    pub(super) fn run_act(&mut self, act: PanelAct) -> Result<(), String> {
         match act {
             PanelAct::Decide(decision) => self.decide(decision),
             PanelAct::Answer(choice) => self.answer(choice),
@@ -85,15 +97,45 @@ impl Controller {
                 self.show_edit();
                 Ok(())
             }
-            PanelAct::Delete(force) => self.confirm_delete(force),
-            PanelAct::Archive => self.archive_open(),
+            PanelAct::Delete(id, force) => self.delete_thread(&id, force),
+            PanelAct::Run(line) => self.run_line(&line),
+            PanelAct::Draft(line) => {
+                self.draft_line(&line);
+                Ok(())
+            }
+            PanelAct::WriteProposal => self.write_proposal(),
+            PanelAct::Thread(id, act) => self.thread_act(&id, act),
+            PanelAct::AskUndo(path) => {
+                self.ask_undo(path);
+                Ok(())
+            }
+            PanelAct::UndoFile(path) => self.undo_file(&path),
             PanelAct::Close => Ok(()),
         }
     }
 
+    /// Runs a command as if the user typed it, without the input and the history.
+    pub(super) fn run_line(&mut self, line: &str) -> Result<(), String> {
+        match CommandHelpers::parse(&format!("/{line}"), Surface::Tui) {
+            Ok(CommandLine::Command(cmd)) => self.run_command(&cmd),
+            Ok(CommandLine::Message(_)) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        }
+    }
+
+    /// Esc in a window: the one before it, else the view.
+    pub(super) fn close_overlay(&mut self) {
+        let back = self.app.overlay.take().and_then(|view| view.back);
+        self.app.overlay = back.map(|view| *view);
+    }
+
     /// Esc: a confirmation goes away; a request waits while the user does something else.
     pub(super) fn panel_close(&mut self) {
-        if self.app.choice.take().is_some() {
+        if let Some(panel) = self.app.choice.take() {
+            if panel.window {
+                self.app.overlay = None;
+                self.init_proposal = None;
+            }
             return;
         }
         if let Some(request) = &mut self.app.request {
@@ -109,6 +151,20 @@ impl Controller {
         }
     }
 
+    /// Picks the option that starts with `label` in the open panel (tests).
+    #[cfg(test)]
+    pub(super) fn choose(&mut self, label: &str) -> Result<(), String> {
+        let panel = self.app.panel_mut().ok_or("no panel is open")?;
+        let at = panel
+            .options
+            .iter()
+            .position(|o| o.label.starts_with(label))
+            .ok_or_else(|| format!("no `{label}` in {:?}", panel.options))?;
+        panel.selected = at;
+        self.dispatch(crate::tui::keys::Action::PanelPick);
+        Ok(())
+    }
+
     fn show_edit(&mut self) {
         let diff = self
             .app
@@ -118,7 +174,10 @@ impl Controller {
             .and_then(|a| self.pending_edit(&a))
             .unwrap_or_default();
         let lines = diff.lines().map(str::to_string).collect();
-        self.app.overlay = Some(Overlay::new("Waiting edit", lines));
+        self.app.overlay = Some(Overlay {
+            diff: true,
+            ..Overlay::new("The whole edit", lines)
+        });
     }
 
     /// The user's pick for the agent's question.

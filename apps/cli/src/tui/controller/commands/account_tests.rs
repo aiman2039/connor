@@ -15,8 +15,8 @@ use ratatui::backend::TestBackend;
 use crate::tui::TuiCommand;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
-use crate::tui::render::Render;
 use crate::tui::transcript::Entry;
+use crate::tui::view::render::Render;
 
 const SECRET: &str = "sk-test-123";
 
@@ -225,10 +225,10 @@ async fn delete_asks_first_refuses_dirty_worktrees_and_keeps_the_branch() {
     c.app.input.take();
     type_line(&mut c, "/delete --force");
     let panel = c.app.choice.as_ref().unwrap();
-    assert!(panel.title.contains("to delete"), "{}", panel.title);
+    assert!(panel.title.contains("To delete"), "{}", panel.title);
     let body: Vec<&str> = panel.body.iter().map(|(_, l)| l.as_str()).collect();
     let text = body.join("\n");
-    assert!(text.contains("discarded (--force)"), "{text}");
+    assert!(text.contains("uncommitted file(s) are lost"), "{text}");
     assert!(text.contains(&format!("Branch `{}` is kept", worktree.branch)));
     // Esc keeps the thread, and so does a second Enter: "Keep it" comes first.
     key(&mut c, KeyCode::Esc);

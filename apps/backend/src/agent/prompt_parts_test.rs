@@ -141,3 +141,35 @@ fn a_spec_change_mid_thread_refreshes_the_pack_with_a_note() {
     assert!(third.contains("ROOT_CHANGED"));
     assert_eq!(notes(&thread), 2);
 }
+
+#[test]
+fn the_message_prefix_and_suffix_can_be_turned_off_one_by_one() {
+    let dir = repo("prompt-parts-message");
+    std::fs::write(
+        dir.join("a").join(META_FILE),
+        r#"{ "title": "T", "prompt": { "userPrefix": "BE_BRIEF", "userSuffix": "RUN_TESTS" } }"#,
+    )
+    .unwrap();
+    let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+    let sent = |thread: &AgentThread| AgentRunner::preview(&dir, thread, "hi");
+    let both = sent(&thread);
+    assert_eq!(both.user_message, "BE_BRIEF\n\nhi\n\nRUN_TESTS");
+    let sources: Vec<&str> = both
+        .message
+        .iter()
+        .map(|(i, _)| i.source.as_str())
+        .collect();
+    assert_eq!(sources, [MESSAGE_PREFIX, MESSAGE_SUFFIX]);
+    assert!(both.message.iter().all(|(i, _)| PromptParts::toggleable(i)));
+    assert_eq!(both.items.len(), both.texts.len());
+
+    thread.prompt_parts.off.insert(MESSAGE_PREFIX.to_string());
+    let one = sent(&thread);
+    assert_eq!(one.user_message, "hi\n\nRUN_TESTS");
+    // The part that is off is still listed, with its text.
+    assert!(one.message[0].0.off && one.message[0].1 == "BE_BRIEF");
+    let wrap = thread
+        .prompt_parts
+        .message_wrap(PromptWrap::collect(&dir, "a"));
+    assert!(wrap.user_prefix.is_empty() && wrap.user_suffix == "RUN_TESTS");
+}

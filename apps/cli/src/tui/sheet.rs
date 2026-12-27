@@ -1,0 +1,370 @@
+//! Lists the user picks from: the menu, the thread list, models, permissions and the
+//! context. One layout and one set of keys: groups, a value and a hint at the right, a
+//! dimmed second line, and typing filters.
+
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+
+use super::view::lines::{ACCENT, DIM, LineHelpers};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SheetItem {
+    pub id: String,
+    pub label: String,
+    /// The current value, at the right.
+    pub value: String,
+    /// At the far right: a command's name, an age, "in use".
+    pub hint: String,
+    /// A dimmed second line: its left and right text.
+    pub detail: Option<(String, String)>,
+    /// More words the filter finds it by.
+    pub words: String,
+    /// Below another item (a thread below its parent).
+    pub indent: usize,
+    /// Cannot be used now.
+    pub dim: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SheetRow {
+    Head(String),
+    Text(String),
+    Item(SheetItem),
+}
+
+/// What a pick in a sheet acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetKind {
+    Models,
+    Context,
+    Permissions,
+}
+
+/// One setting changed with ← → while the sheet is open (the effort).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetChoice {
+    pub label: String,
+    pub options: Vec<String>,
+    pub selected: usize,
+}
+
+/// An open list over the view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sheet {
+    pub kind: SheetKind,
+    pub title: String,
+    pub subtitle: String,
+    pub rows: Vec<SheetRow>,
+    /// What the user typed to filter; `None` = the list has no filter.
+    pub query: Option<String>,
+    /// Among the items shown.
+    pub selected: usize,
+    pub choice: Option<SheetChoice>,
+}
+
+impl Sheet {
+    /// The rows that match the filter.
+    pub fn visible(&self) -> Vec<SheetRow> {
+        let query = self.query.as_deref().unwrap_or_default().trim();
+        let rows = SheetHelpers::filter(&self.rows, query);
+        // Any model id of a provider works, also one that is not listed.
+        if self.kind == SheetKind::Models && rows.is_empty() && !query.is_empty() {
+            return vec![SheetRow::Item(SheetItem {
+                id: query.to_string(),
+                label: format!("Use {query}"),
+                ..SheetItem::default()
+            })];
+        }
+        rows
+    }
+
+    pub fn picked(&self) -> Option<SheetItem> {
+        SheetHelpers::item(&self.visible(), self.selected).cloned()
+    }
+
+    pub fn move_by(&mut self, delta: isize) {
+        self.selected = SheetHelpers::step(&self.visible(), self.selected, delta);
+    }
+
+    /// ← →
+    pub fn side(&mut self, delta: isize) {
+        if let Some(choice) = &mut self.choice {
+            let last = choice.options.len().saturating_sub(1);
+            choice.selected = choice.selected.saturating_add_signed(delta).min(last);
+        }
+    }
+
+    /// Selects the item with `id`, when it is shown.
+    pub fn select(&mut self, id: &str) {
+        if let Some(at) = SheetHelpers::position(&self.visible(), id) {
+            self.selected = at;
+        }
+    }
+
+    /// The whole sheet as at most `height` lines.
+    pub fn lines(&self, width: usize, height: usize) -> Vec<Line<'static>> {
+        let mut head = vec![Line::from(vec![
+            Span::styled(
+                format!(" {}", self.title),
+                Style::new().add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                LineHelpers::cut(
+                    &format!("   {}", self.subtitle),
+                    width.saturating_sub(self.title.chars().count() + 2),
+                ),
+                DIM,
+            ),
+        ])];
+        if let Some(query) = self.query.as_deref().filter(|q| !q.is_empty()) {
+            head.push(Line::from(vec![
+                Span::styled(" › ", ACCENT),
+                Span::raw(query.to_string()),
+            ]));
+        }
+        head.push(Line::raw(""));
+        let foot = self.choice.as_ref().map_or(0, |_| 2);
+        let room = height.saturating_sub(head.len() + foot);
+        let mut lines = head;
+        lines.extend(SheetHelpers::lines(&SheetLines {
+            rows: &self.visible(),
+            selected: Some(self.selected),
+            width,
+            height: room,
+        }));
+        if let Some(choice) = &self.choice {
+            lines.push(Line::raw(""));
+            let mut spans = vec![Span::raw(format!(" {}  ", choice.label))];
+            for (at, option) in choice.options.iter().enumerate() {
+                let style = if at == choice.selected {
+                    ACCENT.add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                } else {
+                    DIM
+                };
+                spans.push(Span::styled(format!(" {option} "), style));
+            }
+            lines.push(Line::from(spans));
+        }
+        lines
+    }
+}
+
+/// Input for [`SheetHelpers::lines`].
+pub struct SheetLines<'a> {
+    pub rows: &'a [SheetRow],
+    /// Among the items; `None` = nothing is selected.
+    pub selected: Option<usize>,
+    pub width: usize,
+    pub height: usize,
+}
+
+pub struct SheetHelpers;
+
+impl SheetHelpers {
+    pub fn items(rows: &[SheetRow]) -> impl Iterator<Item = &SheetItem> {
+        rows.iter().filter_map(|r| match r {
+            SheetRow::Item(item) => Some(item),
+            SheetRow::Head(_) | SheetRow::Text(_) => None,
+        })
+    }
+
+    pub fn item(rows: &[SheetRow], at: usize) -> Option<&SheetItem> {
+        Self::items(rows).nth(at)
+    }
+
+    pub fn position(rows: &[SheetRow], id: &str) -> Option<usize> {
+        Self::items(rows).position(|i| i.id == id)
+    }
+
+    /// The selection moved by `delta`, inside the list.
+    pub fn step(rows: &[SheetRow], at: usize, delta: isize) -> usize {
+        let last = Self::items(rows).count().saturating_sub(1);
+        at.saturating_add_signed(delta).min(last)
+    }
+
+    /// The items that hold every word of `query`, with their group titles.
+    pub fn filter(rows: &[SheetRow], query: &str) -> Vec<SheetRow> {
+        if query.is_empty() {
+            return rows.to_vec();
+        }
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut out = Vec::new();
+        let mut head = None;
+        for row in rows {
+            match row {
+                SheetRow::Head(_) => head = Some(row.clone()),
+                SheetRow::Text(_) => {}
+                SheetRow::Item(item) => {
+                    let text = format!("{} {} {}", item.label, item.words, item.hint);
+                    let text = text.to_lowercase();
+                    if words.iter().all(|w| text.contains(w)) {
+                        out.extend(head.take());
+                        out.push(row.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The rows as at most `height` lines; the selected item stays on screen.
+    pub fn lines(input: &SheetLines<'_>) -> Vec<Line<'static>> {
+        let SheetLines {
+            rows,
+            selected,
+            width,
+            height,
+        } = *input;
+        // Values end where the widest hint starts, so they form a column.
+        let hints = Self::items(rows)
+            .map(|i| i.hint.chars().count())
+            .max()
+            .unwrap_or(0);
+        let mut lines = Vec::new();
+        let mut picked = 0..0;
+        let mut at = 0;
+        for row in rows {
+            match row {
+                SheetRow::Head(text) => {
+                    if !lines.is_empty() {
+                        lines.push(Line::raw(""));
+                    }
+                    lines.push(Line::styled(
+                        format!(" {}", LineHelpers::cut(text, width.saturating_sub(2))),
+                        DIM,
+                    ));
+                }
+                SheetRow::Text(text) => {
+                    lines.extend(
+                        LineHelpers::wrap_hanging(text, width.saturating_sub(4))
+                            .into_iter()
+                            .map(|l| Line::styled(format!("   {l}"), DIM)),
+                    );
+                }
+                SheetRow::Item(item) => {
+                    let start = lines.len();
+                    lines.extend(Self::item_lines(item, selected == Some(at), width, hints));
+                    if selected == Some(at) {
+                        // The first item shows with the title of its group.
+                        picked = if at == 0 { 0 } else { start }..lines.len();
+                    }
+                    at += 1;
+                }
+            }
+        }
+        let skip = picked.end.saturating_sub(height);
+        lines.into_iter().skip(skip).take(height).collect()
+    }
+
+    fn item_lines(
+        item: &SheetItem,
+        selected: bool,
+        width: usize,
+        hints: usize,
+    ) -> Vec<Line<'static>> {
+        let indent = "  ".repeat(item.indent.min(4));
+        let right = if item.value.is_empty() {
+            item.hint.clone()
+        } else {
+            format!("{}  {:>hints$}", item.value, item.hint)
+        };
+        let label_style = if selected {
+            ACCENT.add_modifier(Modifier::BOLD)
+        } else if item.dim {
+            DIM
+        } else {
+            Style::new()
+        };
+        let mark = if selected { "›" } else { " " };
+        let mut lines = vec![Self::two_ends(
+            Span::styled(format!(" {mark} {indent}{}", item.label), label_style),
+            &right,
+            width,
+        )];
+        if let Some((left, right)) = &item.detail {
+            lines.push(Self::two_ends(
+                Span::styled(format!("   {indent}{left}"), DIM),
+                right,
+                width,
+            ));
+        }
+        lines
+    }
+
+    /// `left` at the left and `right` dimmed at the right; the longer one gives way.
+    fn two_ends(left: Span<'static>, right: &str, width: usize) -> Line<'static> {
+        let left_len = left.content.chars().count();
+        // The label keeps at least 60 % of the row.
+        let most = width.saturating_sub(left_len + 3).max(width * 2 / 5);
+        let right = LineHelpers::cut(right.trim_end(), most);
+        let used = right.chars().count();
+        let room = width.saturating_sub(if used == 0 { 1 } else { used + 3 });
+        let text = LineHelpers::cut(&left.content, room);
+        let gap = width.saturating_sub(text.chars().count() + used + 1);
+        Line::from(vec![
+            Span::styled(text, left.style),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(right, DIM),
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, hint: &str) -> SheetRow {
+        SheetRow::Item(SheetItem {
+            id: id.into(),
+            label: format!("Label {id}"),
+            hint: hint.into(),
+            ..SheetItem::default()
+        })
+    }
+
+    fn sheet(kind: SheetKind) -> Sheet {
+        Sheet {
+            kind,
+            title: "Model".into(),
+            subtitle: "for this thread".into(),
+            rows: vec![
+                SheetRow::Head("One".into()),
+                item("a", "in use"),
+                SheetRow::Head("Two".into()),
+                item("b", ""),
+                item("c", ""),
+            ],
+            query: Some(String::new()),
+            selected: 0,
+            choice: None,
+        }
+    }
+
+    #[test]
+    fn typing_filters_and_keeps_the_group_titles() {
+        let mut s = sheet(SheetKind::Models);
+        s.query = Some("label c".into());
+        assert_eq!(s.visible(), [SheetRow::Head("Two".into()), item("c", "")]);
+        assert_eq!(s.picked().unwrap().id, "c");
+        // An id that is not listed can be used as typed; only for models.
+        s.query = Some("openai/other".into());
+        assert_eq!(s.picked().unwrap().id, "openai/other");
+        s.kind = SheetKind::Context;
+        assert_eq!(s.picked(), None);
+    }
+
+    #[test]
+    fn the_selection_stays_inside_and_on_screen() {
+        let mut s = sheet(SheetKind::Context);
+        s.move_by(9);
+        assert_eq!(s.picked().unwrap().id, "c");
+        let text: Vec<String> = s.lines(30, 5).iter().map(ToString::to_string).collect();
+        assert_eq!(text.len(), 5);
+        assert!(text[4].starts_with(" › Label c"), "{text:#?}");
+        s.move_by(-9);
+        let text: Vec<String> = s.lines(30, 5).iter().map(ToString::to_string).collect();
+        assert_eq!(text[2], " One");
+        assert!(text[3].starts_with(" › Label a") && text[3].ends_with("in use"));
+        assert!(text.iter().all(|l| l.chars().count() <= 30), "{text:#?}");
+    }
+}

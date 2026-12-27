@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::scope_pack::ScopePack;
+use crate::agent::scope_pack::ScopePack;
 use crate::scope::ScopeHelpers;
 
 /// Counts per thread, saved in the thread record.

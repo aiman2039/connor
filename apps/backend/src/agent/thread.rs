@@ -59,11 +59,8 @@ pub struct AgentThread {
     )]
     pub prompt_parts: super::prompt_parts::PromptParts,
     /// Tool calls per tool and the pack sections they named (#728), to tune the budgets.
-    #[serde(
-        default,
-        skip_serializing_if = "super::context_use::ContextUse::is_empty"
-    )]
-    pub context_use: super::context_use::ContextUse,
+    #[serde(default, skip_serializing_if = "super::ContextUse::is_empty")]
+    pub context_use: super::ContextUse,
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
@@ -163,7 +160,7 @@ impl AgentThread {
             scope_pack: None,
             pack_digest: None,
             prompt_parts: super::prompt_parts::PromptParts::default(),
-            context_use: super::context_use::ContextUse::default(),
+            context_use: super::ContextUse::default(),
             context_tokens: 0,
             compacted_messages: 0,
             rewritten_messages: BTreeMap::new(),

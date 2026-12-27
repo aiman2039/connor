@@ -3,8 +3,8 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::lines::LineHelpers;
-use super::panel::{BODY_ROWS, BodyKind, Panel, PanelOption};
+use super::lines::{ACCENT, DIM, LineHelpers};
+use crate::tui::panel::{BODY_ROWS, BodyKind, Panel, PanelOption};
 
 /// Rows the title takes at most (a question can be long).
 const TITLE_ROWS: usize = 4;
@@ -62,14 +62,23 @@ impl PanelView {
         let mut lines: Vec<Line<'static>> = Vec::new();
         for (kind, text) in &panel.body {
             let style = match kind {
+                BodyKind::Path { added, removed } => {
+                    let counts = LineHelpers::counts(*added, *removed);
+                    let used: usize = counts.iter().map(Span::width).sum();
+                    let path = LineHelpers::cut(text, width.saturating_sub(used + 4));
+                    let mut spans = vec![Span::raw(format!(" {path}  "))];
+                    spans.extend(counts);
+                    lines.push(Line::from(spans));
+                    continue;
+                }
                 BodyKind::Text => Style::new(),
-                BodyKind::Dim => Style::new().fg(Color::DarkGray),
+                BodyKind::Dim => DIM,
                 BodyKind::Add => Style::new().fg(Color::Green),
                 BodyKind::Del => Style::new().fg(Color::Red),
             };
             let rows = match kind {
                 BodyKind::Text | BodyKind::Dim => LineHelpers::wrap(text, width.saturating_sub(2)),
-                BodyKind::Add | BodyKind::Del => {
+                BodyKind::Add | BodyKind::Del | BodyKind::Path { .. } => {
                     vec![LineHelpers::cut(text, width.saturating_sub(2))]
                 }
             };
@@ -82,42 +91,37 @@ impl PanelView {
             let hidden = lines.len() - room.saturating_sub(1);
             lines.truncate(room.saturating_sub(1));
             if room > 0 {
-                lines.push(Line::styled(
-                    format!(" … {hidden} more lines"),
-                    Style::new().fg(Color::DarkGray),
-                ));
+                lines.push(Line::styled(format!(" … {hidden} more lines"), DIM));
             }
         }
         lines
     }
 
-    /// `› 2 label  detail`. A detail that does not fit beside its label shows below it,
-    /// for the selected option only.
+    /// `› 2  label          detail`. A detail that does not fit beside its label shows
+    /// below it, for the selected option only.
     fn option(at: usize, option: &PanelOption, selected: bool, width: usize) -> Vec<Line<'static>> {
         let mark = if selected { "›" } else { " " };
-        let label = LineHelpers::cut(&option.label, width.saturating_sub(6));
-        let used = 5 + label.chars().count();
+        let label = LineHelpers::cut(&option.label, width.saturating_sub(7));
+        let used = 6 + label.chars().count();
         let style = if selected {
-            Style::new().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            ACCENT.add_modifier(Modifier::BOLD)
         } else {
             Style::new()
         };
-        let dim = Style::new().fg(Color::DarkGray);
-        let mut spans = vec![
-            Span::raw(format!(" {mark} ")),
-            Span::styled(format!("{} {label}", at + 1), style),
-        ];
+        let mut spans = vec![Span::styled(format!(" {mark} {}  {label}", at + 1), style)];
         let detail = &option.detail;
-        let fits = used + 3 + detail.chars().count() <= width;
+        let length = detail.chars().count();
+        let fits = used + 3 + length < width;
         if !detail.is_empty() && fits {
-            spans.push(Span::styled(format!("  {detail}"), dim));
+            spans.push(Span::raw(" ".repeat(width - used - length - 1)));
+            spans.push(Span::styled(detail.clone(), DIM));
         }
         let mut lines = vec![Line::from(spans)];
         if selected && !fits {
             lines.extend(
-                LineHelpers::wrap(detail, width.saturating_sub(6))
+                LineHelpers::wrap(detail, width.saturating_sub(7))
                     .into_iter()
-                    .map(|l| Line::styled(format!("     {l}"), dim)),
+                    .map(|l| Line::styled(format!("      {l}"), DIM)),
             );
         }
         lines
@@ -150,7 +154,7 @@ mod tests {
             focused: true,
         });
         let full = text(&panel, 60, 30);
-        for want in [" b/x.txt", " +e", " › 1 Allow this edit"] {
+        for want in [" b/x.txt  +5 −0", "      + e", " › 1  Allow this edit"] {
             assert!(full.iter().any(|l| l == want), "{want}: {full:#?}");
         }
         let short = text(&panel, 60, 9);
@@ -172,7 +176,7 @@ mod tests {
         assert_eq!(text(&panel, 30, 20).len(), 6);
         panel.selected = 1;
         let lines = text(&panel, 30, 20);
-        assert_eq!(lines[2], "   1 one");
+        assert_eq!(lines[2], "   1  one");
         assert!(lines[4].contains("a detail"), "{lines:#?}");
         assert_eq!(text(&panel, 60, 20).len(), 4);
     }

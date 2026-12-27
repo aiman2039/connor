@@ -6,10 +6,9 @@ use connor_backend::llm::{ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::FLEET_TITLE;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-use crate::tui::keys::KeyMap;
-use crate::tui::state::PickKind;
+use crate::tui::keys::{KeyMap, View};
+use crate::tui::tree::ThreadGroup;
 use crate::tui::{ScriptedTurn, TuiCommand};
 
 fn controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {
@@ -51,22 +50,11 @@ async fn settle(c: &mut Controller) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() {
+async fn the_list_shows_what_a_blocked_thread_waits_for_and_its_menu_allows_it_once() {
     let root = connor_backend::scope::TestRepo::new("tui-fleet");
     std::fs::create_dir_all(root.join("a")).unwrap();
     std::fs::create_dir_all(root.join("b")).unwrap();
     let root = root.canonical();
-
-    // Nothing needs the user yet.
-    let mut empty = controller(&root, json!([]));
-    type_line(&mut empty, "/fleet");
-    let view = empty.app.overlay.as_ref().unwrap();
-    assert_eq!(view.title, FLEET_TITLE);
-    assert_eq!(
-        view.lines,
-        vec!["No thread needs you or works now.".to_string()]
-    );
-    drop(empty);
 
     // One process leaves a thread waiting for a write outside its scope.
     let mut first = controller(
@@ -85,94 +73,63 @@ async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() 
         &root,
         json!([{ "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }]),
     );
+    assert_eq!(c.app.waiting(), 1, "the top bar counts it on every view");
     type_line(&mut c, "/fleet");
-    let view = c.app.overlay.as_ref().unwrap();
-    assert!(
-        view.lines[0].starts_with("1 blocked · 0 error · 0 done · 0 working"),
-        "{:?}",
-        view.lines
-    );
-    let text = view.lines.join("\n");
-    assert!(text.contains("blocked  update deps"), "{text}");
-    assert!(text.contains("a · anthropic"), "{text}");
-    assert!(text.contains("no worktree"), "{text}");
-    assert!(text.contains("waits: Wants to edit b/x.txt"), "{text}");
-    let picker = view.picker.as_ref().unwrap();
-    assert_eq!(picker.kind, PickKind::Fleet);
-    assert_eq!(picker.items.len(), 1);
+    assert_eq!(c.app.view, View::Threads);
+    let row = &c.app.threads[0];
+    assert_eq!(row.label, "Update deps");
+    assert_eq!(row.group, ThreadGroup::Needs);
+    assert_eq!(row.reason, "Wants to edit b/x.txt");
 
-    press(&mut c, KeyCode::Char('a'));
-    assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Allow it once").unwrap();
+    assert_eq!(c.app.view, View::Chat, "it goes on here, on screen");
     settle(&mut c).await;
     assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
     assert!(c.app.request.is_none());
 }
 
-#[test]
-fn fleet_shows_a_blocked_grandchild_under_its_parent() {
-    use std::collections::HashMap;
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_of_the_list_is_found_hidden_and_deleted_without_opening_it() {
+    let root = connor_backend::scope::TestRepo::new("tui-fleet-menu");
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let root = root.canonical();
+    let mut c = controller(&root, json!([]));
+    type_line(&mut c, "/new first");
+    type_line(&mut c, "/new second");
+    let open = c.app.status.thread_id.clone();
 
-    use connor_backend::agent::{ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadSummary};
+    press(&mut c, KeyCode::Tab);
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.view, View::Threads);
+    for ch in "first".chars() {
+        press(&mut c, KeyCode::Char(ch));
+    }
+    let first = c.app.selected_thread().unwrap();
+    assert_ne!(Some(&first), open.as_ref());
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Hide it").unwrap();
+    assert!(c.app.threads.iter().all(|r| r.id != first));
+    // Esc drops the filter, then goes back to the chat.
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(
+        (c.app.view, c.app.thread_query.as_str()),
+        (View::Threads, "")
+    );
 
-    let row = |id: &str, origin: ThreadOrigin, status| ThreadSummary {
-        header: ThreadHeader {
-            id: id.to_string(),
-            goal: format!("goal {id}"),
-            title: None,
-            provider: "cli:fake".to_string(),
-            model: "m".to_string(),
-            effort: None,
-            created_ms: 1,
-            origin,
-            worktree: None,
-            archived: false,
-            orchestrate: false,
-            wake_on_child_done: false,
-            prompted_by_call: None,
-        },
-        preview: None,
-        last_reply: None,
-        last_ms: 1,
-        scope: Some("a".to_string()),
-        status,
-        usage: Default::default(),
-        cost: Default::default(),
-        rate_limit: None,
-        stalled_secs: None,
-        interrupted_wait: false,
-    };
-    let rows = vec![
-        row("lead", ThreadOrigin::Root, ThreadRunStatus::Working),
-        row(
-            "child",
-            ThreadOrigin::Spawned {
-                parent: "lead".to_string(),
-                call: "s1".to_string(),
-            },
-            ThreadRunStatus::Working,
-        ),
-        row(
-            "grand",
-            ThreadOrigin::Delegated {
-                parent: "child".to_string(),
-                call: "mcp-1".to_string(),
-            },
-            ThreadRunStatus::Blocked,
-        ),
-    ];
-    let view = Controller::fleet_view(&rows, &HashMap::new(), 100);
-    let text = view.lines.join("\n");
-    assert!(text.contains("goal lead"), "{text}");
-    assert!(text.contains("goal child"), "{text}");
-    assert!(text.contains("goal grand"), "{text}");
-    assert!(text.contains("blocked  goal grand"), "{text}");
-    let ids: Vec<&str> = view
-        .picker
-        .as_ref()
-        .unwrap()
-        .items
-        .iter()
-        .map(|i| i.id.as_str())
-        .collect();
-    assert_eq!(ids, ["lead", "child", "grand"], "{text}");
+    c.show_archived = true;
+    c.refresh_threads();
+    let at = c.app.threads.iter().position(|r| r.id == first).unwrap();
+    c.app.thread_cursor = at;
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Delete it").unwrap();
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.threads.len(), 2, "Enter keeps it");
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Delete it").unwrap();
+    c.choose("Delete it for good").unwrap();
+    assert_eq!(c.app.threads.len(), 1);
+    assert_eq!(c.app.status.thread_id, open, "the open thread stays");
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.view, View::Chat);
 }

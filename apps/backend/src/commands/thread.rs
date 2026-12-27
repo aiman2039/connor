@@ -28,7 +28,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("goal", ArgKind::Text)])
     .details(
-        "A lead thread gets spawn_thread, list_threads, read_thread, wait_threads, prompt_thread, thread_options and stop_thread. Each thread it starts works on a component in its own worktree; its permission requests come to you (Fleet, notifications), never to the lead. Lead is set only when the thread is made: here or with `/orchestrate` in `connor tui`. Fleet's Stop children (`s` twice on the lead in `/fleet`) cancels a lead's working threads, and Stop lead and children (`S` twice) the lead too. The threads run in the terminal's process: quitting stops them. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
+        "A lead thread gets spawn_thread, list_threads, read_thread, wait_threads, prompt_thread, thread_options and stop_thread. Each thread it starts works on a component in its own worktree; its permission requests come to you (the Threads view, notifications), never to the lead. Lead is set only when the thread is made: here or with `/orchestrate` in `connor tui`. In the Threads view, `/` on the lead can stop the threads it started, or the lead too. The threads run in the terminal's process: quitting stops them. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
     ),
     CommandSpec::new(
         "wake",

@@ -1,11 +1,13 @@
 //! The choice panel under the conversation: a permission request, a question from the
-//! agent, or a confirmation. The user picks one option with ↑ ↓ and Enter, or its number.
+//! agent, a confirmation, or what can be done with a thread, a file or a review item. The
+//! user picks one option with ↑ ↓ and Enter, or its number.
 
 use std::time::{Duration, Instant};
 
 use connor_backend::agent::{Approval, Decision, GrantHelpers};
 
-use super::lines::LineHelpers;
+use super::diff::{DiffHelpers, DiffKind};
+use super::view::lines::LineHelpers;
 
 /// A request that has just appeared takes no Enter and no number for this long, so a key
 /// the user was already typing does not answer it. Tests press keys at once.
@@ -28,18 +30,53 @@ pub enum PanelAct {
     Tell,
     /// The whole edit in a window; the request stays open.
     ShowEdit,
-    /// `/delete` after its checks; `true` = `--force`.
-    Delete(bool),
-    /// Hide the open thread from the list.
-    Archive,
+    /// `/delete` after its checks, for this thread; `true` = `--force`.
+    Delete(String, bool),
+    /// A command line, as if the user typed it.
+    Run(String),
+    /// A command line put in the input, for the user to finish.
+    Draft(String),
+    /// Writes the `/init` proposal in the window above.
+    WriteProposal,
+    /// Something done with a thread of the list.
+    Thread(String, ThreadAct),
+    /// Asks before it undoes a file's changes.
+    AskUndo(String),
+    UndoFile(String),
     /// Nothing: the panel closes.
     Close,
+}
+
+/// What the thread list can do with a thread that is not open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThreadAct {
+    /// Answers its request once.
+    Allow,
+    Deny,
+    /// Asks before it stops the threads this lead started, or the lead too.
+    AskStopChildren,
+    AskStopTree,
+    StopChildren,
+    StopTree,
+    /// Goes on with an interrupted `wait_threads`.
+    ResumeWait,
+    Open,
+    Changes,
+    Rename,
+    Archive,
+    Unarchive,
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyKind {
     Text,
     Dim,
+    /// The path of an edit, with the lines it adds and removes.
+    Path {
+        added: usize,
+        removed: usize,
+    },
     Add,
     Del,
 }
@@ -81,6 +118,8 @@ pub struct Panel {
     pub danger: bool,
     /// The panel gets the keys. A request loses them while the user writes a message.
     pub focused: bool,
+    /// The panel belongs to the window above it: closing one closes the other.
+    pub window: bool,
     shown_at: Instant,
 }
 
@@ -106,7 +145,24 @@ impl Panel {
             selected: 0,
             danger: true,
             focused: true,
+            window: false,
             shown_at: Instant::now(),
+        }
+    }
+
+    /// What can be done with something: a confirmation that loses nothing by itself.
+    pub fn menu(title: impl Into<String>, body: Vec<String>, options: Vec<PanelOption>) -> Self {
+        Self {
+            danger: false,
+            ..Self::confirm(title, body, options)
+        }
+    }
+
+    /// The panel as part of the window above it.
+    pub fn of_window(self) -> Self {
+        Self {
+            window: true,
+            ..self
         }
     }
 
@@ -122,6 +178,14 @@ impl Panel {
         let mut options = Self::options(&approval, scope);
         if let Some(diff) = diff {
             let lines = Self::diff_body(diff);
+            let count = |kind| lines.iter().filter(|(k, _)| *k == kind).count();
+            if let Some((kind, _)) = body.first_mut() {
+                *kind = BodyKind::Path {
+                    added: count(BodyKind::Add),
+                    removed: count(BodyKind::Del),
+                };
+                body.push((BodyKind::Dim, String::new()));
+            }
             if lines.len() > BODY_ROWS {
                 options.push(PanelOption::new("Show the whole edit", PanelAct::ShowEdit));
             }
@@ -135,6 +199,7 @@ impl Panel {
             selected: 0,
             danger: false,
             focused,
+            window: false,
             shown_at: Instant::now(),
         }
     }
@@ -279,22 +344,18 @@ impl Panel {
         options
     }
 
-    /// The changed lines of a unified diff, without its headers.
+    /// The changed lines of a unified diff with their numbers, without its headers.
     fn diff_body(diff: &str) -> Vec<(BodyKind, String)> {
-        diff.lines()
-            .filter(|l| {
-                !l.starts_with("---")
-                    && !l.starts_with("+++")
-                    && !l.starts_with("@@")
-                    && !l.starts_with('\\')
-            })
+        DiffHelpers::lines(diff)
+            .iter()
+            .filter(|l| l.kind != DiffKind::Note)
             .map(|l| {
-                let kind = match l.chars().next() {
-                    Some('+') => BodyKind::Add,
-                    Some('-') => BodyKind::Del,
-                    _ => BodyKind::Dim,
+                let kind = match l.kind {
+                    DiffKind::Add => BodyKind::Add,
+                    DiffKind::Del => BodyKind::Del,
+                    DiffKind::Context | DiffKind::Gap | DiffKind::Note => BodyKind::Dim,
                 };
-                (kind, l.replace('\t', "    "))
+                (kind, l.numbered())
             })
             .collect()
     }
@@ -332,8 +393,13 @@ mod tests {
             panel.options[1].label,
             "Allow every edit in src from now on"
         );
-        assert_eq!(panel.body[1], (BodyKind::Del, "-old".to_string()));
-        assert_eq!(panel.body[2], (BodyKind::Add, "+new".to_string()));
+        let path = BodyKind::Path {
+            added: 1,
+            removed: 1,
+        };
+        assert_eq!(panel.body[0], (path, "src/queue/mod.rs".to_string()));
+        assert_eq!(panel.body[2], (BodyKind::Del, "   1 - old".to_string()));
+        assert_eq!(panel.body[3], (BodyKind::Add, "   1 + new".to_string()));
         let root = request(write("README.md"), None);
         assert!(root.options[1].label.contains("the whole repo"));
         // Inside the scope "always" would remember nothing, so it is not offered.

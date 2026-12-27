@@ -1,6 +1,6 @@
 // tui component metadata (JSONC), written by `connor init`
 {
   "title": "tui",
-  "oneLiner": "Full-screen terminal UI: thread tree, transcript, permission prompts and context view.",
+  "oneLiner": "Full-screen terminal UI: the conversation, its changes, and the threads.",
   "status": "draft"
 }

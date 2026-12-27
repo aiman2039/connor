@@ -12,7 +12,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("base", ArgKind::Text)])
     .details(
-        "Diffs the thread's worktree against the commit it started from (or the thread's checkout against the git rev `base`; a thread in the main tree needs one, e.g. `/review HEAD`), runs `connor check` (all stages) for the components the diff touches, and asks the thread's model for findings: file, line, severity, title, detail, suggestion. Large files are skipped and listed. Enter on a finding shows its code; \"Send to agent\" (`s` in the terminal) adds the findings as a `[context]` note, so your next message can say \"fix these\".",
+        "Diffs the thread's worktree against the commit it started from (or the thread's checkout against the git rev `base`; a thread in the main tree needs one, e.g. `/review HEAD`), runs `connor check` (all stages) for the components the diff touches, and asks the thread's model for findings: file, line, severity, title, detail, suggestion. Large files are skipped and listed. Enter on a finding shows its code; \"Send these findings to Connor\" adds the findings as a `[context]` note, so your next message can say \"fix these\".",
     )
     .needs_thread(),
     CommandSpec::new(
@@ -22,7 +22,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("request", ArgKind::Text)])
     .details(
-        "Opens this thread's review queue (an overlay in the terminal). When the queue is empty, or with a request, the model adds review items for the request (default: the thread's goal). Answer items one by one, split (bisect) an unclear item into smaller ones, then submit the batch: answers are saved as `unverified` statements in the scope's `.connor.md` and added to the thread as a `[context]` note. 1-9 pick an option, `b` splits the selected item, `s` submits, `/bisect answer <n> <text>` gives a free answer, `/bisect reopen <n>` makes a submitted item editable.",
+        "Opens this thread's review queue (a window in the terminal). When the queue is empty, or with a request, the model adds review items for the request (default: the thread's goal). Answer items one by one, split (bisect) an unclear item into smaller ones, then submit the batch: answers are saved as `unverified` statements in the scope's `.connor.md` and added to the thread as a `[context]` note. Enter on an item asks for its answer or splits it, the last row submits, `/bisect answer <n> <text>` gives a free answer, `/bisect reopen <n>` makes a submitted item editable.",
     )
     .needs_thread(),
 ];

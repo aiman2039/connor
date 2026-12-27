@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("accept|dismiss <id>", ArgKind::Text)])
     .details(
-        "Agents file a change request instead of editing another component. `/requests` lists the open ones (component, title, from which thread). `/requests accept <id>` opens it as a new thread scoped to the component and switches to it; `/requests dismiss <id>` closes it. In the list: Enter accepts, `d` dismisses.",
+        "Agents file a change request instead of editing another component. `/requests` lists the open ones (component, title, from which thread). `/requests accept <id>` opens it as a new thread scoped to the component and switches to it; `/requests dismiss <id>` closes it. In the list, Enter on a request asks which.",
     )
     .read_only(),
     CommandSpec::new(
@@ -44,7 +44,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Show the permissions mode and your command rules",
     )
     .details(
-        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Edit `~/.connor/permissions.jsonc` to change them.",
+        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Pick the mode in the list; edit the file to change the rules.",
     )
     .read_only(),
     CommandSpec::new(
@@ -53,7 +53,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Every thread that needs you or works, with approve, deny, diff and open",
     )
     .details(
-        "The Fleet / Needs-You board: blocked, error, done and working threads (delegated ones under their parent, recursively) with goal, scope, provider and model, the pending request, the files changed and stalled runs. Enter opens a thread, `a` approves its request once, `d` denies it, `v` shows its diff, `s` twice stops a lead's working children, `S` twice stops the lead and its children, `r` resumes an interrupted wait.",
+        "Opens the Threads view: every thread, first the ones that need you with what they wait for, then the working ones, then the rest (delegated ones under their parent). Type to filter, Enter opens a thread, `/` shows what else can be done with it: answer its request once, see its changes, go on with an interrupted wait, stop the threads a lead started, rename, hide or delete it.",
     )
     .read_only(),
 ];

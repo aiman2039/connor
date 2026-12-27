@@ -398,6 +398,32 @@ impl WorktreeHelpers {
         Ok((files, diff))
     }
 
+    /// Puts one file of the worktree back as it was at the base; a file the base does not
+    /// have is deleted. Commits on the branch stay.
+    pub fn undo_file(
+        root: &Path,
+        worktree: &ThreadWorktree,
+        path: &str,
+    ) -> Result<(), WorktreeError> {
+        let dir = Self::thread_root(root, Some(worktree))?;
+        let at_base = Self::git(
+            &dir,
+            &["ls-tree", "--name-only", &worktree.base, "--", path],
+        )?;
+        if at_base.trim().is_empty() {
+            let untracked = Self::git(&dir, &["ls-files", "--others", "--", path])?;
+            let args: &[&str] = if untracked.trim().is_empty() {
+                &["rm", "-f", "-q", "--", path]
+            } else {
+                &["clean", "-f", "-q", "--", path]
+            };
+            Self::git(&dir, args)?;
+        } else {
+            Self::git(&dir, &["checkout", &worktree.base, "--", path])?;
+        }
+        Ok(())
+    }
+
     /// The full commit id of `rev` in the checkout at `dir`; an error when it names no commit.
     pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError> {
         let spec = format!("{rev}^{{commit}}");
@@ -745,6 +771,32 @@ pub(crate) mod tests {
         .unwrap_err();
         assert!(matches!(err, WorktreeError::Timeout { .. }), "{err}");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn undo_puts_one_file_back_and_deletes_a_new_one() {
+        let root = git_repo("undo-file");
+        std::fs::write(root.join("f.txt"), "one\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "f"]);
+        let worktree = create(&root, "undo", None);
+        let dir = root.join(&worktree.path);
+        for name in ["f.txt", "new.txt", "committed.txt"] {
+            std::fs::write(dir.join(name), "two\n").unwrap();
+        }
+        git(&dir, &["add", "committed.txt"]);
+        git(&dir, &["commit", "-qm", "c"]);
+        for name in ["f.txt", "new.txt", "committed.txt"] {
+            WorktreeHelpers::undo_file(&root, &worktree, name).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), "one\n");
+        assert!(!dir.join("new.txt").exists() && !dir.join("committed.txt").exists());
+        assert!(
+            WorktreeHelpers::diff(&root, &worktree)
+                .unwrap()
+                .files
+                .is_empty()
+        );
     }
 
     #[test]

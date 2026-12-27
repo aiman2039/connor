@@ -11,6 +11,7 @@ use connor_backend::llm::{
 
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::Action;
+use crate::tui::sheet::{SheetHelpers, SheetItem};
 use crate::tui::transcript::Entry;
 
 fn repo() -> connor_backend::scope::TestRepo {
@@ -79,9 +80,22 @@ fn last_notice(c: &Controller) -> String {
         .unwrap_or_default()
 }
 
+/// The rows of the model list.
+fn rows(c: &Controller) -> Vec<SheetItem> {
+    let sheet = c.app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.title, "Model");
+    SheetHelpers::items(&sheet.rows).cloned().collect()
+}
+
 fn overlay(c: &Controller) -> (String, String) {
     let overlay = c.app.overlay.as_ref().unwrap();
     (overlay.title.clone(), overlay.lines.join("\n"))
+}
+
+/// The effort the open model list shows; closes it.
+fn effort(c: &mut Controller) -> String {
+    let choice = c.app.sheet.take().unwrap().choice.unwrap();
+    choice.options[choice.selected].clone()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -90,22 +104,23 @@ async fn model_before_a_thread_sets_the_next_thread() {
     let mut c = controller(&root);
 
     submit(&mut c, "/model");
-    let (title, text) = overlay(&c);
-    assert_eq!(title, "Models");
-    assert!(
-        text.contains("Current: anthropic/claude-opus-5-5"),
-        "{text}"
+    assert_eq!(
+        c.app.sheet.as_ref().unwrap().subtitle,
+        "for the next new thread"
     );
-    assert!(
-        text.contains("* anthropic/claude-opus-5-5 (default)"),
-        "{text}"
-    );
-    assert!(text.contains("  openai/gpt-5"), "{text}");
-    assert!(text.contains("next new thread"), "{text}");
+    let listed = rows(&c);
+    let used: Vec<&str> = listed
+        .iter()
+        .filter(|r| r.hint == "in use")
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(used, ["anthropic/claude-opus-5-5"]);
+    assert!(listed.iter().any(|r| r.id == "openai/gpt-5"), "{listed:?}");
+    c.app.sheet = None;
 
     submit(&mut c, "/model openai/gpt-5-mini");
     assert_eq!(c.app.flash, None);
-    assert_eq!(c.app.status.model, "openai gpt-5-mini");
+    assert_eq!(c.app.status.model, "gpt-5-mini");
     assert!(last_notice(&c).contains("new threads start on openai/gpt-5-mini"));
 
     submit(&mut c, "hello");
@@ -127,7 +142,7 @@ async fn model_switches_and_saves_the_open_thread() {
 
     submit(&mut c, "/model openrouter/anthropic/claude-sonnet-5-5");
     assert_eq!(c.app.flash, None);
-    assert_eq!(c.app.status.model, "openrouter anthropic/claude-sonnet-5-5");
+    assert_eq!(c.app.status.model, "anthropic/claude-sonnet-5-5");
     // Another provider: the notice says what goes over (#544); the short history fits.
     let notice = last_notice(&c);
     assert!(
@@ -137,23 +152,19 @@ async fn model_switches_and_saves_the_open_thread() {
     );
     // A bare id keeps the provider.
     submit(&mut c, "/model google/gemini-2.5-pro");
-    assert_eq!(c.app.status.model, "openrouter google/gemini-2.5-pro");
+    assert_eq!(c.app.status.model, "google/gemini-2.5-pro");
     let (header, _, _) = ThreadStore::new(&root).load(&id).unwrap();
     assert_eq!(
         (header.provider.as_str(), header.model.as_str()),
         ("openrouter", "google/gemini-2.5-pro")
     );
 
-    // The overlay marks the thread's model.
+    // The list starts on the thread's model.
     submit(&mut c, "/model");
-    let (_, text) = overlay(&c);
-    assert!(
-        text.contains("Current: openrouter/google/gemini-2.5-pro"),
-        "{text}"
-    );
-    assert!(
-        text.contains("* openrouter/google/gemini-2.5-pro"),
-        "{text}"
+    let picked = c.app.sheet.take().unwrap().picked().unwrap();
+    assert_eq!(
+        (picked.id.as_str(), picked.hint.as_str()),
+        ("openrouter/google/gemini-2.5-pro", "in use")
     );
 
     // Two words are two arguments: the catalog refuses them and keeps the input.
@@ -179,11 +190,11 @@ async fn effort_is_shown_set_per_thread_and_checked() {
     let mut c = controller(&root);
 
     submit(&mut c, "/effort");
-    assert!(last_notice(&c).contains("effort: high (default)"));
+    assert_eq!(effort(&mut c), "high");
     submit(&mut c, "/effort low");
     assert!(last_notice(&c).contains("effort low for new threads"));
     submit(&mut c, "/effort");
-    assert!(last_notice(&c).contains("effort: low (for new threads)"));
+    assert_eq!(effort(&mut c), "low");
 
     submit(&mut c, "hello");
     settle(&mut c).await;
@@ -195,7 +206,17 @@ async fn effort_is_shown_set_per_thread_and_checked() {
     assert!(last_notice(&c).contains("effort max for this thread"));
     assert_eq!(store.header(&id).unwrap().effort.as_deref(), Some("max"));
     submit(&mut c, "/effort");
-    assert!(last_notice(&c).contains("effort: max (this thread)"));
+    assert_eq!(effort(&mut c), "max");
+
+    // ←→ in the model list changes it; Enter keeps the choice.
+    submit(&mut c, "/model");
+    c.dispatch(Action::SheetLeft);
+    c.dispatch(Action::SheetPick);
+    let saved = store.header(&id).unwrap().effort;
+    assert!(
+        saved.is_some() && saved.as_deref() != Some("max"),
+        "{saved:?}"
+    );
 
     submit(&mut c, "/effort turbo");
     let flash = c.app.flash.clone().unwrap();
@@ -212,7 +233,8 @@ async fn effort_is_shown_set_per_thread_and_checked() {
     );
     c.app.input.take();
     submit(&mut c, "/effort");
-    assert!(last_notice(&c).contains("the openai provider has no reasoning effort"));
+    let flash = c.app.flash.clone().unwrap();
+    assert!(flash.contains("has no effort setting"), "{flash}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

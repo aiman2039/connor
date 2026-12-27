@@ -4,9 +4,11 @@
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `host`: runs a lead thread's children in this process (#657).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
-//!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
-//! - `panel`: the choice panel (permission requests, questions, confirmations).
-//! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
+//!   reducers. Three views share the screen: Chat, Changes (`diff`) and Threads (`tree`).
+//! - `panel`: the choice panel (permission requests, questions, confirmations). `sheet`:
+//!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
+//! - `keys`: key → action. `view`, `help`: drawing. `terminal`: setup
+//!   and restore.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
@@ -21,17 +23,17 @@ mod help;
 mod history;
 mod host;
 mod keys;
-mod lines;
 mod mention;
+mod menu;
 mod panel;
-mod panel_view;
 mod queue;
-mod render;
+mod sheet;
 mod state;
 mod terminal;
 mod terminal_setup;
 mod transcript;
 mod tree;
+mod view;
 
 #[cfg(test)]
 mod tests;
@@ -51,8 +53,8 @@ use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use external::ExternalEditor;
 use keys::KeyMap;
-use render::Render;
 use terminal::TerminalGuard;
+use view::render::Render;
 
 /// How long the UI waits for a key before it checks for run events again.
 const TICK: Duration = Duration::from_millis(50);
@@ -131,6 +133,8 @@ impl TuiCommand {
     fn run(guard: &mut TerminalGuard, controller: &mut Controller) -> Result<(), String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
         while !controller.done() {
+            let size = guard.terminal.size().map_err(io)?;
+            controller.app.size = (size.width, size.height);
             guard
                 .terminal
                 .draw(|frame| Render::draw(frame, &controller.app))

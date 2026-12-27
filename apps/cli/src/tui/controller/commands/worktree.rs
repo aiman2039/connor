@@ -7,7 +7,8 @@ use connor_backend::agent::{
 use connor_backend::commands::ParsedCommand;
 
 use super::Controller;
-use crate::tui::diff::DiffHelpers;
+use crate::tui::keys::View;
+use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::Overlay;
 
 /// What `/worktree` and `/diff` say for a thread without a worktree.
@@ -24,32 +25,23 @@ impl Controller {
         }
     }
 
-    /// `/diff [path]` and key `d`: the diff overlay of the open thread's worktree, as of
-    /// now (also during a run).
-    pub(in crate::tui::controller) fn show_diff(
-        &mut self,
-        only: Option<&str>,
-    ) -> Result<(), String> {
+    /// `/diff [path]`: the Changes view of the open thread, as of now (also during a run),
+    /// at `path` when given.
+    fn show_diff(&mut self, only: Option<&str>) -> Result<(), String> {
         let Some(worktree) = self.open_worktree()? else {
             self.app.transcript.notice(NO_WORKTREE.to_string());
             return Ok(());
         };
         if !WorktreeHelpers::exists(&self.root, &worktree) {
-            return Err(format!(
-                "the worktree folder {} was removed; the next message restores it from `{}`",
-                worktree.path, worktree.branch
-            ));
+            return Err(Self::removed_worktree(&worktree));
         }
-        let diff = WorktreeHelpers::diff(&self.root, &worktree).map_err(|err| err.to_string())?;
-        self.app.overlay = Some(DiffHelpers::overlay(&diff, only)?);
+        self.refresh_changes();
+        if let Some(path) = only.map(str::trim).filter(|p| !p.is_empty()) {
+            self.app.changes.open(path)?;
+        }
+        self.app.overlay = None;
+        self.app.view = View::Changes;
         Ok(())
-    }
-
-    /// ←/→ in the diff overlay.
-    pub(in crate::tui::controller) fn move_file(&mut self, delta: isize) {
-        if let Some(view) = &mut self.app.overlay {
-            view.move_file(delta);
-        }
     }
 
     fn worktree_action(&mut self, action: &str) -> Result<(), String> {
@@ -94,11 +86,9 @@ impl Controller {
             format!("Uncommitted  {uncommitted} file(s)"),
             String::new(),
             format!("Merge        git merge {branch}"),
-            "Connor never merges: run it in your main checkout, or open a pull request."
+            "Run it in your main checkout, or let /worktree apply show what it would do."
                 .to_string(),
-            String::new(),
-            "/diff shows the changes; /worktree apply previews applying the branch to the main checkout; /worktree remove deletes the folder (the branch stays)."
-                .to_string(),
+            "/worktree remove deletes the folder. The branch stays.".to_string(),
         ];
         self.app.overlay = Some(Overlay::new("Worktree", lines));
         Ok(())
@@ -163,11 +153,50 @@ impl Controller {
         })
         .map_err(|err| err.to_string())?;
         self.app.overlay = Some(Overlay::new(
-            "Apply to main checkout",
+            "Apply to your main checkout",
             Self::apply_lines(&preview),
         ));
+        self.app.choice = Some(Self::apply_panel(&preview));
         self.apply_preview = Some((id, preview));
         Ok(())
+    }
+
+    /// What to do with the preview above it.
+    fn apply_panel(preview: &ApplyPreview) -> Panel {
+        let run =
+            |label: String, line: &str| PanelOption::new(label, PanelAct::Run(line.to_string()));
+        let mut options = Vec::new();
+        let title = if preview.blockers.is_empty() {
+            options.push(run(
+                format!("Apply it ({})", preview.method.label()),
+                "worktree apply confirm",
+            ));
+            options.push(
+                run(
+                    "Apply it and remove this thread's copy".to_string(),
+                    "worktree apply confirm --remove",
+                )
+                .detail("the branch stays"),
+            );
+            "Apply this to your main checkout?"
+        } else {
+            "This cannot be applied now"
+        };
+        options.push(PanelOption::new("Not now", PanelAct::Close));
+        if preview.uncommitted > 0 {
+            options.push(PanelOption::new(
+                "Ask Connor to commit the rest first",
+                PanelAct::Draft("Commit your changes with a short message.".to_string()),
+            ));
+        }
+        for method in preview.methods.iter().filter(|m| **m != preview.method) {
+            let label = method.label();
+            options.push(run(
+                format!("Look at {label} instead"),
+                &format!("worktree apply {label}"),
+            ));
+        }
+        Panel::menu(title, Vec::new(), options).of_window()
     }
 
     fn apply_lines(preview: &ApplyPreview) -> Vec<String> {
@@ -181,19 +210,6 @@ impl Controller {
             String::new(),
             format!("From   {} at {}", preview.branch, short(&preview.tip)),
             format!("Into   {into} at {}", short(&preview.target)),
-            format!(
-                "Methods possible: {}",
-                if preview.methods.is_empty() {
-                    "none".to_string()
-                } else {
-                    preview
-                        .methods
-                        .iter()
-                        .map(|m| m.label())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                }
-            ),
             String::new(),
             format!("Commits ({})", preview.commits.len()),
         ];
@@ -214,14 +230,11 @@ impl Controller {
                 preview.uncommitted
             ));
         }
-        lines.push(String::new());
-        if preview.blockers.is_empty() {
-            lines.push("Confirm: /worktree apply confirm   (add --remove to remove the worktree folder after; the branch stays)".to_string());
-        } else {
-            lines.push("Refused now:".to_string());
+        if !preview.blockers.is_empty() {
+            lines.push(String::new());
+            lines.push("Why not now:".to_string());
             lines.extend(preview.blockers.iter().map(|b| format!("  - {b}")));
         }
-        lines.push("Other method: /worktree apply ff | merge | cherry-pick. Connor never applies by itself.".to_string());
         lines
     }
 
@@ -289,7 +302,7 @@ mod tests {
 
     use crate::tui::TuiCommand;
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-    use crate::tui::keys::{Focus, KeyMap};
+    use crate::tui::keys::{KeyMap, View};
     use crate::tui::transcript::Entry;
 
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -349,7 +362,9 @@ mod tests {
     /// Types `line` in the input, closes the popup and presses Enter.
     fn run(c: &mut Controller, line: &str) {
         c.app.input.take();
-        c.app.focus = Focus::Input;
+        c.app.overlay = None;
+        c.app.view = View::Chat;
+        c.app.choice = None;
         for ch in line.chars() {
             press(c, KeyCode::Char(ch));
         }
@@ -377,51 +392,37 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn diff_view_lists_files_scrolls_and_filters() {
+    async fn diff_view_lists_files_scrolls_and_undoes_a_file() {
         let root = git_repo();
         let mut c = controller(&root, true);
         run(&mut c, "/new");
         let dir = worktree_dir(&c, &root);
 
         run(&mut c, "/diff");
-        assert_eq!(c.app.overlay.take().unwrap().lines, ["No changes yet."]);
+        assert_eq!(c.app.view, View::Changes);
+        assert!(c.app.changes.files.is_empty());
 
         std::fs::write(dir.join("a/f.txt"), "changed\nmore\n").unwrap();
         std::fs::write(dir.join("b/new.txt"), "new\n").unwrap();
         run(&mut c, "/diff");
-        let view = c.app.overlay.as_ref().unwrap();
-        let nav = view.diff.as_ref().unwrap();
-        let files: Vec<(&str, usize, usize)> = nav
+        let files: Vec<(&str, usize, usize)> = c
+            .app
+            .changes
             .files
             .iter()
             .map(|f| (f.path.as_str(), f.added, f.removed))
             .collect();
         assert_eq!(files, [("a/f.txt", 2, 1), ("b/new.txt", 1, 0)]);
-        let second = nav.files[1].start;
 
-        // → selects the next file and jumps; ↑ scrolls back and the selection follows;
-        // Enter jumps to the selected file again.
-        press(&mut c, KeyCode::Right);
-        assert_eq!(c.app.overlay.as_ref().unwrap().scroll, second);
-        press(&mut c, KeyCode::Up);
-        let view = c.app.overlay.as_ref().unwrap();
-        assert_eq!(
-            (view.scroll, view.diff.as_ref().unwrap().selected),
-            (second - 1, 0)
-        );
-        press(&mut c, KeyCode::PageDown);
-        press(&mut c, KeyCode::Left);
+        // ↓ picks the next file.
         press(&mut c, KeyCode::Down);
-        press(&mut c, KeyCode::Enter);
-        assert_eq!(c.app.overlay.as_ref().unwrap().scroll, 0);
-        press(&mut c, KeyCode::Char('q'));
-        assert!(c.app.overlay.is_none());
+        assert_eq!(c.app.changes.file().unwrap().path, "b/new.txt");
+        press(&mut c, KeyCode::Up);
+        assert_eq!(c.app.changes.selected, 0);
 
-        // `/diff <path>`: that file only; an unknown path is an error.
+        // `/diff <path>` opens that file; an unknown path is an error.
         run(&mut c, "/diff b/new.txt");
-        let only = c.app.overlay.take().unwrap();
-        assert_eq!(only.diff.unwrap().files.len(), 1);
-        assert!(only.lines.iter().any(|l| l == "+new"));
+        assert_eq!(c.app.changes.file().unwrap().path, "b/new.txt");
         run(&mut c, "/diff zzz");
         assert!(
             c.app
@@ -432,12 +433,28 @@ mod tests {
             c.app.flash
         );
 
-        // `d` in a pane opens it too, also during a run.
+        // Undoing a file asks first: Enter keeps it, the last option undoes it.
+        run(&mut c, "/diff a/f.txt");
+        press(&mut c, KeyCode::Enter);
+        c.choose("Undo").unwrap();
+        press(&mut c, KeyCode::Enter);
+        assert_eq!(c.app.changes.files.len(), 2);
+        press(&mut c, KeyCode::Enter);
+        c.choose("Undo").unwrap();
+        c.choose("Undo").unwrap();
+        assert!(c.app.changes.files.iter().all(|f| f.path != "a/f.txt"));
+        assert_ne!(
+            std::fs::read_to_string(dir.join("a/f.txt")).unwrap(),
+            "changed\nmore\n"
+        );
+
+        // Tab reaches it too, also during a run; Esc goes back to the chat.
+        press(&mut c, KeyCode::Esc);
+        assert_eq!(c.app.view, View::Chat);
         c.app.input.take();
-        c.app.focus = Focus::Transcript;
         c.app.status.running = true;
-        press(&mut c, KeyCode::Char('d'));
-        assert_eq!(c.app.overlay.take().unwrap().diff.unwrap().files.len(), 2);
+        press(&mut c, KeyCode::Tab);
+        assert_eq!((c.app.view, c.app.changes.files.len()), (View::Changes, 1));
         c.app.status.running = false;
     }
 
@@ -571,7 +588,8 @@ mod tests {
             text.contains("edit b/new.txt") && text.contains("  b/new.txt"),
             "{text}"
         );
-        assert!(text.contains("Confirm: /worktree apply confirm"), "{text}");
+        let panel = c.app.choice.take().unwrap();
+        assert!(panel.window && panel.options[0].label.starts_with("Apply it"));
         assert_eq!(head(&root), before, "the preview writes nothing");
 
         // Refused during a run, and with a dirty main checkout.
@@ -583,7 +601,7 @@ mod tests {
         run(&mut c, "/worktree apply");
         let text = c.app.overlay.take().unwrap().lines.join("\n");
         assert!(
-            text.contains("Refused now:") && text.contains("uncommitted changes"),
+            text.contains("Why not now:") && text.contains("uncommitted changes"),
             "{text}"
         );
         run(&mut c, "/worktree apply confirm");

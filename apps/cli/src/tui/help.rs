@@ -1,91 +1,70 @@
-//! Lines of the help overlay, from the shared command catalog.
+//! Lines of the help window: the keys, then the shared command catalog.
 
 use connor_backend::commands::{
     CommandGroup, CommandHelpers, CommandSpec, CustomCommand, CustomCommandSet, Surface,
 };
 
-/// Keys that are not commands, as (keys, what they do).
-const KEYS: &[(&str, &str)] = &[
-    ("Enter", "send, or run a /command"),
-    ("Alt+Enter, Ctrl+J", "new line"),
+/// Keys by when they work, as (title, [(keys, what they do)]).
+const KEYS: &[(&str, &[(&str, &str)])] = &[
     (
-        "/",
-        "command popup (↑↓ select, Tab complete, Enter run, Esc close)",
-    ),
-    ("//text", "send a message that starts with /"),
-    ("? (empty input)", "this help"),
-    (
-        "Enter (during a run)",
-        "queue the message; it starts when the run ends done (/queue)",
-    ),
-    (
-        "↑ ↓ (input)",
-        "earlier messages of this thread (on the first / last line)",
+        "Keys",
+        &[
+            ("Enter", "Send, open or confirm"),
+            ("Esc", "Close what is open. With nothing open, stop the run"),
+            ("Tab", "Next view: Chat, Changes, Threads"),
+            (
+                "↑ ↓",
+                "Move the choice. In an empty message, earlier messages",
+            ),
+            ("PgUp PgDn", "Scroll, even while Connor waits for an answer"),
+            ("/", "Everything else, by name or by what it does"),
+        ],
     ),
     (
-        "Ctrl+R",
-        "search the history (Ctrl+R older, Enter use, Esc cancel)",
-    ),
-    ("Ctrl+G", "edit the input in $VISUAL / $EDITOR"),
-    (
-        "@",
-        "file picker (↑↓ select, Tab/Enter insert, Esc close); the file goes with the message; @@ is a literal @",
-    ),
-    (
-        "Ctrl+S",
-        "stash the draft; on an empty input, bring the last stash back",
-    ),
-    (
-        "Esc Esc (empty input)",
-        "rewind: fork from an earlier reply (/rewind)",
-    ),
-    ("Ctrl+L", "draw the screen again"),
-    ("Ctrl+Z", "suspend to the shell (Unix); `fg` comes back"),
-    (
-        "Esc, Ctrl+C",
-        "cancel a run; a running command or model call stops",
-    ),
-    ("Tab", "move focus to the next pane"),
-    (
-        "Shift+Tab",
-        "plan mode on/off: the agent reads and proposes (/plan)",
+        "While you write",
+        &[
+            ("@", "Attach a file (@@ writes a plain @)"),
+            ("!", "Run a shell command yourself (!! writes a plain !)"),
+            ("//", "Start a message with /"),
+            ("Shift+Enter", "New line. Alt+Enter and Ctrl+J do it too"),
+            ("Ctrl+R", "Search earlier messages"),
+            ("Ctrl+G", "Write in your editor"),
+            ("Ctrl+S", "Put the draft aside. Empty, bring it back"),
+        ],
     ),
     (
-        "!cmd",
-        "run a command (approval and sandbox as for the agent); its output goes with your next message",
+        "Anywhere",
+        &[
+            ("Shift+Tab", "Plan first, without editing. Again to edit"),
+            ("Ctrl+O", "Show the full output of every step"),
+            ("Esc Esc", "Go back to an earlier reply"),
+            ("Ctrl+C", "Stop the run. Twice when idle, quit"),
+            ("Ctrl+Q", "Quit"),
+            ("Ctrl+L", "Draw the screen again"),
+            ("Ctrl+Z", "Back to the shell; fg returns"),
+        ],
     ),
-    ("!!text", "send a message that starts with !"),
-    ("Ctrl+T", "show or fold the todo list"),
-    ("PgUp, PgDn", "scroll the transcript"),
-    (
-        "n f c d (panes)",
-        "new thread, fork, context view, diff view",
-    ),
-    (
-        "o a d",
-        "allow once, allow always, deny a permission request",
-    ),
-    ("Ctrl+Q", "quit"),
 ];
 
 pub struct HelpView;
 
 impl HelpView {
-    /// Every command of `surface`, by group, the custom commands of the scope, then the keys.
+    /// The keys, every command of `surface` by group, and the custom commands of the scope.
     pub fn all(surface: Surface, custom: &CustomCommandSet) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (title, keys) in KEYS {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.push((*title).to_string());
+            lines.extend(keys.iter().map(|(key, what)| format!("  {key:<12} {what}")));
+        }
+        lines.push(String::new());
+        lines.push("Commands. /help <command> tells more about one".to_string());
         let commands: Vec<&CommandSpec> = CommandHelpers::catalog()
             .into_iter()
             .filter(|c| c.surfaces.has(surface))
             .collect();
-        let width = commands
-            .iter()
-            .map(|c| c.usage().chars().count())
-            .max()
-            .unwrap_or(0);
-        let mut lines = vec![
-            "Commands (/help <command> for details; read-only ones also run during a run)"
-                .to_string(),
-        ];
         for group in CommandGroup::ALL {
             let mut in_group = commands.iter().filter(|c| c.group == group).peekable();
             if in_group.peek().is_none() {
@@ -94,18 +73,14 @@ impl HelpView {
             lines.push(String::new());
             lines.push(group.label().to_string());
             for spec in in_group {
-                lines.push(format!("  {:width$}  {}", spec.usage(), spec.summary));
+                lines.push(format!(
+                    "  {:<16} {}",
+                    format!("/{}", spec.name),
+                    spec.summary
+                ));
             }
         }
         lines.extend(Self::custom_lines(custom));
-        lines.push(String::new());
-        lines.push("Keys".to_string());
-        let width = KEYS
-            .iter()
-            .map(|(k, _)| k.chars().count())
-            .max()
-            .unwrap_or(0);
-        lines.extend(KEYS.iter().map(|(k, what)| format!("  {k:width$}  {what}")));
         lines
     }
 
@@ -119,14 +94,8 @@ impl HelpView {
             );
         } else {
             lines.push("Custom (.connor/commands)".to_string());
-            let width = custom
-                .commands
-                .iter()
-                .map(|c| c.usage().chars().count())
-                .max()
-                .unwrap_or(0);
             for cmd in &custom.commands {
-                lines.push(format!("  {:width$}  {}", cmd.usage(), cmd.summary()));
+                lines.push(format!("  {:<16} {}", cmd.usage(), cmd.summary()));
             }
         }
         lines.extend(custom.warnings.iter().map(|w| format!("  ! {w}")));
@@ -179,11 +148,11 @@ mod tests {
     #[test]
     fn help_lists_tui_commands_by_group_and_keys() {
         let text = HelpView::all(Surface::Tui, &CustomCommandSet::default()).join("\n");
-        for want in ["Thread", "/new [goal]", "/quit", "Keys", "//text"] {
+        for want in ["Thread", "/new", "/quit", "Keys", "Ctrl+O"] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
         assert!(text.contains("Custom: none"), "{text}");
-        assert!(text.contains("/init [component]"), "{text}");
+        assert!(text.contains("/init "), "{text}");
     }
 
     #[test]

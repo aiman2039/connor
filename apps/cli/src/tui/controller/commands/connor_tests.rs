@@ -81,7 +81,7 @@ fn notices(c: &Controller) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
+async fn requests_are_answered_from_the_menu_of_each() {
     let root = repo();
     let mut c = controller(&root);
     let first = file_request(&root, "b", "Add y to b\nmore");
@@ -91,7 +91,7 @@ async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
     let view = c.app.overlay.as_ref().unwrap();
     let text = view.lines.join("\n");
     assert!(text.contains("2 open"), "{text}");
-    assert!(text.contains("  b  Add y to b"), "{text}");
+    assert!(text.contains("b  Add y to b"), "{text}");
     assert!(
         !text.contains("more"),
         "only the first line of a title: {text}"
@@ -106,7 +106,8 @@ async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
     for _ in 0..at_b {
         press(&mut c, KeyCode::Down);
     }
-    press(&mut c, KeyCode::Char('d'));
+    press(&mut c, KeyCode::Enter);
+    c.choose("Dismiss it").unwrap();
     let store = RequestStore::new(&root);
     assert_eq!(
         store.load(&first.id).unwrap().status(),
@@ -116,6 +117,7 @@ async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
     assert_eq!(picker.items.len(), 1, "the list refreshes");
 
     press(&mut c, KeyCode::Enter);
+    c.choose("Start a thread for it").unwrap();
     assert!(c.app.overlay.is_none());
     let accepted = store.load(&second.id).unwrap();
     assert_eq!(accepted.status(), RequestStatus::Accepted);
@@ -215,6 +217,9 @@ async fn check_runs_in_the_background_and_enter_shows_the_code() {
         snippet.lines
     );
 
+    // Esc goes back to the list, then closes it.
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(c.app.overlay.as_ref().unwrap().lines.join("\n"), text);
     press(&mut c, KeyCode::Esc);
     assert!(c.app.overlay.is_none());
     type_line(&mut c, "/check nope");
@@ -275,7 +280,8 @@ async fn scope_shows_grants_and_revoke_narrows_the_scope() {
     press(&mut c, KeyCode::Esc);
 
     type_line(&mut c, "/scope revoke 1");
-    assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.starts_with("revoked path `b`"), "{flash}");
     assert_eq!(c.app.status.scope, "a/x");
     let text = c.app.overlay.as_ref().unwrap().lines.join("\n");
     assert!(text.contains("the a"), "{text}");

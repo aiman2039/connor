@@ -6,9 +6,8 @@ use connor_backend::commands::ParsedCommand;
 use connor_backend::llm::ContentBlock;
 
 use super::Controller;
-use crate::tui::keys::Focus;
-use crate::tui::lines::LineHelpers;
-use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
+use crate::tui::state::{Overlay, PickItem, PickKind};
+use crate::tui::view::lines::LineHelpers;
 
 /// Characters of a reply's first line in the rewind picker.
 const REWIND_LINE: usize = 100;
@@ -23,32 +22,22 @@ impl Controller {
     pub(super) fn thread_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
             "help" => self.show_help(cmd.arg(0))?,
-            "new" => {
-                self.new_thread(cmd.arg(0))?;
-                self.app.focus = Focus::Input;
-            }
+            "new" => self.new_thread(cmd.arg(0))?,
             "orchestrate" => {
                 self.orchestrate_next = true;
                 let made = self.new_thread(cmd.arg(0));
                 self.orchestrate_next = false;
                 made?;
                 self.app.transcript.notice(
-                    "Lead thread: it may start threads on components (spawn_thread), each in its own worktree, running in this process. Their permission requests come to you in /fleet; quitting stops them.".to_string(),
+                    "Lead thread: it may start threads on components (spawn_thread), each in its own worktree, running in this process. Their permission requests come to you in Threads (Tab); quitting stops them.".to_string(),
                 );
-                self.app.focus = Focus::Input;
             }
             "wake" => self.wake_command(cmd.arg(0))?,
-            "issue" => {
-                self.new_thread_from_issue(cmd.arg(0).unwrap_or_default())?;
-                self.app.focus = Focus::Input;
-            }
-            "fork" => {
-                self.fork()?;
-                self.app.focus = Focus::Input;
-            }
+            "issue" => self.new_thread_from_issue(cmd.arg(0).unwrap_or_default())?,
+            "fork" => self.fork()?,
             "rewind" => self.show_rewind()?,
             "clear" => self.app.transcript.clear_view(),
-            "threads" => self.app.focus = Focus::Threads,
+            "threads" => self.fleet_command(),
             "quit" => self.quit(),
             _ => return Err(Self::not_wired(cmd)),
         }
@@ -155,34 +144,25 @@ impl Controller {
             return Err("nothing to rewind to: the thread has no finished reply yet".to_string());
         }
         let mut lines = vec![
-            "Enter: continue from the picked reply in a new thread (this thread stays as it is) · q closes".to_string(),
+            "Goes on from the reply in a new thread. This thread stays as it is.".to_string(),
             String::new(),
         ];
         let mut items = Vec::new();
         for (n, reply) in replies.iter().rev().enumerate() {
-            items.push(PickItem {
-                line: lines.len(),
-                id: reply.keep.to_string(),
-            });
+            items.push(PickItem::new(lines.len(), reply.keep.to_string()));
             let first = reply
                 .text
                 .lines()
                 .find(|l| !l.trim().is_empty())
                 .unwrap_or("(no text)");
             lines.push(format!(
-                "  {:>2}. {}",
+                "{:>2}. {}",
                 n + 1,
                 LineHelpers::cut(first.trim(), REWIND_LINE)
             ));
         }
-        self.app.overlay = Some(Overlay {
-            picker: Some(Picker {
-                kind: PickKind::Rewind,
-                items,
-                selected: 0,
-            }),
-            ..Overlay::new("Rewind", lines)
-        });
+        let view = Overlay::new("Go back to an earlier reply", lines);
+        self.app.overlay = Some(view.with_picks(PickKind::Rewind, items));
         Ok(())
     }
 
@@ -193,7 +173,6 @@ impl Controller {
             .map_err(|_| format!("not a reply position: {keep}"))?;
         self.app.overlay = None;
         self.fork_at(Some(keep))?;
-        self.app.focus = Focus::Input;
         Ok(())
     }
 }

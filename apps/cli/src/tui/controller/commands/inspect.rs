@@ -19,8 +19,7 @@ use serde_json::Value;
 
 use super::Controller;
 use crate::tui::external::{EditRequest, EditTarget};
-use crate::tui::keys::Focus;
-use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
+use crate::tui::state::{Overlay, PickItem, PickKind};
 
 /// Records `/feedback` shows.
 const FEEDBACK_LIMIT: usize = 20;
@@ -366,17 +365,14 @@ impl Controller {
         let here = CheckHelpers::holding_component(list, scope);
         let mut lines = vec![
             format!(
-                "{} component(s) · Enter starts a new thread scoped to one",
+                "{} component(s). Enter starts a new thread in one",
                 list.len()
             ),
             String::new(),
         ];
         let mut items = Vec::new();
         for c in list {
-            items.push(PickItem {
-                line: lines.len(),
-                id: c.folder.clone(),
-            });
+            items.push(PickItem::new(lines.len(), c.folder.clone()));
             let mark = if c.folder == here { "*" } else { " " };
             let title = c.title.as_deref().unwrap_or("(no title)");
             lines.push(format!("{mark} {:<32} {title}", c.folder));
@@ -395,14 +391,12 @@ impl Controller {
             }
         }
         let selected = items.iter().position(|i| i.id == here).unwrap_or(0);
-        Overlay {
-            picker: Some(Picker {
-                kind: PickKind::Components,
-                items,
-                selected,
-            }),
-            ..Overlay::new(COMPONENTS_TITLE, lines)
+        let mut view =
+            Overlay::new(COMPONENTS_TITLE, lines).with_picks(PickKind::Components, items);
+        if let Some(picker) = &mut view.picker {
+            picker.selected = selected;
         }
+        view
     }
 
     /// Enter in `/components`: a new thread scoped to the component.
@@ -414,7 +408,6 @@ impl Controller {
         let result = self.new_thread(None);
         self.defaults.scope = start;
         result?;
-        self.app.focus = Focus::Input;
         self.app
             .transcript
             .notice(format!("new thread scoped to `{folder}`"));

@@ -123,7 +123,7 @@ async fn goal_shows_and_changes_and_rename_sets_the_tree_label() {
     type_line(&mut c, "/rename -");
     assert_eq!(store.header(&id).unwrap().title, None);
     let row = c.app.threads.iter().find(|r| r.id == id).unwrap();
-    assert_eq!(row.label, "ship the inspect commands");
+    assert_eq!(row.label, "Ship the inspect commands");
     assert!(notices(&c).iter().any(|n| n.contains("title removed")));
 }
 
