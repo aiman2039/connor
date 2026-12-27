@@ -455,7 +455,7 @@
 - Gate timing: measured on this repo (65 components, debug build, built `target`, 2026-11-10):
   8 s with a warm index; 26 s after a Rust edit (rust-analyzer re-indexes the whole workspace); 27 s cold.
 - Gate in worktrees: the TUI `/check` also checks the thread's worktree
-  (a fresh index from that checkout's cache, not saved in the findings trend).
+  (a fresh index from that checkout's cache).
 - Component checks: a `.connor.jsonc` may list `checks` (`[{ "command": ["cargo", "test", "-p", "x"], "timeoutSecs": 300 }]`).
   When an agent turn ends, Connor runs the checks of each component (deepest `.connor.jsonc`) the turn wrote into.
   A failure is shown to the user and sent to the model as a `[check]` note in its next request; it never blocks the turn.
