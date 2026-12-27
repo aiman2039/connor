@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ApiAccount, Provider, Usage};
+use super::{ApiAccount, Usage};
 use crate::config::LayeredSettings;
 
 /// The day the built-in prices were taken from the providers' price pages.
@@ -247,14 +247,7 @@ impl PriceTable {
             };
         };
         let price = priced.price;
-        // Anthropic counts cache reads and writes apart from `input_tokens`; the Responses
-        // API (OpenAI, OpenRouter) counts cached tokens inside it.
-        let fresh_input = match provider {
-            Provider::Anthropic => usage.input_tokens,
-            Provider::OpenAi | Provider::OpenRouter => {
-                usage.input_tokens.saturating_sub(usage.cache_read_tokens)
-            }
-        };
+        let fresh_input = usage.fresh_input(Some(provider));
         let usd_millionths = fresh_input as f64 * price.input
             + usage.output_tokens as f64 * price.output
             + usage.cache_read_tokens as f64 * price.cache_read.unwrap_or(price.input)

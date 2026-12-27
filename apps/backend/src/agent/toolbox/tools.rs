@@ -595,15 +595,28 @@ impl ToolHelpers {
     }
 
     /// The `(old_string, new_string)` pairs of an `edit_file` call: `edits`, or the
-    /// single top-level pair; not both.
+    /// single top-level pair; not both. Some models fill every optional field, so the form
+    /// that holds only empty strings counts as not given when the other one is.
     fn edit_hunks(input: &Value) -> Result<Vec<(String, String)>, String> {
-        let Some(edits) = input.get("edits") else {
+        let blank = |v: &Value| {
+            ["old_string", "new_string"]
+                .iter()
+                .all(|key| v.get(key).is_none_or(|s| s.is_null() || s == ""))
+        };
+        let pair = !blank(input);
+        let filler = |edits: &Value| {
+            edits.is_null()
+                || edits
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(blank))
+        };
+        let Some(edits) = input.get("edits").filter(|e| !(pair && filler(e))) else {
             return Ok(vec![(
                 Self::str_arg(input, "old_string")?,
                 Self::str_arg(input, "new_string")?,
             )]);
         };
-        if input.get("old_string").is_some() || input.get("new_string").is_some() {
+        if pair {
             return Err("give `edits` or `old_string`/`new_string`, not both".to_string());
         }
         let items = edits
@@ -1484,6 +1497,21 @@ pub(crate) mod tests {
             std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
             "fn uno() {}\nfn two() {}\nfn uno() {}\n"
         );
+    }
+
+    #[test]
+    fn an_edit_form_of_empty_strings_counts_as_not_given() {
+        let one = |old: &str, new: &str| json!({ "old_string": old, "new_string": new });
+        let hunks = |mut input: Value, edits: Value| {
+            input["edits"] = edits;
+            ToolHelpers::edit_hunks(&input)
+        };
+        let want = Ok(vec![("a".to_string(), "b".to_string())]);
+        assert_eq!(hunks(one("", ""), json!([one("a", "b")])), want);
+        assert_eq!(hunks(one("a", "b"), json!([])), want);
+        assert_eq!(hunks(one("a", "b"), json!([one("", "")])), want);
+        assert!(hunks(one("a", "b"), json!([one("c", "d")])).is_err());
+        assert!(hunks(one("", ""), json!([])).is_err());
     }
 
     #[tokio::test]

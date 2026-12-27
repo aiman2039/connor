@@ -247,9 +247,22 @@ impl Usage {
         self.cache_write_tokens += other.cache_write_tokens;
     }
 
-    /// Input tokens including cache reads and writes.
-    pub fn all_input(self) -> u64 {
-        self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
+    /// Input tokens including cache reads and writes, each counted once. `provider` is the
+    /// one that reported them (see [`Self::fresh_input`]).
+    pub fn all_input(self, provider: Option<Provider>) -> u64 {
+        self.fresh_input(provider) + self.cache_read_tokens + self.cache_write_tokens
+    }
+
+    /// Input tokens that were not read from the cache. Anthropic counts cache reads and
+    /// writes apart from `input_tokens`; the Responses API (OpenAI, OpenRouter) counts
+    /// cached tokens inside it. An unknown provider is read as Anthropic.
+    pub(crate) fn fresh_input(self, provider: Option<Provider>) -> u64 {
+        match provider {
+            Some(Provider::OpenAi | Provider::OpenRouter) => {
+                self.input_tokens.saturating_sub(self.cache_read_tokens)
+            }
+            Some(Provider::Anthropic) | None => self.input_tokens,
+        }
     }
 }
 

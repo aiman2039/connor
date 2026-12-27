@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::*;
-use crate::llm::{Message, ModelResponse, Role, ScriptedClient, Usage};
+use crate::llm::{Message, ModelResponse, Provider, RawTurn, Role, ScriptedClient, Usage};
 
 fn repo() -> crate::scope::TestRepo {
     let dir = crate::scope::TestRepo::new("runner-test").canonical();
@@ -1580,6 +1580,46 @@ async fn long_turn_over_the_threshold_prunes_old_results_without_a_model_call() 
             .collect::<Vec<_>>(),
         vec![2, 4]
     );
+}
+
+#[tokio::test]
+async fn cached_tokens_count_once_against_the_threshold() {
+    // 2,000 cached tokens: inside the 2,500 input of the Responses API, apart from
+    // Anthropic's.
+    for (provider, context, pruned) in [
+        (Provider::OpenAi, 2_500, None),
+        (Provider::OpenRouter, 2_500, None),
+        (Provider::Anthropic, 4_500, Some(2)),
+    ] {
+        let cached = |mut response: ModelResponse| {
+            response.usage.input_tokens = 2_500;
+            response.usage.output_tokens = 0;
+            response.usage.cache_read_tokens = 2_000;
+            response.message.raw = Some(RawTurn {
+                provider,
+                items: Vec::new(),
+            });
+            response
+        };
+        let mut f = long_turn(0, 0, vec![]);
+        let mut responses: Vec<ModelResponse> = (0..6)
+            .map(|i| {
+                call(
+                    &format!("c{i}"),
+                    "read_file",
+                    json!({ "path": "a/big.txt" }),
+                )
+            })
+            .collect();
+        responses.push(text("done"));
+        let responses = responses.into_iter().enumerate();
+        // Only the last read and the answer report tokens.
+        let responses = responses.map(|(i, r)| if i < 5 { r } else { cached(r) });
+        f.client = ModelClient::Scripted(ScriptedClient::new(responses.collect()));
+        send_with_threshold(&mut f, "do the task", 3_000).await;
+        assert_eq!(pruned_event(&f.events), pruned, "{provider:?}");
+        assert_eq!(f.thread.context_tokens, context, "{provider:?}");
+    }
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 use connor_backend::agent::{
     AgentEvent, AgentThread, AttachmentHelpers, CommandRun, DisplayHelpers, DisplayItem,
 };
-use connor_backend::llm::{ContentBlock, ImageRef, Role, StopReason, Usage};
+use connor_backend::llm::{ContentBlock, ImageRef, Provider, Role, StopReason, Usage};
 
 /// Where a tool call is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +61,8 @@ pub struct Transcript {
     /// Lines scrolled up from the bottom.
     pub scroll: usize,
     pub tokens: TokenUse,
+    /// The provider of the thread, which decides how its cached tokens are counted.
+    pub provider: Option<Provider>,
     /// Set by a `ScopeChanged` event.
     pub scope: Option<String>,
     /// The reply of the model call in progress, as it streams. Shown under the entries;
@@ -285,7 +287,7 @@ impl Transcript {
             AgentEvent::Usage { usage } => {
                 Self::add_usage(&mut self.tokens.usage, usage);
                 // As the runner counts it (`/status` shows the same).
-                self.tokens.context = usage.all_input() + usage.output_tokens;
+                self.tokens.context = usage.all_input(self.provider) + usage.output_tokens;
             }
             AgentEvent::Done { stop } => match stop {
                 StopReason::EndTurn | StopReason::ToolUse => {}
@@ -513,6 +515,29 @@ mod tests {
         // The last call's tokens, as `/status` counts them; not the context receipt.
         assert_eq!(t.tokens.context, 5);
         assert!(matches!(&t.entries[2], Entry::Notice(n) if n.contains("after 3 model calls")));
+    }
+
+    #[test]
+    fn cached_tokens_count_once_in_the_context() {
+        for (provider, context) in [
+            (Some(Provider::OpenRouter), 120),
+            (Some(Provider::OpenAi), 120),
+            (Some(Provider::Anthropic), 200),
+        ] {
+            let mut t = Transcript {
+                provider,
+                ..Transcript::default()
+            };
+            t.apply(&AgentEvent::Usage {
+                usage: Usage {
+                    input_tokens: 100,
+                    output_tokens: 20,
+                    cache_read_tokens: 80,
+                    cache_write_tokens: 0,
+                },
+            });
+            assert_eq!(t.tokens.context, context, "{provider:?}");
+        }
     }
 
     #[test]
