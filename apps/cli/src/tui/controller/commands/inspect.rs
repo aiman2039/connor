@@ -4,7 +4,7 @@
 //! The views are overlays. `/components` is pickable: Enter starts a new thread scoped to
 //! the component. `/mcp restart` starts the server on the runtime, so the input stays
 //! free; [`Controller::poll_mcp_restart`] shows the result. `/spec edit` opens the file in
-//! `$EDITOR` through the main loop, like `/summary edit`.
+//! the in-app vim editor (`tui::embedded`).
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -262,7 +262,7 @@ impl Controller {
         let (folder, file) = self.spec_file(component)?;
         let text = std::fs::read_to_string(self.root.join(&file))
             .map_err(|err| format!("cannot read `{file}`: {err}"))?;
-        let mut lines = vec![format!("{file} · `/spec edit` opens it in $EDITOR")];
+        let mut lines = vec![format!("{file} · `/spec edit` opens it in the editor")];
         let findings = CheckHelpers::spec_findings(&self.root, &folder).unwrap_or_default();
         for d in &findings {
             lines.push(format!(
@@ -278,7 +278,7 @@ impl Controller {
         Ok(())
     }
 
-    /// Asks the main loop to open the `.connor.md` in `$EDITOR`.
+    /// Asks the main loop to open the `.connor.md` in the in-app editor.
     fn edit_spec(&mut self, component: Option<&str>) -> Result<(), String> {
         let (folder, file) = self.spec_file(component)?;
         let text = std::fs::read_to_string(self.root.join(&file))
@@ -289,6 +289,16 @@ impl Controller {
             text,
         });
         Ok(())
+    }
+
+    /// The `.connor.md` of `folder` as it is on disk now, for the in-app editor.
+    pub(in crate::tui::controller) fn spec_file_text(
+        &self,
+        folder: &str,
+    ) -> Result<String, String> {
+        let file = InspectText::spec_path(folder);
+        std::fs::read_to_string(self.root.join(&file))
+            .map_err(|err| format!("cannot read `{file}`: {err}"))
     }
 
     /// Writes the edited `.connor.md` and reports its C0008 problems.

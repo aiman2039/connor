@@ -52,6 +52,10 @@ pub struct Render;
 
 impl Render {
     pub fn draw(frame: &mut Frame<'_>, app: &App) {
+        if let Some(editor) = &app.embedded {
+            super::editor_view::draw(frame, editor);
+            return;
+        }
         let area = frame.area();
         let (width, height) = (usize::from(area.width), usize::from(area.height));
         let dock = Self::dock(app, width, height);
@@ -874,6 +878,34 @@ mod tests {
         app.transcript
             .push(Entry::Assistant("Added the flag.".into()));
         app
+    }
+
+    #[test]
+    fn the_embedded_editor_draws_lines_gutter_status_and_command_line() {
+        use crate::tui::embedded::EmbeddedEditor;
+        use crate::tui::external::{EditRequest, EditTarget};
+        let mut app = App::default();
+        app.embedded = Some(EmbeddedEditor::new(
+            EditRequest {
+                target: EditTarget::Spec { folder: "a".into() },
+                text: "# A\n\nbody text\n".into(),
+            },
+            None,
+        ));
+        let rows = sized(&app, 48, 8);
+        let text = rows.join("\n");
+        shows(
+            &text,
+            &["# A", "body text", "NORMAL", "a/.connor.md", ":w save"],
+        );
+
+        let mut ed = app.embedded.take().unwrap();
+        ed.press(editor::vim::Key::Char(':'));
+        app.embedded = Some(ed);
+        let rows = sized(&app, 48, 8);
+        let text = rows.join("\n");
+        shows(&text, &["COMMAND"]);
+        assert_eq!(rows.last().map(|row| row.trim()), Some(":"));
     }
 
     #[test]

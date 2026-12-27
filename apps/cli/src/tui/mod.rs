@@ -10,6 +10,7 @@
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
 //! - `keys`: key → action. `view`, `help`: drawing. `terminal`: setup
 //!   and restore.
+//! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
@@ -19,6 +20,7 @@ mod clipboard;
 mod controller;
 mod diff;
 mod editor;
+mod embedded;
 mod ending;
 mod external;
 mod help;
@@ -146,6 +148,7 @@ impl TuiCommand {
         while !controller.done() && !end.is_set() {
             let size = guard.terminal.size().map_err(io)?;
             controller.app.size = (size.width, size.height);
+            controller.embedded_resize();
             guard
                 .terminal
                 .draw(|frame| Render::draw(frame, &controller.app))
@@ -156,7 +159,9 @@ impl TuiCommand {
             }
             match event::read().map_err(io)? {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
-                    if let Some(action) = KeyMap::action(controller.app.key_context(), key) {
+                    if controller.embedded_open() {
+                        controller.embedded_key(key);
+                    } else if let Some(action) = KeyMap::action(controller.app.key_context(), key) {
                         controller.dispatch(action);
                     }
                 }
@@ -175,14 +180,20 @@ impl TuiCommand {
                 Self::edit_externally(guard, controller, &text)?;
             }
             if let Some(request) = controller.take_edit() {
-                let text = guard.suspended(|| {
-                    ExternalEditor::from_env()
-                        .edit(&request.text)
-                        .and_then(|edited| {
-                            edited.ok_or_else(|| "the editor failed; nothing was saved".to_string())
-                        })
-                })?;
-                controller.finish_edit(&request, text);
+                if embedded::in_app(&request) {
+                    controller.open_embedded(request);
+                } else {
+                    let text = guard.suspended(|| {
+                        ExternalEditor::from_env()
+                            .edit(&request.text)
+                            .and_then(|edited| {
+                                edited.ok_or_else(|| {
+                                    "the editor failed; nothing was saved".to_string()
+                                })
+                            })
+                    })?;
+                    controller.finish_edit(&request, text);
+                }
             }
         }
         Ok(())

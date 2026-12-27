@@ -1061,7 +1061,7 @@ first message, for the next one:
 | `/context` | The list, with the tokens of each part. Space turns a part on or off (or unpins a file), Enter shows its text. |
 | `/context on <part>`, `/context off <part>` | The same by name, e.g. `/context off message prefix`. |
 | `/context pin <path>`, `/context unpin <path>` | Pin a file, or drop it. |
-| `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in your editor. It is saved only when Connor can read it. |
+| `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). It is saved only when Connor can read it. |
 | `/context add <text>`, `/context clear` | A note that goes with the next message only, or none. |
 
 ### Context across fork, compact and handoff (#728)
