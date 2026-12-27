@@ -95,20 +95,16 @@ impl ScopePack {
     /// (no `.connor.jsonc`). Blocking: walks the repo and reads the index on disk.
     pub fn current(workspace_root: &Path, scope: &str) -> Option<Self> {
         let inputs = Self::inputs(workspace_root, scope);
-        let mut memo = MEMO.lock().unwrap_or_else(PoisonError::into_inner);
-        memo.retain(|(_, _, _, at, _)| at.elapsed() < MEMO_TTL);
-        if let Some((_, _, _, _, pack)) = memo
-            .iter()
-            .find(|(root, s, i, _, _)| root == workspace_root && s == scope && *i == inputs)
-        {
-            return pack.clone();
+        let kept = Self::kept(workspace_root, scope, &inputs);
+        if let Some((_, pack)) = kept.filter(|(at, _)| at.elapsed() < MEMO_TTL) {
+            return pack;
         }
-        drop(memo);
         let pack = Self::build(workspace_root, scope, PackBudget::DEFAULT).map(|mut pack| {
             pack.inputs.clone_from(&inputs);
             pack
         });
         let mut memo = MEMO.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.retain(|(root, s, _, _, _)| root != workspace_root || s != scope);
         if memo.len() >= MEMO_KEEP {
             memo.remove(0);
         }
@@ -120,6 +116,21 @@ impl ScopePack {
             pack.clone(),
         ));
         pack
+    }
+
+    /// The pack [`Self::current`] built last for the same [`Self::inputs`], however old:
+    /// for a view that must not wait. `None` = not built yet; `Some(None)` = the repo has
+    /// no component. Reads only what [`Self::inputs`] reads.
+    pub fn built(workspace_root: &Path, scope: &str) -> Option<Option<Self>> {
+        let inputs = Self::inputs(workspace_root, scope);
+        Self::kept(workspace_root, scope, &inputs).map(|(_, pack)| pack)
+    }
+
+    fn kept(workspace_root: &Path, scope: &str, inputs: &str) -> Option<(Instant, Option<Self>)> {
+        let memo = MEMO.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.iter()
+            .find(|(root, s, i, _, _)| root == workspace_root && s == scope && i == inputs)
+            .map(|(_, _, _, at, pack)| (*at, pack.clone()))
     }
 
     /// A cheap digest of what the pack is built from (#728): the `.connor.jsonc` and

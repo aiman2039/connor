@@ -220,6 +220,11 @@ impl PriceTable {
         })
     }
 
+    /// The price of `model`, when the table has one.
+    pub fn price(&self, model: &str) -> Option<ModelPrice> {
+        self.lookup(model).map(|p| p.price)
+    }
+
     /// Every price, by model id.
     pub fn rows(&self) -> Vec<PriceRow> {
         self.models

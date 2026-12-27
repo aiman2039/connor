@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
 use connor_backend::llm::{
-    ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
+    ContentBlock, Message, ModelClient, ModelPool, ModelResponse, ModelSettings, Provider, Role,
     ScriptedClient, StopReason, Usage,
 };
 
@@ -111,7 +111,7 @@ async fn model_before_a_thread_sets_the_next_thread() {
     let listed = rows(&c);
     let used: Vec<&str> = listed
         .iter()
-        .filter(|r| r.hint == "in use")
+        .filter(|r| r.value == "in use")
         .map(|r| r.id.as_str())
         .collect();
     assert_eq!(used, ["anthropic/claude-opus-5-5"]);
@@ -129,6 +129,44 @@ async fn model_before_a_thread_sets_the_next_thread() {
     assert_eq!(
         (headers[0].provider.as_str(), headers[0].model.as_str()),
         ("openai", "gpt-5-mini")
+    );
+}
+
+/// The models that can be used come first; a provider without a key is one row that asks
+/// for the key and then shows its models.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_without_a_key_is_one_row_below_the_models() {
+    let root = repo();
+    let mut c = controller(&root);
+    let pool = ModelPool::offline();
+    let client = ModelClient::Scripted(ScriptedClient::new(Vec::new()));
+    pool.insert(Provider::Anthropic, Arc::new(client));
+    c.models = Arc::new(pool);
+    submit(&mut c, "/model");
+    let listed = rows(&c);
+    assert_eq!(listed[0].id, "anthropic/claude-opus-5-5");
+    assert!(listed[0].hint.starts_with('$'), "{listed:?}");
+    let openai: Vec<_> = listed.iter().filter(|r| r.id.contains("openai")).collect();
+    assert_eq!(openai.len(), 1, "{listed:?}");
+    assert_eq!(openai[0].id, "key:openai");
+    assert_eq!(openai[0].hint, "Enter adds a key");
+
+    // The filter finds it by a model's name.
+    "gpt-5-mini"
+        .chars()
+        .for_each(|ch| c.dispatch(Action::SheetType(ch)));
+    c.dispatch(Action::SheetPick);
+    assert_eq!(c.app.secret.as_ref().unwrap().provider, "openai");
+    "sk-test"
+        .chars()
+        .for_each(|ch| c.dispatch(Action::SecretType(ch)));
+    c.dispatch(Action::SecretSubmit);
+    let picked = c.app.sheet.as_ref().unwrap().picked().unwrap();
+    assert_eq!(picked.id, "openai/gpt-5");
+    assert!(picked.no_choice, "OpenAI has no effort setting");
+    assert_eq!(
+        c.app.status.model, "claude-opus-5-5",
+        "nothing is chosen yet"
     );
 }
 
@@ -163,7 +201,7 @@ async fn model_switches_and_saves_the_open_thread() {
     submit(&mut c, "/model");
     let picked = c.app.sheet.take().unwrap().picked().unwrap();
     assert_eq!(
-        (picked.id.as_str(), picked.hint.as_str()),
+        (picked.id.as_str(), picked.value.as_str()),
         ("openrouter/google/gemini-2.5-pro", "in use")
     );
 

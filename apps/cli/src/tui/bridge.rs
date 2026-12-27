@@ -9,8 +9,8 @@ use connor_backend::agent::cli_delegate::{
 };
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, ProposalHelpers,
-    RunCancel, RunEnd, RunLimits, ThreadHeader, ThreadHost, ThreadOrigin, ThreadSaver, ThreadStore,
-    TodoItem,
+    RunCancel, RunEnd, RunLimits, ScopePack, ThreadHeader, ThreadHost, ThreadOrigin, ThreadSaver,
+    ThreadStore, TodoItem,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason, SystemHost};
@@ -32,6 +32,8 @@ pub enum BridgeMsg {
         approval: Approval,
         reply: oneshot::Sender<Decision>,
     },
+    /// The scope pack [`Bridge::read_pack`] was asked for is in memory.
+    PackRead,
 }
 
 #[derive(Debug)]
@@ -105,6 +107,16 @@ impl Bridge {
     /// command).
     pub fn handle(&self) -> &Handle {
         &self.shared.handle
+    }
+
+    /// Reads the scope pack of `scope` into memory: decoding the code index takes seconds in
+    /// a large repo. On a thread of its own, so quitting does not wait for it.
+    pub fn read_pack(&self, root: PathBuf, scope: String) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            ScopePack::current(&root, &scope);
+            let _ = tx.send(BridgeMsg::PackRead);
+        });
     }
 
     /// Starts the run on the runtime; returns at once.

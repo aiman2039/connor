@@ -213,6 +213,8 @@ pub struct App {
     pub thread_query: String,
     /// The choice on the start screen.
     pub recent_cursor: Option<usize>,
+    /// The user started something else: the start screen offers no recent threads any more.
+    recents_hidden: bool,
     pub transcript: Transcript,
     /// What the open thread changed.
     pub changes: Changes,
@@ -458,7 +460,7 @@ impl App {
             detail,
             words: format!("{reason} {place} {id}"),
             indent: *depth,
-            dim: false,
+            ..SheetItem::default()
         }
     }
 
@@ -486,8 +488,18 @@ impl App {
             .count()
     }
 
+    /// The recent threads are an offer for the first moment: a typed character, or
+    /// anything a command said, ends it. Threads still lists them all.
+    pub fn hide_recents(&mut self) {
+        self.recents_hidden = true;
+        self.recent_cursor = None;
+    }
+
     /// The threads the start screen offers, best first.
     pub fn recents(&self) -> Vec<&TreeRow> {
+        if self.recents_hidden {
+            return Vec::new();
+        }
         self.threads
             .iter()
             .filter(|r| r.depth == 0)

@@ -63,8 +63,9 @@ fn enter(c: &mut Controller, line: &str) {
     c.dispatch(crate::tui::keys::Action::Send);
 }
 
+/// Waits for the run, and for the pack the context list reads.
 async fn settle(c: &mut Controller) {
-    while c.app.status.running {
+    while c.app.status.running || c.reading_pack {
         assert!(c.next().await, "bridge closed during a run");
     }
 }
@@ -129,7 +130,8 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
     assert!(first.contains("BE KIND") && first.contains("BE SHORT"));
 
     enter(&mut c, "/context");
-    assert_eq!(row(&c, "part:message prefix").unwrap().value, "on");
+    settle(&mut c).await;
+    assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(true));
     // Enter shows the text; Esc comes back to the list; Space switches it.
     select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Enter);
@@ -137,7 +139,7 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
     press(&mut c, KeyCode::Esc);
     assert!(c.app.overlay.is_none() && c.app.sheet.is_some());
     press(&mut c, KeyCode::Char(' '));
-    assert_eq!(row(&c, "part:message prefix").unwrap().value, "off");
+    assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(false));
     press(&mut c, KeyCode::Esc);
 
     enter(&mut c, "two");
@@ -164,11 +166,34 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_list_opens_at_once_and_fills_when_the_code_index_is_read() {
+    let root = repo();
+    let (mut c, _) = controller(&root, 0);
+    enter(&mut c, "/context");
+    let rows = c.app.sheet.as_ref().unwrap().rows.clone();
+    assert_eq!(rows, [SheetRow::Text("Reading the code index…".into())]);
+    settle(&mut c).await;
+    assert!(row(&c, "part:instructions").is_some());
+    // From then on it is in memory: no second read.
+    enter(&mut c, "/context");
+    assert!(row(&c, "part:instructions").is_some() && !c.reading_pack);
+    // A closed list stays closed when a read ends.
+    let meta = root.join(".connor.jsonc");
+    std::fs::write(&meta, META.replace("KIND", "CALM")).unwrap();
+    enter(&mut c, "/context");
+    assert!(c.reading_pack);
+    c.app.sheet = None;
+    settle(&mut c).await;
+    assert!(c.app.sheet.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn choices_made_before_the_first_message_reach_the_new_thread() {
     let root = repo();
     let (mut c, client) = controller(&root, 1);
     enter(&mut c, "/context off message suffix");
     enter(&mut c, "/context pin a/f.txt");
+    settle(&mut c).await;
     assert!(c.app.status.thread_id.is_none(), "no thread is started");
     assert!(row(&c, "part:pin: a/f.txt").is_some(), "{:?}", c.app.sheet);
 
@@ -183,6 +208,7 @@ async fn choices_made_before_the_first_message_reach_the_new_thread() {
 
     // Space on a pinned file unpins it.
     enter(&mut c, "/context");
+    settle(&mut c).await;
     select(&mut c, "part:pin: a/f.txt");
     press(&mut c, KeyCode::Char(' '));
     assert!(row(&c, "part:pin: a/f.txt").is_none());
@@ -209,6 +235,7 @@ async fn editing_the_text_around_messages_saves_only_a_valid_file() {
 
     let next = META.replace("BE KIND", "BE CALM");
     c.finish_edit(&request, Ok(next));
+    settle(&mut c).await;
     select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.app.overlay.as_ref().unwrap().lines, ["BE CALM"]);

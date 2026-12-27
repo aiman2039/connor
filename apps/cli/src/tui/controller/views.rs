@@ -155,6 +155,7 @@ impl Controller {
     pub(super) fn leave_thread(&mut self) -> Result<(), String> {
         self.not_running("start a new thread")?;
         self.close_thread();
+        self.app.hide_recents();
         self.app.view = View::Chat;
         Ok(())
     }

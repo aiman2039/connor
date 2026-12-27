@@ -8,13 +8,17 @@ use connor_backend::agent::{
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
-    AgentModels, ApiAccount, InstanceStatus, LlmError, ModelChoice, ModelSettings, Provider,
-    ProviderInstances, SystemHost,
+    AgentModels, ApiAccount, InstanceStatus, LlmError, ModelChoice, ModelSettings, PriceTable,
+    Provider, ProviderInstances, SystemHost,
 };
 
 use super::Controller;
-use crate::tui::sheet::{Sheet, SheetChoice, SheetItem, SheetKind, SheetRow};
+use super::account::AfterKey;
+use crate::tui::sheet::{Sheet, SheetChoice, SheetHelpers, SheetItem, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
+
+/// The id of the row of a provider without a key: this and the provider's label.
+const KEY_ROW: &str = "key:";
 
 impl Controller {
     pub(super) fn model_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
@@ -29,14 +33,14 @@ impl Controller {
         Ok(())
     }
 
-    /// The models by provider (the same list as `GET /api/agent/models`), and the effort.
+    /// The models that can be used now by provider, the one in use first; then what is not
+    /// set up; and the effort.
     fn show_models(&mut self) {
         let current = self.current_choice();
-        let current_label = current.account().label();
         let in_use = self
             .open
             .as_ref()
-            .map_or_else(|| current_label.clone(), |o| o.header.provider.clone());
+            .map_or_else(|| current.account().label(), |o| o.header.provider.clone());
         let default = ModelChoice::on(
             ApiAccount::of(self.defaults.settings.provider),
             self.defaults.settings.model.clone(),
@@ -44,83 +48,55 @@ impl Controller {
         let models = AgentModels::new(Some(default), self.models.available())
             .with_api_instances(&self.models.available_instances());
         let named = self.models.instance_keys().unwrap_or_default();
-        let groups = Provider::ALL
+        let mut groups: Vec<ModelGroup> = Provider::ALL
             .into_iter()
-            .map(|p| (p.as_str().to_string(), models.providers.contains(&p), p))
-            .chain(
-                named
-                    .into_iter()
-                    .map(|k| (k.label, k.available, k.provider)),
-            );
+            .map(|provider| ModelGroup {
+                label: provider.as_str().to_string(),
+                available: models.providers.contains(&provider),
+                provider,
+            })
+            .chain(named.into_iter().map(|k| ModelGroup {
+                label: k.label,
+                available: k.available,
+                provider: k.provider,
+            }))
+            .collect();
+        // Stable: the others keep their order.
+        groups.sort_by_key(|g| g.label != in_use);
         let mut rows = Vec::new();
-        for (group, available, provider) in groups {
-            rows.push(SheetRow::Head(ModelText::provider(&group)));
-            let item = |model: &str, hint: &str| {
-                SheetRow::Item(SheetItem {
-                    id: format!("{group}/{model}"),
-                    label: model.to_string(),
-                    hint: hint.to_string(),
-                    words: group.clone(),
-                    dim: !available,
-                    ..SheetItem::default()
-                })
-            };
-            if available {
-                let mut listed: Vec<&str> = models
-                    .available
-                    .iter()
-                    .filter(|o| o.provider == group)
-                    .map(|o| o.model.as_str())
-                    .collect();
-                if group == in_use && !listed.contains(&current.model.as_str()) {
-                    listed.insert(0, &current.model);
-                }
-                rows.extend(listed.into_iter().map(|model| {
-                    let used = group == in_use && model == current.model;
-                    item(model, if used { "in use" } else { "" })
-                }));
-            } else {
-                let models = provider.curated_models().iter().enumerate();
-                rows.extend(models.map(|(at, model)| {
-                    item(
-                        model,
-                        if at == 0 {
-                            "needs a key, Enter adds one"
-                        } else {
-                            "needs a key"
-                        },
-                    )
-                }));
+        for group in groups.iter().filter(|g| g.available) {
+            let mut listed: Vec<&str> = models
+                .available
+                .iter()
+                .filter(|o| o.provider == group.label)
+                .map(|o| o.model.as_str())
+                .collect();
+            if group.label == in_use && !listed.contains(&current.model.as_str()) {
+                listed.insert(0, &current.model);
             }
-        }
-        let instances = Self::cli_instances();
-        if !instances.is_empty() {
-            rows.push(SheetRow::Head("Command-line tools".to_string()));
-        }
-        for InstanceStatus {
-            id,
-            display_name,
-            available,
-            ..
-        } in instances
-        {
-            let id = format!("{CLI_PROVIDER_PREFIX}{id}");
-            let hint = if in_use == id {
-                "in use"
-            } else if available {
-                ""
+            let title = ModelText::provider(&group.label);
+            rows.push(if rows.is_empty() {
+                SheetRow::Total(title, "in / out per 1M tokens".to_string())
             } else {
-                "not ready, Enter says why"
-            };
-            rows.push(SheetRow::Item(SheetItem {
-                hint: hint.to_string(),
-                label: display_name,
-                words: "cli".to_string(),
-                dim: !available,
-                id,
-                ..SheetItem::default()
+                SheetRow::Head(title)
+            });
+            rows.extend(listed.into_iter().map(|model| {
+                let used = group.label == in_use && model == current.model;
+                group.item(model, used)
             }));
         }
+        let (ready, missing): (Vec<_>, Vec<_>) =
+            Self::cli_instances().into_iter().partition(|i| i.available);
+        if !ready.is_empty() {
+            rows.push(SheetRow::Head("Command-line tools".to_string()));
+        }
+        rows.extend(ready.into_iter().map(|i| ModelText::tool(i, &in_use)));
+        let no_key: Vec<&ModelGroup> = groups.iter().filter(|g| !g.available).collect();
+        if !no_key.is_empty() || !missing.is_empty() {
+            rows.push(SheetRow::Head("Not set up".to_string()));
+        }
+        rows.extend(no_key.into_iter().map(ModelGroup::without_key));
+        rows.extend(missing.into_iter().map(|i| ModelText::tool(i, &in_use)));
         rows.extend(
             LayeredSettings::locks()
                 .into_iter()
@@ -142,7 +118,7 @@ impl Controller {
             kind: SheetKind::Models,
             title: "Model".to_string(),
             subtitle: if self.open.is_some() {
-                "used from the next message in this thread"
+                "for this thread, from the next message"
             } else {
                 "for the next new thread"
             }
@@ -152,13 +128,29 @@ impl Controller {
             selected: 0,
             choice,
         };
-        sheet.select(&if in_use.starts_with(CLI_PROVIDER_PREFIX) {
-            in_use
-        } else {
-            format!("{in_use}/{}", current.model)
-        });
+        for id in [
+            format!("{KEY_ROW}{in_use}"),
+            format!("{in_use}/{}", current.model),
+            in_use,
+        ] {
+            sheet.select(&id);
+        }
         self.app.overlay = None;
         self.app.sheet = Some(sheet);
+    }
+
+    /// The model list, at the first model of the provider (or named instance) `account`.
+    pub(super) fn show_models_of(&mut self, account: &str) {
+        self.show_models();
+        let Some(sheet) = &mut self.app.sheet else {
+            return;
+        };
+        let first = SheetHelpers::items(&sheet.rows)
+            .find(|item| item.id.split_once('/').is_some_and(|(p, _)| p == account))
+            .map(|item| item.id.clone());
+        if let Some(id) = first {
+            sheet.select(&id);
+        }
     }
 
     fn cli_instances() -> Vec<InstanceStatus> {
@@ -172,13 +164,16 @@ impl Controller {
         id: &str,
         effort: Option<&str>,
     ) -> Result<(), String> {
+        if let Some(account) = id.strip_prefix(KEY_ROW) {
+            return self.login(account, Some(AfterKey::List));
+        }
         let cli = CliStates::instance_of(id).is_some();
         if !cli {
             let account = ModelChoice::parse(id, &self.current_choice().account())
                 .map_err(|err| err.to_string())?
                 .account();
             if !self.models.account_has_key(&account) {
-                return self.login(&account.label(), Some(id.to_string()));
+                return self.login(&account.label(), Some(AfterKey::Model(id.to_string())));
             }
         }
         let before = self.app.status.effort.clone();
@@ -448,9 +443,74 @@ impl Controller {
     }
 }
 
+/// A provider, or a named instance of one, in the model list.
+struct ModelGroup {
+    /// `openrouter:work`
+    label: String,
+    available: bool,
+    provider: Provider,
+}
+
+impl ModelGroup {
+    fn item(&self, model: &str, used: bool) -> SheetRow {
+        SheetRow::Item(SheetItem {
+            id: format!("{}/{model}", self.label),
+            label: model.to_string(),
+            value: if used { "in use" } else { "" }.to_string(),
+            hint: ModelText::price(model),
+            words: self.label.clone(),
+            no_choice: !self.provider.supports_effort(),
+            ..SheetItem::default()
+        })
+    }
+
+    /// One row for all its models; Enter asks for the key.
+    fn without_key(&self) -> SheetRow {
+        let models = self.provider.curated_models();
+        SheetRow::Item(SheetItem {
+            id: format!("{KEY_ROW}{}", self.label),
+            label: ModelText::provider(&self.label),
+            hint: "Enter adds a key".to_string(),
+            words: format!("{} {}", self.label, models.join(" ")),
+            dim: true,
+            no_choice: !self.provider.supports_effort(),
+            ..SheetItem::default()
+        })
+    }
+}
+
 struct ModelText;
 
 impl ModelText {
+    /// `$4 / $20`: a million tokens in and out; empty when no price is known.
+    fn price(model: &str) -> String {
+        let dollars = |usd: f64| {
+            if usd.fract() == 0.0 {
+                format!("${usd:.0}")
+            } else {
+                format!("${usd:.2}")
+            }
+        };
+        let price = PriceTable::current().price(model);
+        price.map_or_else(String::new, |p| {
+            format!("{} / {:>6}", dollars(p.input), dollars(p.output))
+        })
+    }
+
+    fn tool(tool: InstanceStatus, in_use: &str) -> SheetRow {
+        let id = format!("{CLI_PROVIDER_PREFIX}{}", tool.id);
+        SheetRow::Item(SheetItem {
+            value: if id == in_use { "in use" } else { "" }.to_string(),
+            hint: if tool.available { "" } else { "Enter says why" }.to_string(),
+            label: tool.display_name,
+            words: "cli".to_string(),
+            dim: !tool.available,
+            no_choice: true,
+            id,
+            ..SheetItem::default()
+        })
+    }
+
     /// `openrouter:work` as people write it.
     fn provider(label: &str) -> String {
         let (name, instance) = label.split_once(':').unwrap_or((label, ""));
@@ -469,7 +529,7 @@ impl ModelText {
 }
 
 /// Lines of the status overlay.
-struct StatusLines;
+pub(super) struct StatusLines;
 
 impl StatusLines {
     fn thread(s: &ThreadStatus) -> Vec<String> {
@@ -546,7 +606,7 @@ impl StatusLines {
     }
 
     /// `1234567` → `1,234,567`.
-    fn tokens(n: u64) -> String {
+    pub(super) fn tokens(n: u64) -> String {
         let digits = n.to_string();
         let mut out = String::new();
         for (i, c) in digits.chars().enumerate() {

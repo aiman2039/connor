@@ -18,8 +18,15 @@ use crate::tui::terminal_setup::{SetupPlan, TerminalSetupHelpers};
 pub(in crate::tui::controller) struct SecretInput {
     account: ApiAccount,
     key: String,
-    /// The model picked before its key was known: the thread moves to it then.
-    then: Option<String>,
+    then: Option<AfterKey>,
+}
+
+/// What a saved key was asked for.
+pub(in crate::tui::controller) enum AfterKey {
+    /// This model was picked: the thread moves to it.
+    Model(String),
+    /// The provider was picked in the model list: the list opens at its models.
+    List,
 }
 
 impl Controller {
@@ -59,7 +66,7 @@ impl Controller {
 
     /// `/login <provider>` or `/login <provider>:<instance>`: opens the masked key prompt.
     /// `then` = the model to use once the key is set.
-    pub(super) fn login(&mut self, raw: &str, then: Option<String>) -> Result<(), String> {
+    pub(super) fn login(&mut self, raw: &str, then: Option<AfterKey>) -> Result<(), String> {
         let account = Self::provider_arg(raw)?;
         if account.instance.is_some() {
             // Check the instance before the key is typed.
@@ -122,8 +129,10 @@ impl Controller {
         self.app.transcript.notice(format!(
             "{name} key set for this Connor process. It is kept in memory only: never written to disk, logged or shown, and gone when Connor stops. /logout {name} forgets it."
         ));
-        if let Some(model) = then {
-            self.switch_model(&model)?;
+        match then {
+            Some(AfterKey::Model(model)) => self.switch_model(&model)?,
+            Some(AfterKey::List) => self.show_models_of(&name),
+            None => {}
         }
         Ok(())
     }
