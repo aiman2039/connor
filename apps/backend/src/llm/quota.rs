@@ -8,7 +8,7 @@
 //! them, and `opencode acp` sends none, so their windows stay n/a.
 //!
 //! Connor never asks for quota (no session, no login): it keeps the last window each turn
-//! reported, per instance, in `.connor-state/cli-quota/<instance>.json`, with the time it
+//! reported, per instance, in `cli-quota/<instance>.json` of the repo's session data folder, with the time it
 //! was seen. Values are shown as reported; a missing value is `None` (n/a), never a guess.
 
 use std::collections::BTreeMap;
@@ -140,7 +140,7 @@ impl CliQuota {
     }
 }
 
-/// The saved quota of each CLI instance in one repo's `.connor-state`.
+/// The saved quota of each CLI instance in one repo's session data folder.
 pub struct CliQuotas {
     dir: PathBuf,
 }
@@ -148,7 +148,7 @@ pub struct CliQuotas {
 impl CliQuotas {
     pub fn new(workspace_root: &Path) -> Self {
         Self {
-            dir: workspace_root.join(".connor-state").join("cli-quota"),
+            dir: crate::scope::UserState::dir(workspace_root).join("cli-quota"),
         }
     }
 
@@ -248,8 +248,7 @@ mod tests {
 
     #[test]
     fn saved_quota_keeps_the_latest_window_per_kind_and_is_n_a_without_reports() {
-        let dir =
-            std::env::temp_dir().join(format!("connor-quota-{}", uuid::Uuid::new_v4().simple()));
+        let dir = crate::scope::TestRepo::new("quota");
         let quotas = CliQuotas::new(&dir);
         assert_eq!(quotas.load("claude-work"), CliQuota::default());
         let window = |kind: &str, used: f64, seen: u64| QuotaWindow {

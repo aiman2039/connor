@@ -1,5 +1,5 @@
 //! Every model a provider offers (`GET <base>/models`), cached for a day in
-//! `.connor-state/model-catalog.json` so pickers do not call the provider each time.
+//! `model-catalog.json` of the repo's session data folder so pickers do not call the provider each time.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -109,7 +109,7 @@ pub struct CatalogCache {
 impl CatalogCache {
     pub fn new(root: &Path) -> Self {
         Self {
-            path: root.join(".connor-state/model-catalog.json"),
+            path: crate::scope::UserState::dir(root).join("model-catalog.json"),
         }
     }
 

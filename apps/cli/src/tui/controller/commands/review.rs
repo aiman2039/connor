@@ -5,7 +5,7 @@
 //! finding's code; the last row (or `/review send`) adds the findings as a `[context]` note.
 //!
 //! `/bisect [request]` opens the thread's One-by-One review queue
-//! (`.connor-state/queues/<thread id>.json`); the model fills it when it
+//! (`queues/<thread id>.json` in the session data folder); the model fills it when it
 //! is empty or a request is given. Enter on an item asks for its answer: its options, an
 //! answer in the user's words (`/bisect answer <n> <text>`), or a split; the last row
 //! submits the batch. `/bisect reopen <n>` makes a submitted item editable.

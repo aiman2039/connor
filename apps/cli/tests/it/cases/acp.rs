@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
+use crate::home::TestHome;
+
 fn repo(tag: &str) -> connor_backend::scope::TestRepo {
     let dir = connor_backend::scope::TestRepo::new(&format!("acp-stdio-{tag}")).canonical();
     std::fs::create_dir_all(dir.join("a")).unwrap();
@@ -140,6 +142,7 @@ fn prompt_with_permission_over_stdio() {
         .env("CONNOR_PROVIDER", "anthropic")
         .env("CONNOR_MODEL", "recorded-model")
         .env("CONNOR_REPLAY", fixture())
+        .test_home(&repo)
         .env_remove("CONNOR_RECORD")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

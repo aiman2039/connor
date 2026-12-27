@@ -29,6 +29,7 @@
 //! an untrusted repo) or could not run.
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
 //! `usage`: 0 = printed, 2 = could not run.
+//! `state list`: 0 = printed. `state remove`: 0 = removed, 2 = refused or could not run.
 //! `doctor`: 0 = healthy (warnings may be left), 1 = a needed capability is missing,
 //! 2 = could not run. It also runs when a settings file is not valid, and reports it.
 //! Every other command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
@@ -52,6 +53,7 @@ mod notify;
 mod render;
 mod sarif;
 mod semver;
+mod state;
 mod tools;
 mod trace;
 mod trust;
@@ -85,6 +87,7 @@ use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
+use state::{SessionData, StateCommand, StateCommands};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
@@ -166,6 +169,10 @@ enum Commands {
     /// scip-typescript, scip-python, scip-go): list them, or fetch them ahead of time.
     #[command(subcommand)]
     Tools(tools::ToolsCommands),
+    /// The session data (threads, images, feedback, history) of your repos in
+    /// `~/.connor/repos`: list it, or remove what a deleted repo left.
+    #[command(subcommand)]
+    State(StateCommands),
     /// Report what Connor needs from this machine and repo, with the fix for each
     /// problem: indexers, OS sandbox, git, gh, repo trust, settings, API keys and CLI
     /// instances. Changes nothing. Exits 1 when a needed capability is missing.
@@ -424,6 +431,7 @@ impl Commands {
             Commands::Approve(args) => ApproveCommand::execute(&args),
             Commands::Hooks(command) => HooksCommand::execute(&command),
             Commands::Usage(args) => UsageCommand::execute(&args),
+            Commands::State(command) => StateCommand::execute(&command),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
             Commands::Tools(command) => tools::ToolsCommand::execute(&command),
         }
@@ -836,6 +844,7 @@ impl SpecCommand {
     /// Prints one line per thread log; exit 1 when a logged transition is illegal.
     fn replay(root: Option<&Path>, thread: Option<&str>) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
+        SessionData::prepare(&root);
         let store = ThreadStore::new(&root);
         let ids = match thread {
             Some(id) => vec![id.to_string()],

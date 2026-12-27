@@ -2,7 +2,8 @@
 //! open a pull request for its branch, and show the pull request's checks and review
 //! comments. All through the `gh` CLI with REST calls (`gh api`); Connor never merges.
 //!
-//! What a thread is linked to is saved in `.connor-state/forge/<thread>.json`.
+//! What a thread is linked to is saved in `forge/<thread>.json` of the repo's session
+//! data folder ([`UserState`]).
 
 mod gh;
 mod pr;
@@ -13,12 +14,14 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::scope::UserState;
+
 pub use gh::Gh;
 pub use pr::{CreatePr, PrCheck, PrComment, PrDraft, PrHelpers, PrPanel};
 pub use start::{ForgeItem, ForgeKind, ForgeRef, ForgeStart};
 
-/// Folder (repo-relative) with one link file per thread.
-const FORGE_DIR: &str = ".connor-state/forge";
+/// Folder (in the session data folder) with one link file per thread.
+const FORGE_DIR: &str = "forge";
 
 #[derive(Debug, Error)]
 pub enum ForgeError {
@@ -91,7 +94,17 @@ impl ThreadForge {
     }
 
     fn path(root: &Path, id: &str) -> PathBuf {
-        root.join(FORGE_DIR).join(format!("{id}.json"))
+        UserState::dir(root)
+            .join(FORGE_DIR)
+            .join(format!("{id}.json"))
+    }
+
+    /// Deletes the links of thread `id`; none is fine.
+    pub fn remove(root: &Path, id: &str) -> std::io::Result<()> {
+        match std::fs::remove_file(Self::path(root, id)) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
     }
 }
 

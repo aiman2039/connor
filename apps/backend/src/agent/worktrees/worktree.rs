@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::scope::RepoTrust;
+
 use super::scripts::WorktreeScriptHelpers;
 
 /// Folder (repo-relative) that holds the thread worktrees.
@@ -280,6 +282,34 @@ impl WorktreeHelpers {
             .to_path_buf()
     }
 
+    /// The checkout whose `.connor-state/worktrees` holds the thread's worktree. Checkouts of
+    /// one repo share their threads (#910), so a thread seen from `root` may have its worktree
+    /// in another one; git's own list of the main checkout says where. `root` when the
+    /// worktree is there or nowhere.
+    pub fn owner(root: &Path, worktree: &ThreadWorktree) -> PathBuf {
+        let rel = Path::new(&worktree.path);
+        if root.join(rel).is_dir() {
+            return root.to_path_buf();
+        }
+        std::fs::read_dir(RepoTrust::main_root(root).join(".git/worktrees"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let text = std::fs::read_to_string(entry.path().join("gitdir")).ok()?;
+                // Relative to git's folder with `worktree.useRelativePaths`.
+                let dot_git = entry.path().join(text.trim()).canonicalize().ok()?;
+                dot_git.parent().map(Path::to_path_buf)
+            })
+            .filter(|dir| dir.ends_with(rel))
+            .find_map(|dir| {
+                dir.ancestors()
+                    .nth(rel.components().count())
+                    .map(Path::to_path_buf)
+            })
+            .unwrap_or_else(|| root.to_path_buf())
+    }
+
     /// The folder the thread works in: its worktree, or `root` for threads without one.
     /// A missing worktree folder is pruned and restored from the thread's branch.
     pub fn thread_root(
@@ -289,6 +319,7 @@ impl WorktreeHelpers {
         let Some(worktree) = worktree else {
             return Ok(root.to_path_buf());
         };
+        let root = &Self::owner(root, worktree);
         let dir = root.join(&worktree.path);
         if !dir.is_dir() {
             Self::restore(root, worktree)?;
@@ -301,7 +332,7 @@ impl WorktreeHelpers {
 
     /// The worktree folder exists.
     pub fn exists(root: &Path, worktree: &ThreadWorktree) -> bool {
-        root.join(&worktree.path).is_dir()
+        Self::owner(root, worktree).join(&worktree.path).is_dir()
     }
 
     /// The worktree has changes that are not committed (untracked files count).
@@ -312,7 +343,7 @@ impl WorktreeHelpers {
     /// How many files have uncommitted changes (untracked files count). 0 when the
     /// worktree folder is gone.
     pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError> {
-        let dir = root.join(&worktree.path);
+        let dir = Self::owner(root, worktree).join(&worktree.path);
         if !dir.is_dir() {
             return Ok(0);
         }
@@ -442,6 +473,7 @@ impl WorktreeHelpers {
         worktree: &ThreadWorktree,
         force: bool,
     ) -> Result<(), WorktreeError> {
+        let root = &Self::owner(root, worktree);
         if Self::exists(root, worktree) && !force && Self::is_dirty(root, worktree)? {
             return Err(WorktreeError::Dirty {
                 path: worktree.path.clone(),
@@ -454,7 +486,7 @@ impl WorktreeHelpers {
     /// Removes a new worktree and its branch that no thread owns (saving the thread failed).
     /// No archive script runs.
     pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError> {
-        Self::remove_folder(root, worktree, true)?;
+        Self::remove_folder(&Self::owner(root, worktree), worktree, true)?;
         Self::git(root, &["branch", "-D", &worktree.branch])?;
         Ok(())
     }
@@ -680,6 +712,44 @@ pub(crate) mod tests {
         .unwrap();
         let dir = WorktreeHelpers::thread_root(root, Some(&worktree)).unwrap();
         (worktree, dir)
+    }
+
+    /// Checkouts of one repo share their threads, so a thread's worktree is found from each.
+    #[test]
+    fn a_worktree_made_from_a_linked_checkout_is_found_from_the_main_one() {
+        let root = git_repo("owner");
+        let linked = crate::scope::TestRepo::new("worktree-owner-linked").canonical();
+        let path = linked.join("tree");
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "other",
+                path.to_str().unwrap(),
+            ],
+        );
+        let worktree = WorktreeHelpers::create(NewWorktree {
+            root: &path,
+            thread_id: "w1",
+            from: None,
+        })
+        .unwrap()
+        .unwrap();
+        let there = path.join(&worktree.path).canonicalize().unwrap();
+        assert_eq!(
+            WorktreeHelpers::thread_root(&root, Some(&worktree)).unwrap(),
+            there
+        );
+        assert!(!root.join(&worktree.path).exists(), "no second worktree");
+        assert_eq!(
+            crate::scope::UserState::dir(&WorktreeHelpers::main_root(&there)),
+            crate::scope::UserState::dir(&root)
+        );
+        WorktreeHelpers::remove(&root, &worktree, false).unwrap();
+        assert!(!there.exists());
     }
 
     #[test]

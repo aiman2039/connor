@@ -3,7 +3,7 @@
 //! A queue holds the items a user answers one at a time; a submit saves the answers as
 //! spec lines. An item is `Open`, `Drafted` (an answer is staged) or `Locked` (the answer
 //! was submitted); an answer is never empty, so a locked item always has one. The queue
-//! file of a thread is `.connor-state/queues/<thread id>.json`; see [`QueueStore`].
+//! file of a thread is `queues/<thread id>.json` in the session data folder; see [`QueueStore`].
 
 mod flow;
 mod store;

@@ -1,9 +1,10 @@
 //! Input history: every sent message and command, per thread, newest last. Kept in
-//! memory and in `.connor-state/tui-history.jsonl` (one JSON line per entry, capped).
+//! memory and in `tui-history.jsonl` of the repo's session data folder (one JSON line per entry, capped).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use connor_backend::scope::UserState;
 use serde::{Deserialize, Serialize};
 
 /// Entries kept in memory and loaded from the file.
@@ -50,10 +51,10 @@ pub struct InputHistory {
 }
 
 impl InputHistory {
-    /// Loads `<root>/.connor-state/tui-history.jsonl`; a missing or bad file gives an
+    /// Loads the history of the repo of `root`; a missing or bad file gives an
     /// empty history, and bad lines are skipped.
     pub fn load(root: &Path) -> Self {
-        let path = root.join(".connor-state").join(FILE);
+        let path = UserState::dir(root).join(FILE);
         let lines: Vec<HistoryEntry> = std::fs::read_to_string(&path)
             .unwrap_or_default()
             .lines()
@@ -223,7 +224,7 @@ mod tests {
             h.push(Some("t"), &format!("m{i}"));
         }
         assert_eq!(h.entries().len(), HISTORY_CAP);
-        let file = root.join(".connor-state").join(FILE);
+        let file = UserState::dir(&root).join(FILE);
         let lines = std::fs::read_to_string(&file).unwrap().lines().count();
         assert!(lines <= REWRITE_AT, "file has {lines} lines");
         std::fs::write(

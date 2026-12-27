@@ -2,7 +2,8 @@
 //!
 //! - Reads: anywhere inside the repo.
 //! - Writes: inside the active scope; elsewhere, or to a spec file or the API baseline,
-//!   they need approval. `.git/`, `.connor-state/` and `.connor-cache/` are never writable. Paths cannot
+//!   they need approval. `.git/`, `.connor-state/`, `.connor-cache/` and the session data
+//!   (`~/.connor/repos`) are never writable. Paths cannot
 //!   escape the repo (`..`, absolute paths, symlinks).
 //! - Commands: an argv array, never a shell string. The user's command rules decide
 //!   first (`rules.rs`); then allowlisted verify commands run directly; anything else
@@ -32,7 +33,7 @@ use crate::api::BASELINE_FILE;
 use crate::check::CheckTarget;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
-use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
+use crate::scope::{META_FILE, RepoTrust, ScopeHelpers, UserState};
 use crate::spec::SpecDiff;
 
 pub(in crate::agent) const MAX_READ_LINES: usize = 2000;
@@ -894,6 +895,12 @@ impl ToolHelpers {
             }
             writable.extend(HOME_WRITABLE.iter().map(|cache| home.join(cache)));
         }
+        // The same for the session data, when a writable folder holds the home folder.
+        if let Some(sessions) = UserState::repos_dir(root)
+            && writable.iter().any(|dir| sessions.starts_with(dir))
+        {
+            let _ = UserState::make_repos_dir(&sessions);
+        }
         WritePolicy {
             root: root.to_path_buf(),
             scope,
@@ -967,6 +974,9 @@ impl ToolHelpers {
             if rel == folder || rel.starts_with(&format!("{folder}/")) {
                 return Err(format!("writes to `{folder}/` are not allowed"));
             }
+        }
+        if UserState::holds(ctx.workspace_root, path) {
+            return Err("writes to Connor's session data are not allowed".to_string());
         }
         let name = Path::new(rel)
             .file_name()
@@ -1434,6 +1444,22 @@ pub(crate) mod tests {
             ("writes to `.connor-state/` are not allowed", true)
         );
         assert!(!root.join(".connor-state").exists());
+        // A repo that holds the home folder has the session data inside it.
+        let home = crate::scope::TestRepo::home_of(&root).unwrap();
+        let sessions = home.join(".connor/repos/r/threads");
+        std::fs::create_dir_all(&sessions).unwrap();
+        {
+            let write = WriteRequest {
+                rel: ".connor/repos/r/threads/t.jsonl",
+                path: &sessions.join("t.jsonl"),
+                proposed: "x",
+            };
+            let refused = ToolHelpers::write_gate(&ctx, &write, Gate::Approved);
+            assert_eq!(
+                refused.unwrap_err(),
+                "writes to Connor's session data are not allowed"
+            );
+        }
         let out = ToolHelpers::execute(
             &ctx,
             "write_file",

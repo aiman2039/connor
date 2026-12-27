@@ -687,7 +687,7 @@ async fn decide_logs_the_answer_and_resumes() {
         .await
         .unwrap();
     assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
-    let log = std::fs::read_to_string(f.root.join(crate::feedback::FEEDBACK_LOG)).unwrap();
+    let log = std::fs::read_to_string(crate::feedback::FeedbackLog::path(&f.root)).unwrap();
     assert!(log.contains("\"deny\""), "{log}");
 }
 
@@ -2349,8 +2349,7 @@ async fn resume_of_a_lost_child_is_an_error_result() {
         .unwrap()
         .to_string();
     std::fs::remove_file(
-        f.root
-            .join(format!(".connor-state/threads/{child_id}.jsonl")),
+        crate::scope::UserState::dir(&f.root).join(format!("threads/{child_id}.jsonl")),
     )
     .unwrap();
     assert_eq!(

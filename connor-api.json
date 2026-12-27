@@ -4265,6 +4265,12 @@
         "signature": "pub fn load(root: &Path, id: &str) -> Self"
       },
       {
+        "path": "connor_backend::agent::forge::ThreadForge",
+        "kind": "StaticMethod",
+        "name": "remove",
+        "signature": "pub fn remove(root: &Path, id: &str) -> std::io::Result<()>"
+      },
+      {
         "path": "connor_backend::agent::forge::gh",
         "kind": "Struct",
         "name": "Gh",
@@ -5047,6 +5053,18 @@
         "kind": "Method",
         "name": "hydrate",
         "signature": "pub fn hydrate(&self, messages: &mut [Message])"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, id: &str) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "StaticMethod",
+        "name": "folder",
+        "signature": "pub fn folder(id: &str) -> String"
       },
       {
         "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
@@ -8635,6 +8653,12 @@
         "kind": "StaticMethod",
         "name": "main_root",
         "signature": "pub fn main_root(thread_root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "owner",
+        "signature": "pub fn owner(root: &Path, worktree: &ThreadWorktree) -> PathBuf"
       },
       {
         "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
@@ -12519,12 +12543,6 @@
         "kind": "Module",
         "name": "feedback",
         "signature": "pub mod feedback"
-      },
-      {
-        "path": "connor_backend::feedback",
-        "kind": "Constant",
-        "name": "FEEDBACK_LOG",
-        "signature": "pub const FEEDBACK_LOG: &str"
       },
       {
         "path": "connor_backend::feedback",
@@ -19337,6 +19355,42 @@
         "signature": "pub fn command(dir: &Path) -> Command"
       },
       {
+        "path": "connor_backend::scope::state_move",
+        "kind": "Struct",
+        "name": "StateMove",
+        "signature": "pub struct StateMove"
+      },
+      {
+        "path": "connor_backend::scope::state_move::StateMove",
+        "kind": "Field",
+        "name": "busy",
+        "signature": "pub busy: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::state_move::StateMove",
+        "kind": "Field",
+        "name": "failed",
+        "signature": "pub failed: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::state_move::StateMove",
+        "kind": "Field",
+        "name": "kept",
+        "signature": "pub kept: Vec<PathBuf, Global>"
+      },
+      {
+        "path": "connor_backend::scope::state_move::StateMove",
+        "kind": "Field",
+        "name": "moved",
+        "signature": "pub moved: usize"
+      },
+      {
+        "path": "connor_backend::scope::state_move::StateMove",
+        "kind": "Method",
+        "name": "warnings",
+        "signature": "pub fn warnings(&self) -> Vec<String>"
+      },
+      {
         "path": "connor_backend::scope::test_repo",
         "kind": "Struct",
         "name": "TestRepo",
@@ -19353,6 +19407,12 @@
         "kind": "Method",
         "name": "to_path_buf",
         "signature": "pub fn to_path_buf(&self) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scope::test_repo::TestRepo",
+        "kind": "StaticMethod",
+        "name": "home_of",
+        "signature": "pub fn home_of(path: &Path) -> Option<PathBuf>"
       },
       {
         "path": "connor_backend::scope::test_repo::TestRepo",
@@ -19395,6 +19455,96 @@
         "kind": "StaticMethod",
         "name": "trust",
         "signature": "pub fn trust(root: &Path) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::scope::user_state",
+        "kind": "Struct",
+        "name": "SavedRepo",
+        "signature": "pub struct SavedRepo"
+      },
+      {
+        "path": "connor_backend::scope::user_state",
+        "kind": "Struct",
+        "name": "UserState",
+        "signature": "pub struct UserState"
+      },
+      {
+        "path": "connor_backend::scope::user_state::SavedRepo",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: u64"
+      },
+      {
+        "path": "connor_backend::scope::user_state::SavedRepo",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::scope::user_state::SavedRepo",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::SavedRepo",
+        "kind": "Method",
+        "name": "in_use",
+        "signature": "pub fn in_use(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "checkout_dir",
+        "signature": "pub fn checkout_dir(root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "dir",
+        "signature": "pub fn dir(root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "ensure",
+        "signature": "pub fn ensure(root: &Path) -> std::io::Result<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "holds",
+        "signature": "pub fn holds(root: &Path, path: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "make_repos_dir",
+        "signature": "pub fn make_repos_dir(base: &Path) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "prepare",
+        "signature": "pub fn prepare(root: &Path) -> std::io::Result<StateMove>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "remove_repo",
+        "signature": "pub fn remove_repo(name: &str, force: bool) -> Result<SavedRepo, String>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "repos_dir",
+        "signature": "pub fn repos_dir(root: &Path) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scope::user_state::UserState",
+        "kind": "StaticMethod",
+        "name": "saved_repos",
+        "signature": "pub fn saved_repos() -> Vec<SavedRepo>"
       }
     ],
     "apps/backend/src/spec": [

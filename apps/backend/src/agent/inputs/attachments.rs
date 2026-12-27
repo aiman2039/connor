@@ -1,7 +1,7 @@
 //! Images attached to a user message.
 //!
-//! Each image is saved once as `.connor-state/attachments/<thread>/<sha256>.<ext>` in the
-//! main repo tree (git-ignored). The thread log keeps only an [`ImageRef`] (media type,
+//! Each image is saved once as `attachments/<thread>/<sha256>.<ext>` in the repo's session
+//! data folder ([`UserState`]). The thread log keeps only an [`ImageRef`] (media type,
 //! path, SHA-256, name, size); the bytes are loaded into the request before a model call.
 //! Limits: PNG, JPEG, GIF or WebP (checked from the bytes, not the name), at most 5 MB
 //! each and 8 per message.
@@ -15,10 +15,12 @@ use sha2::{Digest, Sha256};
 use crate::agent::thread::AgentThread;
 use crate::agent::worktree::WorktreeHelpers;
 use crate::llm::{ContentBlock, ImageRef, Message, Role};
-use crate::scope::AtomicFile;
+use crate::scope::{AtomicFile, UserState};
 
-/// Repo-relative folder of the attachment files.
-pub const ATTACHMENTS_DIR: &str = ".connor-state/attachments";
+/// Folder of the attachment files, in the session data folder.
+pub const ATTACHMENTS_DIR: &str = "attachments";
+/// Start of the paths in the logs of older versions, which were repo-relative.
+const OLD_PREFIX: &str = ".connor-state";
 /// Largest image accepted, in bytes.
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 /// Most images in one user message.
@@ -53,15 +55,15 @@ pub struct NewImage<'a> {
 
 /// The attachment folder of one repo.
 pub struct AttachmentStore {
-    /// The main repo root (a thread worktree root maps to it).
-    root: PathBuf,
+    /// The session data folder of the repo.
+    data: PathBuf,
 }
 
 impl AttachmentStore {
     /// `root` may be the repo root or a thread worktree root.
     pub fn new(root: &Path) -> Self {
         Self {
-            root: WorktreeHelpers::main_root(root),
+            data: UserState::dir(&WorktreeHelpers::main_root(root)),
         }
     }
 
@@ -120,12 +122,13 @@ impl AttachmentStore {
     /// or the file is gone.
     fn read(&self, image: &ImageRef) -> Option<Vec<u8>> {
         let rel = Path::new(&image.path);
+        let rel = rel.strip_prefix(OLD_PREFIX).unwrap_or(rel);
         let inside = rel.starts_with(ATTACHMENTS_DIR)
             && rel.components().all(|c| matches!(c, Component::Normal(_)));
         if !inside {
             return None;
         }
-        std::fs::read(self.root.join(rel)).ok()
+        std::fs::read(self.data.join(rel)).ok()
     }
 
     /// Writes the file once (same bytes = same name) and returns its reference.
@@ -140,7 +143,7 @@ impl AttachmentStore {
         } = image;
         let sha256 = AttachmentHelpers::sha256(&bytes);
         let rel = format!("{ATTACHMENTS_DIR}/{thread_id}/{sha256}.{ext}");
-        let path = self.root.join(&rel);
+        let path = self.data.join(&rel);
         if !path.is_file() {
             AtomicFile::write(&path, &bytes).map_err(|source| AttachmentError::Io {
                 path: rel.clone(),
@@ -157,6 +160,20 @@ impl AttachmentStore {
             bytes: bytes.len() as u64,
             data: Some(Arc::from(AttachmentHelpers::encode(&bytes))),
         })
+    }
+
+    /// Deletes the images saved for the thread `id`; none is fine. A fork shows the images of
+    /// its source: the caller makes sure that no log names them ([`Self::folder`]).
+    pub fn remove(&self, id: &str) -> std::io::Result<()> {
+        match std::fs::remove_dir_all(self.data.join(Self::folder(id))) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+
+    /// The start of the path of each image saved for the thread `id`, as logs have it.
+    pub fn folder(id: &str) -> String {
+        format!("{ATTACHMENTS_DIR}/{id}/")
     }
 
     /// Images already in the unsent user turn.
@@ -438,11 +455,11 @@ pub(crate) mod tests {
         assert_eq!(first.media_type, "image/png");
         assert_eq!((first.width, first.height), (Some(2), Some(3)));
         assert_eq!(first.bytes, bytes.len() as u64);
+        assert_eq!(first.path, format!("attachments/t1/{}.png", first.sha256));
         assert_eq!(
-            first.path,
-            format!(".connor-state/attachments/t1/{}.png", first.sha256)
+            std::fs::read(UserState::dir(&root).join(&first.path)).unwrap(),
+            bytes
         );
-        assert_eq!(std::fs::read(root.join(&first.path)).unwrap(), bytes);
         assert_eq!(saved[1].name.as_deref(), Some("image"));
         assert_eq!(first.label(), "[image: shot.png, 2x3]");
         assert_eq!(thread.messages.len(), 1);
@@ -529,6 +546,13 @@ pub(crate) mod tests {
             Some(AttachmentHelpers::encode(&bytes).as_str())
         );
         assert_eq!(data(&messages[1]), None);
+        // Logs of older versions name the file from the repo root.
+        if let ContentBlock::Image(image) = &mut messages[0].content[0] {
+            image.data = None;
+            image.path = format!(".connor-state/{}", image.path);
+        }
+        store.hydrate(&mut messages[..1]);
+        assert!(data(&messages[0]).is_some());
     }
 
     #[test]

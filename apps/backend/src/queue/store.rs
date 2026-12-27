@@ -1,4 +1,5 @@
-//! Saves each thread's queue in `.connor-state/queues/<thread id>.json`. A change holds
+//! Saves each thread's queue in `queues/<thread id>.json` of the repo's session data folder
+//! ([`UserState`]). A change holds
 //! a file lock from the load to the save, so `connor tui` processes do not
 //! overwrite each other. The lock is short: a queue is never locked across a model call.
 
@@ -8,9 +9,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::ReviewQueue;
-use crate::scope::AtomicFile;
+use crate::scope::{AtomicFile, UserState};
 
-const DIR: &str = ".connor-state/queues";
+const DIR: &str = "queues";
 
 #[derive(Debug, thiserror::Error)]
 pub enum QueueStoreError {
@@ -46,7 +47,7 @@ impl QueueStore {
     #[must_use]
     pub fn new(workspace_root: &Path) -> Self {
         Self {
-            dir: workspace_root.join(DIR),
+            dir: UserState::dir(workspace_root).join(DIR),
         }
     }
 

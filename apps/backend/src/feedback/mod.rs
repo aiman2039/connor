@@ -1,6 +1,6 @@
 //! Local log of human decisions on machine suggestions: approved or rejected inferred
 //! edges, review-item answers, and agent permission answers. One JSON line per decision in
-//! `.connor-state/feedback/decisions.jsonl` (git-ignored, local only). The data can later
+//! `feedback/decisions.jsonl` of the repo's session data folder ([`UserState`], local only). The data can later
 //! train small models for narrow jobs (proposing `uses`, routing a prompt to a scope).
 //!
 //! Logging never fails the user action: write errors are traced and ignored. Records never
@@ -18,10 +18,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::scope::UserState;
 use redact::ArgvRedactor;
 
-/// Log file, repo-relative.
-pub const FEEDBACK_LOG: &str = ".connor-state/feedback/decisions.jsonl";
+/// Log file, in the session data folder.
+const FEEDBACK_LOG: &str = "feedback/decisions.jsonl";
 /// Record format version.
 pub const RECORD_VERSION: u32 = 1;
 /// Longest text kept in a record (bytes); longer text is cut at a char boundary.
@@ -156,7 +157,7 @@ pub struct FeedbackLog;
 
 impl FeedbackLog {
     pub fn path(root: &Path) -> PathBuf {
-        root.join(FEEDBACK_LOG)
+        UserState::dir(root).join(FEEDBACK_LOG)
     }
 
     /// Appends one record. Never fails: errors are traced and ignored.
@@ -464,7 +465,9 @@ mod tests {
     #[test]
     fn write_errors_are_ignored() {
         let root = dir();
-        std::fs::write(root.join(".connor-state"), "a file, not a folder").unwrap();
+        let data = UserState::dir(&root);
+        std::fs::create_dir_all(data.parent().unwrap()).unwrap();
+        std::fs::write(&data, "a file, not a folder").unwrap();
         FeedbackLog::record_if(true, &root, &edge_entry("x"));
         assert!(!FeedbackLog::path(&root).is_file());
     }

@@ -497,7 +497,11 @@ async fn arrows_cycle_this_threads_history_and_ctrl_r_searches_it() {
     again.open_thread(&id).unwrap();
     press(&mut again, KeyCode::Up);
     assert_eq!(again.app.input.text(), "/help");
-    assert!(root.join(".connor-state/tui-history.jsonl").is_file());
+    assert!(
+        connor_backend::scope::UserState::dir(&root)
+            .join("tui-history.jsonl")
+            .is_file()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

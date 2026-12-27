@@ -244,7 +244,7 @@ fn the_queue_file_round_trips_and_a_bad_answer_is_corrupt() {
     );
 
     std::fs::write(
-        root.join(".connor-state/queues/t2.json"),
+        crate::scope::UserState::dir(&root).join("queues/t2.json"),
         r#"{"items":[{"id":"i","title":"t","prompt":"p","options":[],"state":{"kind":"locked","answer":"  "}}]}"#,
     )
     .unwrap();

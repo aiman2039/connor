@@ -1,7 +1,7 @@
 //! `/run` (#522): the worktree's run actions (`scripts.run.<name>`), through
 //! `RunActions`.
 
-use connor_backend::agent::{RunActionState, RunActionView, RunActions};
+use connor_backend::agent::{RunActionState, RunActionView, RunActions, WorktreeHelpers};
 
 use super::Controller;
 use crate::tui::state::Overlay;
@@ -22,7 +22,7 @@ impl Controller {
                     .to_string(),
             );
         };
-        let dir = self.root.join(&worktree.path);
+        let dir = WorktreeHelpers::owner(&self.root, worktree).join(&worktree.path);
         let words: Vec<&str> = args.split_whitespace().collect();
         match words.as_slice() {
             [] => {

@@ -95,7 +95,7 @@ pub enum ContentBlock {
     Image(ImageRef),
 }
 
-/// An attached image: `.connor-state/attachments/<thread>/<sha256>.<ext>` in the main
+/// An attached image: `attachments/<thread>/<sha256>.<ext>` in the main
 /// repo tree. `data` (base64) is filled from the file before a model call; it is never
 /// saved. An adapter sends a short text note instead when `data` is missing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,7 +506,7 @@ mod tests {
     fn image_rejections_are_named() {
         let image = ContentBlock::Image(ImageRef {
             media_type: "image/png".to_string(),
-            path: ".connor-state/attachments/t/a.png".to_string(),
+            path: "attachments/t/a.png".to_string(),
             sha256: "a".to_string(),
             name: Some("shot.png".to_string()),
             width: None,

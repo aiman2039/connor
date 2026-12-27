@@ -13,7 +13,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("send | drop <n> | clear", ArgKind::Text)])
     .details(
-        "A message sent during a run is queued on the thread (kept in `.connor-state`, so it survives a restart; a lead's `prompt_thread` adds to the same queue). When a run ends done, the first queued message starts the next run. A pause for a permission, a cancel, a hook block or an error keeps the queue. After a restart nothing starts by itself: `/queue send` starts the first message, or a new message runs first and the queue follows it. `/queue drop <n>` drops one, `/queue clear` drops all.",
+        "A message sent during a run is queued on the thread (kept with the thread log, so it survives a restart; a lead's `prompt_thread` adds to the same queue). When a run ends done, the first queued message starts the next run. A pause for a permission, a cancel, a hook block or an error keeps the queue. After a restart nothing starts by itself: `/queue send` starts the first message, or a new message runs first and the queue follows it. `/queue drop <n>` drops one, `/queue clear` drops all.",
     )
     .read_only(),
     CommandSpec::new(

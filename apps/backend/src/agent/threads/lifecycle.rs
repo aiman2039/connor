@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use crate::agent::forge::ThreadForge;
+use crate::agent::inputs::attachments::AttachmentStore;
 use crate::agent::mcp::McpTools;
 use crate::agent::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore};
 use crate::agent::worktree::{WorktreeError, WorktreeHelpers};
@@ -108,10 +110,11 @@ impl ThreadLifecycle {
         let worktree = Self::remove_worktree(root, &header, force)?;
         for child in &children {
             store.remove(child)?;
-            Self::remove_queue(root, child);
         }
         store.remove(id)?;
-        Self::remove_queue(root, id);
+        for thread in children.iter().chain(std::iter::once(&header.id)) {
+            Self::remove_data(root, &store, thread);
+        }
         Ok(DeletedThread {
             id: id.to_string(),
             children,
@@ -120,10 +123,23 @@ impl ThreadLifecycle {
         })
     }
 
-    /// Deletes the review queue file of a deleted thread; a failure only warns.
-    fn remove_queue(root: &Path, id: &str) {
+    /// Deletes the review queue, the GitHub links and the images of a deleted thread; a
+    /// failure only warns.
+    fn remove_data(root: &Path, store: &ThreadStore, id: &str) {
         if let Err(err) = QueueStore::new(root).remove(id) {
             tracing::warn!("cannot delete the review queue of thread {id}: {err}");
+        }
+        if let Err(err) = ThreadForge::remove(root, id) {
+            tracing::warn!("cannot delete the GitHub links of thread {id}: {err}");
+        }
+        // A fork shows the images of the thread it was copied from.
+        let removed = match store.any_log_names(&AttachmentStore::folder(id)) {
+            Ok(true) => Ok(()),
+            Ok(false) => AttachmentStore::new(root).remove(id),
+            Err(err) => Err(err),
+        };
+        if let Err(err) = removed {
+            tracing::warn!("cannot delete the images of thread {id}: {err}");
         }
     }
 
@@ -310,6 +326,69 @@ mod tests {
             ThreadLifecycle::archive(&root, "nope", true),
             Err(StoreError::NotFound { .. })
         ));
+    }
+
+    /// A fork shows the images of its source, so they stay until the fork goes too.
+    #[test]
+    fn delete_removes_every_file_of_the_thread_but_not_the_images_a_fork_shows() {
+        use crate::agent::inputs::attachments::{NewImage, tests::png};
+        let root = repo();
+        let store = ThreadStore::new(&root);
+        let mut source = AgentThread::new("t1".into(), ".".into(), "g".into());
+        AttachmentStore::new(&root)
+            .attach(
+                &mut source,
+                &[NewImage {
+                    name: None,
+                    bytes: &png(),
+                }],
+            )
+            .unwrap();
+        store.create(&header("t1"), &source).unwrap();
+        let mut fork = AgentThread::new("t2".into(), ".".into(), "g".into());
+        fork.messages.clone_from(&source.messages);
+        store.create(&header("t2"), &fork).unwrap();
+        for kind in [
+            "cli.json",
+            "cli_runs.json",
+            "delegating.json",
+            "lead_wait.json",
+        ] {
+            std::fs::write(store.side_file("t1", kind), "{}").unwrap();
+        }
+        ThreadForge::default().save(&root, "t1").unwrap();
+        drop(store.lock("t1").unwrap());
+        let delete = |id| {
+            ThreadLifecycle::delete(DeleteInput {
+                root: &root,
+                id,
+                force: false,
+            })
+            .unwrap()
+        };
+        let named = |id: &str| {
+            let mut found = Vec::new();
+            let mut folders = vec![
+                crate::scope::UserState::dir(&root),
+                root.join(".connor-state/threads"),
+            ];
+            while let Some(folder) = folders.pop() {
+                for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                    if entry.file_name().to_string_lossy().starts_with(id) {
+                        found.push(entry.path());
+                    } else if entry.path().is_dir() {
+                        folders.push(entry.path());
+                    }
+                }
+            }
+            found
+        };
+        assert_eq!(named("t1").len(), 8, "{:?}", named("t1"));
+        delete("t1");
+        let images = crate::scope::UserState::dir(&root).join("attachments/t1");
+        assert_eq!(named("t1"), std::slice::from_ref(&images));
+        delete("t2");
+        assert_eq!(named("t2"), Vec::<std::path::PathBuf>::new());
     }
 
     #[test]

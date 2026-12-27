@@ -6,6 +6,7 @@
 //! free; [`Controller::poll_mcp_restart`] shows the result. `/spec edit` opens the file in
 //! `$EDITOR` through the main loop, like `/summary edit`.
 
+use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use connor_backend::agent::{
@@ -422,7 +423,7 @@ impl Controller {
     fn show_feedback(&mut self) -> Result<(), String> {
         let summary = FeedbackLog::read(&self.root, FEEDBACK_LIMIT)
             .map_err(|err| format!("cannot read the feedback log: {err}"))?;
-        let lines = InspectText::feedback(&summary, Self::now_ms());
+        let lines = InspectText::feedback(&summary, &FeedbackLog::path(&self.root), Self::now_ms());
         self.app.overlay = Some(Overlay::new("Feedback log", lines));
         Ok(())
     }
@@ -530,10 +531,11 @@ impl InspectText {
         }
     }
 
-    fn feedback(summary: &FeedbackSummary, now: u64) -> Vec<String> {
+    fn feedback(summary: &FeedbackSummary, path: &Path, now: u64) -> Vec<String> {
         let mut lines = vec![format!(
-            "{} decision(s) in .connor-state/feedback/decisions.jsonl (local only){}",
+            "{} decision(s) in {} (local only){}",
             summary.total,
+            path.display(),
             if summary.skipped > 0 {
                 format!(" · {} unreadable line(s)", summary.skipped)
             } else {

@@ -2,7 +2,7 @@
 
 Connor's agent works on one thread at a time. Each thread has a scope (a folder), an
 optional one-line goal, a provider and model, and usually its own git worktree. Threads
-are saved in `.connor-state/threads/` and are shared by `connor chat`,
+are saved in `~/.connor/repos/<repo>/threads/` and are shared by `connor chat`,
 `connor tui` and `connor acp`.
 
     connor chat --scope crates/core --goal "Add a checked add" "Add checked_add to core"
@@ -265,7 +265,7 @@ sets. This covers Connor's own git calls and agent commands that start with `git
 ### Message queue (#781)
 
 A message sent while a thread runs waits in the thread's queue:
-`.connor-state/threads/<id>.queue.json` beside the thread log (`ThreadQueue`, at most 20
+`~/.connor/repos/<repo>/threads/<id>.queue.json` beside the thread log (`ThreadQueue`, at most 20
 messages). Each message has an id, its text, who queued it (`user`, `cli`, or `lead` with
 the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
 queue, and the thread view lists it (`queued`), so it survives a restart.
@@ -360,8 +360,8 @@ to allowed folders.
   cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there
   would run later outside the sandbox.
 - Files that decide what Connor runs or allows stay read-only in a writable scope: every
-  `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, `.connor-cache` (the SCIP
-  index and the evidence passes the check and the turn gate trust) and `connor-api.json`
+  `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, the session data in
+  `~/.connor/repos`, `.connor-cache` (the SCIP index and the evidence passes the check and the turn gate trust) and `connor-api.json`
   at the repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
   command that makes a new spec file or baseline has it removed, and the user is asked to run the
   command without the sandbox. `target` is exempt: it holds build output only. A
@@ -526,7 +526,7 @@ Start a thread from an issue or a pull request:
 
 Connor never opens or merges a pull request by itself: push the branch and open the
 pull request in your own GitHub client. Links are saved in
-`.connor-state/forge/<thread>.json`.
+`~/.connor/repos/<repo>/forge/<thread>.json`.
 
 ## Forks
 
@@ -685,7 +685,7 @@ A lead thread starts other threads and follows them.
   `prompt_thread`) counts, and one lead may start `threads.cliRuns` of them (default 10;
   `0` = no CLI children), on top of the 5-at-once and depth-1 limits. Once reached, a
   spawn or prompt of a CLI child is refused with the count and the cap; API children go
-  on. The count is kept in `.connor-state/threads/<lead>.cli_runs.json` (a restart does
+  on. The count is kept in `~/.connor/repos/<repo>/threads/<lead>.cli_runs.json` (a restart does
   not reset it; a child that failed to start gives its run back). A prompt queued on a working or blocked CLI child (#781) counts when it is queued, even if the queue later drops it. Runs the user starts in
   the child do not count. Like the cost cap it is a user-level key
   (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_CLI_RUNS`); no repo file
@@ -700,7 +700,7 @@ A lead thread starts other threads and follows them.
   cancelled call ends it. Approvals stay with the user as above: no MCP tool approves,
   denies or grants. After a restart nothing runs by itself: the adapter process and its
   call are gone, the threads of an open wait are kept in
-  `.connor-state/threads/<id>.lead_wait.json`, and the lead's next turn (only when the
+  `~/.connor/repos/<repo>/threads/<id>.lead_wait.json`, and the lead's next turn (only when the
   user sends one) starts with a note that the wait was interrupted.
 - Approvals: a child is a normal thread. Its requests go to the user: attention state
   `blocked`, a notification, and the Fleet board (the child sits under its lead). A
@@ -1012,7 +1012,7 @@ Attached images go to the summarizer as `[image: name, W×H]` only (no bytes).
 
 A user message can carry images (TUI `@image.png`, ACP image blocks;
 see [Images](interfaces.md#images)). Limits: PNG, JPEG, GIF or WebP, ≤ 5 MB each, ≤ 8
-per message. Connor saves each image as `.connor-state/attachments/<thread>/<sha256>.<ext>`
+per message. Connor saves each image as `~/.connor/repos/<repo>/attachments/<thread>/<sha256>.<ext>`
 in the main tree and keeps only the reference in the thread log, so the log stays small
 and readable. Before each model call Connor reads the files into the request: Anthropic
 `image` blocks (base64), OpenAI / OpenRouter `input_image` (`data:` URL). A fork keeps
@@ -1090,7 +1090,7 @@ It is an estimate, to tune the budgets. No budget changes on its own.
 
 Each decision you make on a suggestion (approve or reject an inferred edge, a review
 answer, allow once / allow always / deny) appends one JSON line to
-`.connor-state/feedback/decisions.jsonl`. It stays local and holds no file contents, tool
+`~/.connor/repos/<repo>/feedback/decisions.jsonl`. It stays local and holds no file contents, tool
 output or secrets. Read it with `/feedback` (counts by source and decision, and the last
 20 records). Turn it off with `CONNOR_FEEDBACK=off`.
 
@@ -1186,7 +1186,7 @@ the last 5-hour and weekly subscription windows its ACP adapter reported, as rep
 (`utilization`,
 `status`, reset time, when Connor saw it), else `n/a`. Connor asks for nothing (no
 session, no login): it keeps what a turn's `usage_update` `_meta` carried, per instance,
-in `.connor-state/cli-quota/<id>.json`, so a value is as old as its `seen` time and
+in `~/.connor/repos/<repo>/cli-quota/<id>.json`, so a value is as old as its `seen` time and
 another repo's turns do not update it. What the adapters send (checked 2026-11-10):
 `claude-agent-acp` forwards the Claude SDK's `rate_limit_info` under
 `_meta["_claude/rateLimit"]` (`rateLimitType` `five_hour`, `seven_day`, per-model
@@ -1235,7 +1235,7 @@ API key per token, or a CLI instance's own login or subscription), so the same m
 not run through the wrong account by mistake (an API provider without a key is listed
 too, off: selecting it says which variable to set, or to enter a key with `/login`);
 then it lists every model that provider offers, from the provider's own `GET /models`,
-cached a day in `.connor-state/model-catalog.json` (refreshing fetches again; a failed
+cached a day in `~/.connor/repos/<repo>/model-catalog.json` (refreshing fetches again; a failed
 fetch keeps the last list, else the curated ids). A CLI instance's models are read only on
 request: **Load models** starts its adapter once, opens a session in the repo root, reads
 the session's model selector and stops the adapter; no prompt is sent (saved as `cli:<id>`
@@ -1400,7 +1400,7 @@ Each one is one account with its own config folder:
   required keys checked, one repair ask. Tokens and cost are n/a.
 - State reports: each turn reports `working` (with the agent's session id), `blocked`
   while a permission waits for you, and `idle` at the end, to
-  `.connor-state/threads/<id>.cli.json`. Each report has a rising sequence number; a report
+  `~/.connor/repos/<repo>/threads/<id>.cli.json`. Each report has a rising sequence number; a report
   not newer than the saved one is dropped. Thread lists (`connor tui` and the attention
   queue) show `working` or `blocked` from it while the turn's process holds the
   thread's writer lock, so a crashed turn does not stay `working`.
@@ -1444,7 +1444,7 @@ Each one is one account with its own config folder:
   child's run ends, then returns its last message and the summary line. A 2 h timeout,
   a stopped turn or a cancelled call returns "delegation interrupted; open thread <id>",
   never an allow; the child keeps its own run. A restart loses the call with the adapter
-  process: the waiting children are kept in `.connor-state/threads/<id>.delegating.json`,
+  process: the waiting children are kept in `~/.connor/repos/<repo>/threads/<id>.delegating.json`,
   and the caller's next turn starts with the interrupted result.
   A lead on a CLI instance also gets the lead tools from this server (#783; see "Lead
   threads", "CLI leads").

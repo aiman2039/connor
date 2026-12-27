@@ -1,7 +1,25 @@
 # Interfaces
 
 The terminal interfaces use the same agent loop and the same saved threads
-(`.connor-state/threads/`). A thread started in one can be opened in another.
+(`~/.connor/repos/<repo>/threads/`). A thread started in one can be opened in another.
+
+## Session data
+
+Your threads, images, review queues, feedback log, input history and model list of a repo
+are in `~/.connor/repos/<repo>/`. `<repo>` is the name of the main checkout and a hash of its
+path; all git worktrees of the repo share it. `.connor-state/` in the repo keeps only what
+belongs to the checkout: thread worktrees, locks, change requests and the repo id.
+
+- **Older versions** kept this data in `.connor-state/`. `connor chat`, `tui`, `usage` and
+  `acp` move it at their start and print how many files moved. No file is overwritten: when
+  the new place has a different file of that name, the old one stays in the repo as
+  `<name>.kept`. A thread that is open in an older Connor moves at a later start.
+- **Moved repo:** Connor finds its data by the id in `.connor-state/repo-id`. A copy of the
+  repo starts with no threads.
+- **Deleted repo:** its data stays. `connor state list` marks it `(gone)`, and
+  `connor state remove <name>` deletes it.
+- `/delete` in the TUI deletes all files of a thread; images stay while a fork shows them.
+- Without a home folder (`HOME` is not set) the data stays in `.connor-state/`.
 
 ## `connor chat`
 
@@ -89,7 +107,7 @@ permission keeps the queue until the run ends after your decision; a cancel, a h
 block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
 labelled; a lead's wake notes show as `wake: N threads ended`, #780, see `/wake` and
 docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,
-`/queue clear` drops all. History: in memory and in `.connor-state/tui-history.jsonl`
+`/queue clear` drops all. History: in memory and in `~/.connor/repos/<repo>/tui-history.jsonl`
 (git-ignored, last 500 entries, no repeats in a row).
 
 ### Slash commands
@@ -142,7 +160,7 @@ in progress".
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
 | `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
 | `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). A window grouped by file, most severe first; Enter shows the code, "Send these findings to Connor" (or `/review send`) adds the findings as a `[context]` note for the next message. Not during a run |
-| `/bisect [request]` | this thread's One-by-One review queue. When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). A window with each item's status, options and staged answer; Enter on an item asks for its answer or splits it (the model, else Part A / Part B in place), the last rows submit the batch (the submit first shows the `unverified "<item>: <answer>" reason "proposed by model"` lines it would add to the scope's `.connor.md`; `/bisect submit accept` / `/bisect submit reject`; nothing is written before that. The answers are added to the thread as a `[context]` note; a staged answer whose target file is outside the scope pauses the submit: `/bisect submit allow`); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`, `/bisect reopen <n>` makes a submitted (locked) item editable again. The queue is `.connor-state/queues/<thread id>.json`. Not during a run |
+| `/bisect [request]` | this thread's One-by-One review queue. When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). A window with each item's status, options and staged answer; Enter on an item asks for its answer or splits it (the model, else Part A / Part B in place), the last rows submit the batch (the submit first shows the `unverified "<item>: <answer>" reason "proposed by model"` lines it would add to the scope's `.connor.md`; `/bisect submit accept` / `/bisect submit reject`; nothing is written before that. The answers are added to the thread as a `[context]` note; a staged answer whose target file is outside the scope pauses the submit: `/bisect submit allow`); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`, `/bisect reopen <n>` makes a submitted (locked) item editable again. The queue is `~/.connor/repos/<repo>/queues/<thread id>.json`. Not during a run |
 
 ### Custom commands
 
@@ -215,7 +233,7 @@ Attach images to a message:
 Limits: PNG, JPEG, GIF or WebP (the type is read from the bytes), at most 5 MB each and 8
 per message. A file over a limit or of another type is refused with the reason.
 
-Each image is saved once as `.connor-state/attachments/<thread>/<sha256>.<ext>`
+Each image is saved once as `~/.connor/repos/<repo>/attachments/<thread>/<sha256>.<ext>`
 (ignored by git); the thread log keeps only `{media_type, path, sha256, name, width,
 height, bytes}`, and the bytes are read again for each model call. Anthropic gets an
 `image` block (base64 source), OpenAI and OpenRouter an `input_image` with a `data:` URL.

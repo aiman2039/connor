@@ -446,7 +446,7 @@ impl PrHelpers {
     }
 
     fn folder(root: &Path, worktree: &ThreadWorktree) -> Result<std::path::PathBuf, ForgeError> {
-        let dir = root.join(&worktree.path);
+        let dir = WorktreeHelpers::owner(root, worktree).join(&worktree.path);
         if dir.is_dir() {
             Ok(dir)
         } else {

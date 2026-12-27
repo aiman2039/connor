@@ -5,6 +5,10 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 
+use connor_backend::scope::UserState;
+
+use crate::home::TestHome;
+
 fn repo() -> connor_backend::scope::TestRepo {
     let dir = connor_backend::scope::TestRepo::new("chat-test");
     std::fs::create_dir_all(dir.join("a")).unwrap();
@@ -36,6 +40,7 @@ fn chat_env(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out
     let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
         .env_remove("CONNOR_PROVIDER")
         .env_remove("CONNOR_MODEL")
+        .test_home(dir)
         .envs(env.iter().copied())
         .arg("chat")
         .arg("--root")
@@ -159,6 +164,7 @@ fn waiting_chat(dir: &Path, args: &[&str]) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
         .env_remove("CONNOR_PROVIDER")
         .env_remove("CONNOR_MODEL")
+        .test_home(dir)
         .arg("chat")
         .arg("--root")
         .arg(dir)
@@ -209,7 +215,7 @@ fn two_processes_cannot_write_one_thread() {
     );
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
     let id = thread_id(&out);
-    let log = dir.join(format!(".connor-state/threads/{id}.jsonl"));
+    let log = UserState::dir(&dir).join(format!("threads/{id}.jsonl"));
 
     let mut first = waiting_chat(
         &dir,
@@ -329,7 +335,8 @@ fn threads_are_saved_listed_and_resumed() {
     assert_eq!(out.status.code(), Some(0));
     let id = thread_id(&out);
     assert!(
-        dir.join(format!(".connor-state/threads/{id}.jsonl"))
+        UserState::dir(&dir)
+            .join(format!("threads/{id}.jsonl"))
             .exists()
     );
 
@@ -533,6 +540,7 @@ fn chat_without_keys(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_connor"))
         .env_remove("CONNOR_PROVIDER")
         .env_remove("CONNOR_MODEL")
+        .test_home(dir)
         .env_remove("CONNOR_REPLAY")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("OPENAI_API_KEY")
@@ -558,7 +566,7 @@ fn missing_key_fails_before_any_thread_or_worktree() {
     let err = String::from_utf8(out.stderr.clone()).unwrap();
     assert!(err.contains("`ANTHROPIC_API_KEY` is not set"), "{err}");
     assert!(out.stdout.is_empty(), "{}", stdout(&out));
-    assert_eq!(entries(&dir.join(".connor-state/threads")), 0);
+    assert_eq!(entries(&UserState::dir(&dir).join("threads")), 0);
     assert_eq!(entries(&dir.join(".connor-state/worktrees")), 0);
 
     let out = chat_without_keys(&dir, &["--provider", "openai", "--model", "gpt-5", "hi"]);
@@ -574,7 +582,7 @@ fn no_message_is_refused_and_starts_no_thread() {
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("a message is required"), "{err}");
-    assert_eq!(entries(&dir.join(".connor-state/threads")), 0);
+    assert_eq!(entries(&UserState::dir(&dir).join("threads")), 0);
 }
 
 /// A fake `gh` that answers one issue (never the network).
@@ -623,7 +631,7 @@ fn issue_starts_a_thread_with_the_issue_as_goal_and_first_message() {
         "{list}"
     );
     let log =
-        std::fs::read_to_string(dir.join(format!(".connor-state/threads/{id}.jsonl"))).unwrap();
+        std::fs::read_to_string(UserState::dir(&dir).join(format!("threads/{id}.jsonl"))).unwrap();
     assert!(
         log.contains("Steps: open the login page."),
         "first message: {log}"
@@ -665,7 +673,7 @@ fn a_worktree_thread_warns_about_uncommitted_specs_of_the_main_checkout() {
         "",
     );
     assert_eq!(again.status.code(), Some(0), "{}", stdout(&again));
-    let log = std::fs::read_to_string(dir.join(format!(".connor-state/threads/{id}.jsonl")));
+    let log = std::fs::read_to_string(UserState::dir(&dir).join(format!("threads/{id}.jsonl")));
     let log = log.unwrap_or_default();
     assert_eq!(log.matches("uncommitted spec changes").count(), 1, "{log}");
     // A thread in the main tree sees the files, so it gets no warning.
@@ -679,4 +687,65 @@ fn a_worktree_thread_warns_about_uncommitted_specs_of_the_main_checkout() {
         "{}",
         stdout(&plain)
     );
+}
+
+/// #910: `connor` finds the threads an older version kept in the repo, once.
+#[test]
+fn threads_in_the_repo_move_to_the_home_folder_and_resume() {
+    let dir = repo();
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "hello" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let file = file.to_str().unwrap();
+    let out = chat(&dir, &["--goal", "say hi", "--scripted", file, "hi"], "");
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let id = thread_id(&out);
+    let data = UserState::dir(&dir);
+    let old = dir.join(".connor-state/threads");
+    std::fs::rename(
+        data.join(format!("threads/{id}.jsonl")),
+        old.join(format!("{id}.jsonl")),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&data).unwrap();
+
+    let list = chat(&dir, &["--list"], "");
+    let err = String::from_utf8(list.stderr.clone()).unwrap();
+    assert!(err.contains("moved 1 session file(s)"), "{err}");
+    assert!(stdout(&list).contains(&id), "{}", stdout(&list));
+    let again = chat(&dir, &["--resume", &id, "--scripted", file, "more"], "");
+    assert_eq!(again.status.code(), Some(0), "{}", stdout(&again));
+    assert!(!String::from_utf8_lossy(&again.stderr).contains("moved"));
+    assert!(!old.join(format!("{id}.jsonl")).exists());
+}
+
+/// #910: what a deleted repo left is listed and removed; a repo in use needs `--force`.
+#[test]
+fn state_lists_and_removes_the_session_data_of_a_repo() {
+    let outer = repo();
+    let dir = outer.join("project");
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_connor"))
+            .test_home(&outer)
+            .current_dir(&*outer)
+            .arg("state")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(stdout(&state(&["list"])), "(no session data)\n");
+    let data = UserState::ensure(&dir).unwrap();
+    let name = data.file_name().unwrap().to_str().unwrap();
+    let list = stdout(&state(&["list"]));
+    assert!(list.starts_with(name) && !list.contains("(gone)"), "{list}");
+    let refused = state(&["remove", name]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(data.is_dir());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(stdout(&state(&["list"])).contains("(gone)"));
+    assert_eq!(state(&["remove", name]).status.code(), Some(0));
+    assert!(!data.exists());
+    assert_eq!(state(&["remove", "../x"]).status.code(), Some(2));
 }

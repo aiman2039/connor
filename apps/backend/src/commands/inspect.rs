@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Show the latest decisions in the local feedback log",
     )
     .details(
-        "The feedback log (`.connor-state/feedback/decisions.jsonl`, local only) keeps each human decision on a machine suggestion: inferred edges, review answers and agent permissions. Shows the counts by source and decision, and the last 20 records.",
+        "The feedback log (`feedback/decisions.jsonl` in `~/.connor/repos/<repo>/`, local only) keeps each human decision on a machine suggestion: inferred edges, review answers and agent permissions. Shows the counts by source and decision, and the last 20 records.",
     )
     .read_only(),
     CommandSpec::new("goal", CommandGroup::Inspect, "Show or change the thread's goal")

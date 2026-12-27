@@ -2,7 +2,7 @@
 {
   "title": "feedback",
   "oneLiner": "Local append-only log of human decisions on machine suggestions.",
-  "paragraph": "Writes one JSONL record per approve, reject, answer or permission decision to .connor-state/feedback/decisions.jsonl (git-ignored, local only) and reads the latest records with counts. Logging never fails the user action; CONNOR_FEEDBACK=off turns it off.",
+  "paragraph": "Writes one JSONL record per approve, reject, answer or permission decision to ~/.connor/repos/<repo>/feedback/decisions.jsonl (local only) and reads the latest records with counts. Logging never fails the user action; CONNOR_FEEDBACK=off turns it off.",
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "feedback::"]}]
 }

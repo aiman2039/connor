@@ -157,7 +157,8 @@ nothing. See [components.md](components.md#connor-init---auto).
 ### 2. Ignore Connor's local state
 
 Connor writes an index cache to `.connor-cache/` and threads, worktrees and logs to
-`.connor-state/`. Your own settings for this repo go in `.connor/settings.local.jsonc`
+`.connor-state/`. Your threads are not in the repo: see
+[Session data](interfaces.md#session-data). Your own settings for this repo go in `.connor/settings.local.jsonc`
 (see [agent.md](agent.md) "Settings"). `init` adds all three to `.gitignore` (it creates
 the file when needed and adds only the lines that are missing):
 

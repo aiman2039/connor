@@ -612,7 +612,7 @@ mod tests {
     fn image(data: Option<&str>) -> ContentBlock {
         ContentBlock::Image(crate::llm::ImageRef {
             media_type: "image/png".to_string(),
-            path: ".connor-state/attachments/t/abc.png".to_string(),
+            path: "attachments/t/abc.png".to_string(),
             sha256: "abc".to_string(),
             name: Some("shot.png".to_string()),
             width: Some(2),
