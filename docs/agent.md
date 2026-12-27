@@ -204,8 +204,7 @@ For a task with several steps the model keeps a checklist with the `todo` tool:
 `{ "items": [{ "text", "status": "pending" | "in_progress" | "done" }] }`. Each call
 sends the full list and replaces the old one (at most 50 items of 300 characters). It
 needs no approval, also runs in plan mode, and is saved on the thread. Each change is an
-`AgentEvent::Todo { items }`. The TUI shows it above the input (Ctrl+T folds it to one
-line); `connor chat` prints it; ACP shows it as a thought.
+`AgentEvent::Todo { items }`. The TUI shows the current step above the message; `connor chat` prints it; ACP shows it as a thought.
 
 A CLI thread gets the same `todo` tool from the turn's MCP server (beside
 `delegate` and `propose_plan`). The last list of a turn is saved on the thread when the
@@ -286,7 +285,7 @@ permission request does not count.
 
 A stalled run keeps its state `working` and its place in the sort order; the thread row
 gets `stalled_secs` (seconds since the last event). It shows in `connor tui` (the thread
-row, and `stalled: no events for …` in the footer for its own run). Nothing stops the
+row, and the bottom line for its own run). Nothing stops the
 run; cancel it if it hangs.
 
 ## Live output
@@ -526,7 +525,7 @@ A fork copies a thread up to a finished reply and continues from there on a new 
 It branches from the source branch tip; uncommitted changes in the source worktree are
 not carried over.
 
-- TUI: `f` forks after the last finished reply; `/rewind` (or Esc Esc) picks an earlier
+- TUI: `/fork` forks after the last finished reply; `/rewind` (or Esc Esc) picks an earlier
   finished reply to fork from.
 
 ## Sub-agents (`delegate`)
@@ -702,10 +701,10 @@ A lead thread starts other threads and follows them.
   `stop_thread` (#779: stopping a child's run changes no file) run; `prompt_thread` is
   refused, and `spawn_thread` runs only with `plan: true` (it never widens: a lead in
   plan mode starts only read-only children).
-- Stop: Stop on the lead stops only the lead. In `connor tui` `/fleet`, `s` twice on the
-  lead stops its working children: after the confirm, it cancels each working child the
+- Stop: Stop on the lead stops only the lead. In the thread list of `connor tui`, the lead's
+  menu (`/`) stops the threads it started: after a confirm, it cancels each working child the
   lead spawned; blocked children keep their requests, and the lead runs on.
-  "Stop lead and children" (#779) is `S` twice on the lead in `/fleet`, after a confirm.
+  "Stop it and the threads it started" (#779) is in the same menu, also with a confirm.
   It stops the lead's run first (so it starts no child meanwhile), then each working child
   it spawned (blocked children keep their requests).
 - Connor never merges a child. Each child's branch reaches main only through the user
@@ -713,15 +712,14 @@ A lead thread starts other threads and follows them.
 - Restart: children are saved threads; their runs end with the `connor tui` that ran
   them, and nothing resumes by itself: no model call is made until the user acts. A lead
   whose run stopped inside `wait_threads` (its saved wait still has no result) shows an
-  interrupted wait: `interrupted_wait` on its thread row (thread lists say "interrupted
-  wait") and a row in `/fleet` ("interrupted wait — r resumes it"). Resume
+  interrupted wait: `interrupted_wait` on its thread row. Resume
   (`AgentRunner::resume_wait`, run event `resume_wait`) waits again on the same threads
   until the saved deadline (one that passed ends the wait at once), and the model then
   goes on as after any `wait_threads`. The other calls of that step get the "interrupted" result and never run
   again, so no spawn or prompt is repeated. A new message instead of Resume answers the
   wait "interrupted" and drops it, like any other open call. In `connor tui`, opening
-  such a lead says "Interrupted wait", `/fleet` lists it ("interrupted wait — r resumes
-  it"), and `r` there is its Resume (`AgentRunner::resume_wait`).
+  such a lead says so, the thread list puts it first, and "Go on waiting for its threads"
+  in its menu is Resume (`AgentRunner::resume_wait`).
 - Wake on child done (#780, `agent/threads/wake.rs`, `LeadWake`): a per-lead switch,
   off by default, saved on the thread (header `wake_on_child_done`, so it survives a
   restart). Only the user sets it: `/wake on|off` (`/wake` shows it) in `connor tui`.
@@ -753,7 +751,7 @@ For a change in another component (a folder with `.connor.jsonc` outside the sco
 agent calls `request_change { component, title, details }` instead of editing across the
 boundary. It needs no approval and writes `.connor-state/requests/<id>.json`.
 
-In `connor tui`, `/requests` lists them. Accept opens a new thread scoped to that
+In `connor tui`, `/requests` lists them; Enter on one asks what to do. Accept opens a new thread scoped to that
 component, with the title as goal. Dismiss closes the request.
 
 ## Hooks
@@ -971,12 +969,12 @@ Before you send, see exactly what the model gets:
 
       ≡ context ~225 tokens: instructions 119, AGENTS.md 412, ...
 
-- TUI: `c` opens the context view; pack sections are marked `(scope pack)` and the pack
-  text follows the parts. The view has the message as sent (with prefix and suffix),
-  system prompt parts with token estimates, the pack (sections, sizes, full text)
-  prefix/suffix, rules, tools (each definition sent with every call: name, description,
-  input schema and token estimate; MCP tools are added once their servers start), history,
-  and the model picker and provider keys.
+- TUI: `/context` lists everything Connor adds to what you write: the text around each
+  message, the parts of the system prompt with token estimates (instructions, rules, pack
+  sections, pinned files), the notes for the next message and the tools (each with its
+  description and token estimate; MCP tools are added once their servers start). "See it as
+  the model gets it" shows the whole text. A thread on a CLI instance gets none of it from
+  Connor except the notes: its agent has its own system prompt.
 - `connor context <folder>` prints the pack of a component folder.
 
 ### Turn parts off, pin files (#728)
@@ -987,8 +985,23 @@ and up to 8 pinned files of up to 16 KB add a repo file to the system prompt aft
 pack (never a `.env*`, `.git` or outside path). The pinned text is the file as it was
 when pinned, so the system prompt (and the prompt cache) changes only when a switch or a
 pin changes. The instructions, plan mode, goal and summary cannot be turned off. A part
-turned off is listed with `off` and its size, and is not counted in the totals; the TUI
-context view marks it `(off for this thread)`.
+turned off is listed with `off` and its size, and is not counted in the totals.
+
+The text around each message (`prompt.userPrefix` and `prompt.userSuffix`) has two switches
+of its own, `message prefix` and `message suffix`. They are added when the thread is
+sent and are not saved in it, so a switch counts for the whole conversation from the next
+message on.
+
+In `connor tui`, `/context` is the list of all of it, for the open thread or, before the
+first message, for the next one:
+
+| Command | Does |
+| --- | --- |
+| `/context` | The list. Space turns a part on or off (or unpins a file), Enter shows its text. |
+| `/context on <part>`, `/context off <part>` | The same by name, e.g. `/context off message prefix`. |
+| `/context pin <path>`, `/context unpin <path>` | Pin a file, or drop it. |
+| `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in your editor. It is saved only when Connor can read it. |
+| `/context add <text>`, `/context clear` | A note that goes with the next message only, or none. |
 
 ### Context across fork, compact and handoff (#728)
 

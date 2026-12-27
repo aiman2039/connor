@@ -139,18 +139,19 @@
   done (the last run ended otherwise)
   or idle.
   Error and done last until the user sees the thread (opening it), then the thread is idle.
-- Thread sort: the TUI list sorts siblings blocked, error, done, working, idle
-  (a root takes the best state of the threads under it), then newest first;
+- Thread list: the TUI's Threads view (`/threads`, `/fleet`; `tui/tree.rs`) groups the roots: needs you (blocked or error), working, recent, hidden
+  (a root takes the best state of the threads under it), newest first;
   the TUI reads the list again every 5 s.
-- Fleet: `/fleet` shows every thread that is not idle
-  (TUI overlay: Enter opens, `a` approves once, `d` denies, `v` diff).
+  Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
+- TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
+  Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
   (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
   gets `stalled_secs` on its row:
   a flag on `working`, not a state, so the sort order is unchanged;
   `AttentionReport.stalled` counts them.
   Waiting for a CLI permission answer does not count.
-  The TUI (row and footer) shows it; nothing stops the run.
+  The TUI (row and bottom line) shows it; nothing stops the run.
 - One writer per thread: a thread log has a file lock, `.connor-state/threads/<id>.lock`.
   `connor tui`, `connor chat` and ACP sessions hold it while the thread is open.
   A second writer is refused at once with "open in another process".
@@ -267,7 +268,7 @@
   spec (`.connor.jsonc` without `OMITTED_KEYS`, and `.connor.md`, scope first), direct child components, code edges (`CheckHelpers::code_edges`, index on disk only) and public API of the holding component,
   findings of the no-index stages (`CheckHelpers::findings_without_index`).
   It never reads `.env*` paths or a spec that points outside the repo.
-  `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI context view.
+  `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI's `/context` list, where the user turns parts and the message prefix and suffix off for the thread, pins files and edits the prefix and suffix.
   `connor context <folder>` prints the same pack for a component folder so external agents and Terminator prompts can pull it.
   Preview before Start, toggles and re-send on change: #728.
 - Context before Start and per-thread prompt parts (#728, docs/agent.md "Context preview"):
@@ -275,7 +276,7 @@
   The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
 - Context transfer (#728, docs/agent.md "Context across fork, compact and handoff"): a fork keeps `prompt_parts` (and the pack on the same scope); the compaction summary leaves the system prompt out; a CLI handoff seed carries the pack sections that are on and the pins.
   An accepted change request's note adds the code edges between the two components (`ScopePack::boundary`).
-  "Save lessons to .connor.md…" (thread menu) fills the composer; the write waits for the spec approval. `AgentThread.context_use` (`agent/context_use.rs`) counts tool calls and the pack sections they name.
+  "Save lessons to .connor.md…" (thread menu) fills the composer; the write waits for the spec approval. `AgentThread.context_use` (`agent/threads/context_use.rs`) counts tool calls and the pack sections they name.
 
 ## Agent tools
 
@@ -406,15 +407,15 @@
   no approval tool, `wait_threads` waits in the MCP call, and after a restart nothing runs by itself: the next turn hears the wait was interrupted (`<id>.lead_wait.json`).
 - Lead restart: the wait is saved (`AgentThread::parked_wait`); after a restart nothing runs by itself:
   a lead stopped inside `wait_threads` shows "interrupted wait"
-  (row `interrupted_wait`, thread view `interruptedWait`, TUI `/fleet` row and `r` to resume),
-  and only the user's Resume (`AgentRunner::resume_wait`, `r` in `/fleet`)
+  (row `interrupted_wait`, thread view `interruptedWait`, first in the TUI's thread list),
+  and only the user's Resume (`AgentRunner::resume_wait`, "Go on waiting for its threads" in the thread's menu)
   waits again on the same threads until the saved deadline and goes on;
   the other calls of that step are answered "interrupted" (never re-run),
   a new message instead drops the wait,
   and a replayed `prompt_thread` is caught by the child's `prompted_by_call`.
 - Lead threads in `connor tui` (#657): `tui/host.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/orchestrate [goal]` makes a lead;
   children run in the terminal's process holding their writer lock, with the same limits, cost cap and plan-mode refusal (all in the runner);
-  `/fleet` `a`/`d` answers a child's request in the background, `s` twice stops a lead's children here, `r` resumes an interrupted wait;
+  the menu of a thread in the list answers a child's request in the background, stops a lead's children here (after a confirm) and resumes an interrupted wait;
   quitting stops the children and waits until they saved.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it (`/wake on|off` in `connor tui`), never a tool.
   A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first, cost cap not reached), else a running lead takes it when its run ends done or it waits for the user.
@@ -423,7 +424,7 @@
   waits until it saved, and adds a `[context]` note `stopped by lead[: reason]` that `list_threads`/`read_thread` show;
   refused for another lead's or the user's thread and for a blocked child (its request stays the user's); allowed in plan mode, not a start;
   it lives in `LeadCall`, so CLI leads get it over their MCP server too.
-  "Stop lead and children" (`S` twice on the lead in `connor tui` `/fleet`, after a confirm)
+  "Stop it and the threads it started" (the lead's menu in the `connor tui` thread list, after a confirm)
   stops the lead's run, then its working children; plain Stop still stops only the lead.
 
 ## Turn-end gate and checks

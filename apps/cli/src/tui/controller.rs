@@ -8,6 +8,7 @@ mod panel;
 #[cfg(test)]
 mod reopen_tests;
 mod run_state;
+mod views;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,8 +18,8 @@ use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, ImportedThreadModel, LegacyThreadImport, ModelFallback,
-    NewWorktree, RunCancel, RunEnd, RunHeartbeat, ThreadHeader, ThreadHost, ThreadLock,
-    ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
+    NewWorktree, PromptParts, RunCancel, RunEnd, RunHeartbeat, ThreadHeader, ThreadHost,
+    ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -34,11 +35,10 @@ use super::clipboard::{ClipboardBackend, SystemClipboard};
 use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
 use super::host::{HostInput, TuiThreads};
-use super::keys::{Action, Focus};
+use super::keys::{Action, View};
 use super::queue::RunOutcome;
-use super::state::{App, Overlay, Popup, Status};
+use super::state::{App, Popup};
 use super::transcript::{Entry, TokenUse, Transcript};
-use super::tree::TreeHelpers;
 use crate::notify::TerminalNotify;
 use run_state::{CancelCause, RunState};
 
@@ -115,9 +115,13 @@ pub struct Controller {
     thread_changes: tokio::sync::watch::Receiver<u64>,
     /// `/orchestrate`: the next new thread is a lead.
     orchestrate_next: bool,
-    /// Fleet `s` (or `S`, #779) on this lead asked to confirm "Stop children" ("Stop lead
-    /// and children"); the same key again stops them.
-    stop_armed: Option<(char, String)>,
+    /// The view and the draft a command line took the place of (`/` in Changes, "Rename");
+    /// they come back when it is run or dropped.
+    held: Option<(View, String)>,
+    /// What the next new thread leaves out of its context, and its pinned files.
+    draft_parts: PromptParts,
+    /// What a blocked thread waits for, by its id and the time it was saved.
+    waits: HashMap<String, (u64, String)>,
     compact_at_tokens: u64,
     bridge: Bridge,
     open: Option<OpenThread>,
@@ -229,7 +233,9 @@ impl Controller {
             threads,
             thread_changes,
             orchestrate_next: false,
-            stop_armed: None,
+            held: None,
+            draft_parts: PromptParts::default(),
+            waits: HashMap::new(),
             compact_at_tokens,
             bridge,
             open: None,
@@ -260,10 +266,6 @@ impl Controller {
             heartbeat: None,
         };
         controller.app.status = controller.status();
-        controller.app.transcript.notice(format!(
-            "Type a message to start a thread in scope `{}`, or open one on the left (Tab, Enter).",
-            controller.defaults.scope
-        ));
         controller.refresh_threads();
         controller
     }
@@ -285,9 +287,20 @@ impl Controller {
             self.app.quit_armed = false;
         }
         let esc_armed = std::mem::take(&mut self.esc_armed);
+        let before = self.app.transcript.entries.len();
         let result = self.apply(action, esc_armed);
-        if let Err(reason) = result {
-            self.app.transcript.notice(reason);
+        let covered = self.app.view != View::Chat
+            || self.app.overlay.is_some()
+            || self.app.sheet.is_some()
+            || self.app.choice.is_some();
+        match result {
+            Err(reason) if covered => self.app.flash = Some(reason),
+            Err(reason) => self.app.transcript.notice(reason),
+            // The conversation is not on screen, so the bottom line says it.
+            Ok(()) if covered && self.app.flash.is_none() => {
+                self.app.flash = self.new_notice(before);
+            }
+            Ok(()) => {}
         }
         if !matches!(action, Action::MentionUp | Action::MentionDown) {
             self.refresh_mention();
@@ -314,11 +327,9 @@ impl Controller {
             self.thread_changes.mark_unchanged();
         }
         if children_changed || self.listed_at.elapsed() >= LIST_REFRESH {
-            let selected = self.app.selected_thread().map(str::to_string);
             self.refresh_threads();
-            if let Some(id) = selected {
-                let rows = std::mem::take(&mut self.app.threads);
-                self.app.set_threads(rows, Some(&id));
+            if self.app.status.running || self.app.view == View::Changes {
+                self.refresh_changes();
             }
             self.maybe_wake();
         }
@@ -347,6 +358,7 @@ impl Controller {
             BridgeMsg::Ask { approval, reply } => {
                 self.set_request(Some(approval));
                 self.live_ask = Some(reply);
+                self.refresh_threads();
                 if !self.focused {
                     let goal = self.open.as_ref().map_or("", |o| o.header.goal.as_str());
                     TerminalNotify::run_ended(goal, true);
@@ -382,48 +394,49 @@ impl Controller {
             Action::Quit => self.quit(),
             Action::QuitAsk => self.quit_ask(),
             Action::Cancel => self.cancel_run(CancelCause::User),
-            Action::FocusNext => self.app.focus = self.app.focus.next(),
+            Action::NextView => self.next_view(),
+            Action::Back => self.back(),
             Action::TogglePlan => self.toggle_plan()?,
-            Action::ToggleTodos => self.app.todos_hidden = !self.app.todos_hidden,
+            Action::ToggleOutput => {
+                let shown = !self.app.transcript.show_output;
+                self.app.transcript.show_output = shown;
+            }
             Action::Up => self.app.move_cursor(-1),
             Action::Down => self.app.move_cursor(1),
-            Action::PageUp => self.app.move_cursor(-PAGE),
-            Action::PageDown => self.app.move_cursor(PAGE),
-            Action::Open => {
-                if let Some(id) = self.app.selected_thread().map(str::to_string) {
-                    self.open_thread(&id)?;
-                    self.app.focus = Focus::Input;
+            Action::PageUp => self.app.page(-PAGE),
+            Action::PageDown => self.app.page(PAGE),
+            Action::Open => match self.app.selected_thread() {
+                Some(id) => self.go_to_thread(&id)?,
+                None => self.leave_thread()?,
+            },
+            Action::ThreadMenu => self.thread_menu(),
+            Action::ThreadType(c) => self.filter_threads(Some(c)),
+            Action::ThreadErase => self.filter_threads(None),
+            Action::FileMenu => self.file_menu()?,
+            Action::OpenMenu => self.open_menu(),
+            Action::RecentUp => self.app.move_recent(-1),
+            Action::RecentDown => self.app.move_recent(1),
+            Action::RecentOpen => {
+                let recents = self.app.recents();
+                let picked = recents.get(self.app.recent_cursor);
+                if let Some(id) = picked.map(|row| row.id.clone()) {
+                    self.go_to_thread(&id)?;
                 }
             }
-            Action::Toggle => self.app.transcript.toggle_selected(),
-            Action::NewThread => {
-                self.new_thread(None)?;
-                self.app.focus = Focus::Input;
-            }
-            Action::Fork => {
-                self.fork()?;
-                self.app.focus = Focus::Input;
-            }
-            Action::ToggleContext => self.toggle_context(),
-            Action::Diff => self.show_diff(None)?,
-            Action::PrevFile => self.move_file(-1),
-            Action::NextFile => self.move_file(1),
-            Action::JumpFile => match &mut self.app.overlay {
-                Some(view) if view.diff.is_some() => view.jump_file(),
-                _ => self.overlay_pick()?,
-            },
-            Action::CloseOverlay => {
-                self.app.overlay = None;
-                self.init_proposal = None;
-            }
-            Action::OverlayConfirm => self.overlay_confirm()?,
-            Action::OverlayDismiss => self.overlay_dismiss()?,
-            Action::OverlayKey(c) => self.overlay_key(c)?,
+            Action::CloseOverlay => self.close_overlay(),
+            Action::OverlayPick => self.overlay_pick()?,
+            Action::SheetClose => self.app.sheet = None,
+            Action::SheetPick => self.sheet_pick()?,
+            Action::SheetLeft => self.sheet_side(-1),
+            Action::SheetRight => self.sheet_side(1),
+            Action::SheetToggle => self.context_toggle()?,
+            Action::SheetType(c) => self.sheet_type(Some(c)),
+            Action::SheetErase => self.sheet_type(None),
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
             Action::PopupDown => self.app.move_popup(1),
             Action::Complete => self.complete(),
-            Action::ClosePopup => self.app.popup.closed = true,
+            Action::ClosePopup => self.close_popup(),
             Action::PanelUp => self.panel_move(-1),
             Action::PanelDown => self.panel_move(1),
             Action::PanelPick => self.panel_pick()?,
@@ -432,7 +445,7 @@ impl Controller {
             Action::PanelOpen => self.panel_open(),
             Action::TypeInstead(c) => {
                 self.panel_close();
-                self.app.focus = Focus::Input;
+                self.app.view = View::Chat;
                 self.app.input.insert(c);
                 self.reopen_popup();
             }
@@ -465,6 +478,9 @@ impl Controller {
             Action::Backspace => {
                 self.app.input.backspace();
                 self.reopen_popup();
+                if self.app.input.text().is_empty() {
+                    self.drop_line();
+                }
             }
             Action::Delete => self.app.input.delete(),
             Action::Left => self.app.input.left(),
@@ -525,15 +541,26 @@ impl Controller {
         }
     }
 
-    /// Enter: runs the popup's command, a `/command` line, or sends the message.
-    /// A command error goes to the footer and keeps the input.
+    /// Enter: runs the menu's command, a `/command` line, or sends the message; then the
+    /// draft a command line took the place of comes back.
     fn submit(&mut self) -> Result<(), String> {
+        let result = self.submit_line();
+        if self.app.input.text().is_empty()
+            && let Some((_, draft)) = self.held.take()
+        {
+            self.app.input.restore(draft);
+        }
+        result
+    }
+
+    /// A command error goes to the bottom line and keeps the input.
+    fn submit_line(&mut self) -> Result<(), String> {
         if let Some(pick) = self.app.popup_selection() {
             if pick.needs_args {
                 self.complete();
                 return Ok(());
             }
-            self.app.input.restore(format!("/{}", pick.name));
+            self.app.input.restore(format!("/{}", pick.line));
         }
         if let Some(line) = ShellHelpers::parse(self.app.input.text()) {
             return self.submit_shell(line);
@@ -571,8 +598,8 @@ impl Controller {
     fn complete(&mut self) {
         if let Some(pick) = self.app.popup_selection() {
             let space = if pick.takes_args { " " } else { "" };
-            self.app.input.restore(format!("/{}{space}", pick.name));
-            self.app.popup.selected = 0;
+            self.app.input.restore(format!("/{}{space}", pick.line));
+            self.app.popup = Popup::default();
         }
     }
 
@@ -610,6 +637,7 @@ impl Controller {
         }
         let text = self.attach_mentions(text)?;
         self.app.transcript.push(Entry::User(text.clone()));
+        self.app.status.title = self.title();
         self.start(Job::Send(text))
     }
 
@@ -622,11 +650,15 @@ impl Controller {
             // The CLI agent goes on inside the run that asked.
             self.app.telling = false;
             let _ = reply.send(decision);
+            self.refresh_threads();
             return Ok(());
         }
         let started = self.start(Job::Resume(decision));
         match started {
-            Ok(()) => self.app.telling = false,
+            Ok(()) => {
+                self.app.telling = false;
+                self.refresh_threads();
+            }
             // Nothing was answered, so the request stays on the screen.
             Err(_) => self.app.request = request,
         }
@@ -650,6 +682,7 @@ impl Controller {
         let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
         self.app.overlay = None;
+        self.app.sheet = None;
         let saved = open.saved;
         let thread_root = open.thread_root.clone();
         let model = open.header.model.clone();
@@ -737,6 +770,7 @@ impl Controller {
         self.app.status.scope = self.scope();
         self.set_request(pending);
         self.refresh_threads();
+        self.refresh_changes();
         self.notify_user(&result);
         self.after_history_job(result.is_ok());
         self.after_run(outcome);
@@ -868,6 +902,7 @@ impl Controller {
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         // A new thread keeps the plan mode that is on screen.
         thread.plan = self.app.status.plan;
+        thread.prompt_parts = std::mem::take(&mut self.draft_parts);
         if let Some(item) = item {
             thread.add_context(&ForgeStart::first_message(item));
         }
@@ -988,15 +1023,18 @@ impl Controller {
         }
         if let Some(wait) = AgentRunner::parked_wait_of(&thread) {
             transcript.notice(format!(
-                "Interrupted wait: this lead stopped inside `wait_threads` on {} thread(s). Resume it with /fleet, then r; a new message drops the wait.",
+                "Interrupted wait: this lead stopped inside `wait_threads` on {} thread(s). To go on waiting, press Tab for Threads, then / on it. A new message drops the wait.",
                 wait.ids.len()
             ));
         }
+        transcript.show_output = self.app.transcript.show_output;
         self.app.transcript = transcript;
         let pending = thread.pending.as_ref().map(|p| p.approval().clone());
         self.app.choice = None;
         self.app.todos.clone_from(&thread.todos);
         self.app.overlay = None;
+        self.app.sheet = None;
+        self.app.view = View::Chat;
         self.recall = None;
         self.open = Some(OpenThread {
             lock,
@@ -1017,41 +1055,9 @@ impl Controller {
         }
         self.app.status = self.status();
         self.refresh_threads();
+        self.app.changes = super::diff::Changes::default();
+        self.refresh_changes();
         Ok(())
-    }
-
-    fn toggle_context(&mut self) {
-        if self.app.overlay.take().is_some() {
-            return;
-        }
-        let draft;
-        let (root, thread) = match &self.open {
-            Some(OpenThread {
-                run: RunState::Idle(thread),
-                thread_root,
-                ..
-            }) => (thread_root.as_path(), thread.as_ref()),
-            Some(_) => {
-                self.app
-                    .transcript
-                    .notice("the context view opens when the run ends".to_string());
-                return;
-            }
-            None => {
-                draft = AgentThread::new(
-                    "draft".to_string(),
-                    self.defaults.scope.clone(),
-                    self.defaults.goal.clone(),
-                );
-                (self.root.as_path(), &draft)
-            }
-        };
-        let preview = AgentRunner::preview(root, thread, "");
-        self.app.overlay = Some(Overlay::context(
-            &preview,
-            thread.summary.as_deref(),
-            thread.pending_context().as_deref(),
-        ));
     }
 
     /// The client for the thread's provider at its effort. A CLI thread gets its
@@ -1144,48 +1150,6 @@ impl Controller {
             }
             // A live `wait_threads` saves its wait too; it is not interrupted.
             row.interrupted_wait = false;
-        }
-    }
-
-    fn refresh_threads(&mut self) {
-        self.listed_at = std::time::Instant::now();
-        let mut threads = self.store.summaries().unwrap_or_default();
-        let current = self.open.as_ref().map(|o| o.header.id.clone());
-        self.notify_background(&threads, current.as_deref());
-        self.mark_running(&mut threads);
-        // Archived threads are hidden unless `/archive show`; the open one stays listed.
-        threads.retain(|t| {
-            self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()
-        });
-        let rows = TreeHelpers::rows(&threads, Self::now_ms(), &self.scope());
-        self.app.set_threads(rows, current.as_deref());
-    }
-
-    fn status(&self) -> Status {
-        let gate_root = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
-        let gate_off = TurnGateHelpers::state(gate_root)
-            .off_reason()
-            .map(str::to_string);
-        let Some(open) = &self.open else {
-            return Status {
-                model: self.defaults.settings.label(),
-                scope: self.defaults.scope.clone(),
-                plan: self.app.status.plan,
-                gate_off,
-                ..Status::default()
-            };
-        };
-        Status {
-            gate_off,
-            model: format!("{} {}", open.header.provider, open.header.model),
-            priced: Some((open.header.provider.clone(), open.header.model.clone())),
-            scope: self.scope(),
-            branch: open.header.worktree.as_ref().map(|w| w.branch.clone()),
-            thread_id: Some(open.header.id.clone()),
-            running: self.app.status.running,
-            cancelling: self.app.status.cancelling,
-            stalled_secs: self.app.status.stalled_secs,
-            plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
         }
     }
 

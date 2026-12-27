@@ -11,7 +11,6 @@ use serde_json::json;
 use super::INIT_TITLE;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
-use crate::tui::state::PopupItem;
 use crate::tui::transcript::Entry;
 use crate::tui::{ScriptedTurn, TuiCommand};
 
@@ -150,21 +149,12 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
 
     // The popup lists custom commands of the scope (`a` wins over the root file).
     type_text(&mut c, "/aud");
-    let rows: Vec<(String, String)> = c
-        .app
-        .popup_matches()
-        .iter()
-        .map(|item| (item.name().to_string(), item.summary()))
-        .collect();
+    let rows = c.app.menu_rows();
     assert!(
-        rows.contains(&("audit".to_string(), "(custom) Review in a".to_string())),
+        rows.iter().any(
+            |r| format!("{r:?}").contains("/audit") && format!("{r:?}").contains("Review in a")
+        ),
         "{rows:?}"
-    );
-    assert!(
-        c.app
-            .popup_matches()
-            .iter()
-            .any(|i| matches!(i, PopupItem::Custom(cmd) if cmd.usage() == "/audit <file>"))
     );
     c.app.input.take();
 
@@ -176,7 +166,7 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
         "/audit <file>",
         "Review in a",
         "`/help` is a built-in command",
-        "/init [component]",
+        "/init",
     ] {
         assert!(help.contains(want), "missing `{want}` in:\n{help}");
     }
@@ -247,7 +237,7 @@ async fn init_writes_a_missing_spec_without_asking_the_model() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn init_refresh_shows_a_diff_and_writes_only_on_y() {
+async fn init_refresh_shows_a_diff_and_writes_only_when_told() {
     let root = repo();
     let answer = json!({ "overview": "A does a things.", "invariants": [], "sideEffects": "None.", "notes": "- Keep it small." })
         .to_string();
@@ -266,26 +256,26 @@ async fn init_refresh_shows_a_diff_and_writes_only_on_y() {
     c.app.input.take();
     type_line(&mut c, "/new spec work");
 
-    // n drops the proposal; the file stays.
+    // Dropping the proposal leaves the file.
     type_line(&mut c, "/init");
     wait_init(&mut c).await;
     let view = c.app.overlay.as_ref().unwrap();
     assert_eq!(view.title, INIT_TITLE);
     let text = view.lines.join("\n");
-    for want in ["y writes it", "-Old words.", "+A does a things."] {
+    for want in ["-Old words.", "+A does a things."] {
         assert!(text.contains(want), "missing `{want}` in:\n{text}");
     }
-    press(&mut c, KeyCode::Char('n'));
+    c.choose("Drop it").unwrap();
     assert!(c.app.overlay.is_none());
     assert_eq!(
         std::fs::read_to_string(root.join("a/.connor.md")).unwrap(),
         A_SPEC
     );
 
-    // y writes it.
+    // Writing it.
     type_line(&mut c, "/init");
     wait_init(&mut c).await;
-    press(&mut c, KeyCode::Char('y'));
+    c.choose("Write it").unwrap();
     assert!(c.app.overlay.is_none());
     let written = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
     assert!(

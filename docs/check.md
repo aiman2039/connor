@@ -759,4 +759,4 @@ install command; it does not install the hook.
 
 The agent's turn-end gate is off when `CONNOR_TURN_GATE=off`, when the repo is not trusted,
 or when the repo has no components. The thread status (`/status`) has
-`turnGate: { on, reason }`, and the `connor tui` status line shows `gate off: <reason>`.
+`turnGate: { on, reason }`, and the bottom line of `connor tui` says that checks are off.

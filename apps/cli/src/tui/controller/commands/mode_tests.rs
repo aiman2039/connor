@@ -148,7 +148,7 @@ async fn bang_runs_through_the_gate_and_becomes_a_note() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn todo_tool_updates_the_checklist_and_ctrl_t_folds_it() {
+async fn todo_tool_updates_the_checklist_and_reopening_keeps_it() {
     let root = repo();
     let mut c = controller(
         &root,
@@ -166,10 +166,11 @@ async fn todo_tool_updates_the_checklist_and_ctrl_t_folds_it() {
     assert_eq!(c.app.todos[1].status, TodoStatus::InProgress);
     assert_eq!(saved_thread(&root, &c).todos, c.app.todos);
 
-    key(&mut c, KeyCode::Char('t'), KeyModifiers::CONTROL);
-    assert!(c.app.todos_hidden);
-    key(&mut c, KeyCode::Char('t'), KeyModifiers::CONTROL);
-    assert!(!c.app.todos_hidden);
+    // Ctrl+O shows what the tools printed, and hides it again.
+    key(&mut c, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    assert!(c.app.transcript.show_output);
+    key(&mut c, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    assert!(!c.app.transcript.show_output);
 
     // Reopening the thread shows its saved list.
     let id = c.app.status.thread_id.clone().unwrap();

@@ -182,8 +182,8 @@ does not see `.connor.jsonc` or `.connor.md` changes that are not committed.
 
     connor tui
 
-The TUI opens the thread tree, transcript, input and status footer. Type a message to
-start a thread in the scope, or use `/orchestrate` for a lead thread. See
+The TUI asks what to work on. Type a message to start a thread in the scope, or press `/`
+for everything else by name. `Tab` goes to the changes and the threads. See
 [interfaces.md](interfaces.md#connor-tui).
 
 ### 6. Print a component context pack

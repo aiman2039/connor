@@ -565,36 +565,6 @@
         "signature": "pub fn touched(thread: &AgentThread) -> Vec<String>"
       },
       {
-        "path": "connor_backend::agent::context_use",
-        "kind": "Struct",
-        "name": "ContextUse",
-        "signature": "pub struct ContextUse"
-      },
-      {
-        "path": "connor_backend::agent::context_use::ContextUse",
-        "kind": "Field",
-        "name": "pack",
-        "signature": "pub pack: BTreeMap<String, u64, Global>"
-      },
-      {
-        "path": "connor_backend::agent::context_use::ContextUse",
-        "kind": "Field",
-        "name": "tools",
-        "signature": "pub tools: BTreeMap<String, u64, Global>"
-      },
-      {
-        "path": "connor_backend::agent::context_use::ContextUse",
-        "kind": "Method",
-        "name": "is_empty",
-        "signature": "pub fn is_empty(&self) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::context_use::ContextUse",
-        "kind": "Method",
-        "name": "record",
-        "signature": "pub fn record<'a>(&mut self, calls: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>, pack: Option<&ScopePack>)"
-      },
-      {
         "path": "connor_backend::agent::decisions",
         "kind": "Struct",
         "name": "DecideInput",
@@ -1166,6 +1136,18 @@
       },
       {
         "path": "connor_backend::agent::prompt_parts",
+        "kind": "Constant",
+        "name": "MESSAGE_PREFIX",
+        "signature": "pub const MESSAGE_PREFIX: &str"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts",
+        "kind": "Constant",
+        "name": "MESSAGE_SUFFIX",
+        "signature": "pub const MESSAGE_SUFFIX: &str"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts",
         "kind": "Struct",
         "name": "PinnedFile",
         "signature": "pub struct PinnedFile"
@@ -1205,6 +1187,12 @@
         "kind": "Method",
         "name": "is_empty",
         "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "message_wrap",
+        "signature": "pub fn message_wrap(&self, wrap: PromptWrap) -> PromptWrap"
       },
       {
         "path": "connor_backend::agent::prompt_parts::PromptParts",
@@ -2067,6 +2055,12 @@
       {
         "path": "connor_backend::agent::runner::PromptPreview",
         "kind": "Field",
+        "name": "message",
+        "signature": "pub message: Vec<(ContextItem, String), Global>"
+      },
+      {
+        "path": "connor_backend::agent::runner::PromptPreview",
+        "kind": "Field",
         "name": "pack",
         "signature": "pub pack: String"
       },
@@ -2081,6 +2075,12 @@
         "kind": "Field",
         "name": "system",
         "signature": "pub system: String"
+      },
+      {
+        "path": "connor_backend::agent::runner::PromptPreview",
+        "kind": "Field",
+        "name": "texts",
+        "signature": "pub texts: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::runner::PromptPreview",
@@ -5187,12 +5187,6 @@
         "signature": "pub fn roll_up(rows: &mut [ThreadSummary])"
       },
       {
-        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
-        "kind": "StaticMethod",
-        "name": "subtree_ranks",
-        "signature": "pub fn subtree_ranks(rows: &[ThreadSummary]) -> HashMap<&str, u8>"
-      },
-      {
         "path": "connor_backend::agent::threads::attention::AttentionReport",
         "kind": "Field",
         "name": "blocked",
@@ -5467,6 +5461,36 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::context_use",
+        "kind": "Struct",
+        "name": "ContextUse",
+        "signature": "pub struct ContextUse"
+      },
+      {
+        "path": "connor_backend::agent::threads::context_use::ContextUse",
+        "kind": "Field",
+        "name": "pack",
+        "signature": "pub pack: BTreeMap<String, u64, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::context_use::ContextUse",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: BTreeMap<String, u64, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::context_use::ContextUse",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::context_use::ContextUse",
+        "kind": "Method",
+        "name": "record",
+        "signature": "pub fn record<'a>(&mut self, calls: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>, pack: Option<&ScopePack>)"
       },
       {
         "path": "connor_backend::agent::threads::export",
@@ -8597,6 +8621,12 @@
         "kind": "StaticMethod",
         "name": "uncommitted_specs",
         "signature": "pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "undo_file",
+        "signature": "pub fn undo_file(root: &Path, worktree: &ThreadWorktree, path: &str) -> Result<(), WorktreeError>"
       }
     ],
     "apps/backend/src/api": [

@@ -1,5 +1,5 @@
-//! History group (#267): compact, summary, handoff, context; `/copy` and `/export` run in
-//! `share.rs`.
+//! History group (#267): compact, summary, handoff. `/context` runs in `context.rs`,
+//! `/copy` and `/export` in `share.rs`.
 
 use connor_backend::agent::{AgentThread, ThreadHeader};
 use connor_backend::commands::ParsedCommand;
@@ -10,31 +10,6 @@ use crate::tui::controller::AfterRun;
 use crate::tui::controller::ShowThread;
 use crate::tui::external::{EditRequest, EditTarget};
 use crate::tui::state::Overlay;
-
-/// What `/context [add <text> | clear]` asks for.
-#[derive(Debug, PartialEq, Eq)]
-enum ContextAction<'a> {
-    View,
-    /// `None`: no text given; the terminal opens `$EDITOR`.
-    Add(Option<&'a str>),
-    Clear,
-}
-
-impl<'a> ContextAction<'a> {
-    fn parse(arg: Option<&'a str>) -> Result<Self, String> {
-        let arg = arg.map_or("", str::trim);
-        let (word, rest) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
-        let rest = rest.trim();
-        match word {
-            "" => Ok(Self::View),
-            "add" => Ok(Self::Add((!rest.is_empty()).then_some(rest))),
-            "clear" if rest.is_empty() => Ok(Self::Clear),
-            _ => Err(format!(
-                "`/context {arg}`: use `/context`, `/context add <text>` or `/context clear`"
-            )),
-        }
-    }
-}
 
 impl Controller {
     pub(super) fn history_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
@@ -60,6 +35,7 @@ impl Controller {
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.add_context(&text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),
+            EditTarget::Meta { folder } => self.save_meta(folder, &text),
         });
         if let Err(reason) = result {
             self.app.transcript.notice(reason);
@@ -182,50 +158,6 @@ impl Controller {
         Ok(())
     }
 
-    fn context_command(&mut self, arg: Option<&str>) -> Result<(), String> {
-        match ContextAction::parse(arg)? {
-            ContextAction::View => {
-                self.app.overlay = None;
-                self.toggle_context();
-                Ok(())
-            }
-            ContextAction::Add(Some(text)) => self.add_context(text),
-            ContextAction::Add(None) => {
-                self.not_running("add context")?;
-                self.edit = Some(EditRequest {
-                    target: EditTarget::Context,
-                    text: String::new(),
-                });
-                Ok(())
-            }
-            ContextAction::Clear => {
-                self.change_thread("clear the context", |t| t.replace_context(""))?;
-                self.app
-                    .transcript
-                    .notice("pending context removed".to_string());
-                Ok(())
-            }
-        }
-    }
-
-    /// Adds a `[context]` note to the next message (after any note already there).
-    /// Starts a thread when none is open, as sending does.
-    fn add_context(&mut self, text: &str) -> Result<(), String> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("no context added: the text is empty".to_string());
-        }
-        self.not_running("add context")?;
-        if self.open.is_none() {
-            self.new_thread(None)?;
-        }
-        self.change_thread("add context", |t| t.add_context(text))?;
-        self.app
-            .transcript
-            .notice("context added to your next message (/context shows it)".to_string());
-        Ok(())
-    }
-
     fn save_summary(&mut self, text: &str) -> Result<(), String> {
         let summary = Some(text.trim().to_string()).filter(|s| !s.is_empty());
         let saved = if summary.is_some() {
@@ -276,7 +208,7 @@ impl Controller {
     }
 
     /// The open thread to read; during a run it is with the run.
-    fn open_view(&self) -> Result<&AgentThread, String> {
+    pub(super) fn open_view(&self) -> Result<&AgentThread, String> {
         let open = self.open.as_ref().ok_or("open a thread first")?;
         open.run
             .thread()
@@ -293,7 +225,6 @@ mod tests {
     use connor_backend::llm::{ModelClient, ModelSettings, Provider};
     use serde_json::json;
 
-    use super::ContextAction;
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
     use crate::tui::external::{EditRequest, EditTarget};
     use crate::tui::transcript::Entry;
@@ -363,26 +294,6 @@ mod tests {
         c.app.status.thread_id.clone().unwrap()
     }
 
-    #[test]
-    fn context_arguments_parse() {
-        assert_eq!(ContextAction::parse(None), Ok(ContextAction::View));
-        assert_eq!(ContextAction::parse(Some("  ")), Ok(ContextAction::View));
-        assert_eq!(
-            ContextAction::parse(Some("add  the API is v2 ")),
-            Ok(ContextAction::Add(Some("the API is v2")))
-        );
-        assert_eq!(
-            ContextAction::parse(Some("add")),
-            Ok(ContextAction::Add(None))
-        );
-        assert_eq!(
-            ContextAction::parse(Some("clear")),
-            Ok(ContextAction::Clear)
-        );
-        assert!(ContextAction::parse(Some("clear all")).is_err());
-        assert!(ContextAction::parse(Some("drop")).is_err());
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn compact_with_focus_then_summary_and_handoff() {
         let root = repo();
@@ -435,7 +346,7 @@ mod tests {
         assert_eq!(fresh.summary.as_deref(), Some("edited summary"));
         assert_eq!((fresh.scope.as_str(), fresh.goal.as_str()), ("a", "g"));
         assert!(fresh.messages.is_empty());
-        assert_eq!(c.app.selected_thread(), Some(new.as_str()));
+        assert_eq!(c.app.status.thread_id.as_deref(), Some(new.as_str()));
         assert!(notices(&c).contains("summary carried over"));
     }
 
@@ -473,8 +384,8 @@ mod tests {
 
         // `/context` shows the pending notes.
         enter(&mut c, "/context");
-        let view = c.app.overlay.take().unwrap().lines.join("\n");
-        assert!(view.contains("  the API is v2"), "{view}");
+        let view = format!("{:?}", c.app.sheet.take().unwrap().rows);
+        assert!(view.contains("the API is v2"), "{view}");
 
         // `/context add` with no text opens $EDITOR; an empty result adds nothing.
         enter(&mut c, "/context add");

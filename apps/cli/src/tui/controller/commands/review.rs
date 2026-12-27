@@ -2,13 +2,13 @@
 //!
 //! `/review [base]` runs on the runtime (diff + `connor check` + one model ask), so the
 //! input stays free; [`Controller::poll_review`] shows the findings. Enter shows a
-//! finding's code, `s` (or `/review send`) adds the findings as a `[context]` note.
+//! finding's code; the last row (or `/review send`) adds the findings as a `[context]` note.
 //!
 //! `/bisect [request]` opens the thread's One-by-One review queue, the same one the web
 //! Queue tab shows (`.connor-state/queues/<thread id>.json`); the model fills it when it
-//! is empty or a request is given. In the overlay: 1-9 pick an option for the selected
-//! item, `b` splits it, `s` submits the batch; `/bisect answer <n> <text>` stages a free
-//! answer, `/bisect reopen <n>` makes a submitted item editable.
+//! is empty or a request is given. Enter on an item asks for its answer: its options, an
+//! answer in the user's words (`/bisect answer <n> <text>`), or a split; the last row
+//! submits the batch. `/bisect reopen <n>` makes a submitted item editable.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -27,7 +27,8 @@ use connor_backend::review::{
 use connor_backend::spec::StatementProposal;
 
 use super::Controller;
-use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
+use crate::tui::panel::{Panel, PanelAct, PanelOption};
+use crate::tui::state::{Overlay, PickItem, PickKind};
 
 /// Background work and results of this group.
 #[derive(Default)]
@@ -117,23 +118,38 @@ impl Controller {
         }
     }
 
-    /// A letter or digit in an overlay with pickable rows of this group.
-    pub(in crate::tui::controller) fn overlay_key(&mut self, key: char) -> Result<(), String> {
-        let Some((kind, item)) = self.app.overlay.as_ref().and_then(|v| v.picked()) else {
-            return Ok(());
+    /// Enter on an item of the queue: its answers.
+    pub(in crate::tui::controller) fn item_menu(&mut self, id: &str) -> Result<(), String> {
+        let queue = self.review.queue.as_ref().ok_or(NO_QUEUE)?;
+        let at = queue.items().iter().position(|i| i.id == id);
+        let number = at.ok_or("that item is no longer in the queue")? + 1;
+        let item = self.queue_item(id)?;
+        let run = |label: &str, line: String| PanelOption::new(label, PanelAct::Run(line));
+        let options = if item.state.is_locked() {
+            vec![
+                run("Change the answer", format!("bisect reopen {number}")),
+                PanelOption::new("Leave it", PanelAct::Close),
+            ]
+        } else {
+            let mut options: Vec<PanelOption> = item
+                .options
+                .iter()
+                .map(|o| run(o, format!("bisect answer {number} {o}")))
+                .collect();
+            options.push(PanelOption::new(
+                "Write another answer",
+                PanelAct::Draft(format!("/bisect answer {number} ")),
+            ));
+            options.push(run(
+                "Split it into smaller questions",
+                format!("bisect split {number}"),
+            ));
+            options
         };
-        let id = item.id.clone();
-        match (kind, key) {
-            (PickKind::ReviewFindings, 's') => self.send_review(),
-            (PickKind::Queue, '1'..='9') => {
-                let option = key as usize - '1' as usize;
-                self.pick_option(&id, option)
-            }
-            (PickKind::Queue, 'b') => self.split_item(&id, None),
-            (PickKind::Queue, 's') => self.submit_queue(SubmitChoice::Plain),
-            (PickKind::Fleet, _) => self.fleet_key(&id, key),
-            _ => Ok(()),
-        }
+        let body = Some(item.prompt.clone()).filter(|p| !p.is_empty());
+        let panel = Panel::menu(item.title.clone(), body.into_iter().collect(), options);
+        self.app.choice = Some(panel);
+        Ok(())
     }
 
     /// Enter on a review finding: the code around it, from the thread's checkout.
@@ -150,7 +166,8 @@ impl Controller {
             .last
             .as_ref()
             .map_or_else(|| self.root.clone(), |(_, root)| root.clone());
-        self.app.overlay = Some(Self::snippet_view(&root, file, line)?);
+        let view = Self::snippet_view(&root, file, line)?;
+        self.app.overlay = Some(view.over(self.app.overlay.take()));
         Ok(())
     }
 
@@ -195,7 +212,7 @@ impl Controller {
             REVIEW_TITLE,
             vec![
                 format!("Reviewing {label}…"),
-                "Runs connor check (all stages) for the touched components, then asks the model. Esc closes this; the result shows when it is done.".to_string(),
+                "Checks the project rules for the parts you touched, then asks the model. You can close this; the result shows when it is done.".to_string(),
             ],
         ));
         self.review.root = Some(thread_root);
@@ -231,14 +248,11 @@ impl Controller {
     /// Findings grouped by file (most severe first), then the check findings.
     fn review_view(report: &ReviewReport) -> Overlay {
         let mut lines = vec![format!(
-            "Review of {} · {} finding(s) · {} connor check finding(s)",
+            "Review of {}: {} finding(s), {} connor check finding(s)",
             report.label,
             report.findings.len(),
             report.check.len()
         )];
-        lines.push(
-            "Enter shows the code · s sends the findings to the agent as context".to_string(),
-        );
         for skipped in &report.skipped {
             lines.push(format!(
                 "Not reviewed: {} ({} bytes; {})",
@@ -254,16 +268,12 @@ impl Controller {
             lines.push(String::new());
             lines.push(file.to_string());
             for f in group {
-                items.push(PickItem {
-                    line: lines.len(),
-                    id: format!("{}:{}", f.file, f.line.unwrap_or(1)),
-                });
-                let at = f.line.map_or_else(String::new, |l| format!("L{l} "));
-                lines.push(format!(
-                    "  [{}] {at}{}",
-                    Self::severity(f.severity),
-                    f.title
+                items.push(PickItem::new(
+                    lines.len(),
+                    format!("{}:{}", f.file, f.line.unwrap_or(1)),
                 ));
+                let at = f.line.map_or_else(String::new, |l| format!("L{l} "));
+                lines.push(format!("[{}] {at}{}", Self::severity(f.severity), f.title));
                 if !f.detail.is_empty() {
                     lines.push(format!("      {}", f.detail));
                 }
@@ -276,26 +286,24 @@ impl Controller {
             lines.push(String::new());
             lines.push(format!("connor check · {}", report.components.join(", ")));
             for d in &report.check {
-                items.push(PickItem {
-                    line: lines.len(),
-                    id: format!("{}:{}", d.file, d.line.unwrap_or(1)),
-                });
+                items.push(PickItem::new(
+                    lines.len(),
+                    format!("{}:{}", d.file, d.line.unwrap_or(1)),
+                ));
                 let at = d
                     .line
                     .map_or_else(|| d.file.clone(), |l| format!("{}:{l}", d.file));
-                lines.push(format!("  {:?} {at}", d.code));
+                lines.push(format!("{:?} {at}", d.code));
                 lines.push(format!("      {}", d.message));
             }
         }
-        let picker = (!items.is_empty()).then_some(Picker {
-            kind: PickKind::ReviewFindings,
-            items,
-            selected: 0,
-        });
-        Overlay {
-            picker,
-            ..Overlay::new(REVIEW_TITLE, lines)
+        if !items.is_empty() {
+            lines.push(String::new());
+            let act = PanelAct::Run("review send".to_string());
+            items.push(PickItem::act(lines.len(), act));
+            lines.push("Send these findings to Connor".to_string());
         }
+        Overlay::new(REVIEW_TITLE, lines).with_picks(PickKind::ReviewFindings, items)
     }
 
     /// Findings grouped by file, in the order the files first appear.
@@ -421,16 +429,6 @@ impl Controller {
     fn reopen_item(&mut self, rest: &str) -> Result<(), String> {
         let id = self.item_id(rest)?;
         self.change_item(&id, |queue, item_id| queue.reopen(item_id))
-    }
-
-    fn pick_option(&mut self, id: &str, option: usize) -> Result<(), String> {
-        let answer = self
-            .queue_item(id)?
-            .options
-            .get(option)
-            .cloned()
-            .ok_or_else(|| format!("this item has no option {}", option + 1))?;
-        self.stage(id, &answer)
     }
 
     fn stage(&mut self, id: &str, answer: &str) -> Result<(), String> {
@@ -619,15 +617,11 @@ impl Controller {
         let selected = selected
             .and_then(|id| items.iter().position(|i| i.id == id))
             .unwrap_or_else(|| queue.active().min(items.len().saturating_sub(1)));
-        let picker = (!items.is_empty()).then_some(Picker {
-            kind: PickKind::Queue,
-            items,
-            selected,
-        });
-        self.app.overlay = Some(Overlay {
-            picker,
-            ..Overlay::new(QUEUE_TITLE, lines)
-        });
+        let mut view = Overlay::new(QUEUE_TITLE, lines).with_picks(PickKind::Queue, items);
+        if let Some(picker) = &mut view.picker {
+            picker.selected = selected;
+        }
+        self.app.overlay = Some(view);
     }
 
     fn queue_lines(&self, queue: &ReviewQueue) -> (Vec<String>, Vec<PickItem>) {
@@ -635,25 +629,12 @@ impl Controller {
         let scope = self.scope();
         let mut lines = vec![
             format!(
-                "Scope `{}` · {} item(s), {answered} answered",
+                "{}: {} item(s), {answered} answered",
                 queue::display_scope(&scope),
                 queue.items().len()
             ),
-            "1-9 pick an option · b split the item · s submit the batch · /bisect answer <n> <text> · /bisect reopen <n>"
-                .to_string(),
+            "Answer them one by one, then submit them together.".to_string(),
         ];
-        if let Some(blocked) = &self.review.blocked {
-            lines.push(format!(
-                "Submit paused: `{blocked}` is outside the scope; `/bisect submit allow` allows it once"
-            ));
-        }
-        if let Some((proposal, _)) = &self.review.confirm {
-            lines.push(format!(
-                "Submit waits: {} statement(s) for `{}`; `/bisect submit accept` or `/bisect submit reject`",
-                proposal.lines.len(),
-                proposal.path
-            ));
-        }
         let mut items = Vec::new();
         if queue.items().is_empty() {
             lines.push(String::new());
@@ -663,10 +644,7 @@ impl Controller {
         }
         for (at, item) in queue.items().iter().enumerate() {
             lines.push(String::new());
-            items.push(PickItem {
-                line: lines.len(),
-                id: item.id.clone(),
-            });
+            items.push(PickItem::new(lines.len(), item.id.clone()));
             lines.push(format!(
                 "#{} [{}] {}",
                 at + 1,
@@ -690,6 +668,37 @@ impl Controller {
             if let Some(detail) = &item.expanded_detail {
                 lines.push(format!("      {detail}"));
             }
+        }
+        lines.push(String::new());
+        if let Some((proposal, _)) = &self.review.confirm {
+            lines.push(format!("Your answers would add to `{}`:", proposal.path));
+            lines.extend(proposal.lines.iter().map(|l| format!("  + {l}")));
+        }
+        let mut row = |label: String, line: &str| {
+            let act = PanelAct::Run(line.to_string());
+            items.push(PickItem::act(lines.len(), act));
+            lines.push(label);
+        };
+        if let Some(blocked) = &self.review.blocked {
+            row(
+                format!("Submit, and allow `{blocked}` outside the scope once"),
+                "bisect submit allow",
+            );
+        } else if let Some((proposal, _)) = &self.review.confirm {
+            row(
+                format!(
+                    "Submit, and add {} statement(s) to `{}`",
+                    proposal.lines.len(),
+                    proposal.path
+                ),
+                "bisect submit accept",
+            );
+            row(
+                "Submit without adding them".to_string(),
+                "bisect submit reject",
+            );
+        } else if answered > 0 {
+            row("Submit the answers".to_string(), "bisect submit");
         }
         (lines, items)
     }

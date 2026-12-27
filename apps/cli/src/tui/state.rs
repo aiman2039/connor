@@ -1,71 +1,89 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
-use connor_backend::agent::{PromptPreview, QueuedMessage, TodoItem};
-use connor_backend::commands::{
-    CommandHelpers, CommandSpec, CustomCommand, CustomCommandSet, Surface,
-};
+use std::collections::HashMap;
 
-use super::diff::DiffNav;
+use connor_backend::agent::{QueuedMessage, TodoItem};
+use connor_backend::commands::CustomCommandSet;
+
+use super::diff::Changes;
 use super::editor::Editor;
 use super::history::HistorySearch;
-use super::keys::{Focus, KeyContext};
+use super::keys::{KeyContext, View};
 use super::mention::MentionPicker;
-use super::panel::Panel;
+use super::menu::{MenuHelpers, MenuInput};
+use super::panel::{Panel, PanelAct};
+use super::sheet::{Sheet, SheetHelpers, SheetItem, SheetRow};
 use super::transcript::Transcript;
-use super::tree::TreeRow;
+use super::tree::{ThreadGroup, TreeRow};
+use super::view::lines::LineHelpers;
+use super::view::render::Render;
 
-/// The open thread, for the footer.
+/// Threads the start screen offers.
+const RECENTS: usize = 5;
+
+/// The open thread (or the next new one), for the bars around the view.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// `provider model`.
+    /// The model's id.
     pub model: String,
+    /// `None` = the provider has no effort setting.
+    pub effort: Option<String>,
     pub scope: String,
     pub branch: Option<String>,
     pub thread_id: Option<String>,
+    /// The thread's name; empty without a thread.
+    pub title: String,
     pub running: bool,
     /// Cancel was asked; the run stops after its current step.
     pub cancelling: bool,
     /// The run has sent no event for this many seconds (past the stall limit).
     pub stalled_secs: Option<u64>,
-    /// Plan mode (`/plan`, Shift+Tab): the footer shows a PLAN badge.
+    /// Plan mode (`/plan`, Shift+Tab).
     pub plan: bool,
     /// Why the turn-end gate is off (`repo not trusted`, …); `None` when it is on.
     pub gate_off: Option<String>,
     /// The open thread's `(provider, model)`, for its estimated cost; `None` = no thread.
     pub priced: Option<(String, String)>,
+    /// Tokens at which older turns are compacted; 0 = never.
+    pub compact_at: u64,
+    /// `auto` or `ask` (`/permissions`).
+    pub permission: String,
 }
 
-/// A scrollable text view over the panes (context, help, and later command views).
+/// A full-width window of text under the top bar (help, status, findings).
 #[derive(Debug, Default)]
 pub struct Overlay {
     pub title: String,
     pub lines: Vec<String>,
+    /// First line shown.
     pub scroll: usize,
-    /// Rows the user can pick (Enter, `d`); ↑↓ move the selection instead of scrolling.
+    /// Rows the user can pick with Enter; ↑↓ move the choice instead of scrolling.
     pub picker: Option<Picker>,
-    /// Set for the `/diff` view: its files and the selected one.
-    pub diff: Option<DiffNav>,
+    /// The lines are a diff: + and − lines have a color.
+    pub diff: bool,
+    /// The window Esc goes back to.
+    pub back: Option<Box<Overlay>>,
 }
 
-/// What a pick in an overlay acts on.
+/// What a pick in a window acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickKind {
-    /// `/requests`: Enter accepts, `d` dismisses.
+    /// `/requests`: accept or dismiss.
     Requests,
-    /// `/check`: Enter shows the code around the finding.
+    /// `/check`: the code around the finding.
     Findings,
-    /// `/rewind`, Esc Esc: Enter forks from the picked reply.
+    /// `/rewind`, Esc Esc: forks from the picked reply.
     Rewind,
-    /// `/components`: Enter starts a new thread scoped to the component.
+    /// `/components`: starts a new thread scoped to the component.
     Components,
-    /// `/review`: Enter shows the code of a finding, `s` sends the findings as context.
+    /// `/review`: the code of a finding.
     ReviewFindings,
-    /// `/bisect`: 1-9 pick an option, `b` splits the item, `s` submits the batch.
+    /// `/bisect`: answer or split the item.
     Queue,
-    /// `/terminal-setup`: Enter adds the lines to the terminal's config file.
+    /// `/scope`: forget what "always" allowed.
+    Grants,
+    /// `/terminal-setup`: adds the lines to the terminal's config file.
     TerminalSetup,
-    /// `/fleet`: Enter opens the thread, `a` approves once, `d` denies, `v` shows its diff.
-    Fleet,
 }
 
 /// `/login`: the masked key prompt. Holds only what the screen shows (never the key).
@@ -83,6 +101,26 @@ pub struct PickItem {
     pub line: usize,
     /// A request id, or `file:line` for a finding.
     pub id: String,
+    /// What Enter does instead of acting on the `id` ("Send these findings").
+    pub act: Option<PanelAct>,
+}
+
+impl PickItem {
+    pub fn new(line: usize, id: impl Into<String>) -> Self {
+        Self {
+            line,
+            id: id.into(),
+            act: None,
+        }
+    }
+
+    pub fn act(line: usize, act: PanelAct) -> Self {
+        Self {
+            line,
+            id: String::new(),
+            act: Some(act),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,9 +135,27 @@ impl Overlay {
         Self {
             title: title.to_string(),
             lines,
-            scroll: 0,
-            picker: None,
-            diff: None,
+            ..Self::default()
+        }
+    }
+
+    /// The same window with rows to pick; none = plain text.
+    pub fn with_picks(self, kind: PickKind, items: Vec<PickItem>) -> Self {
+        Self {
+            picker: (!items.is_empty()).then_some(Picker {
+                kind,
+                items,
+                selected: 0,
+            }),
+            ..self
+        }
+    }
+
+    /// The same window, which Esc closes back to `back`.
+    pub fn over(self, back: Option<Self>) -> Self {
+        Self {
+            back: back.map(Box::new),
+            ..self
         }
     }
 
@@ -109,167 +165,71 @@ impl Overlay {
         Some((picker.kind, picker.items.get(picker.selected)?))
     }
 
-    /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
-    /// parts of the system prompt with tokens, prompt wraps, `user_prompt_submit` hooks,
-    /// the summary, and the `[context]` notes waiting for the next message.
-    pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
-        let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
-        for item in &preview.items {
-            let kind = if item.off {
-                " (off for this thread)"
-            } else if item.pin {
-                " (pinned)"
-            } else if item.rule {
-                " (rule)"
-            } else if item.pack {
-                " (scope pack)"
-            } else {
-                ""
-            };
-            lines.push(format!("  {:>7}  {}{kind}", item.tokens, item.source));
-        }
-        lines.push(String::new());
-        if preview.pack.is_empty() {
-            lines.push("Scope context pack: none (no component in this repo)".to_string());
+    fn move_by(&mut self, delta: isize) {
+        if let Some(picker) = &mut self.picker {
+            let last = picker.items.len().saturating_sub(1);
+            picker.selected = picker.selected.saturating_add_signed(delta).min(last);
         } else {
-            lines.push("Scope context pack (built when the thread started):".to_string());
-            lines.extend(preview.pack.lines().map(|l| format!("  {l}")));
+            self.scroll_by(delta);
         }
-        lines.push(String::new());
-        if preview.wraps.is_empty() {
-            lines.push("Prompt wraps: none".to_string());
-        } else {
-            lines.push("Prompt wraps (root first):".to_string());
-        }
-        for wrap in &preview.wraps {
-            let folder = if wrap.folder.is_empty() {
-                "."
-            } else {
-                wrap.folder.as_str()
-            };
-            lines.push(format!("  {folder}"));
-            let p = &wrap.prompt;
-            for (name, text) in [
-                ("system prefix", &p.system_prefix),
-                ("system suffix", &p.system_suffix),
-                ("user prefix", &p.user_prefix),
-                ("user suffix", &p.user_suffix),
-            ] {
-                if !text.is_empty() {
-                    lines.push(format!("    {name}: {}", text.replace('\n', " ⏎ ")));
-                }
-            }
-        }
-        lines.push(String::new());
-        if preview.prompt_hooks.is_empty() {
-            lines.push("Prompt hooks: none".to_string());
-        } else {
-            lines.push("Prompt hooks (run on send):".to_string());
-            lines.extend(preview.prompt_hooks.iter().map(|h| format!("  {h}")));
-        }
-        lines.push(String::new());
-        match summary {
-            Some(summary) => {
-                lines.push("Summary:".to_string());
-                lines.extend(summary.lines().map(|l| format!("  {l}")));
-            }
-            None => lines.push("Summary: none".to_string()),
-        }
-        lines.push(String::new());
-        match pending {
-            Some(pending) => {
-                lines.push("Pending context (goes with your next message):".to_string());
-                lines.extend(pending.lines().map(|l| format!("  {l}")));
-            }
-            None => lines.push("Pending context: none (/context add <text>)".to_string()),
-        }
-        Self::new("Context", lines)
+    }
+
+    fn scroll_by(&mut self, delta: isize) {
+        let last = self.lines.len().saturating_sub(1);
+        self.scroll = self.scroll.saturating_add_signed(delta).min(last);
     }
 }
 
-/// One row of the `/` popup: a built-in command or a custom one (`.connor/commands`).
-#[derive(Clone, Copy, Debug)]
-pub enum PopupItem<'a> {
-    Builtin(&'static CommandSpec),
-    Custom(&'a CustomCommand),
-}
-
-impl PopupItem<'_> {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Builtin(spec) => spec.name,
-            Self::Custom(cmd) => &cmd.name,
-        }
-    }
-
-    pub fn usage(&self) -> String {
-        match self {
-            Self::Builtin(spec) => spec.usage(),
-            Self::Custom(cmd) => cmd.usage(),
-        }
-    }
-
-    /// The summary; a custom command says so.
-    pub fn summary(&self) -> String {
-        match self {
-            Self::Builtin(spec) => spec.summary.to_string(),
-            Self::Custom(cmd) => format!("(custom) {}", cmd.summary()),
-        }
-    }
-
-    /// Takes arguments (Tab adds a space after the name).
-    pub fn takes_args(&self) -> bool {
-        match self {
-            Self::Builtin(spec) => !spec.args.is_empty(),
-            Self::Custom(_) => true,
-        }
-    }
-
-    /// Cannot run before an argument is typed.
-    pub fn needs_args(&self) -> bool {
-        match self {
-            Self::Builtin(spec) => spec.args.iter().any(|a| a.required),
-            Self::Custom(_) => false,
-        }
-    }
-}
-
-/// The popup row Enter or Tab acts on.
+/// The menu row Enter or Tab acts on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PopupPick {
-    pub name: String,
+    /// The command line without its `/`.
+    pub line: String,
     pub takes_args: bool,
     pub needs_args: bool,
 }
 
-/// The `/` command popup over the input.
+/// The `/` menu.
 #[derive(Debug, Default)]
 pub struct Popup {
-    /// Index into the matches.
+    /// Index into the items shown.
     pub selected: usize,
     /// Esc closed it; typing opens it again.
     pub closed: bool,
+    /// ↓ went past the short list.
+    pub expanded: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct App {
-    pub focus: Focus,
+    pub view: View,
+    /// Columns and rows of the terminal; the main loop sets it.
+    pub size: (u16, u16),
     pub threads: Vec<TreeRow>,
-    /// Row under the cursor in the thread list.
+    /// Files changed in a thread's worktree, by thread id; read when Threads opens.
+    pub changed: HashMap<String, usize>,
+    /// The choice in the thread list (among the items shown).
     pub thread_cursor: usize,
+    pub thread_query: String,
+    /// The choice on the start screen.
+    pub recent_cursor: usize,
     pub transcript: Transcript,
+    /// What the open thread changed.
+    pub changes: Changes,
     pub input: Editor,
     /// What the open thread waits for: a permission or an answer.
     pub request: Option<Panel>,
-    /// A confirmation the user opened (`/delete`); Esc drops it.
+    /// A panel the user opened (`/delete`, actions of a thread); Esc drops it.
     pub choice: Option<Panel>,
     /// "Tell Connor what to do instead": the next message denies the request first.
     pub telling: bool,
     /// Ctrl+C was pressed once while idle; the next one quits.
     pub quit_armed: bool,
     pub overlay: Option<Overlay>,
+    /// A list to pick from (model, permissions, context).
+    pub sheet: Option<Sheet>,
     pub popup: Popup,
-    /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
+    /// One line in place of the key hints; cleared by the next key.
     pub flash: Option<String>,
     pub status: Status,
     /// The open thread's queued messages, as the thread store has them (#781).
@@ -278,12 +238,10 @@ pub struct App {
     pub search: Option<HistorySearch>,
     /// The `@` file picker, while the word at the cursor is a mention.
     pub mention: Option<MentionPicker>,
-    /// Drafts stashed with Ctrl+S (the footer shows the count).
+    /// Drafts stashed with Ctrl+S (the bottom line shows the count).
     pub stashed: usize,
     /// The model's todo list of the open thread.
     pub todos: Vec<TodoItem>,
-    /// Ctrl+T folded the todo list to one line.
-    pub todos_hidden: bool,
     /// Custom commands of the open scope; reloaded while a `/name` is typed.
     pub custom: CustomCommandSet,
     /// `/login` asks for a key: the input shows dots, keys go to the controller's buffer.
@@ -291,13 +249,18 @@ pub struct App {
 }
 
 impl App {
-    /// The panel that gets the keys: a confirmation, else a request the user looks at.
+    /// The panel that gets the keys: what the user opened, else a request in the chat.
     pub fn panel(&self) -> Option<&Panel> {
         self.choice.as_ref().or_else(|| {
             self.request
                 .as_ref()
-                .filter(|r| r.focused && self.overlay.is_none() && self.secret.is_none())
+                .filter(|r| r.focused && self.view == View::Chat && !self.covered())
         })
+    }
+
+    /// Something is open over the view.
+    fn covered(&self) -> bool {
+        self.overlay.is_some() || self.sheet.is_some() || self.secret.is_some()
     }
 
     pub fn panel_mut(&mut self) -> Option<&mut Panel> {
@@ -309,200 +272,346 @@ impl App {
     }
 
     pub fn key_context(&self) -> KeyContext {
+        let panel = self.panel();
+        let typing = self.view == View::Chat && panel.is_none() && !self.covered();
         KeyContext {
-            focus: self.focus,
-            panel: self.panel().is_some(),
-            panel_ready: self.panel().is_none_or(Panel::ready),
+            view: self.view,
+            panel: panel.is_some(),
+            panel_ready: panel.is_none_or(Panel::ready),
+            panel_types: panel.is_some_and(|p| p.approval.is_some()),
             request: self.request.is_some(),
             overlay: self.overlay.is_some(),
+            sheet: self.sheet.is_some(),
+            sheet_filter: self.sheet.as_ref().is_some_and(|s| s.query.is_some()),
             running: self.status.running,
-            popup: !self.popup_matches().is_empty(),
+            menu: self.menu_open(),
             input_empty: self.input.text().is_empty(),
+            start: typing && self.on_start() && !self.recents().is_empty(),
             search: self.search.is_some(),
-            mention: self.focus == Focus::Input
-                && self.panel().is_none()
-                && self.overlay.is_none()
-                && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
+            mention: typing && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
             secret: self.secret.is_some(),
         }
     }
 
-    /// Commands the `/` popup lists: while the input is focused and holds only `/name`
-    /// (no space yet, not `//`), unless Esc closed it.
-    pub fn popup_matches(&self) -> Vec<PopupItem<'_>> {
-        let text = self.input.text();
-        let open = self.focus == Focus::Input
+    /// No thread is open: the start screen shows.
+    pub fn on_start(&self) -> bool {
+        self.status.thread_id.is_none()
+    }
+
+    // ----- the menu -----
+
+    /// The menu shows while the input holds `/` and no whole command yet (`//` is text),
+    /// unless Esc closed it.
+    pub fn menu_open(&self) -> bool {
+        let Some(query) = self.input.text().strip_prefix('/') else {
+            return false;
+        };
+        self.view == View::Chat
             && self.panel().is_none()
-            && self.overlay.is_none()
+            && !self.covered()
             && !self.popup.closed
             && self.search.is_none()
-            && text.starts_with('/')
-            && !text.starts_with("//")
-            && !text.contains(char::is_whitespace);
-        if !open {
-            return Vec::new();
+            && !query.starts_with('/')
+            && !query.contains('\n')
+            && (!query.contains(char::is_whitespace) || !MenuHelpers::known(query, &self.custom))
+    }
+
+    pub fn menu_rows(&self) -> Vec<SheetRow> {
+        MenuHelpers::rows(&MenuInput {
+            query: self.input.text().trim_start_matches('/'),
+            custom: &self.custom,
+            values: &self.menu_values(),
+            thread: !self.on_start(),
+            expanded: self.popup.expanded,
+        })
+    }
+
+    /// What each setting is now.
+    fn menu_values(&self) -> HashMap<&'static str, String> {
+        let Status {
+            model,
+            effort,
+            plan,
+            permission,
+            ..
+        } = &self.status;
+        let mut values = HashMap::from([
+            ("model", model.clone()),
+            ("plan", if *plan { "on" } else { "off" }.to_string()),
+            (
+                "permissions",
+                match permission.as_str() {
+                    "ask" => "asks first",
+                    "" => "",
+                    _ => "most things",
+                }
+                .to_string(),
+            ),
+        ]);
+        if let Some(effort) = effort {
+            values.insert("effort", effort.clone());
         }
-        CommandHelpers::complete(text, Surface::Tui)
-            .into_iter()
-            .map(PopupItem::Builtin)
-            .chain(
-                self.custom
-                    .complete(text)
-                    .into_iter()
-                    .map(PopupItem::Custom),
+        if !self.on_start() {
+            values.extend(Render::context_use(self).map(|text| ("compact", text)));
+        }
+        let files = match self.changes.files.len() {
+            0 => String::new(),
+            1 => "1 file".to_string(),
+            n => format!("{n} files"),
+        };
+        values.insert("review", files.clone());
+        values.insert("diff", files);
+        if !self.queue.is_empty() {
+            values.insert("queue", self.queue.len().to_string());
+        }
+        values
+    }
+
+    /// The menu's selected command: its line, whether it takes and needs arguments.
+    pub fn popup_selection(&self) -> Option<PopupPick> {
+        if !self.menu_open() {
+            return None;
+        }
+        let rows = self.menu_rows();
+        let line = SheetHelpers::item(&rows, self.popup.selected)?.id.clone();
+        let whole = line.contains(' ');
+        let custom = self.custom.find(&line).is_some();
+        let spec = MenuHelpers::spec(&line).filter(|_| !whole && !custom);
+        Some(PopupPick {
+            takes_args: custom || spec.is_some_and(|s| !s.args.is_empty()),
+            needs_args: spec.is_some_and(|s| s.args.iter().any(|a| a.required)),
+            line,
+        })
+    }
+
+    /// Moves the menu's choice; ↓ past the short list shows every command.
+    pub fn move_popup(&mut self, delta: isize) {
+        let rows = self.menu_rows();
+        let next = SheetHelpers::step(&rows, self.popup.selected, delta);
+        let short = self.input.text() == "/" && !self.popup.expanded;
+        if delta > 0 && next == self.popup.selected && short {
+            self.popup.expanded = true;
+            self.popup.selected += 1;
+        } else {
+            self.popup.selected = next;
+        }
+    }
+
+    // ----- the thread list -----
+
+    /// The Threads view: groups of threads that match the filter, then "+ New thread" (the
+    /// item without an id).
+    pub fn thread_rows(&self) -> Vec<SheetRow> {
+        let mut rows = Vec::new();
+        let mut group = None;
+        for row in &self.threads {
+            if group != Some(row.group) {
+                rows.push(SheetRow::Head(row.group.title().to_string()));
+                group = Some(row.group);
+            }
+            rows.push(SheetRow::Item(self.thread_item(row)));
+        }
+        let mut rows = SheetHelpers::filter(&rows, self.thread_query.trim());
+        if !rows.is_empty() {
+            rows.push(SheetRow::Text(String::new()));
+        }
+        rows.push(SheetRow::Item(SheetItem {
+            label: "+ New thread".to_string(),
+            ..SheetItem::default()
+        }));
+        rows
+    }
+
+    fn thread_item(&self, row: &TreeRow) -> SheetItem {
+        let TreeRow {
+            id,
+            depth,
+            label,
+            reason,
+            age,
+            place,
+            ..
+        } = row;
+        let open = self.status.thread_id.as_ref() == Some(id);
+        let changed = match self.changed.get(id) {
+            None | Some(0) => String::new(),
+            Some(1) => "1 file changed".to_string(),
+            Some(n) => format!("{n} files changed"),
+        };
+        let join = |parts: &[&str]| {
+            let parts: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
+            parts.join(", ")
+        };
+        let (hint, detail) = if reason.is_empty() {
+            (join(&[place, &changed, age]), None)
+        } else {
+            (
+                age.clone(),
+                Some((reason.clone(), join(&[place, &changed]))),
             )
+        };
+        SheetItem {
+            id: id.clone(),
+            label: label.clone(),
+            value: if open { "open here" } else { "" }.to_string(),
+            hint,
+            detail,
+            words: format!("{reason} {place} {id}"),
+            indent: *depth,
+            dim: false,
+        }
+    }
+
+    /// Replaces the thread list and keeps the choice on `current` when it is listed.
+    pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>) {
+        self.threads = rows;
+        let shown = self.thread_rows();
+        self.thread_cursor = current
+            .and_then(|id| SheetHelpers::position(&shown, id))
+            .unwrap_or_else(|| SheetHelpers::step(&shown, self.thread_cursor, 0));
+    }
+
+    /// The thread under the choice; `None` on "+ New thread".
+    pub fn selected_thread(&self) -> Option<String> {
+        SheetHelpers::item(&self.thread_rows(), self.thread_cursor)
+            .map(|item| item.id.clone())
+            .filter(|id| !id.is_empty())
+    }
+
+    /// Threads that wait for the user.
+    pub fn waiting(&self) -> usize {
+        self.threads
+            .iter()
+            .filter(|r| r.group == ThreadGroup::Needs && r.waits)
+            .count()
+    }
+
+    /// The threads the start screen offers, best first.
+    pub fn recents(&self) -> Vec<&TreeRow> {
+        self.threads
+            .iter()
+            .filter(|r| r.depth == 0)
+            .take(RECENTS)
             .collect()
     }
 
-    /// The popup's selected command: its name, whether it takes and needs arguments.
-    pub fn popup_selection(&self) -> Option<PopupPick> {
-        let matches = self.popup_matches();
-        matches
-            .get(self.popup.selected.min(matches.len().saturating_sub(1)))
-            .map(|item| PopupPick {
-                name: item.name().to_string(),
-                takes_args: item.takes_args(),
-                needs_args: item.needs_args(),
-            })
+    pub fn move_recent(&mut self, delta: isize) {
+        let last = self.recents().len().saturating_sub(1);
+        self.recent_cursor = self.recent_cursor.saturating_add_signed(delta).min(last);
     }
 
-    /// Moves the popup selection, wrapping at the ends.
-    pub fn move_popup(&mut self, delta: isize) {
-        let count = self.popup_matches().len();
-        if count == 0 {
-            return;
-        }
-        let current = self.popup.selected.min(count - 1);
-        self.popup.selected = (current as isize + delta).rem_euclid(count as isize) as usize;
-    }
+    // ----- moving -----
 
-    /// Replaces the thread list and keeps the cursor on `current` when it is listed.
-    pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>) {
-        self.thread_cursor = current
-            .and_then(|id| rows.iter().position(|r| r.id == id))
-            .unwrap_or_else(|| self.thread_cursor.min(rows.len().saturating_sub(1)));
-        self.threads = rows;
-    }
-
-    pub fn selected_thread(&self) -> Option<&str> {
-        self.threads.get(self.thread_cursor).map(|r| r.id.as_str())
-    }
-
-    /// Up/Down/PageUp/PageDown in the focused pane or the open overlay.
+    /// ↑ ↓ in what is open, else in the view.
     pub fn move_cursor(&mut self, delta: isize) {
-        if let Some(picker) = self.overlay.as_mut().and_then(|v| v.picker.as_mut()) {
-            let last = picker.items.len().saturating_sub(1);
-            picker.selected = picker.selected.saturating_add_signed(delta).min(last);
-            return;
-        }
-        if let Some(view) = &mut self.overlay {
-            view.scroll = view.scroll.saturating_add_signed(delta);
-            view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));
-            if let Some(nav) = &mut view.diff {
-                nav.follow(view.scroll);
-            }
-            return;
-        }
-        match self.focus {
-            Focus::Threads => {
-                let last = self.threads.len().saturating_sub(1);
-                self.thread_cursor = self.thread_cursor.saturating_add_signed(delta).min(last);
-            }
-            Focus::Transcript if delta.unsigned_abs() == 1 => {
-                if delta < 0 {
-                    self.transcript.select_prev();
-                } else {
-                    self.transcript.select_next();
+        if let Some(overlay) = &mut self.overlay {
+            overlay.move_by(delta);
+        } else if let Some(sheet) = &mut self.sheet {
+            sheet.move_by(delta);
+        } else {
+            match self.view {
+                View::Threads => {
+                    let rows = self.thread_rows();
+                    self.thread_cursor = SheetHelpers::step(&rows, self.thread_cursor, delta);
                 }
-            }
-            Focus::Transcript | Focus::Input => {
-                // Page keys scroll the transcript by lines (positive = older).
-                self.transcript.selected = None;
-                self.transcript.scroll = self.transcript.scroll.saturating_add_signed(-delta);
+                View::Changes => self.changes.select(delta),
+                View::Chat => self.scroll_chat(delta),
             }
         }
+    }
+
+    /// PgUp PgDn: scrolls; in a list it moves the choice.
+    pub fn page(&mut self, delta: isize) {
+        let covered = self.overlay.is_some() || self.sheet.is_some();
+        if !covered && self.view == View::Changes {
+            self.changes.scroll_by(delta);
+        } else {
+            self.move_cursor(delta);
+        }
+    }
+
+    /// Negative = older. Stops at the first line.
+    fn scroll_chat(&mut self, delta: isize) {
+        let (width, _) = Render::size(self);
+        let total = LineHelpers::layout(&self.transcript, usize::from(width)).len();
+        let last = total.saturating_sub(Render::body_height(self));
+        self.transcript.scroll = self
+            .transcript
+            .scroll
+            .saturating_add_signed(-delta)
+            .min(last);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use connor_backend::agent::{ContextItem, WrapSource};
-    use connor_backend::scope::PromptWrap;
 
-    #[test]
-    fn context_view_lists_parts_wraps_and_summary() {
-        let preview = PromptPreview {
-            user_message: String::new(),
-            system: String::new(),
-            items: vec![
-                ContextItem {
-                    source: "instructions".into(),
-                    tokens: 900,
-                    rule: false,
-                    pack: false,
-                    pin: false,
-                    off: false,
-                },
-                ContextItem {
-                    source: "apps/cli/AGENTS.md".into(),
-                    tokens: 120,
-                    rule: true,
-                    pack: false,
-                    pin: false,
-                    off: false,
-                },
-                ContextItem {
-                    source: "pack: spec".into(),
-                    tokens: 40,
-                    rule: false,
-                    pack: true,
-                    pin: false,
-                    off: false,
-                },
-            ],
-            total_tokens: 1060,
-            wraps: vec![WrapSource {
-                folder: "apps".into(),
-                prompt: PromptWrap {
-                    user_prefix: "Be brief.".into(),
-                    ..PromptWrap::default()
-                },
-            }],
-            prompt_hooks: vec!["scripts/h.sh".into()],
-            pack: "SCOPE CONTEXT PACK for `a`".into(),
-            tools: Vec::new(),
-            tools_tokens: 0,
-        };
-        let view = Overlay::context(&preview, Some("did x"), Some("node a"));
-        let text = view.lines.join("\n");
-        for want in [
-            "~1060 tokens",
-            "apps/cli/AGENTS.md (rule)",
-            "pack: spec (scope pack)",
-            "Scope context pack (built when the thread started):\n  SCOPE CONTEXT PACK for `a`",
-            "user prefix: Be brief.",
-            "scripts/h.sh",
-            "  did x",
-            "Pending context (goes with your next message):\n  node a",
-        ] {
-            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+    fn row(id: &str, group: ThreadGroup) -> TreeRow {
+        TreeRow {
+            id: id.into(),
+            depth: 0,
+            label: format!("Thread {id}"),
+            group,
+            waits: group == ThreadGroup::Needs,
+            reason: String::new(),
+            age: "3h ago".into(),
+            place: "src".into(),
         }
     }
 
     #[test]
-    fn thread_cursor_follows_the_current_thread() {
-        let row = |id: &str| TreeRow {
-            id: id.into(),
-            depth: 0,
-            label: id.into(),
-            detail: String::new(),
-        };
+    fn the_thread_choice_follows_the_current_thread_and_the_filter() {
         let mut app = App::default();
-        app.set_threads(vec![row("a"), row("b"), row("c")], Some("b"));
-        assert_eq!(app.selected_thread(), Some("b"));
-        app.focus = Focus::Threads;
+        let rows = vec![
+            row("one", ThreadGroup::Needs),
+            row("two", ThreadGroup::Recent),
+            row("six", ThreadGroup::Recent),
+        ];
+        app.set_threads(rows, Some("two"));
+        assert_eq!(app.selected_thread().as_deref(), Some("two"));
+        assert_eq!(app.waiting(), 1);
+        app.view = View::Threads;
         app.move_cursor(5);
-        assert_eq!(app.selected_thread(), Some("c"));
+        assert_eq!(app.selected_thread(), None, "the last row is a new thread");
+        app.move_cursor(-1);
+        assert_eq!(app.selected_thread().as_deref(), Some("six"));
+        app.thread_query = "thread one".into();
+        app.thread_cursor = 0;
+        assert_eq!(app.selected_thread().as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn the_menu_opens_on_a_slash_and_closes_on_a_whole_command() {
+        let mut app = App::default();
+        for (text, open) in [
+            ("/", true),
+            ("/go back", true),
+            ("/new", true),
+            ("/new fix it", false),
+            ("//text", false),
+            ("a /", false),
+        ] {
+            app.input.restore(text.to_string());
+            assert_eq!(app.menu_open(), open, "{text}");
+        }
+        app.input.restore("/".to_string());
+        let short = SheetHelpers::items(&app.menu_rows()).count();
+        app.move_popup(99);
+        assert_eq!((app.popup.selected, app.popup.expanded), (short - 1, false));
+        app.move_popup(1);
+        assert_eq!((app.popup.selected, app.popup.expanded), (short, true));
+        app.input.restore("/new".to_string());
+        app.popup = Popup::default();
+        assert_eq!(
+            app.popup_selection(),
+            Some(PopupPick {
+                line: "new".into(),
+                takes_args: true,
+                needs_args: false,
+            })
+        );
+        app.input.restore("/rename".to_string());
+        assert!(app.popup_selection().is_some_and(|p| p.needs_args));
     }
 }

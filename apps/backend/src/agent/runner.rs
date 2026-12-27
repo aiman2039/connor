@@ -12,7 +12,7 @@ use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
-use super::prompt_parts::PromptParts;
+use super::prompt_parts::{MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts};
 use super::proposal::ProposalHelpers;
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
@@ -155,7 +155,11 @@ pub struct PromptPreview {
     pub user_message: String,
     pub system: String,
     pub items: Vec<ContextItem>,
+    /// The text of each of `items`, the ones turned off too.
+    pub texts: Vec<String>,
     pub total_tokens: u64,
+    /// The prefix and suffix around every user message, with their text.
+    pub message: Vec<(ContextItem, String)>,
     /// Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first.
     pub wraps: Vec<WrapSource>,
     /// `user_prompt_submit` hooks that run on send and may block or add context.
@@ -624,6 +628,7 @@ impl AgentRunner<'_> {
                 Self::report_context(thread, items, on_event);
             }
             AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
+            let wrap = thread.prompt_parts.message_wrap(wrap);
             let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
             let request = ModelRequest {
                 model: self.model,
@@ -1359,7 +1364,10 @@ impl AgentRunner<'_> {
     pub fn preview(workspace_root: &Path, thread: &AgentThread, text: &str) -> PromptPreview {
         let wrap = PromptWrap::collect(workspace_root, &thread.scope);
         let mut probe = thread.clone();
-        let (system, items) = Self::build_system(workspace_root, &mut probe, &wrap);
+        let (items, texts) = Self::system_parts(workspace_root, &mut probe, &wrap);
+        let (system, _) = Self::build_system(workspace_root, &mut probe, &wrap);
+        let message = Self::message_parts(thread, &wrap);
+        let wrap = thread.prompt_parts.message_wrap(wrap);
         let total_tokens = Self::sent_tokens(&items);
         let (hooks, _) = HookHelpers::collect(workspace_root, &thread.scope);
         let mut specs = ToolHelpers::specs();
@@ -1383,7 +1391,9 @@ impl AgentRunner<'_> {
             user_message: wrap.wrap_user(text),
             system,
             items,
+            texts,
             total_tokens,
+            message,
             wraps: PromptWrap::sources(workspace_root, &thread.scope)
                 .into_iter()
                 .map(|(folder, prompt)| WrapSource { folder, prompt })

@@ -41,7 +41,7 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         self.reload_queue();
         self.app.flash = Some(format!(
-            "queued ({}); it starts when the run ends done · /queue lists · /queue drop <n>",
+            "Queued ({}). It starts when this run ends; /queue shows or drops it",
             self.app.queue.len()
         ));
         Ok(())
@@ -270,6 +270,10 @@ impl Controller {
 
     /// Ctrl+G: ask the main loop to open the input in the editor.
     pub(super) fn external_editor(&mut self) {
+        // `/editor` from a menu over a draft edits that draft.
+        if let Some((_, draft)) = self.held.take() {
+            self.app.input.restore(draft);
+        }
         self.editor_request = Some(self.app.input.text().to_string());
     }
 
@@ -321,7 +325,7 @@ impl Controller {
         }
         if self.open.is_some() {
             self.esc_armed = true;
-            self.app.flash = Some("Esc again: rewind to an earlier reply".to_string());
+            self.app.flash = Some("Press Esc again to go back to an earlier reply".to_string());
         }
         Ok(())
     }

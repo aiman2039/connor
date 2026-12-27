@@ -8,11 +8,12 @@ use connor_backend::agent::{
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
-    AgentModels, ApiAccount, LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances,
-    SystemHost,
+    AgentModels, ApiAccount, InstanceStatus, LlmError, ModelChoice, ModelSettings, Provider,
+    ProviderInstances, SystemHost,
 };
 
 use super::Controller;
+use crate::tui::sheet::{Sheet, SheetChoice, SheetItem, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 
 impl Controller {
@@ -20,7 +21,7 @@ impl Controller {
         match (cmd.name(), cmd.arg(0)) {
             ("model", None) => self.show_models(),
             ("model", Some(raw)) => self.switch_model(raw)?,
-            ("effort", None) => self.show_effort(),
+            ("effort", None) => self.show_effort()?,
             ("effort", Some(raw)) => self.set_effort(raw)?,
             ("status", _) => self.show_status()?,
             _ => return Err(Self::not_wired(cmd)),
@@ -28,83 +29,174 @@ impl Controller {
         Ok(())
     }
 
-    /// The overlay of models by provider (the same list as `GET /api/agent/models`).
+    /// The models by provider (the same list as `GET /api/agent/models`), and the effort.
     fn show_models(&mut self) {
         let current = self.current_choice();
+        let current_label = current.account().label();
+        let in_use = self
+            .open
+            .as_ref()
+            .map_or_else(|| current_label.clone(), |o| o.header.provider.clone());
         let default = ModelChoice::on(
             ApiAccount::of(self.defaults.settings.provider),
             self.defaults.settings.model.clone(),
         );
         let models = AgentModels::new(Some(default), self.models.available())
             .with_api_instances(&self.models.available_instances());
-        let mut lines = vec![
-            format!("Current: {}", current.label()),
-            "Switch with /model <provider/model>; any other model id of a provider works too."
-                .to_string(),
-        ];
-        if let Ok(instances) = ProviderInstances::load()
-            && !instances.list().is_empty()
-        {
-            lines.push(String::new());
-            lines.push(
-                "CLI instances (/model cli:<id>; a thread with history hands it over)".to_string(),
-            );
-            for status in instances.statuses(&SystemHost) {
-                lines.push(format!(
-                    "    cli:{} {}{}",
-                    status.id,
-                    status.display_name,
-                    status
-                        .reason
-                        .map(|r| format!("  (unavailable: {r})"))
-                        .unwrap_or_default()
-                ));
-            }
-        }
-        if self.open.is_none() {
-            lines.push("No thread is open: the choice is for the next new thread.".to_string());
-        }
-        for lock in LayeredSettings::locks()
-            .into_iter()
-            .filter(|l| l.key.starts_with("model."))
-        {
-            lines.push(format!("{} = {}: {}", lock.key, lock.value, lock.reason));
-        }
         let named = self.models.instance_keys().unwrap_or_default();
         let groups = Provider::ALL
             .into_iter()
-            .map(|p| {
-                (
-                    p.as_str().to_string(),
-                    models.providers.contains(&p),
-                    p.key_var().to_string(),
-                )
-            })
-            .chain(named.into_iter().map(|k| {
-                let set = k.key_var.map(|v| format!("{v} or ")).unwrap_or_default();
-                let hint = format!("{set}/login {}", k.label);
-                (k.label, k.available, hint)
-            }));
-        let current_label = current.account().label();
-        for (group, available, hint) in groups {
-            lines.push(String::new());
-            if !available {
-                lines.push(format!("{group}  (no key; set {hint})"));
-                continue;
-            }
-            lines.push(group.clone());
-            for option in models.available.iter().filter(|o| o.provider == group) {
-                let current = option.provider == current_label && option.model == current.model;
-                let label = option.label.strip_prefix(option.model.as_str());
-                lines.push(format!(
-                    "  {} {group}/{}{}",
-                    if current { "*" } else { " " },
-                    option.model,
-                    label.unwrap_or_default()
-                ));
+            .map(|p| (p.as_str().to_string(), models.providers.contains(&p), p))
+            .chain(
+                named
+                    .into_iter()
+                    .map(|k| (k.label, k.available, k.provider)),
+            );
+        let mut rows = Vec::new();
+        for (group, available, provider) in groups {
+            rows.push(SheetRow::Head(ModelText::provider(&group)));
+            let item = |model: &str, hint: &str| {
+                SheetRow::Item(SheetItem {
+                    id: format!("{group}/{model}"),
+                    label: model.to_string(),
+                    hint: hint.to_string(),
+                    words: group.clone(),
+                    dim: !available,
+                    ..SheetItem::default()
+                })
+            };
+            if available {
+                let mut listed: Vec<&str> = models
+                    .available
+                    .iter()
+                    .filter(|o| o.provider == group)
+                    .map(|o| o.model.as_str())
+                    .collect();
+                if group == in_use && !listed.contains(&current.model.as_str()) {
+                    listed.insert(0, &current.model);
+                }
+                rows.extend(listed.into_iter().map(|model| {
+                    let used = group == in_use && model == current.model;
+                    item(model, if used { "in use" } else { "" })
+                }));
+            } else {
+                let models = provider.curated_models().iter().enumerate();
+                rows.extend(models.map(|(at, model)| {
+                    item(
+                        model,
+                        if at == 0 {
+                            "needs a key, Enter adds one"
+                        } else {
+                            "needs a key"
+                        },
+                    )
+                }));
             }
         }
-        self.app.overlay = Some(Overlay::new("Models", lines));
+        let instances = Self::cli_instances();
+        if !instances.is_empty() {
+            rows.push(SheetRow::Head("Command-line tools".to_string()));
+        }
+        for InstanceStatus {
+            id,
+            display_name,
+            available,
+            ..
+        } in instances
+        {
+            let id = format!("{CLI_PROVIDER_PREFIX}{id}");
+            let hint = if in_use == id {
+                "in use"
+            } else if available {
+                ""
+            } else {
+                "not ready, Enter says why"
+            };
+            rows.push(SheetRow::Item(SheetItem {
+                hint: hint.to_string(),
+                label: display_name,
+                words: "cli".to_string(),
+                dim: !available,
+                id,
+                ..SheetItem::default()
+            }));
+        }
+        rows.extend(
+            LayeredSettings::locks()
+                .into_iter()
+                .filter(|l| l.key.starts_with("model."))
+                .map(|l| SheetRow::Text(format!("{} = {}: {}", l.key, l.value, l.reason))),
+        );
+        let choice = self.app.status.effort.as_ref().map(|effort| SheetChoice {
+            label: "Effort".to_string(),
+            options: ModelSettings::EFFORTS
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            selected: ModelSettings::EFFORTS
+                .iter()
+                .position(|e| e == effort)
+                .unwrap_or(0),
+        });
+        let mut sheet = Sheet {
+            kind: SheetKind::Models,
+            title: "Model".to_string(),
+            subtitle: if self.open.is_some() {
+                "used from the next message in this thread"
+            } else {
+                "for the next new thread"
+            }
+            .to_string(),
+            rows,
+            query: Some(String::new()),
+            selected: 0,
+            choice,
+        };
+        sheet.select(&if in_use.starts_with(CLI_PROVIDER_PREFIX) {
+            in_use
+        } else {
+            format!("{in_use}/{}", current.model)
+        });
+        self.app.overlay = None;
+        self.app.sheet = Some(sheet);
+    }
+
+    fn cli_instances() -> Vec<InstanceStatus> {
+        ProviderInstances::load().map_or_else(|_| Vec::new(), |i| i.statuses(&SystemHost))
+    }
+
+    /// Enter in the model list: the model, and the effort when it changed. A provider
+    /// without a key asks for it first.
+    pub(in crate::tui::controller) fn pick_model(
+        &mut self,
+        id: &str,
+        effort: Option<&str>,
+    ) -> Result<(), String> {
+        let cli = CliStates::instance_of(id).is_some();
+        if !cli {
+            let account = ModelChoice::parse(id, &self.current_choice().account())
+                .map_err(|err| err.to_string())?
+                .account();
+            if !self.models.account_has_key(&account) {
+                return self.login(&account.label(), Some(id.to_string()));
+            }
+        }
+        let before = self.app.status.effort.clone();
+        let same = match &self.open {
+            Some(open) if cli => open.header.provider == id,
+            Some(open) => format!("{}/{}", open.header.provider, open.header.model) == id,
+            None => !cli && self.current_choice().label() == id,
+        };
+        if !same {
+            self.switch_model(id)?;
+        }
+        // Another provider can have no effort setting.
+        let changed = effort.filter(|e| before.as_deref() != Some(e));
+        if let Some(effort) = changed.filter(|_| self.app.status.effort.is_some()) {
+            self.set_effort(effort)?;
+        }
+        self.app.sheet = None;
+        Ok(())
     }
 
     /// `/model <provider/model>`: the open thread's model (saved on the thread), or the
@@ -153,8 +245,6 @@ impl Controller {
         Ok(())
     }
 
-    /// `/model cli:<instance>`: the open thread (a new agent session, seeded with the
-    /// history handoff) or a new thread runs on the CLI instance from now on.
     /// The `(provider, model)` of a new thread on the CLI instance, after its
     /// availability check.
     pub(in crate::tui::controller) fn cli_thread_model(
@@ -171,6 +261,8 @@ impl Controller {
         Ok((provider, config.config.driver.as_str().to_string()))
     }
 
+    /// `/model cli:<instance>`: the open thread (a new agent session, seeded with the
+    /// history handoff) or a new thread runs on the CLI instance from now on.
     fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
         let (provider, model) = Self::cli_thread_model(instance)?;
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
@@ -199,37 +291,13 @@ impl Controller {
         Ok(())
     }
 
-    fn show_effort(&mut self) {
-        let (provider, effort, own) = match &self.open {
-            Some(open) => (
-                ApiAccount::parse(&open.header.provider).map(|a| a.provider),
-                open.header.effort.clone(),
-                true,
-            ),
-            None => (
-                Some(self.defaults.settings.provider),
-                Some(self.defaults.settings.effort.clone()),
-                false,
-            ),
-        };
-        let text = match provider {
-            Some(p) if p.supports_effort() => {
-                let default = self.models.default_effort();
-                match effort {
-                    Some(e) if own => format!("effort: {e} (this thread)"),
-                    Some(e) if e != default => format!("effort: {e} (for new threads)"),
-                    _ => format!("effort: {default} (default)"),
-                }
-            }
-            _ => format!(
-                "the {} provider has no reasoning effort setting",
-                provider.map_or("thread's", Provider::as_str)
-            ),
-        };
-        let levels = ModelSettings::EFFORTS.join("|");
-        self.app
-            .transcript
-            .notice(format!("{text}; set it with /effort <{levels}>"));
+    /// `/effort`: the model list, which sets the effort with ← →.
+    fn show_effort(&mut self) -> Result<(), String> {
+        if self.app.status.effort.is_none() {
+            return Err(format!("{} has no effort setting", self.app.status.model));
+        }
+        self.show_models();
+        Ok(())
     }
 
     /// `/effort <level>`: saved on the open thread, or used for the next new thread.
@@ -252,6 +320,7 @@ impl Controller {
                 .transcript
                 .notice(format!("effort {effort} for new threads"));
         }
+        self.app.status = self.status();
         Ok(())
     }
 
@@ -375,6 +444,26 @@ impl Controller {
         match err {
             LlmError::MissingKey { var } => format!("no key for {}; set {var}", provider.as_str()),
             other => other.to_string(),
+        }
+    }
+}
+
+struct ModelText;
+
+impl ModelText {
+    /// `openrouter:work` as people write it.
+    fn provider(label: &str) -> String {
+        let (name, instance) = label.split_once(':').unwrap_or((label, ""));
+        let name = match name {
+            "anthropic" => "Anthropic",
+            "openai" => "OpenAI",
+            "openrouter" => "OpenRouter",
+            other => other,
+        };
+        if instance.is_empty() {
+            name.to_string()
+        } else {
+            format!("{name}, {instance}")
         }
     }
 }

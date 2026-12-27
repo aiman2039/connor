@@ -11,12 +11,16 @@ use std::path::{Component, Path};
 use serde::{Deserialize, Serialize};
 
 use super::thread::ContextItem;
-use crate::scope::ScopeHelpers;
+use crate::scope::{PromptWrap, ScopeHelpers};
 
 /// At most this many pinned files per thread.
 pub const MAX_PINS: usize = 8;
 /// A larger file cannot be pinned (about 4,000 tokens).
 pub const MAX_PIN_BYTES: u64 = 16 * 1024;
+/// The source of the text before each user message (`prompt.userPrefix`).
+pub const MESSAGE_PREFIX: &str = "message prefix";
+/// The source of the text after each user message (`prompt.userSuffix`).
+pub const MESSAGE_SUFFIX: &str = "message suffix";
 /// At most this many parts turned off.
 const MAX_OFF: usize = 128;
 
@@ -49,6 +53,23 @@ impl PromptParts {
     /// mode, goal, summary and pins are not parts the user turns off here.
     pub fn toggleable(item: &ContextItem) -> bool {
         item.rule || item.pack
+    }
+
+    /// `wrap` without the message prefix or suffix the user turned off. The system prefix
+    /// and suffix are parts of the system prompt and are left out there.
+    pub fn message_wrap(&self, wrap: PromptWrap) -> PromptWrap {
+        let keep = |source: &str, text: String| {
+            if self.off.contains(source) {
+                String::new()
+            } else {
+                text
+            }
+        };
+        PromptWrap {
+            user_prefix: keep(MESSAGE_PREFIX, wrap.user_prefix),
+            user_suffix: keep(MESSAGE_SUFFIX, wrap.user_suffix),
+            ..wrap
+        }
     }
 
     /// The source of a pin's part in the context receipt.

@@ -12,7 +12,6 @@ use connor_backend::llm::{ContentBlock, Message, ModelSettings, Provider, Role};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::FLEET_TITLE;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
 use crate::tui::{ScriptedTurn, TuiCommand};
@@ -135,12 +134,19 @@ fn children(root: &Path, lead: &str) -> Vec<String> {
         .collect()
 }
 
+/// Opens the menu of thread `id` in the thread list.
+fn thread_menu(c: &mut Controller, id: &str) {
+    let rows = c.app.thread_rows();
+    c.app.thread_cursor = crate::tui::sheet::SheetHelpers::position(&rows, id).unwrap();
+    press(c, KeyCode::Char('/'));
+}
+
 fn open_id(c: &Controller) -> String {
     c.open.as_ref().unwrap().header.id.clone()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_in_the_terminal_runs_its_child_here_and_fleet_approves_the_child() {
+async fn a_lead_in_the_terminal_runs_its_child_here_and_the_list_answers_the_child() {
     let root = repo(None);
     let mut c = controller(
         &root,
@@ -182,20 +188,16 @@ async fn a_lead_in_the_terminal_runs_its_child_here_and_fleet_approves_the_child
     })
     .await;
 
-    // Fleet lists the child with its request.
+    // The list shows the child below its lead, with its request.
     type_line(&mut c, "/fleet");
-    let view = c.app.overlay.as_ref().unwrap();
-    assert_eq!(view.title, FLEET_TITLE);
-    let text = view.lines.join("\n");
-    assert!(text.contains("waits: Wants to edit c/x.txt"), "{text}");
-    let picker = view.picker.as_ref().unwrap();
-    let ids: Vec<&str> = picker.items.iter().map(|i| i.id.as_str()).collect();
-    // The lead is open and seen (idle), so the child is listed on its own.
-    assert_eq!(ids, [kid.as_str()], "{text}");
+    let row = c.app.threads.iter().find(|r| r.id == kid).unwrap();
+    assert_eq!((row.depth, row.waits), (1, true), "{row:?}");
+    assert_eq!(row.reason, "Wants to edit c/x.txt");
 
-    // `a` on the child answers it here; the child goes on in the background, and the
-    // lead stays the open thread.
-    press(&mut c, KeyCode::Char('a'));
+    // Its menu answers it here; the child goes on in the background, and the lead stays
+    // the open thread.
+    thread_menu(&mut c, &kid);
+    c.choose("Allow it once").unwrap();
     assert_eq!(open_id(&c), lead);
     until(&mut c, "the child wrote the file", |c| {
         root.join("c/x.txt").exists() && !c.threads.is_running(&kid)
@@ -237,18 +239,18 @@ async fn fleet_stop_children_stops_a_working_child_and_the_lead_runs_on() {
     assert!(c.app.status.running, "the lead waits");
 
     type_line(&mut c, "/fleet");
-    let view = c.app.overlay.as_ref().unwrap();
-    let text = view.lines.join("\n");
-    assert!(text.contains("working"), "{text}");
-    let picker = view.picker.as_ref().unwrap();
-    assert_eq!(picker.items[0].id, lead, "{text}");
-    // The first `s` asks; the second stops.
-    press(&mut c, KeyCode::Char('s'));
-    let asked = c.app.flash.clone().unwrap_or_default();
-    assert!(asked.starts_with("Stop 1 working thread(s)"), "{asked}");
-    press(&mut c, KeyCode::Char('s'));
+    // The menu asks first, and Enter there keeps the child working.
+    thread_menu(&mut c, &lead);
+    c.choose("Stop the threads it started").unwrap();
+    let asked = c.app.choice.as_ref().unwrap();
+    assert_eq!(asked.title, "Stop 1 thread this lead started?");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.threads.is_running(&kid) && c.app.choice.is_none());
+    thread_menu(&mut c, &lead);
+    c.choose("Stop the threads it started").unwrap();
+    c.choose("Stop them").unwrap();
     let stopped = c.app.flash.clone().unwrap_or_default();
-    assert!(stopped.starts_with("stopping 1 thread"), "{stopped}");
+    assert!(stopped.starts_with("Stopping 1 thread"), "{stopped}");
     std::fs::write(root.join("release"), "").unwrap();
 
     settle(&mut c).await;
@@ -293,19 +295,14 @@ async fn fleet_stop_lead_and_children_stops_both() {
     assert!(c.app.status.running, "the lead waits");
 
     type_line(&mut c, "/fleet");
-    let picker = c.app.overlay.as_ref().unwrap().picker.as_ref().unwrap();
-    assert_eq!(picker.items[0].id, lead);
-    // The first `S` asks; the second stops the lead and its child.
-    press(&mut c, KeyCode::Char('S'));
-    let asked = c.app.flash.clone().unwrap_or_default();
-    assert!(
-        asked.starts_with("Stop the lead and its 1 working thread(s)?"),
-        "{asked}"
-    );
-    press(&mut c, KeyCode::Char('S'));
+    thread_menu(&mut c, &lead);
+    c.choose("Stop it and the threads it started").unwrap();
+    let asked = c.app.choice.as_ref().unwrap();
+    assert_eq!(asked.title, "Stop this lead and 1 thread it started?");
+    c.choose("Stop them").unwrap();
     let stopped = c.app.flash.clone().unwrap_or_default();
     assert!(
-        stopped.starts_with("stopping the lead and 1 thread"),
+        stopped.starts_with("Stopping the lead and 1 thread"),
         "{stopped}"
     );
     std::fs::write(root.join("release"), "").unwrap();
@@ -423,7 +420,7 @@ fn interrupted_lead(root: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_interrupted_wait_makes_no_model_call_until_the_user_resumes_it_in_fleet() {
+async fn an_interrupted_wait_makes_no_model_call_until_the_user_resumes_it() {
     let root = repo(None);
     interrupted_lead(&root);
     let mut c = controller(
@@ -431,16 +428,11 @@ async fn an_interrupted_wait_makes_no_model_call_until_the_user_resumes_it_in_fl
         json!([{ "content": [{ "type": "text", "text": "resumed" }], "stop": "end_turn" }]),
     );
     type_line(&mut c, "/fleet");
-    let view = c.app.overlay.as_ref().unwrap();
-    let text = view.lines.join("\n");
-    assert!(text.contains("interrupted wait — r resumes it"), "{text}");
-    let picker = view.picker.as_ref().unwrap();
-    let at = picker.items.iter().position(|i| i.id == "lead").unwrap();
+    let row = &c.app.threads[0];
+    assert_eq!((row.id.as_str(), row.waits), ("lead", true));
     assert!(!c.app.status.running, "nothing runs by itself");
-    for _ in 0..at {
-        press(&mut c, KeyCode::Down);
-    }
-    press(&mut c, KeyCode::Char('r'));
+    thread_menu(&mut c, "lead");
+    c.choose("Go on waiting").unwrap();
     assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
     assert_eq!(open_id(&c), "lead");
     settle(&mut c).await;

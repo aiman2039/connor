@@ -90,6 +90,23 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         wrap: &PromptWrap,
     ) -> (String, Vec<ContextItem>) {
+        let (items, texts) = Self::system_parts(workspace_root, thread, wrap);
+        let prompt = texts
+            .into_iter()
+            .zip(&items)
+            .filter(|(_, item)| !item.off)
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        (prompt, items)
+    }
+
+    /// Every part of the system prompt with its text, the ones turned off too.
+    pub(super) fn system_parts(
+        workspace_root: &Path,
+        thread: &mut AgentThread,
+        wrap: &PromptWrap,
+    ) -> (Vec<ContextItem>, Vec<String>) {
         let chain = ScopeHelpers::collect_agents_chain(workspace_root, &thread.scope);
         let digest: String = chain
             .iter()
@@ -182,14 +199,32 @@ impl AgentRunner<'_> {
                 item
             })
             .collect();
-        let prompt = parts
-            .into_iter()
-            .zip(&items)
-            .filter(|(_, item)| !item.off)
-            .map(|(part, _)| part.text)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        (prompt, items)
+        (items, parts.into_iter().map(|part| part.text).collect())
+    }
+
+    /// The prefix and suffix around each user message, as parts the user can turn off.
+    pub(super) fn message_parts(
+        thread: &AgentThread,
+        wrap: &PromptWrap,
+    ) -> Vec<(ContextItem, String)> {
+        [
+            (MESSAGE_PREFIX, &wrap.user_prefix),
+            (MESSAGE_SUFFIX, &wrap.user_suffix),
+        ]
+        .into_iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(source, text)| {
+            let item = ContextItem {
+                source: source.to_string(),
+                tokens: Self::estimate_tokens(text),
+                rule: true,
+                pack: false,
+                pin: false,
+                off: thread.prompt_parts.off.contains(source),
+            };
+            (item, text.clone())
+        })
+        .collect()
     }
 
     /// Builds the thread's scope pack when it has none for its scope, or when the pack's

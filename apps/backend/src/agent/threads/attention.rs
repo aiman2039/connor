@@ -142,35 +142,6 @@ impl AttentionHelpers {
         }
     }
 
-    /// Each thread's best rank over itself and the threads below it (forks and delegated
-    /// children), so a tree list can put a root first when anything under it waits.
-    #[must_use]
-    pub fn subtree_ranks(rows: &[ThreadSummary]) -> HashMap<&str, u8> {
-        let parents: HashMap<&str, &str> = rows
-            .iter()
-            .filter_map(|r| Some((r.header.id.as_str(), r.header.origin.parent()?)))
-            .collect();
-        let mut ranks: HashMap<&str, u8> = rows
-            .iter()
-            .map(|r| (r.header.id.as_str(), r.status.rank()))
-            .collect();
-        for row in rows {
-            let rank = row.status.rank();
-            let mut at = row.header.id.as_str();
-            let mut visited = HashSet::from([at]);
-            while let Some(&parent) = parents.get(at) {
-                if !visited.insert(parent) {
-                    break;
-                }
-                if let Some(best) = ranks.get_mut(parent) {
-                    *best = (*best).min(rank);
-                }
-                at = parent;
-            }
-        }
-        ranks
-    }
-
     /// The report of `rows` (with `working` already set): not idle, not archived, in
     /// attention order, newest first within a state.
     #[must_use]
@@ -308,27 +279,5 @@ mod tests {
         let order: Vec<&str> = report.threads.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(order, ["w", "s"]);
         assert_eq!(report.threads[1].stalled_secs, Some(300));
-    }
-
-    #[test]
-    fn a_tree_root_takes_the_best_rank_below_it() {
-        use ThreadRunStatus as S;
-        let fork = |parent: &str| ThreadOrigin::Forked {
-            parent: parent.into(),
-        };
-        let rows = [
-            row("a", ThreadOrigin::Root, S::Idle, 1),
-            row("a1", fork("a"), S::Working, 1),
-            row("a1x", fork("a1"), S::Done, 1),
-            row("b", ThreadOrigin::Root, S::Idle, 1),
-            // A parent cycle ends.
-            row("c1", fork("c2"), S::Idle, 1),
-            row("c2", fork("c1"), S::Error, 1),
-        ];
-        let ranks = AttentionHelpers::subtree_ranks(&rows);
-        assert_eq!(ranks["a"], S::Done.rank());
-        assert_eq!(ranks["a1"], S::Done.rank());
-        assert_eq!(ranks["b"], S::Idle.rank());
-        assert_eq!(ranks["c1"], S::Error.rank());
     }
 }

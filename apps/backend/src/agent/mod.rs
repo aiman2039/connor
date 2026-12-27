@@ -3,7 +3,6 @@
 mod cancel;
 mod checks;
 pub mod cli_delegate;
-mod context_use;
 mod decisions;
 mod delegate;
 pub use delegate::{DelegateInput, DelegateRules};
@@ -45,7 +44,6 @@ pub use attention::{
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};
-pub use context_use::ContextUse;
 pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use evidence::SandboxedEvidence;
@@ -65,7 +63,9 @@ pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use permissions::{PERMISSIONS_ENV, PermissionMode};
-pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
+pub use prompt_parts::{
+    MAX_PIN_BYTES, MAX_PINS, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile, PromptParts,
+};
 pub use proposal::{
     PlanLink, PlanPos, PlanPreview, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers,
 };
@@ -99,6 +99,7 @@ pub use thread::{
 pub use thread_host::{
     ChildModel, HostFuture, QueueOutcome, SpawnedThread, ThreadHost, ThreadSpawn,
 };
+pub use threads::context_use::ContextUse;
 pub use threads::migrate::{ImportedThreadModel, LegacyThreadImport};
 pub use todo::{TodoHelpers, TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};

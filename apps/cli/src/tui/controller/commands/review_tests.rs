@@ -158,9 +158,14 @@ async fn review_shows_findings_snippets_and_sends_them_as_context() {
     let snippet = c.app.overlay.as_ref().unwrap();
     assert_eq!(snippet.title, "a/f.txt:1");
     assert!(snippet.lines.iter().any(|l| l.starts_with(">    1  one")));
+    // Esc goes back to the findings; the last row sends them.
     press(&mut c, KeyCode::Esc);
-
-    type_line(&mut c, "/review send");
+    assert!(overlay_text(&c).contains("2 finding(s)"));
+    for _ in 0..9 {
+        press(&mut c, KeyCode::Down);
+    }
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.overlay.is_none());
     let id = c.app.status.thread_id.clone().unwrap();
     let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
     let pending = thread.pending_context().unwrap();
@@ -192,11 +197,12 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     type_line(&mut c, "/bisect");
     wait_for(&mut c, PickKind::Queue, |_| true).await.unwrap();
     let text = overlay_text(&c);
-    assert!(text.contains("Scope `a` · 2 item(s), 0 answered"), "{text}");
+    assert!(text.contains("a: 2 item(s), 0 answered"), "{text}");
     assert!(text.contains("#1 [ ] 1. Name"), "{text}");
     assert!(text.contains("1) keep  2) rename"), "{text}");
 
-    // 2 picks the second option of the selected (first) item.
+    // Enter asks for the answer of the selected (first) item; 2 is its second option.
+    press(&mut c, KeyCode::Enter);
     press(&mut c, KeyCode::Char('2'));
     assert!(overlay_text(&c).contains("answer: rename"));
 
@@ -205,9 +211,9 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     type_line(&mut c, "/bisect answer 2 yes, unit only");
     assert!(overlay_text(&c).contains("answer: yes, unit only"));
 
-    // `b` splits the selected item with the model.
-    press(&mut c, KeyCode::Down);
-    press(&mut c, KeyCode::Char('b'));
+    // An item splits with the model.
+    press(&mut c, KeyCode::Enter);
+    c.choose("Split it").unwrap();
     wait_for(&mut c, PickKind::Queue, |c| {
         overlay_text(c).contains("3 item(s)")
     })
@@ -217,14 +223,17 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     assert!(text.contains("#2 [ ] Unit"), "{text}");
     assert!(text.contains("#3 [ ] E2E"), "{text}");
 
-    press(&mut c, KeyCode::Char('s'));
+    for _ in 0..9 {
+        press(&mut c, KeyCode::Down);
+    }
+    press(&mut c, KeyCode::Enter);
     assert!(
         notices(&c).iter().any(|n| n.contains("submit waits")
             && n.contains("+ unverified \"1. Name: rename\" reason \"proposed by model\"")),
         "{:?}",
         notices(&c)
     );
-    assert!(overlay_text(&c).contains("Submit waits: 1 statement(s)"));
+    assert!(overlay_text(&c).contains("Submit, and add 1 statement(s) to `a/.connor.md`"));
     assert!(!root.join("a/.connor.md").exists(), "nothing written yet");
     press(&mut c, KeyCode::Esc);
     type_line(&mut c, "/bisect submit accept");
