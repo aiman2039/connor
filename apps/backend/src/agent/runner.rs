@@ -662,8 +662,9 @@ impl AgentRunner<'_> {
                 usage: response.usage,
             });
             let u = response.usage;
+            let provider = response.message.raw.as_ref().map(|raw| raw.provider);
             thread.usage.add(u);
-            thread.context_tokens = u.all_input() + u.output_tokens;
+            thread.context_tokens = u.all_input(provider) + u.output_tokens;
             let calls = Self::emit_turn(&response.message.content, on_event);
             thread.context_use.record(
                 calls.iter().map(|c| (c.name.as_str(), &c.input)),

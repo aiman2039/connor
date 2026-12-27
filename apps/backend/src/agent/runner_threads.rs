@@ -11,7 +11,7 @@ use crate::agent::thread_host::{ChildModel, QueueOutcome, ThreadHost, ThreadSpaw
 use crate::agent::threads::queue::ThreadQueue;
 use crate::agent::{CliStates, WorktreeHelpers};
 use crate::config::LayeredSettings;
-use crate::llm::{Role, ToolSpec};
+use crate::llm::{ApiAccount, Role, ToolSpec};
 
 /// Children of one lead that work (or wait for an approval) at once.
 pub(super) const SPAWN_MAX_WORKING: usize = 5;
@@ -633,7 +633,8 @@ impl ThreadTools {
         if let Some(label) = row.label() {
             line.push_str(&format!(": {label}"));
         }
-        let tokens = row.usage.all_input() + row.usage.output_tokens;
+        let provider = ApiAccount::parse(&row.header.provider).map(|a| a.provider);
+        let tokens = row.usage.all_input(provider) + row.usage.output_tokens;
         line.push_str(&format!("; tokens {tokens}"));
         if let Some(micro) = row.cost.micro_usd {
             line.push_str(&format!(", about ${:.2}", micro as f64 / 1_000_000.0));

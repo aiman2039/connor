@@ -286,7 +286,8 @@
   a new read-only tool joins there)
   run at the same time (`agent/runner_reads.rs`);
   plan mode, `pre_tool`/`post_tool` hooks and the cancel apply per call, results keep call order.
-- Edit tool: `edit_file` takes `replace_all: true` or `edits: [{old_string, new_string}]` (in order, all or none, one write gate).
+- Edit tool: `edit_file` takes `replace_all: true` or `edits: [{old_string, new_string}]` (in order, all or none, one write gate);
+  the form a model fills with only empty strings counts as not given.
 - Search tools (#643): the agent has native read-only `glob` (files by glob) and `grep` (lines by regex)
   next to `read_file`, `list_dir` and `scip_query` (`agent/toolbox/search.rs`, docs/agent.md "Tools").
   They respect `.gitignore`, skip hidden and build folders (`target`, `node_modules`, `dist`, `__pycache__`), binary and secret (`.env*`) files,

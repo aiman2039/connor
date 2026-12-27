@@ -14256,7 +14256,7 @@
         "path": "connor_backend::llm::Usage",
         "kind": "Method",
         "name": "all_input",
-        "signature": "pub fn all_input(self) -> u64"
+        "signature": "pub fn all_input(self, provider: Option<Provider>) -> u64"
       },
       {
         "path": "connor_backend::llm::accounts",

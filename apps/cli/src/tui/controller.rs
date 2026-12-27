@@ -1019,6 +1019,7 @@ impl Controller {
         thread.cancel = Some(self.cancel.clone());
         let client = self.client_for(&header);
         let mut transcript = Transcript::from_thread(&thread);
+        transcript.provider = ApiAccount::parse(&header.provider).map(|a| a.provider);
         if let Err(reason) = &client {
             transcript.notice(format!("cannot call the model: {reason}"));
         }
