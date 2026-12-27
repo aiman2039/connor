@@ -47,6 +47,7 @@ impl Controller {
             }
         }
         self.app.view = view;
+        self.app.over = None;
     }
 
     /// Esc in Changes or Threads.
@@ -81,6 +82,7 @@ impl Controller {
         let draft = self.app.input.take();
         if self.held.is_none() {
             self.held = Some((view, draft));
+            self.app.over = Some(view);
         }
         self.app.view = View::Chat;
         self.app.overlay = None;
@@ -90,9 +92,15 @@ impl Controller {
         self.reload_custom();
     }
 
+    /// The draft a command line took the place of, and its view.
+    pub(super) fn take_held(&mut self) -> Option<(View, String)> {
+        self.app.over = None;
+        self.held.take()
+    }
+
     /// The command line was erased or closed: the draft and the view it covered.
     pub(super) fn drop_line(&mut self) {
-        if let Some((view, draft)) = self.held.take() {
+        if let Some((view, draft)) = self.take_held() {
             self.app.input.restore(draft);
             self.app.view = view;
             self.app.popup.closed = true;

@@ -678,7 +678,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # What the indexers need: rust-analyzer for Rust code, node_modules for TypeScript.
-      - run: rustup component add rust-analyzer
+      - run: rustup component add rust-analyzer rust-src
       - run: npm ci
       - uses: aiman2039/connor@v0.1.0-alpha.1
         with:

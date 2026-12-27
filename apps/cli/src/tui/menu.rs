@@ -1,5 +1,5 @@
-//! The `/` menu: every command by what it does, grouped, found by its name or by plain
-//! words. The command catalog runs them; this table only names them for people.
+//! The `/` menu: every command by what it does, the common ones first, found by its
+//! name or by plain words. The command catalog runs them; this table only names them for people.
 
 use std::collections::HashMap;
 
@@ -14,197 +14,173 @@ struct MenuEntry {
     title: &'static str,
     /// More words that find it.
     words: &'static str,
-    /// Shown before anything is typed.
-    top: bool,
 }
 
-const fn top(line: &'static str, title: &'static str, words: &'static str) -> MenuEntry {
-    MenuEntry {
-        line,
-        title,
-        words,
-        top: true,
-    }
+const fn entry(line: &'static str, title: &'static str, words: &'static str) -> MenuEntry {
+    MenuEntry { line, title, words }
 }
 
-const fn more(line: &'static str, title: &'static str, words: &'static str) -> MenuEntry {
-    MenuEntry {
-        line,
-        title,
-        words,
-        top: false,
-    }
-}
+/// What a bare `/` starts with. The first one only opens a list: `/` and Enter by
+/// accident change nothing.
+const FIRST: &[&str] = &[
+    "model",
+    "review",
+    "worktree apply",
+    "rewind",
+    "plan",
+    "context",
+    "permissions",
+];
 
-const SECTIONS: &[(&str, &[MenuEntry])] = &[
-    (
-        "This thread",
-        &[
-            top(
-                "rewind",
-                "Go back to an earlier reply",
-                "undo previous revert",
-            ),
-            top(
-                "fork",
-                "Try something else in a copy",
-                "branch duplicate split",
-            ),
-            top(
-                "plan",
-                "Plan first, without editing",
-                "mode read only leave exit stop edit",
-            ),
-            top(
-                "compact",
-                "Shorten the history",
-                "tokens context compress shrink",
-            ),
-            top(
-                "context",
-                "See and change what Connor adds",
-                "system prompt prefix suffix rules pin files",
-            ),
-            more("goal", "Show or change the goal", "aim task"),
-            more("summary", "Read the summary of earlier messages", ""),
-            more("summary edit", "Edit the summary of earlier messages", ""),
-            more("handoff", "Continue in a fresh thread", "new clean restart"),
-            more(
-                "queue",
-                "Messages that wait for the run to end",
-                "send drop pending",
-            ),
-            more("copy", "Copy the last reply", "clipboard"),
-            more("export", "Save the thread as Markdown", "file write"),
-            more("clear", "Clear the screen", "hide messages empty"),
-            more("editor", "Write in your editor", "vim external"),
-        ],
+const ENTRIES: &[MenuEntry] = &[
+    // This thread
+    entry(
+        "rewind",
+        "Go back to an earlier reply",
+        "undo previous revert",
     ),
-    (
-        "Changes",
-        &[
-            top(
-                "review",
-                "Review these changes",
-                "find bugs problems findings",
-            ),
-            top(
-                "check",
-                "Check the project rules",
-                "lint verify architecture",
-            ),
-            top(
-                "worktree apply",
-                "Apply to your main checkout",
-                "merge land finish cherry-pick",
-            ),
-            more(
-                "diff",
-                "Look at the changes",
-                "files edits undo discard revert",
-            ),
-            more(
-                "bisect",
-                "Decide open questions one by one",
-                "review queue answer split",
-            ),
-            more(
-                "worktree",
-                "Where this thread's copy is",
-                "folder branch base",
-            ),
-            more(
-                "worktree remove",
-                "Remove this thread's copy",
-                "delete folder branch stays",
-            ),
-            more("run", "Start or stop the project", "dev server script"),
-        ],
+    entry(
+        "fork",
+        "Try something else in a copy",
+        "branch duplicate split",
     ),
-    (
-        "Threads",
-        &[
-            more("threads", "Open the thread list", "switch find sidebar"),
-            more("new", "Start a new thread", "conversation chat"),
-            more("fleet", "Threads that need you or work", "waiting blocked"),
-            more(
-                "requests",
-                "Change requests from other threads",
-                "accept dismiss",
-            ),
-            more(
-                "orchestrate",
-                "Start a thread that leads others",
-                "lead children parallel spawn",
-            ),
-            more(
-                "issue",
-                "Start from a GitHub issue or pull request",
-                "ticket pr",
-            ),
-            more(
-                "wake",
-                "Wake this lead when its threads end",
-                "children notify",
-            ),
-            more("rename", "Rename this thread", "title name"),
-            more("archive", "Hide this thread from the list", "remove close"),
-            more("archive show", "Show hidden threads", "archived list"),
-            more("delete", "Delete this thread", "remove destroy"),
-        ],
+    entry(
+        "plan",
+        "Plan first, without editing",
+        "mode read only leave exit stop edit",
     ),
-    (
-        "Project",
-        &[
-            more(
-                "components",
-                "Start in one part of the project",
-                "folder scope module",
-            ),
-            more("spec", "Read this component's notes", "connor.md document"),
-            more("spec edit", "Edit this component's notes", "connor.md"),
-            more(
-                "init",
-                "Write this component's notes from the code",
-                "connor.md generate draft",
-            ),
-            more("feedback", "Your past decisions", "log approvals history"),
-        ],
+    entry(
+        "compact",
+        "Shorten the history",
+        "tokens context compress shrink",
     ),
-    (
-        "Settings",
-        &[
-            top("model", "Model", "provider switch claude gpt cli"),
-            top("effort", "Effort", "thinking reasoning"),
-            top(
-                "permissions",
-                "What Connor may do without asking",
-                "auto ask allow rules commands",
-            ),
-            more(
-                "status",
-                "Tokens, cost and sandbox",
-                "usage price information",
-            ),
-            more("providers", "Where the API keys come from", "accounts"),
-            more("login", "Add an API key", "sign in"),
-            more("logout", "Forget an API key", "sign out"),
-            more(
-                "scope",
-                "Folders this thread may edit",
-                "allowed always revoke grants",
-            ),
-            more("mcp", "MCP servers and their tools", "restart"),
-            more("hooks", "Hooks and their last results", "scripts"),
-            more(
-                "terminal-setup",
-                "Make Shift+Enter add a line",
-                "keyboard newline",
-            ),
-            more("help", "Keys and commands", "shortcuts manual"),
-            more("quit", "Quit Connor", "exit close leave"),
-        ],
+    entry(
+        "context",
+        "See and change what Connor adds",
+        "system prompt prefix suffix rules pin files",
     ),
+    entry("goal", "Show or change the goal", "aim task"),
+    entry("summary", "Read the summary of earlier messages", ""),
+    entry("summary edit", "Edit the summary of earlier messages", ""),
+    entry("handoff", "Continue in a fresh thread", "new clean restart"),
+    entry(
+        "queue",
+        "Messages that wait for the run to end",
+        "send drop pending",
+    ),
+    entry("copy", "Copy the last reply", "clipboard"),
+    entry("export", "Save the thread as Markdown", "file write"),
+    entry("clear", "Clear the screen", "hide messages empty"),
+    entry("editor", "Write in your editor", "vim external"),
+    // Changes
+    entry(
+        "review",
+        "Review these changes",
+        "find bugs problems findings",
+    ),
+    entry(
+        "check",
+        "Check the project rules",
+        "lint verify architecture",
+    ),
+    entry(
+        "worktree apply",
+        "Apply to your main checkout",
+        "merge land finish cherry-pick",
+    ),
+    entry(
+        "diff",
+        "Look at the changes",
+        "files edits undo discard revert",
+    ),
+    entry(
+        "bisect",
+        "Decide open questions one by one",
+        "review queue answer split",
+    ),
+    entry(
+        "worktree",
+        "Where this thread's copy is",
+        "folder branch base",
+    ),
+    entry(
+        "worktree remove",
+        "Remove this thread's copy",
+        "delete folder branch stays",
+    ),
+    entry("run", "Start or stop the project", "dev server script"),
+    // Threads
+    entry("threads", "Open the thread list", "switch find sidebar"),
+    entry("new", "Start a new thread", "conversation chat"),
+    entry("fleet", "Threads that need you or work", "waiting blocked"),
+    entry(
+        "requests",
+        "Change requests from other threads",
+        "accept dismiss",
+    ),
+    entry(
+        "orchestrate",
+        "Start a thread that leads others",
+        "lead children parallel spawn",
+    ),
+    entry(
+        "issue",
+        "Start from a GitHub issue or pull request",
+        "ticket pr",
+    ),
+    entry(
+        "wake",
+        "Wake this lead when its threads end",
+        "children notify",
+    ),
+    entry("rename", "Rename this thread", "title name"),
+    entry("archive", "Hide this thread from the list", "remove close"),
+    entry("archive show", "Show hidden threads", "archived list"),
+    entry("delete", "Delete this thread", "remove destroy"),
+    // Project
+    entry(
+        "components",
+        "Start in one part of the project",
+        "folder scope module",
+    ),
+    entry("spec", "Read this component's notes", "connor.md document"),
+    entry("spec edit", "Edit this component's notes", "connor.md"),
+    entry(
+        "init",
+        "Write this component's notes from the code",
+        "connor.md generate draft",
+    ),
+    entry("feedback", "Your past decisions", "log approvals history"),
+    // Settings
+    entry("model", "Model", "provider switch claude gpt cli"),
+    entry("effort", "Effort", "thinking reasoning"),
+    entry(
+        "permissions",
+        "What Connor may do without asking",
+        "auto ask allow rules commands",
+    ),
+    entry(
+        "status",
+        "Tokens, cost and sandbox",
+        "usage price information",
+    ),
+    entry("providers", "Where the API keys come from", "accounts"),
+    entry("login", "Add an API key", "sign in"),
+    entry("logout", "Forget an API key", "sign out"),
+    entry(
+        "scope",
+        "Folders this thread may edit",
+        "allowed always revoke grants",
+    ),
+    entry("mcp", "MCP servers and their tools", "restart"),
+    entry("hooks", "Hooks and their last results", "scripts"),
+    entry(
+        "terminal-setup",
+        "Make Shift+Enter add a line",
+        "keyboard newline",
+    ),
+    entry("help", "Keys and commands", "shortcuts manual"),
+    entry("quit", "Quit Connor", "exit close leave"),
 ];
 
 /// What the menu shows.
@@ -216,55 +192,35 @@ pub struct MenuInput<'a> {
     pub values: &'a HashMap<&'static str, String>,
     /// A thread is open.
     pub thread: bool,
-    /// ↓ went past the short list: every command shows.
-    pub expanded: bool,
 }
 
 pub struct MenuHelpers;
 
 impl MenuHelpers {
-    /// The rows; the id of each item is its command line without the `/`.
+    /// Every command, or the ones that match; the id of each item is its command line
+    /// without the `/`.
     pub fn rows(input: &MenuInput<'_>) -> Vec<SheetRow> {
         let query = input.query.trim().to_lowercase();
         if !query.is_empty() {
             return Self::search(input, &query);
         }
-        let shown = |entry: &MenuEntry| entry.top && (input.thread || !Self::needs_thread(entry));
-        let mut rows = Self::sections(input, &shown);
-        let hidden = |entry: &MenuEntry| !shown(entry);
-        let rest = Self::sections(input, &hidden);
-        let custom = Self::custom(input.custom);
-        if input.expanded {
-            rows.extend(rest);
-            if !custom.is_empty() {
-                rows.push(SheetRow::Head("Your commands".to_string()));
-                rows.extend(custom.into_iter().map(SheetRow::Item));
-            }
-        } else {
-            let count = super::sheet::SheetHelpers::items(&rest).count() + custom.len();
-            rows.push(SheetRow::Head(format!(
-                "  {count} more: keep typing, or press ↓"
-            )));
-        }
-        rows
-    }
-
-    fn sections(input: &MenuInput<'_>, keep: &dyn Fn(&MenuEntry) -> bool) -> Vec<SheetRow> {
-        let mut rows = Vec::new();
-        for (title, entries) in SECTIONS {
-            let mut items = entries.iter().filter(|e| keep(e)).peekable();
-            if items.peek().is_some() {
-                rows.push(SheetRow::Head((*title).to_string()));
-                rows.extend(items.map(|e| SheetRow::Item(Self::item(input, e))));
-            }
-        }
-        rows
+        let mut items: Vec<SheetItem> = ENTRIES
+            .iter()
+            .map(|entry| Self::item(input, entry))
+            .chain(Self::custom(input.custom))
+            .collect();
+        // What needs a thread goes last while there is none.
+        items.sort_by_key(|item| {
+            let first = FIRST.iter().position(|line| *line == item.id);
+            (item.dim, first.unwrap_or(FIRST.len()))
+        });
+        items.into_iter().map(SheetRow::Item).collect()
     }
 
     /// Matches, best first: the command's name, then its title, then any of its words.
     fn search(input: &MenuInput<'_>, query: &str) -> Vec<SheetRow> {
-        let entries = SECTIONS.iter().flat_map(|(_, entries)| entries.iter());
-        let mut found: Vec<(usize, SheetItem)> = entries
+        let mut found: Vec<(usize, SheetItem)> = ENTRIES
+            .iter()
             .map(|entry| Self::item(input, entry))
             .chain(Self::custom(input.custom))
             .filter_map(|item| Some((Self::rank(&item, query)?, item)))
@@ -305,9 +261,7 @@ impl MenuHelpers {
     }
 
     fn item(input: &MenuInput<'_>, entry: &MenuEntry) -> SheetItem {
-        let MenuEntry {
-            line, title, words, ..
-        } = entry;
+        let MenuEntry { line, title, words } = entry;
         SheetItem {
             id: (*line).to_string(),
             label: if *line == "plan" && input.values.get(line).is_some_and(|v| v == "on") {
@@ -361,20 +315,19 @@ mod tests {
     use crate::tui::sheet::SheetHelpers;
     use connor_backend::commands::Surface;
 
-    fn ids(query: &str, thread: bool, expanded: bool) -> Vec<String> {
+    fn ids(query: &str, thread: bool) -> Vec<String> {
         let rows = MenuHelpers::rows(&MenuInput {
             query,
             custom: &CustomCommandSet::default(),
             values: &HashMap::new(),
             thread,
-            expanded,
         });
         SheetHelpers::items(&rows).map(|i| i.id.clone()).collect()
     }
 
     #[test]
     fn every_command_of_the_catalog_has_a_menu_entry() {
-        let all = ids("", true, true);
+        let all = ids("", true);
         for spec in CommandHelpers::catalog() {
             if spec.surfaces.has(Surface::Tui) {
                 assert!(all.iter().any(|id| id == spec.name), "/{}", spec.name);
@@ -387,24 +340,23 @@ mod tests {
 
     #[test]
     fn plain_words_and_names_find_a_command() {
-        assert_eq!(ids("undo", true, false)[0], "rewind");
-        assert_eq!(ids("exit", true, false)[0], "quit");
-        assert_eq!(ids("go back", true, false), ["rewind"]);
-        assert_eq!(ids("mo", true, false)[0], "model");
-        assert_eq!(ids("prefix", true, false), ["context"]);
-        assert_eq!(ids("delete", true, false)[0], "delete");
-        assert!(ids("zzz", true, false).is_empty());
+        assert_eq!(ids("undo", true)[0], "rewind");
+        assert_eq!(ids("exit", true)[0], "quit");
+        assert_eq!(ids("go back", true), ["rewind"]);
+        assert_eq!(ids("mo", true)[0], "model");
+        assert_eq!(ids("prefix", true), ["context"]);
+        assert_eq!(ids("delete", true)[0], "delete");
+        assert!(ids("zzz", true).is_empty());
     }
 
     #[test]
-    fn the_short_list_grows_and_leaves_out_what_needs_a_thread() {
-        let short = ids("", true, false);
-        assert_eq!(&short[..2], ["rewind", "fork"]);
-        assert!(short.len() < 14, "{short:?}");
-        let all = ids("", true, true);
-        assert_eq!(all[..short.len()], short[..]);
-        let idle = ids("", false, false);
-        assert!(!idle.contains(&"rewind".to_string()) && idle.contains(&"model".to_string()));
-        assert_eq!(ids("", false, true).len(), all.len());
+    fn the_common_commands_come_first_and_what_needs_a_thread_last() {
+        let all = ids("", true);
+        assert_eq!(&all[..FIRST.len()], FIRST);
+        let idle = ids("", false);
+        assert_eq!(idle.len(), all.len());
+        assert_eq!(idle[..4], ["model", "plan", "context", "permissions"]);
+        let at = |id: &str| idle.iter().position(|i| i == id);
+        assert!(at("rewind") > at("quit"), "{idle:?}");
     }
 }

@@ -271,7 +271,7 @@ impl Controller {
     /// Ctrl+G: ask the main loop to open the input in the editor.
     pub(super) fn external_editor(&mut self) {
         // `/editor` from a menu over a draft edits that draft.
-        if let Some((_, draft)) = self.held.take() {
+        if let Some((_, draft)) = self.take_held() {
             self.app.input.restore(draft);
         }
         self.editor_request = Some(self.app.input.text().to_string());

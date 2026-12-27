@@ -546,7 +546,7 @@ impl Controller {
     fn submit(&mut self) -> Result<(), String> {
         let result = self.submit_line();
         if self.app.input.text().is_empty()
-            && let Some((_, draft)) = self.held.take()
+            && let Some((_, draft)) = self.take_held()
         {
             self.app.input.restore(draft);
         }
