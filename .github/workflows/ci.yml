@@ -1,9 +1,8 @@
-name: CI
+name: CI (PR)
 
+# Pull requests get no R2 kache credentials. They use Swatinem/rust-cache only.
 on:
   pull_request:
-  push:
-    branches: [master]
 
 concurrency:
   group: ci-${{ github.ref }}
