@@ -115,13 +115,13 @@ async fn bang_runs_through_the_gate_and_becomes_a_note() {
     type_line(&mut c, "!touch a/new.txt");
     settle(&mut c).await;
     assert!(
-        matches!(&c.app.modal, Some(Approval::Command { argv }) if argv == &["touch", "a/new.txt"]),
+        matches!(c.app.request.as_ref().and_then(|r| r.approval.as_ref()), Some(Approval::Command { argv }) if argv == &["touch", "a/new.txt"]),
         "{:?}",
-        c.app.modal
+        c.app.request
     );
-    key(&mut c, KeyCode::Char('o'), KeyModifiers::NONE);
+    key(&mut c, KeyCode::Enter, KeyModifiers::NONE);
     settle(&mut c).await;
-    assert!(c.app.modal.is_none());
+    assert!(c.app.request.is_none());
     assert!(root.join("a/new.txt").exists());
     let thread = saved_thread(&root, &c);
     assert!(thread.pending.is_none());
@@ -132,7 +132,7 @@ async fn bang_runs_through_the_gate_and_becomes_a_note() {
     type_line(&mut c, "/plan on");
     type_line(&mut c, "!touch a/other.txt");
     settle(&mut c).await;
-    assert!(c.app.modal.is_none() && !root.join("a/other.txt").exists());
+    assert!(c.app.request.is_none() && !root.join("a/other.txt").exists());
     assert!(c.app.transcript.entries.iter().any(|e| matches!(
         e,
         Entry::Tool(t) if t.status == ToolStatus::Failed

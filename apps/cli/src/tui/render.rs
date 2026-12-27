@@ -1,16 +1,17 @@
 //! Draws [`App`] into a frame. Reads state only.
 
-use connor_backend::agent::{Approval, TodoStatus};
+use connor_backend::agent::TodoStatus;
 use connor_backend::llm::{PriceTable, RateLimit};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
 
 use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
+use super::panel_view::PanelView;
 use super::queue::QueueLines;
 use super::state::{App, SecretPrompt};
 use super::transcript::TokenUse;
@@ -27,29 +28,38 @@ pub struct Render;
 
 impl Render {
     pub fn draw(frame: &mut Frame<'_>, app: &App) {
+        let screen = frame.area();
+        // The choice panel takes the input's place while it has the keys.
+        let panel = app.panel().map(|panel| {
+            let room = screen.height.saturating_sub(FOOTER_HEIGHT + 3);
+            PanelView::lines(panel, usize::from(screen.width), usize::from(room))
+        });
+        let input_height = panel
+            .as_ref()
+            .map_or(INPUT_HEIGHT, |lines| lines.len() as u16);
         let [main, todos, input, footer] = Layout::vertical([
             Constraint::Min(3),
             Constraint::Length(Self::todo_height(app)),
-            Constraint::Length(INPUT_HEIGHT),
+            Constraint::Length(input_height),
             Constraint::Length(FOOTER_HEIGHT),
         ])
-        .areas(frame.area());
+        .areas(screen);
         let [threads, transcript] =
             Layout::horizontal([Constraint::Length(THREADS_WIDTH), Constraint::Min(10)])
                 .areas(main);
         Self::threads(frame, app, threads);
         Self::transcript(frame, app, transcript);
         Self::todos(frame, app, todos);
-        Self::input(frame, app, input);
+        match panel {
+            Some(lines) => frame.render_widget(Paragraph::new(lines), input),
+            None => Self::input(frame, app, input),
+        }
         Self::footer(frame, app, footer);
         if app.overlay.is_some() {
             Self::overlay(frame, app, main);
         }
         Self::popup(frame, app, main, input);
         Self::mention(frame, app, main, input);
-        if let Some(approval) = &app.modal {
-            Self::modal(frame, approval, main);
-        }
     }
 
     fn pane(title: String, focused: bool) -> Block<'static> {
@@ -201,12 +211,19 @@ impl Render {
             return;
         }
         let focused = app.focus == Focus::Input;
-        let title = if app.status.running {
+        let title = if app.telling {
+            " Tell Connor what to do instead ".to_string()
+        } else if app.request.is_some() {
+            " Message (Connor waits for your answer: Esc shows it) ".to_string()
+        } else if app.status.running {
             " Message (running… Enter queues) ".to_string()
         } else {
             " Message ".to_string()
         };
         let mut block = Self::pane(title, focused);
+        if app.request.is_some() {
+            block = block.border_style(Style::new().fg(Color::Yellow));
+        }
         if let Some(first) = app.queue.first() {
             let width = usize::from(area.width.saturating_sub(34)).max(8);
             let more = match app.queue.len() {
@@ -236,7 +253,7 @@ impl Render {
             .map(Line::raw)
             .collect();
         frame.render_widget(Paragraph::new(lines).block(block), area);
-        if focused && app.modal.is_none() && app.overlay.is_none() {
+        if focused && app.overlay.is_none() {
             let x = inner.x + (column as u16).min(inner.width.saturating_sub(1));
             let y = inner.y + (row - top) as u16;
             frame.set_cursor_position((x, y));
@@ -258,14 +275,20 @@ impl Render {
             search.as_str()
         } else if app.secret.is_some() {
             "type or paste the key · Enter save · Esc cancel · the key is not shown, saved or logged"
-        } else if app.modal.is_some() {
-            "o allow once · a allow always · d deny"
+        } else if app.choice.is_some() {
+            "↑↓ choose · Enter or a number picks · Esc close"
+        } else if app.panel().is_some() {
+            "↑↓ choose · Enter or a number picks · PgUp/PgDn scroll · Esc decide later"
         } else if app.overlay.is_some() {
-            "↑↓ scroll · q/Esc close"
+            "↑↓ scroll · Esc close"
         } else if !app.popup_matches().is_empty() {
             "↑↓ select · Tab complete · Enter run · Esc close"
         } else if app.key_context().mention {
             "↑↓ select · Tab/Enter insert the path · Esc close · @@ types a literal @"
+        } else if app.telling {
+            "Enter refuses the request and sends this · Esc back to the request"
+        } else if app.request.is_some() {
+            "Esc answer Connor's request · Enter queues the message for after it"
         } else if app.status.running {
             "Enter queue · Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
         } else {
@@ -274,10 +297,10 @@ impl Render {
                     "Enter send · / commands · @ files · ! run · ? help · Shift+Tab plan · ↑ history · Ctrl+R search · Ctrl+G editor · Ctrl+S stash · Esc Esc rewind · Alt+Enter newline · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Threads => {
-                    "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
+                    "↑↓ select · Enter open · n new · f fork · c context · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Transcript => {
-                    "↑↓ select · Enter expand · c context · n new · f fork · Tab focus · q quit"
+                    "↑↓ select · Enter expand · c context · n new · f fork · Tab focus · Ctrl+Q quit"
                 }
             }
         };
@@ -376,7 +399,7 @@ impl Render {
             .collect();
         frame.render_widget(Clear, area);
         frame.render_widget(
-            Paragraph::new(lines).block(Self::pane(format!(" {} (q closes) ", view.title), true)),
+            Paragraph::new(lines).block(Self::pane(format!(" {} (Esc closes) ", view.title), true)),
             area,
         );
     }
@@ -444,85 +467,6 @@ impl Render {
         let mut state = ListState::default().with_selected(Some(selected));
         frame.render_widget(Clear, area);
         frame.render_stateful_widget(list, area, &mut state);
-    }
-
-    fn modal(frame: &mut Frame<'_>, approval: &Approval, area: Rect) {
-        let (what, always) = Self::describe(approval);
-        let area = Self::centered(area, 80, 70);
-        let lines = vec![
-            Line::raw(what),
-            Line::raw(""),
-            Line::from(vec![
-                Span::styled("o", Style::new().add_modifier(Modifier::BOLD)),
-                Span::raw(" allow once   "),
-                Span::styled("a", Style::new().add_modifier(Modifier::BOLD)),
-                Span::raw(format!(" allow always ({always})   ")),
-                Span::styled("d", Style::new().add_modifier(Modifier::BOLD)),
-                Span::raw(" deny"),
-            ]),
-        ];
-        frame.render_widget(Clear, area);
-        frame.render_widget(
-            Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-                Block::new()
-                    .borders(Borders::ALL)
-                    .border_style(Style::new().fg(Color::Magenta))
-                    .title(" Permission "),
-            ),
-            area,
-        );
-    }
-
-    /// The request in words, and what "always" means for it.
-    pub(super) fn describe(approval: &Approval) -> (String, &'static str) {
-        match approval {
-            Approval::Write { path, reason } => {
-                (format!("Write `{path}`: {reason}"), "widen the scope")
-            }
-            Approval::Command { argv } => (
-                format!("Run `{}`", argv.join(" ")),
-                "this exact command, this thread",
-            ),
-            Approval::Unsandboxed { argv, output } => (
-                format!(
-                    "The sandbox blocked a write by `{}`. Run it WITHOUT the sandbox?\n{}",
-                    argv.join(" "),
-                    LineHelpers::cut(output, 400)
-                ),
-                "unsandboxed, this exact command",
-            ),
-            Approval::Mcp {
-                server,
-                tool,
-                input,
-            } => (
-                format!(
-                    "Call MCP tool `{tool}` of server `{server}` with {}",
-                    LineHelpers::cut(&input.to_string(), 400)
-                ),
-                "this MCP tool, this thread",
-            ),
-            Approval::TurnGate { reason } => (
-                format!(
-                    "The turn-end gate holds this turn: {}\nAllow overrides it; deny sends the model back.",
-                    LineHelpers::cut(reason, 1200)
-                ),
-                "the same as once",
-            ),
-            Approval::Question {
-                question, choices, ..
-            } => (
-                format!(
-                    "The agent asks: {question} ({}). Pick a choice in the TUI; an answer here lets the agent decide.",
-                    choices
-                        .iter()
-                        .map(|c| c.label.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" / ")
-                ),
-                "the same as once",
-            ),
-        }
     }
 
     fn centered(area: Rect, width_pct: u16, height_pct: u16) -> Rect {
@@ -680,16 +624,34 @@ mod tests {
     }
 
     #[test]
-    fn permission_modal_shows_request_and_keys() {
+    fn a_request_is_docked_and_waits_while_the_user_types() {
+        use crate::tui::panel::{Panel, RequestInput};
         let mut app = app();
-        app.modal = Some(Approval::Write {
-            path: "b/x.txt".into(),
-            reason: "outside the scope `a`".into(),
-        });
+        app.request = Some(Panel::request(RequestInput {
+            approval: connor_backend::agent::Approval::Write {
+                path: "b/x.txt".into(),
+                reason: String::new(),
+            },
+            scope: "a",
+            diff: Some("+hello\n"),
+            focused: true,
+        }));
         let text = screen(&app);
-        for want in ["Permission", "Write `b/x.txt`", "allow once", "deny"] {
+        for want in [
+            "edit a file outside a",
+            "+hello",
+            "› 1 Allow this edit",
+            "Esc decide later",
+            "Added the flag.",
+        ] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
+        app.request.as_mut().unwrap().focused = false;
+        let text = screen(&app);
+        assert!(text.contains("Connor waits for your answer"), "{text}");
+        assert!(!text.contains("Allow this edit"), "{text}");
+        app.telling = true;
+        assert!(screen(&app).contains("Tell Connor what to do instead"));
     }
 
     #[test]

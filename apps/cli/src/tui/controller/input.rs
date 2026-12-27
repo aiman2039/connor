@@ -132,7 +132,7 @@ impl Controller {
             }
             (Some("send"), None) => {
                 self.not_running("send the queue")?;
-                if self.app.modal.is_some() {
+                if self.app.request.is_some() {
                     return Err("answer the permission request first".to_string());
                 }
                 self.send_first_queued()

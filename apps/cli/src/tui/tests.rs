@@ -58,6 +58,57 @@ fn press(c: &mut Controller, code: KeyCode) {
     }
 }
 
+/// What the open thread waits for.
+fn waiting(c: &Controller) -> Option<&Approval> {
+    c.app.request.as_ref().and_then(|r| r.approval.as_ref())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_keeps_the_keys_when_a_request_appears() {
+    let root = repo();
+    let mut c = controller(&root);
+    type_text(&mut c, "write it");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "and ");
+    settle(&mut c).await;
+    assert!(c.app.request.is_some() && c.app.panel().is_none());
+    type_text(&mut c, "do 1");
+    assert_eq!(c.app.input.text(), "and do 1");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.request.is_some(), "the message waits in the queue");
+    assert_eq!(c.app.queue.len(), 1);
+
+    // "Tell Connor what to do instead" refuses the edit and queues the message.
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Char('4'));
+    assert!(c.app.telling && c.app.request.is_some());
+    type_text(&mut c, "use a/y.txt");
+    press(&mut c, KeyCode::Enter);
+    assert!(!c.app.telling && c.app.request.is_none());
+    settle(&mut c).await;
+    assert!(!root.join("b/x.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_while_idle_takes_ctrl_c_twice() {
+    let mut c = controller(&repo());
+    type_text(&mut c, "draft");
+    let ctrl_c = |c: &mut Controller| {
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        c.dispatch(KeyMap::action(c.app.key_context(), key).unwrap());
+    };
+    ctrl_c(&mut c);
+    assert!(!c.done());
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.contains("not sent"), "{flash}");
+    // Another key starts over.
+    press(&mut c, KeyCode::Char('x'));
+    ctrl_c(&mut c);
+    assert!(!c.done());
+    ctrl_c(&mut c);
+    assert!(c.done());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn one_turn_with_a_permission_prompt() {
     let root = repo();
@@ -71,20 +122,28 @@ async fn one_turn_with_a_permission_prompt() {
     settle(&mut c).await;
 
     assert!(
-        matches!(&c.app.modal, Some(Approval::Write { path, .. }) if path == "b/x.txt"),
-        "modal: {:?}",
-        c.app.modal
+        matches!(waiting(&c), Some(Approval::Write { path, .. }) if path == "b/x.txt"),
+        "request: {:?}",
+        c.app.request
     );
     assert!(c.app.transcript.entries.iter().any(|e| matches!(
         e,
         Entry::Tool(t) if t.name == "write_file" && t.status == ToolStatus::Waiting
     )));
-    // Keys other than o/a/d do nothing while the prompt is open.
-    press(&mut c, KeyCode::Char('x'));
-    assert!(c.app.modal.is_some() && c.app.input.text().is_empty());
+    // The panel shows the edit itself, and names what "from now on" would open.
+    let panel = c.app.request.as_ref().unwrap();
+    assert!(panel.body.iter().any(|(_, l)| l == "+hi"), "{panel:?}");
+    assert!(panel.options[1].label.contains("the whole repo"));
+    // A letter never answers: it starts a message, and Enter queues it.
+    type_text(&mut c, "also");
+    assert!(c.app.request.is_some() && c.app.panel().is_none());
+    assert_eq!(c.app.input.text(), "also");
+    c.app.input.take();
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.panel().is_some());
 
-    press(&mut c, KeyCode::Char('o'));
-    assert!(c.app.modal.is_none());
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.request.is_none());
     settle(&mut c).await;
 
     assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
@@ -219,7 +278,7 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     settle(&mut c).await;
 
     // `/clear` empties the view only; opening the thread shows the history again.
-    c.dispatch(Action::Decide(connor_backend::agent::Decision::Deny));
+    press(&mut c, KeyCode::Char('3'));
     settle(&mut c).await;
     type_text(&mut c, "/clear");
     press(&mut c, KeyCode::Enter);
@@ -302,11 +361,11 @@ async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_en
 
     // The run pauses for a permission: the queue waits.
     settle(&mut c).await;
-    assert!(c.app.modal.is_some());
+    assert!(c.app.request.is_some());
     assert_eq!(c.app.queue.len(), 2);
 
     // Allow; the run ends; the queued messages go out as the next runs, one each.
-    press(&mut c, KeyCode::Char('o'));
+    press(&mut c, KeyCode::Char('1'));
     settle(&mut c).await;
     assert!(c.app.queue.is_empty());
     let entries = &c.app.transcript.entries;
@@ -482,10 +541,10 @@ async fn a_cli_agents_live_ask_shows_the_prompt_and_the_key_answers_it() {
         },
         reply,
     });
-    assert!(c.app.modal.is_some());
+    assert!(c.app.request.is_some());
     // The key answers the waiting run; no new run starts.
-    press(&mut c, KeyCode::Char('d'));
-    assert!(c.app.modal.is_none());
+    press(&mut c, KeyCode::Char('3'));
+    assert!(c.app.request.is_none());
     assert!(!c.app.status.running);
     assert_eq!(answer.await.unwrap(), connor_backend::agent::Decision::Deny);
 }

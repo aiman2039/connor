@@ -1,6 +1,6 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
-use connor_backend::agent::{Approval, PromptPreview, QueuedMessage, TodoItem};
+use connor_backend::agent::{PromptPreview, QueuedMessage, TodoItem};
 use connor_backend::commands::{
     CommandHelpers, CommandSpec, CustomCommand, CustomCommandSet, Surface,
 };
@@ -10,6 +10,7 @@ use super::editor::Editor;
 use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
 use super::mention::MentionPicker;
+use super::panel::Panel;
 use super::transcript::Transcript;
 use super::tree::TreeRow;
 
@@ -61,8 +62,6 @@ pub enum PickKind {
     ReviewFindings,
     /// `/bisect`: 1-9 pick an option, `b` splits the item, `s` submits the batch.
     Queue,
-    /// `/delete`: Enter deletes the open thread (`force` in the item id).
-    Delete,
     /// `/terminal-setup`: Enter adds the lines to the terminal's config file.
     TerminalSetup,
     /// `/fleet`: Enter opens the thread, `a` approves once, `d` denies, `v` shows its diff.
@@ -260,8 +259,14 @@ pub struct App {
     pub thread_cursor: usize,
     pub transcript: Transcript,
     pub input: Editor,
-    /// Open permission prompt.
-    pub modal: Option<Approval>,
+    /// What the open thread waits for: a permission or an answer.
+    pub request: Option<Panel>,
+    /// A confirmation the user opened (`/delete`); Esc drops it.
+    pub choice: Option<Panel>,
+    /// "Tell Connor what to do instead": the next message denies the request first.
+    pub telling: bool,
+    /// Ctrl+C was pressed once while idle; the next one quits.
+    pub quit_armed: bool,
     pub overlay: Option<Overlay>,
     pub popup: Popup,
     /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
@@ -286,17 +291,36 @@ pub struct App {
 }
 
 impl App {
+    /// The panel that gets the keys: a confirmation, else a request the user looks at.
+    pub fn panel(&self) -> Option<&Panel> {
+        self.choice.as_ref().or_else(|| {
+            self.request
+                .as_ref()
+                .filter(|r| r.focused && self.overlay.is_none() && self.secret.is_none())
+        })
+    }
+
+    pub fn panel_mut(&mut self) -> Option<&mut Panel> {
+        if self.choice.is_some() {
+            return self.choice.as_mut();
+        }
+        self.panel()?;
+        self.request.as_mut()
+    }
+
     pub fn key_context(&self) -> KeyContext {
         KeyContext {
             focus: self.focus,
-            modal: self.modal.is_some(),
+            panel: self.panel().is_some(),
+            panel_ready: self.panel().is_none_or(Panel::ready),
+            request: self.request.is_some(),
             overlay: self.overlay.is_some(),
             running: self.status.running,
             popup: !self.popup_matches().is_empty(),
             input_empty: self.input.text().is_empty(),
             search: self.search.is_some(),
             mention: self.focus == Focus::Input
-                && self.modal.is_none()
+                && self.panel().is_none()
                 && self.overlay.is_none()
                 && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
             secret: self.secret.is_some(),
@@ -308,7 +332,7 @@ impl App {
     pub fn popup_matches(&self) -> Vec<PopupItem<'_>> {
         let text = self.input.text();
         let open = self.focus == Focus::Input
-            && self.modal.is_none()
+            && self.panel().is_none()
             && self.overlay.is_none()
             && !self.popup.closed
             && self.search.is_none()

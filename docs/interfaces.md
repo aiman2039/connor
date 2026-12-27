@@ -57,9 +57,11 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | c | threads, transcript | context view: system prompt parts with tokens, prompt wraps, prompt hooks, summary |
 | d | threads, transcript | diff view of the open thread's worktree (same as `/diff`) |
 | ↑ ↓ PgUp PgDn / ← → / Enter | diff view | scroll / previous, next file / jump to the selected file |
-| o / a / d | permission prompt | allow once / allow always / deny |
-| Esc, Ctrl+C | during a run | cancel: a running command or model call stops at once |
-| q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
+| ↑ ↓ + Enter, or 1-9 | choice panel (a permission, a question from the agent, a confirmation) | pick an option. Letters never answer: they start a message |
+| Esc | choice panel | decide later; Esc again goes back to the request |
+| Esc | anywhere | close what is open; with nothing open, cancel the run (a running command or model call stops at once) |
+| Ctrl+C | anywhere | during a run: cancel it. Idle: press twice to quit |
+| Ctrl+Q | anywhere | quit (during a run: cancel, then quit) |
 | / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
 | ? | empty input | help: every command and key |
 | Enter | input, during a run | queue the message on the thread (shown under the input); it starts when the run ends done |
@@ -71,6 +73,12 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | Ctrl+S | input | stash the draft; on an empty input, put the last stash back (the footer shows the count) |
 | Ctrl+L | anywhere | draw the screen again |
 | Ctrl+Z | anywhere | suspend to the shell (Unix only); `fg` comes back |
+
+Requests: when the agent needs you, a panel opens under the transcript with the edit or
+the command and its options. "Allow every edit in `<folder>` from now on" names the folder
+the thread may then write in. "Don't allow it, and tell Connor what to do instead" refuses
+the request and sends your next message. A request that appears while you have a draft
+does not take the keys; Esc opens it.
 
 Queue (#781; docs/agent.md "Message queue"): each message sent during a run waits in the
 thread's queue, which the thread store keeps (so the TUI, a lead and the queue file see the
@@ -100,7 +108,7 @@ in progress".
 | `/fork` | fork the open thread after its last finished reply (same as `f`) |
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | focus the thread list |
-| `/quit` (`/exit`) | quit (same as `q`) |
+| `/quit` (`/exit`) | quit (same as Ctrl+Q) |
 | `/diff [path]` | the thread's worktree diff against its base: file list with +/- counts and the colored diff (TUI overlay); `path` keeps one file or folder; also during a run |
 | `/worktree` | path, branch, base commit, whether the folder exists, uncommitted files, and the merge command |
 | `/worktree merge-command` | `git merge connor/<id>` (printed). Connor never merges |
@@ -127,7 +135,7 @@ in progress".
 | `/login <provider>` | set an API key for this Connor process only (see [agent.md](agent.md#login-keys)). A masked prompt (dots; Enter saves, Esc cancels). Threads use it from their next request |
 | `/logout <provider>` | forget the `/login` key. An environment key stays (unset it and restart) |
 | `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed |
-| `/delete [--force]` | delete the open thread after a confirm: the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree) |
+| `/delete [--force]` | delete the open thread after a choice (keep it, hide it from the list instead, delete it for good): the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree) |
 | `/terminal-setup` | find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
 | `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |

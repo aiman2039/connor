@@ -895,6 +895,12 @@
         "signature": "pub fn scope_view(workspace_root: &Path, thread: &AgentThread) -> ScopeView"
       },
       {
+        "path": "connor_backend::agent::grants::GrantHelpers",
+        "kind": "StaticMethod",
+        "name": "widened_scope",
+        "signature": "pub fn widened_scope(scope: &str, path: &str) -> Option<String>"
+      },
+      {
         "path": "connor_backend::agent::grants::GrantKind",
         "kind": "EnumMember",
         "name": "Command",
@@ -7839,6 +7845,12 @@
         "kind": "StaticMethod",
         "name": "plan_allows_line",
         "signature": "pub fn plan_allows_line(command: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "preview_write",
+        "signature": "pub fn preview_write(workspace_root: &Path, name: &str, input: &Value) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::ToolHelpers",

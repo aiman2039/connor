@@ -1,6 +1,5 @@
 //! Key → action mapping. Pure: the state it needs comes in as [`KeyContext`].
 
-use connor_backend::agent::Decision;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// The pane that gets keys.
@@ -25,6 +24,8 @@ impl Focus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Quit,
+    /// Ctrl+C while idle: the second one in a row quits.
+    QuitAsk,
     /// Stop the run after the current step.
     Cancel,
     /// Tab: the next pane (Shift+Tab is plan mode, so panes move one way).
@@ -68,7 +69,16 @@ pub enum Action {
     /// Tab in the `/` popup: put the selected command in the input.
     Complete,
     ClosePopup,
-    Decide(Decision),
+    /// The choice panel: move, pick the selected option, pick by number, close, and go
+    /// back to a waiting request.
+    PanelUp,
+    PanelDown,
+    PanelPick,
+    PanelNumber(usize),
+    PanelClose,
+    PanelOpen,
+    /// A letter while a request waits: it goes to the input, which gets the keys.
+    TypeInstead(char),
     Send,
     /// ↑ in the input: the line above, or an older history entry on the first line.
     InputUp,
@@ -116,8 +126,12 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyContext {
     pub focus: Focus,
-    /// A permission prompt is open.
-    pub modal: bool,
+    /// The choice panel gets the keys.
+    pub panel: bool,
+    /// The panel takes Enter and numbers (false just after a request appeared).
+    pub panel_ready: bool,
+    /// The open thread waits for the user (also while the panel has no keys).
+    pub request: bool,
     /// The context or help view is open.
     pub overlay: bool,
     pub running: bool,
@@ -137,7 +151,7 @@ pub struct KeyMap;
 impl KeyMap {
     pub fn action(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && matches!(key.code, KeyCode::Char('q' | 'd')) {
+        if ctrl && matches!(key.code, KeyCode::Char('q')) {
             return Some(Action::Quit);
         }
         if ctrl && key.code == KeyCode::Char('l') {
@@ -153,11 +167,14 @@ impl KeyMap {
             return Some(if ctx.running {
                 Action::Cancel
             } else {
-                Action::Quit
+                Action::QuitAsk
             });
         }
-        if ctx.modal {
-            return Self::modal(key);
+        if ctrl && key.code == KeyCode::Char('d') {
+            return Some(Action::QuitAsk);
+        }
+        if ctx.panel {
+            return Self::panel(ctx, key);
         }
         if ctx.search {
             return Self::search(key);
@@ -175,13 +192,17 @@ impl KeyMap {
             return Some(action);
         }
         if key.code == KeyCode::Esc {
-            return match (ctx.running, ctx.overlay) {
-                (true, _) => Some(Action::Cancel),
-                (false, true) => Some(Action::CloseOverlay),
-                (false, false) if ctx.focus == Focus::Input && ctx.input_empty => {
-                    Some(Action::EscapeEmpty)
-                }
-                (false, false) => None,
+            // What is open closes first; only then Esc stops the run.
+            return if ctx.overlay {
+                Some(Action::CloseOverlay)
+            } else if ctx.request {
+                Some(Action::PanelOpen)
+            } else if ctx.running {
+                Some(Action::Cancel)
+            } else if ctx.focus == Focus::Input && ctx.input_empty {
+                Some(Action::EscapeEmpty)
+            } else {
+                None
             };
         }
         if ctx.overlay {
@@ -252,11 +273,22 @@ impl KeyMap {
         }
     }
 
-    fn modal(key: KeyEvent) -> Option<Action> {
+    /// ↑↓ and Enter, or a number. A letter never answers: with a request open it starts a
+    /// message instead.
+    fn panel(ctx: KeyContext, key: KeyEvent) -> Option<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('o') => Some(Action::Decide(Decision::AllowOnce)),
-            KeyCode::Char('a') => Some(Action::Decide(Decision::AllowAlways)),
-            KeyCode::Char('d') => Some(Action::Decide(Decision::Deny)),
+            KeyCode::Up => Some(Action::PanelUp),
+            KeyCode::Down => Some(Action::PanelDown),
+            KeyCode::Enter => ctx.panel_ready.then_some(Action::PanelPick),
+            KeyCode::Esc => Some(Action::PanelClose),
+            KeyCode::PageUp => Some(Action::PageUp),
+            KeyCode::PageDown => Some(Action::PageDown),
+            KeyCode::Char(_) if ctrl => None,
+            KeyCode::Char(c @ '1'..='9') if ctx.panel_ready => {
+                Some(Action::PanelNumber(c as usize - '0' as usize))
+            }
+            KeyCode::Char(c) if ctx.request => Some(Action::TypeInstead(c)),
             _ => None,
         }
     }
@@ -280,7 +312,6 @@ impl KeyMap {
 
     fn pane(focus: Focus, key: KeyEvent) -> Option<Action> {
         match key.code {
-            KeyCode::Char('q') => Some(Action::Quit),
             KeyCode::Char('c') => Some(Action::ToggleContext),
             KeyCode::Char('n') => Some(Action::NewThread),
             KeyCode::Char('f') => Some(Action::Fork),
@@ -335,7 +366,9 @@ mod tests {
     fn ctx(focus: Focus) -> KeyContext {
         KeyContext {
             focus,
-            modal: false,
+            panel: false,
+            panel_ready: true,
+            request: false,
             overlay: false,
             running: false,
             popup: false,
@@ -383,29 +416,83 @@ mod tests {
     }
 
     #[test]
-    fn modal_takes_only_decisions_and_esc_cancels_a_run() {
-        let modal = KeyContext {
-            modal: true,
+    fn a_request_is_answered_by_enter_or_a_number_never_by_a_letter() {
+        let panel = KeyContext {
+            panel: true,
+            request: true,
+            running: true,
             ..ctx(Focus::Input)
         };
+        for c in ['o', 'a', 'd', 'y', 'q'] {
+            assert_eq!(
+                KeyMap::action(panel, key(KeyCode::Char(c))),
+                Some(Action::TypeInstead(c))
+            );
+        }
         assert_eq!(
-            KeyMap::action(modal, key(KeyCode::Char('a'))),
-            Some(Action::Decide(Decision::AllowAlways))
+            KeyMap::action(panel, key(KeyCode::Enter)),
+            Some(Action::PanelPick)
         );
-        assert_eq!(KeyMap::action(modal, key(KeyCode::Char('x'))), None);
+        assert_eq!(
+            KeyMap::action(panel, key(KeyCode::Char('2'))),
+            Some(Action::PanelNumber(2))
+        );
+        assert_eq!(
+            KeyMap::action(panel, key(KeyCode::PageUp)),
+            Some(Action::PageUp)
+        );
+        // Just after it appeared, Enter does nothing and a number is typed text.
+        let new = KeyContext {
+            panel_ready: false,
+            ..panel
+        };
+        assert_eq!(KeyMap::action(new, key(KeyCode::Enter)), None);
+        assert_eq!(
+            KeyMap::action(new, key(KeyCode::Char('2'))),
+            Some(Action::TypeInstead('2'))
+        );
+        // A confirmation ignores letters.
+        let confirm = KeyContext {
+            request: false,
+            ..panel
+        };
+        assert_eq!(KeyMap::action(confirm, key(KeyCode::Char('d'))), None);
+    }
+
+    #[test]
+    fn esc_closes_what_is_open_before_it_stops_a_run() {
+        let esc = key(KeyCode::Esc);
         let running = KeyContext {
             running: true,
             ..ctx(Focus::Input)
         };
-        assert_eq!(
-            KeyMap::action(running, key(KeyCode::Esc)),
-            Some(Action::Cancel)
-        );
+        assert_eq!(KeyMap::action(running, esc), Some(Action::Cancel));
+        let overlay = KeyContext {
+            overlay: true,
+            ..running
+        };
+        assert_eq!(KeyMap::action(overlay, esc), Some(Action::CloseOverlay));
+        let panel = KeyContext {
+            panel: true,
+            request: true,
+            ..running
+        };
+        assert_eq!(KeyMap::action(panel, esc), Some(Action::PanelClose));
+        let waiting = KeyContext {
+            request: true,
+            input_empty: false,
+            ..running
+        };
+        assert_eq!(KeyMap::action(waiting, esc), Some(Action::PanelOpen));
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(KeyMap::action(running, ctrl_c), Some(Action::Cancel));
+        assert_eq!(KeyMap::action(overlay, ctrl_c), Some(Action::Cancel));
         assert_eq!(
             KeyMap::action(ctx(Focus::Threads), ctrl_c),
-            Some(Action::Quit)
+            Some(Action::QuitAsk)
+        );
+        assert_eq!(
+            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Char('q'))),
+            None
         );
     }
 

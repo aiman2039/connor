@@ -159,6 +159,14 @@ impl GrantHelpers {
         true
     }
 
+    /// The scope after "allow always" on a write to `path`: the folder the agent may then
+    /// write in without asking. `None` when the grant would change nothing.
+    pub fn widened_scope(scope: &str, path: &str) -> Option<String> {
+        let folder = path.rsplit_once('/').map_or(".", |(dir, _)| dir);
+        let widened = Self::common_ancestor(scope, folder);
+        (widened != ScopeHelpers::normalize_rel_folder(scope)).then_some(widened)
+    }
+
     /// The scope, its component chain, what may be written, and the grants.
     pub fn scope_view(workspace_root: &Path, thread: &AgentThread) -> ScopeView {
         let scope = ScopeHelpers::normalize_rel_folder(&thread.scope);
@@ -346,5 +354,10 @@ mod tests {
         assert_eq!(GrantHelpers::common_ancestor("a", "b"), ".");
         assert_eq!(GrantHelpers::common_ancestor("a", "a/x"), "a");
         assert_eq!(GrantHelpers::common_ancestor(".", "a"), ".");
+        let widened = GrantHelpers::widened_scope("src/delivery", "src/queue/mod.rs");
+        assert_eq!(widened.as_deref(), Some("src"));
+        assert_eq!(GrantHelpers::widened_scope("src", "src/queue/mod.rs"), None);
+        let root = GrantHelpers::widened_scope("src", "README.md");
+        assert_eq!(root.as_deref(), Some("."));
     }
 }

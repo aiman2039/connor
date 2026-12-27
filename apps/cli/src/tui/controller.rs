@@ -4,6 +4,7 @@
 mod commands;
 mod input;
 mod mention;
+mod panel;
 #[cfg(test)]
 mod reopen_tests;
 mod run_state;
@@ -280,6 +281,9 @@ impl Controller {
 
     pub fn dispatch(&mut self, action: Action) {
         self.app.flash = None;
+        if action != Action::QuitAsk {
+            self.app.quit_armed = false;
+        }
         let esc_armed = std::mem::take(&mut self.esc_armed);
         let result = self.apply(action, esc_armed);
         if let Err(reason) = result {
@@ -341,7 +345,7 @@ impl Controller {
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
             BridgeMsg::Ask { approval, reply } => {
-                self.app.modal = Some(approval);
+                self.set_request(Some(approval));
                 self.live_ask = Some(reply);
                 if !self.focused {
                     let goal = self.open.as_ref().map_or("", |o| o.header.goal.as_str());
@@ -376,6 +380,7 @@ impl Controller {
     fn apply(&mut self, action: Action, esc_armed: bool) -> Result<(), String> {
         match action {
             Action::Quit => self.quit(),
+            Action::QuitAsk => self.quit_ask(),
             Action::Cancel => self.cancel_run(CancelCause::User),
             Action::FocusNext => self.app.focus = self.app.focus.next(),
             Action::TogglePlan => self.toggle_plan()?,
@@ -419,7 +424,18 @@ impl Controller {
             Action::PopupDown => self.app.move_popup(1),
             Action::Complete => self.complete(),
             Action::ClosePopup => self.app.popup.closed = true,
-            Action::Decide(decision) => self.decide(decision)?,
+            Action::PanelUp => self.panel_move(-1),
+            Action::PanelDown => self.panel_move(1),
+            Action::PanelPick => self.panel_pick()?,
+            Action::PanelNumber(n) => self.panel_number(n)?,
+            Action::PanelClose => self.panel_close(),
+            Action::PanelOpen => self.panel_open(),
+            Action::TypeInstead(c) => {
+                self.panel_close();
+                self.app.focus = Focus::Input;
+                self.app.input.insert(c);
+                self.reopen_popup();
+            }
             Action::Send => self.submit()?,
             Action::InputUp => self.input_up(),
             Action::InputDown => self.input_down(),
@@ -459,6 +475,18 @@ impl Controller {
         Ok(())
     }
 
+    /// Ctrl+C while idle: the first asks, the second quits.
+    fn quit_ask(&mut self) {
+        if std::mem::replace(&mut self.app.quit_armed, true) {
+            return self.quit();
+        }
+        self.app.flash = Some(if self.app.input.text().trim().is_empty() {
+            "Press Ctrl+C again to quit".to_string()
+        } else {
+            "Your message is not sent. Press Ctrl+C again to quit and lose it".to_string()
+        });
+    }
+
     fn quit(&mut self) {
         self.quitting = true;
         // A lead's children run in this process: they stop and save before it ends.
@@ -477,7 +505,7 @@ impl Controller {
         {
             // A waiting CLI request is denied, so its agent can end the turn.
             if self.live_ask.take().is_some() {
-                self.app.modal = None;
+                self.app.request = None;
             }
             self.cancel.cancel();
             self.sync_run_flags();
@@ -563,7 +591,10 @@ impl Controller {
         if text.trim().is_empty() {
             return Ok(());
         }
-        if self.app.status.running {
+        if self.app.telling {
+            return self.tell(&text);
+        }
+        if self.app.status.running || self.app.request.is_some() {
             return self.queue_message(&text);
         }
         if self.open.is_none() {
@@ -586,17 +617,27 @@ impl Controller {
         if self.open.is_none() {
             return Ok(());
         }
-        self.app.modal = None;
+        let request = self.app.request.take();
         if let Some(reply) = self.live_ask.take() {
             // The CLI agent goes on inside the run that asked.
+            self.app.telling = false;
             let _ = reply.send(decision);
             return Ok(());
         }
-        self.start(Job::Resume(decision))
+        let started = self.start(Job::Resume(decision));
+        match started {
+            Ok(()) => self.app.telling = false,
+            // Nothing was answered, so the request stays on the screen.
+            Err(_) => self.app.request = request,
+        }
+        started
     }
 
     /// Moves the open thread into a background run.
     fn start(&mut self, job: Job) -> Result<(), String> {
+        if self.app.request.is_some() {
+            return Err("answer the waiting request first (Esc shows it)".to_string());
+        }
         let open = self.open.as_ref().ok_or("no thread is open")?;
         if Self::is_cli(&open.header) {
             return self.start_cli(job);
@@ -687,13 +728,14 @@ impl Controller {
         }
         // The thread's own counts (compaction and pruning change the context size).
         self.app.transcript.tokens = TokenUse::of(&thread);
-        self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
+        let pending = thread.pending.as_ref().map(|p| p.approval().clone());
         if let Some(open) = &mut self.open {
             open.run = RunState::idle(thread);
             open.saved = saved;
         }
         self.sync_run_flags();
         self.app.status.scope = self.scope();
+        self.set_request(pending);
         self.refresh_threads();
         self.notify_user(&result);
         self.after_history_job(result.is_ok());
@@ -951,7 +993,8 @@ impl Controller {
             ));
         }
         self.app.transcript = transcript;
-        self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
+        let pending = thread.pending.as_ref().map(|p| p.approval().clone());
+        self.app.choice = None;
         self.app.todos.clone_from(&thread.todos);
         self.app.overlay = None;
         self.recall = None;
@@ -963,6 +1006,7 @@ impl Controller {
             thread_root,
             client,
         });
+        self.set_request(pending);
         // A kept queue never starts by itself on open (also after a restart): the user acts.
         self.reload_queue();
         if !self.app.queue.is_empty() {

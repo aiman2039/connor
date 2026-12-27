@@ -187,7 +187,7 @@ async fn a_lead_in_the_terminal_runs_its_child_here_and_fleet_approves_the_child
     let view = c.app.overlay.as_ref().unwrap();
     assert_eq!(view.title, FLEET_TITLE);
     let text = view.lines.join("\n");
-    assert!(text.contains("waits: Write `c/x.txt`"), "{text}");
+    assert!(text.contains("waits: Wants to edit c/x.txt"), "{text}");
     let picker = view.picker.as_ref().unwrap();
     let ids: Vec<&str> = picker.items.iter().map(|i| i.id.as_str()).collect();
     // The lead is open and seen (idle), so the child is listed on its own.

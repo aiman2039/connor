@@ -5,6 +5,7 @@
 //! - `host`: runs a lead thread's children in this process (#657).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
+//! - `panel`: the choice panel (permission requests, questions, confirmations).
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
@@ -22,6 +23,8 @@ mod host;
 mod keys;
 mod lines;
 mod mention;
+mod panel;
+mod panel_view;
 mod queue;
 mod render;
 mod state;
