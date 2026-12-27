@@ -10,6 +10,7 @@ mod rust_analyzer;
 mod rust_crates;
 #[cfg(test)]
 pub(crate) mod rust_crates_fixture;
+mod rust_sources;
 mod rust_surface;
 mod rust_targets;
 mod sources;

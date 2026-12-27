@@ -14,8 +14,9 @@ Alpha: the API, file formats and commands may still change.
 Prebuilt releases for macOS arm64 and x86_64, Linux x86_64 and arm64 (glibc), and
 Windows x86_64. Each is standalone: the indexers `connor check` uses (rust-analyzer,
 scip-typescript, scip-python, scip-go where upstream has a build, and the Bun that runs
-the JavaScript ones) ship pinned in the archive. No rustup component, Node, npm, Python
-or Go install needed.
+the JavaScript ones) ship pinned in the archive. No Node, npm or Python install needed.
+A Rust repo needs its toolchain with the `rust-src` component (`rustup component add
+rust-src`); a Go repo needs `go`.
 
 | OS / CPU | Command |
 | --- | --- |
