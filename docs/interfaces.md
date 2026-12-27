@@ -62,7 +62,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | Shift+Tab | everywhere | plan mode on / off |
 | Ctrl+O | everywhere | show the full output of every step, or one line each |
 | Ctrl+C | everywhere | during a run: stop it. Idle: press twice to quit |
-| Ctrl+Q | everywhere | quit (during a run: stop, then quit) |
+| Ctrl+Q | everywhere | quit (during a run: stop, then quit). Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |

@@ -27,5 +27,9 @@ which = { workspace = true }
 [dev-dependencies]
 agent-client-protocol = { workspace = true }
 
+# A pseudo-terminal for the `connor tui` signal tests.
+[target.'cfg(unix)'.dev-dependencies]
+portable-pty = { workspace = true }
+
 [lints]
 workspace = true

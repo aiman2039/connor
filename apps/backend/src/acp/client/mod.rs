@@ -481,7 +481,11 @@ impl CliTurn<'_> {
         shared.scope.notify(&ask);
         // No listener: the dropped sender denies.
         let _ = shared.events.send(CliEvent::Ask { ask, reply });
-        answer.await.unwrap_or(Decision::Deny)
+        // A cancel denies too: the frontend may no longer answer (its terminal closed).
+        match RunCancel::race(shared.cancel.as_ref(), answer).await {
+            Some(Ok(decision)) => decision,
+            Some(Err(_)) | None => Decision::Deny,
+        }
     }
 
     /// The verdict now, or the request to ask about.

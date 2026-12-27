@@ -3,6 +3,7 @@
 //! - `controller`: applies key actions and run messages to the state and the store.
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `host`: runs a lead thread's children in this process (#657).
+//! - `ending`: ends the process on SIGHUP and SIGTERM as a quit does (#905).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. Three views share the screen: Chat, Changes (`diff`) and Threads (`tree`).
 //! - `panel`: the choice panel (permission requests, questions, confirmations). `sheet`:
@@ -18,6 +19,7 @@ mod clipboard;
 mod controller;
 mod diff;
 mod editor;
+mod ending;
 mod external;
 mod help;
 mod history;
@@ -43,7 +45,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use connor_backend::agent::HookHelpers;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
@@ -52,6 +53,7 @@ use crossterm::event::{self, Event, KeyEventKind};
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use ending::{EndFlag, Ending};
 use external::ExternalEditor;
 use keys::KeyMap;
 use terminal::TerminalGuard;
@@ -125,18 +127,22 @@ impl TuiCommand {
             controller.open_thread(id)?;
         }
         controller.warm_context();
-        let mut guard = TerminalGuard::enter()?;
-        let ran = Self::run(&mut guard, &mut controller);
-        drop(guard);
-        runtime.block_on(HookHelpers::end_all_sessions());
-        ran?;
-        Ok(ExitCode::SUCCESS)
+        let threads = controller.threads();
+        Ending::run(runtime, &threads, move |end| {
+            let mut guard = TerminalGuard::enter()?;
+            Self::run(&mut guard, &mut controller, end)
+        })
     }
 
-    /// Draw, apply run events, read one key; until the user quits and no run is left.
-    fn run(guard: &mut TerminalGuard, controller: &mut Controller) -> Result<(), String> {
+    /// Draw, apply run events, read one key; until the user quits and no run is left, or
+    /// `end` is set.
+    fn run(
+        guard: &mut TerminalGuard,
+        controller: &mut Controller,
+        end: &EndFlag,
+    ) -> Result<(), String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
-        while !controller.done() {
+        while !controller.done() && !end.is_set() {
             let size = guard.terminal.size().map_err(io)?;
             controller.app.size = (size.width, size.height);
             guard

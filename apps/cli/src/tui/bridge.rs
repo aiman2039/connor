@@ -127,6 +127,7 @@ impl Bridge {
         let max_steps = self.shared.max_steps;
         let compact_at_tokens = self.shared.compact_at_tokens;
         let host = Arc::clone(&self.shared.threads);
+        let held = host.hold_open(run.thread.cancel.clone().unwrap_or_default());
         self.shared.handle.spawn(async move {
             let RunInput {
                 client,
@@ -176,6 +177,8 @@ impl Bridge {
                 Ok(()) => (saver.saved(), result.map_err(|err| err.to_string())),
                 Err(err) => (saver.saved(), Err(format!("cannot save the thread: {err}"))),
             };
+            // Saved: the process may end now.
+            drop(held);
             let _ = tx.send(BridgeMsg::Finished(Box::new(Finished {
                 thread,
                 saved,
@@ -189,6 +192,7 @@ impl Bridge {
         let tx = self.tx.clone();
         let root = self.shared.root.clone();
         let host = self.shared.threads.host();
+        let held = self.shared.threads.hold_open(run.cancel.clone());
         self.shared.handle.spawn(async move {
             let CliRunInput {
                 mut thread,
@@ -298,6 +302,8 @@ impl Bridge {
                 Ok(saved) => (saved, result),
                 Err(err) => (saved, Err(format!("cannot save the thread: {err}"))),
             };
+            // Saved: the process may end now.
+            drop(held);
             let _ = tx.send(BridgeMsg::Finished(Box::new(Finished {
                 thread,
                 saved,
