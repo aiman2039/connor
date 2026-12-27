@@ -8,3 +8,8 @@ pub(crate) fn skipped(reason: &str) {
     );
     eprintln!("skipped: {reason}");
 }
+
+/// Reports a skipped opt-in test: it needs a tool that no machine, CI included, must have.
+pub(crate) fn opt_in(reason: &str) {
+    eprintln!("skipped: {reason}");
+}
