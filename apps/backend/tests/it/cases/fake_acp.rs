@@ -9,16 +9,16 @@ use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
-    AgentCapabilities, ConfigOptionUpdate, ContentBlock, ContentChunk, CurrentModeUpdate,
-    InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
-    McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse, PermissionOption,
-    PermissionOptionKind, PromptRequest, PromptResponse, RequestPermissionOutcome,
-    RequestPermissionRequest, SessionConfigOption, SessionConfigOptionCategory,
-    SessionConfigSelectOption, SessionId, SessionMode, SessionModeState, SessionNotification,
-    SessionUpdate, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
-    SetSessionModeRequest, SetSessionModeResponse, StopReason, TextContent, ToolCall,
-    ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
-    ToolKind, UsageUpdate,
+    AgentCapabilities, CancelNotification, ConfigOptionUpdate, ContentBlock, ContentChunk,
+    CurrentModeUpdate, InitializeRequest, InitializeResponse, LoadSessionRequest,
+    LoadSessionResponse, McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse,
+    PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
+    RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionMode,
+    SessionModeState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+    TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind, UsageUpdate,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
 
@@ -119,6 +119,8 @@ struct FakeAgent {
     model: Mutex<String>,
     loaded: std::sync::atomic::AtomicBool,
     cwd: Mutex<PathBuf>,
+    /// `session/cancel` arrived.
+    cancelled: tokio::sync::Notify,
     /// The HTTP MCP server Connor gave the session (#670): URL and headers.
     mcp: Mutex<Option<McpTarget>>,
 }
@@ -134,9 +136,11 @@ impl FakeAgent {
             model: Mutex::new("m1".to_string()),
             loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
+            cancelled: tokio::sync::Notify::new(),
             mcp: Mutex::new(None),
         });
-        let (on_new, on_load, on_mode, on_option, on_prompt) = (
+        let (on_new, on_load, on_mode, on_option, on_prompt, on_cancel) = (
+            Arc::clone(&agent),
             Arc::clone(&agent),
             Arc::clone(&agent),
             Arc::clone(&agent),
@@ -235,6 +239,13 @@ impl FakeAgent {
                     })
                 },
                 agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_notification(
+                async move |_: CancelNotification, _cx| {
+                    on_cancel.cancelled.notify_one();
+                    Ok(())
+                },
+                agent_client_protocol::on_receive_notification!(),
             )
             .connect_to(Stdio::new())
             .await
@@ -541,6 +552,11 @@ impl FakeAgent {
         }
         if self.scenario == "hang" {
             std::future::pending::<()>().await;
+        }
+        if self.scenario == "until-cancel" {
+            // Works until Connor stops the turn.
+            self.cancelled.notified().await;
+            return Ok(StopReason::Cancelled);
         }
         if self.scenario == "options-model" {
             let model = self.model.lock().unwrap().clone();

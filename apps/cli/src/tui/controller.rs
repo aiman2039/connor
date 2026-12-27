@@ -282,6 +282,11 @@ impl Controller {
         self.clipboard = clipboard;
     }
 
+    /// The runs of this process, for a signal that ends it.
+    pub fn threads(&self) -> Arc<TuiThreads> {
+        Arc::clone(&self.threads)
+    }
+
     /// True once the user quit and no run is left to save (the lead's children too).
     pub fn done(&self) -> bool {
         self.quitting && !self.app.status.running && self.threads.running() == 0

@@ -15,4 +15,6 @@ mod cases {
     #[cfg(unix)]
     mod rust_src;
     mod semver;
+    #[cfg(unix)]
+    mod tui_signals;
 }

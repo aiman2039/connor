@@ -593,8 +593,10 @@ A lead thread starts other threads and follows them.
   for example its `wait_threads`, are not touched); `s` on a lead asks to confirm, and a
   second `s` stops its children that run in this terminal ("Stop children"); `r` on a
   lead with an interrupted wait resumes it. Quitting stops the children (each saves
-  when it stops) and waits for them before the terminal ends; a killed terminal leaves
-  them as a restart does (see Restart).
+  when it stops) and waits for them before the terminal ends. Closing the terminal
+  (SIGHUP) and SIGTERM do the same within a time limit: 5 s for the runs to stop and
+  save, 3 s for the `session_end` hooks. A run that takes longer, and every run after
+  SIGKILL, stays as a restart leaves it (see Restart).
 - Tools (`agent/runner_threads.rs`):
   - `spawn_thread { component, goal, prompt, provider?, model? }`: makes a saved thread
     (`parent` = the lead, `spawned_by_call` = the call id) on a component folder (with

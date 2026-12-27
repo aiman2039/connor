@@ -3,8 +3,8 @@
 //! tool call returned. It holds the child's writer lock while it runs, so no other
 //! process runs it at the same time.
 //!
-//! The runs end with the process. Quitting cancels them and waits until they saved; a
-//! killed process leaves them as a restart does: the next run answers
+//! The runs end with the process. Quitting cancels them and waits until they saved, and
+//! so do SIGHUP and SIGTERM within a time limit (`ending`); a killed process leaves them as a restart does: the next run answers
 //! their open calls "interrupted", and a lead stopped inside `wait_threads` waits for the
 //! user's Resume (`/fleet`, `r`). Nothing runs again by itself.
 
@@ -63,6 +63,8 @@ type Ask = (Approval, oneshot::Sender<Decision>);
 struct HostRuns {
     runs: Mutex<HashMap<String, ChildRun>>,
     asks: Mutex<HashMap<String, Ask>>,
+    /// The run of the open thread, which the bridge runs.
+    open: Mutex<Option<RunCancel>>,
     signal: watch::Sender<u64>,
     /// Leads with wake on child done (#780) whose child ended here: when their wake may
     /// start (the end plus `LeadWake::SETTLE`, so children that end close together join).
@@ -76,6 +78,10 @@ impl HostRuns {
 
     fn asks(&self) -> MutexGuard<'_, HashMap<String, Ask>> {
         self.asks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn open(&self) -> MutexGuard<'_, Option<RunCancel>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn bump(&self) {
@@ -103,6 +109,15 @@ impl HostRuns {
     }
 }
 
+/// The open thread's run counts as going on while this lives.
+pub struct OpenRun(Arc<HostRuns>);
+
+impl Drop for OpenRun {
+    fn drop(&mut self) {
+        self.0.open().take();
+    }
+}
+
 /// The [`ThreadHost`] of `connor tui`.
 #[derive(Clone)]
 pub struct TuiThreads {
@@ -117,6 +132,7 @@ impl TuiThreads {
             runs: Arc::new(HostRuns {
                 runs: Mutex::default(),
                 asks: Mutex::default(),
+                open: Mutex::default(),
                 signal: watch::Sender::new(0),
                 wakes: Mutex::default(),
             }),
@@ -191,6 +207,26 @@ impl TuiThreads {
             drop(self.runs.take_ask(id));
             run.cancel.cancel();
         }
+    }
+
+    /// The bridge starts the open thread's run, which `cancel` stops; it holds the result
+    /// until the run saved.
+    pub fn hold_open(&self, cancel: RunCancel) -> OpenRun {
+        *self.runs.open() = Some(cancel);
+        OpenRun(Arc::clone(&self.runs))
+    }
+
+    /// A signal ends the process: cancels the open thread's run and every child's.
+    pub fn stop_everything(&self) {
+        if let Some(cancel) = &*self.runs.open() {
+            cancel.cancel();
+        }
+        self.stop_all();
+    }
+
+    /// No run is left to save, neither the open thread's nor a child's.
+    pub fn idle(&self) -> bool {
+        self.runs.open().is_none() && self.running() == 0
     }
 
     /// The user's answer to a blocked child's request (Fleet `a`, `d`): a CLI turn that

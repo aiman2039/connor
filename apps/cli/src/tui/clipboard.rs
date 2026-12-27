@@ -13,7 +13,7 @@ const PIPE_TIMEOUT: Duration = Duration::from_secs(3);
 const PIPE_POLL: Duration = Duration::from_millis(10);
 
 /// The system calls `/copy` needs, so tests can use a fake.
-pub trait ClipboardBackend {
+pub trait ClipboardBackend: Send {
     /// Writes the OSC 52 escape for `text` to the terminal.
     fn osc52(&self, text: &str) -> Result<(), String>;
     /// True when `program` is on `PATH`.
