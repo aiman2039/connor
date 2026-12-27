@@ -72,7 +72,7 @@ use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::HookHelpers;
 use connor_backend::agent::{RunMachine, ThreadStore};
 use connor_backend::check::{
-    CheckHelpers, CheckHistory, CheckMode, CheckOptions, CheckReport, Code, EvidenceMode, Verdict,
+    CheckHelpers, CheckMode, CheckOptions, CheckReport, Code, EvidenceMode, Verdict,
 };
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
@@ -542,13 +542,6 @@ impl CheckCommand {
         };
         let report = CheckHelpers::run_with(&root, &ScipIndex::new(), &options)
             .map_err(|err| err.to_string())?;
-        // The findings trend; a failed save never fails the check.
-        if let Err(err) = CheckHistory::record(&root, &report) {
-            let _ = writeln!(
-                std::io::stderr(),
-                "warning: cannot save the check history: {err}"
-            );
-        }
         let output = match format {
             CheckFormat::Text if *verbose => {
                 RenderHelpers::text(&report)

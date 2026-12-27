@@ -350,15 +350,6 @@ an allowed C0004.
 
 `connor spec mermaid` and `/check` in the TUI read the same list.
 
-## Findings trend
-
-Each `connor check` run that reaches the last stage saves the
-finding count per component under HEAD in `.connor-cache/check-history.json` (local,
-git-ignored by `connor init`; the newest 200 commits are kept). A run with uncommitted
-changes is marked `dirty` and does not replace a clean run of the same commit. A run that
-stopped at an earlier stage (default `connor check` with findings, no `--all`) saves
-nothing. A failed save is a warning and never fails the check.
-
 ## Output as SARIF
 
     connor check --format sarif > connor.sarif
