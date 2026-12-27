@@ -134,7 +134,8 @@ impl Tui {
     fn command(repo: &Path, config: &Path, scenario: &str) -> CommandBuilder {
         let providers = config.join("providers.jsonc");
         let account = config.join("account");
-        let home = config.join("home");
+        // The threads are saved there, where the test's own `ThreadStore` looks for them.
+        let home = TestRepo::home_of(repo).unwrap();
         for dir in [&account, &home] {
             std::fs::create_dir_all(dir).unwrap();
         }
