@@ -1,7 +1,7 @@
 # Install a prebuilt connor from GitHub Releases on Windows.
 #
 #   irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 | iex
-#   $env:CONNOR_VERSION = 'v0.1.0-alpha.1'; irm .../scripts/install.ps1 | iex
+#   $env:CONNOR_VERSION = 'v0.1.0'; irm .../scripts/install.ps1 | iex
 #
 # Environment:
 #   CONNOR_VERSION           release tag (default: the newest release, pre-releases included)

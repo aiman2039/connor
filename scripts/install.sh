@@ -4,7 +4,7 @@
 # runs the JavaScript ones) in `tools/` beside the binary: nothing else to install.
 #
 #   curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
-#   curl -fsSL .../install.sh | sh -s -- v0.1.0-alpha.1    # a given release
+#   curl -fsSL .../install.sh | sh -s -- v0.1.0    # a given release
 #
 # Environment:
 #   CONNOR_VERSION           release tag (default: the newest release, pre-releases included)

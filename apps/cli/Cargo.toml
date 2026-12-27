@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
-description = "Connor command-line interface (`connor check`)."
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Connor: architecture checks (`connor check`) and a scoped coding agent for the terminal (`connor tui`)."
+# Only what `cargo install` needs.
+include = ["src/**/*", "Cargo.toml", "README.md"]
 
 [[bin]]
 name = "connor"

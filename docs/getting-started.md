@@ -59,6 +59,11 @@ While the repository is private, anonymous downloads fail: use
 `gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` (or `*.zip` on
 Windows) and unpack it.
 
+Or build it from crates.io with Rust 1.101 or newer (no bundled indexers, see
+[Requirements](#requirements)):
+
+    cargo install --locked connor-cli
+
 Or build from source (needs only Rust, with the toolchain in `rust-toolchain.toml`):
 
     git clone https://github.com/aiman2039/connor
@@ -74,7 +79,7 @@ does):
 
 Check the install:
 
-    connor --version     # connor 0.1.0-alpha.1
+    connor --version     # connor 0.1.0
     connor --help
 
 Then, in the repo you want to use Connor in, check the machine and the repo:

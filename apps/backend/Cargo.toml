@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Connor scoped agent harness backend library (agent loop, check engine, One-by-One review)."
+# Only what `cargo install` needs (some sources read `.connor.md` and `.lock` files).
+include = ["src/**/*", "Cargo.toml", "README.md"]
 
 [dependencies]
 agent-client-protocol = { workspace = true }

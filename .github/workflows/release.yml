@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag `v<version>` (the workspace version in Cargo.toml) to build the `connor`
-# binaries and publish a GitHub Release. Run it by hand (workflow_dispatch) with a tag
+# binaries, publish a GitHub Release, and publish the crates to crates.io. Run it by hand (workflow_dispatch) with a tag
 # for a dry run: it builds and uploads the archives as workflow artifacts, no release.
 
 on:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag (or branch) to build, e.g. v0.1.0-alpha.1. Dry run, no release.
+        description: Tag (or branch) to build, e.g. v0.1.0. Dry run, no release.
         required: true
 
 concurrency:
@@ -359,3 +359,46 @@ jobs:
             --title "Connor $version" \
             --generate-notes \
             $prerelease
+
+  # crates.io trusted publishing (OIDC): no stored token. One-time setup: publish the
+  # first version by hand (see README, Release), then add this repository and release.yml
+  # as a trusted publisher in the crates.io settings of both crates.
+  publish-crates:
+    name: crates.io
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      # A retried release must not fail because a crate is already published.
+      - name: Find the crates that crates.io does not have
+        id: todo
+        run: |
+          set -euo pipefail
+          packages=""
+          for crate in connor-backend connor-cli; do
+            status="$(curl -s -o /dev/null -w '%{http_code}' \
+              -A "connor-release (github.com/$GITHUB_REPOSITORY)" \
+              "https://crates.io/api/v1/crates/$crate/${REF#v}")"
+            case "$status" in
+              200) ;;
+              404) packages="$packages -p $crate" ;;
+              *) echo "::error::crates.io answered $status for $crate"; exit 1 ;;
+            esac
+          done
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@v1
+        if: steps.todo.outputs.packages != ''
+        id: auth
+      - name: Publish to crates.io
+        if: steps.todo.outputs.packages != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          PACKAGES: ${{ steps.todo.outputs.packages }}
+        # $PACKAGES is split on purpose.
+        run: cargo publish --locked $PACKAGES

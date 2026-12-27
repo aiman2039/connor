@@ -684,9 +684,9 @@ jobs:
       # What the indexers need: rust-analyzer for Rust code, node_modules for TypeScript.
       - run: rustup component add rust-analyzer rust-src
       - run: npm ci
-      - uses: aiman2039/connor@v0.1.0-alpha.1
+      - uses: aiman2039/connor@v0.1.0
         with:
-          version: v0.1.0-alpha.1
+          version: v0.1.0
           sarif: true
 ```
 
@@ -695,7 +695,7 @@ jobs:
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `version` | (required) | The release tag to install, for example `v0.1.0-alpha.1`. Not `latest`: a pinned tag only. |
+| `version` | (required) | The release tag to install, for example `v0.1.0`. Not `latest`: a pinned tag only. |
 | `sha256` | empty | The expected SHA-256 of `connor-<version>-<target>.tar.gz` for the runner's target. Empty: the archive is checked against the `.sha256` file of the same release. Set it to pin the binary itself (one value per target, so one runner type). |
 | `args` | empty | More arguments for `connor check`: `--all`, `--new-since origin/main`, `--baseline connor-baseline.json`, `--fetch-tools`, `--skip-index typescript`. |
 | `working-directory` | `.` | The repo root to check. |
