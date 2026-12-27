@@ -6,7 +6,7 @@ author: aiman2039
 
 inputs:
   version:
-    description: Connor release tag to install, for example v0.1.0-alpha.1. Always pin it.
+    description: Connor release tag to install, for example v0.1.0. Always pin it.
     required: true
   sha256:
     description: >-
@@ -80,7 +80,7 @@ runs:
         fail() { echo "::error title=connor install::$*"; exit 1; }
         case "$CONNOR_ACTION_VERSION" in
           v[0-9]*) ;;
-          *) fail "input \`version\` must be a release tag such as v0.1.0-alpha.1 (got '$CONNOR_ACTION_VERSION')" ;;
+          *) fail "input \`version\` must be a release tag such as v0.1.0 (got '$CONNOR_ACTION_VERSION')" ;;
         esac
         case "$RUNNER_OS/$RUNNER_ARCH" in
           Linux/X64) target=x86_64-unknown-linux-gnu ;;

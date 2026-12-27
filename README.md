@@ -23,8 +23,8 @@ rust-src`); a Go repo needs `go`.
 | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh \| sh` |
 | Windows x86_64 (PowerShell) | `irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 \| iex` |
 
-For a given release, use `sh -s -- v0.1.0-alpha.1` with `install.sh`, or set
-`$env:CONNOR_VERSION = 'v0.1.0-alpha.1'` before `install.ps1`. Both scripts pick the
+For a given release, use `sh -s -- v0.1.0` with `install.sh`, or set
+`$env:CONNOR_VERSION = 'v0.1.0'` before `install.ps1`. Both scripts pick the
 archive for your OS/CPU from GitHub Releases (newest release, pre-releases included,
 unless you pass a tag or set `CONNOR_VERSION`), check its sha256, unpack it under
 `CONNOR_HOME_DIR` (`~/.local/share/connor` on Unix, `%LOCALAPPDATA%\connor` on Windows)
@@ -40,9 +40,17 @@ Windows build, so for Go on Windows use Go with
 `go install github.com/sourcegraph/scip-go/cmd/scip-go@latest`.
 
 While the repository is private, anonymous downloads fail: use
-`gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` (or
+`gh release download v0.1.0 -R aiman2039/connor -p '*<target>.tar.gz'` (or
 `*.zip`) and unpack it, or build from source with `scripts/release.sh --install` (needs
 only Rust; see [Getting started](docs/getting-started.md)).
+
+With Rust 1.101 or newer you can also build it from crates.io:
+
+    cargo install --locked connor-cli
+
+This installs the `connor` command without the bundled indexers. Connor finds them on
+`PATH` or downloads pinned builds: run `connor tools install` (see
+[Getting started](docs/getting-started.md#requirements)).
 
 ## Quick start
 
@@ -86,14 +94,18 @@ Project rules for contributors and agents: `AGENTS.md`, `rust.md`.
 
 ### Release
 
-1. Set `version` in `[workspace.package]` of `Cargo.toml` (e.g. `0.1.0-alpha.2`), run
+1. Set `version` in `[workspace.package]` of `Cargo.toml` (e.g. `0.1.1`) and of
+   `connor-backend` in `[workspace.dependencies]`, run
    `cargo check` to update `Cargo.lock`, and merge that to master.
-2. Tag it and push the tag: `git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`.
+2. Tag it and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
 
 `.github/workflows/release.yml` builds `connor-<version>-<target>.tar.gz` (macOS/Linux)
 or `.zip` (Windows) with `.sha256` files for every target, bundles the pinned indexers
 with `connor tools bundle`, smoke-tests the archives on native runners, writes
 `SHA256SUMS.txt`, and creates the GitHub Release with generated notes; it fails when the
-tag does not match the Cargo version. Versions below 1.0 or with a `-` suffix are marked
+tag does not match the Cargo version. It then publishes `connor-backend` and
+`connor-cli` to crates.io. Only the first version is published by hand:
+`cargo publish --locked -p connor-backend -p connor-cli`, then add this repository and
+`release.yml` as a trusted publisher in both crates' crates.io settings. Versions below 1.0 or with a `-` suffix are marked
 pre-release. Dry run: Actions → Release → Run workflow with a tag or branch; it builds
 and uploads the archives as workflow artifacts, without a release.
