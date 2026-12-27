@@ -11,3 +11,5 @@
 
 output/
 /docs/mockups/
+
+__pycache__/

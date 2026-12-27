@@ -74,6 +74,7 @@ Connor stays a standalone binary on `PATH`.
 - [The agent](docs/agent.md): scope, worktrees, forks, delegation, hooks, MCP, providers.
 - [Interfaces](docs/interfaces.md): `connor chat`, `connor tui`, Terminator, Zed (`connor acp`).
 - [Troubleshooting](docs/troubleshooting.md).
+- [Connor in Harbor](bench/harbor/README.md): the adapter for agent benchmarks.
 
 ## Develop
 

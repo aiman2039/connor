@@ -559,3 +559,6 @@
 - Connor is a standalone CLI + TUI binary on PATH; there is no web UI, HTTP server, `connor serve`, `connor thread`, `connor schedule` or `--skill`.
 - Terminator usage: run `connor tui` in Terminator panes (the daemon keeps the PTY alive), run `connor check` from Terminator Tasks, Flows and Swarm checks, run `connor context <folder>` in prompts; SARIF (`connor check --format sarif`) or JSON can later feed Terminator Problems.
 - Build/release is Rust-only (`scripts/release.sh`, `cargo build --release -p connor-cli`) with pinned indexers bundled by `connor tools bundle` in the release workflow; no Node/npm frontend build.
+- Harbor adapter (#900, bench/harbor/README.md): `bench/harbor/connor_harbor.py` runs `connor chat` in benchmark containers.
+  It reads token usage from the `CONNOR_RECORD` files (`response.usage`) and the step limit from the `! stopped after N model calls` line of `connor chat`;
+  change them together. Its tests are not part of the Rust gates: the README has the command.
