@@ -22,11 +22,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
   REF: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   build:
     name: Build ${{ matrix.target }}
+    environment: production-release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -71,7 +73,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-${{ matrix.target }}
+          # kache holds compiled crates; this cache keeps the registry only.
+          cache-targets: false
           cache-on-failure: true
+
+      - uses: ./.github/actions/kache
+        with:
+          manifest-key: release-build-${{ matrix.target }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
       - name: cargo build --release
         run: cargo build --release --locked -p connor-cli --target ${{ matrix.target }}
@@ -93,6 +105,14 @@ jobs:
           name: bin-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/connor
           if-no-files-found: error
+
+      - uses: ./.github/actions/kache-save
+        if: always()
+        with:
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
   # Each archive carries connor's own pinned indexers in tools/ (#812). One Linux job
   # packs all four targets with the Linux connor: archives are sha256-checked upstream

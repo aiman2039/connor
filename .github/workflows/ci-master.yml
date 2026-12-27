@@ -1,0 +1,166 @@
+name: CI (master)
+
+# Trusted master builds: kache R2 credentials come from the production-release
+# environment, which only allows master and release tags.
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    environment: production-release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain + rust-analyzer (check tests index real code)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rust-analyzer
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Both Rust jobs build the same workspace; save even when a later step fails.
+          shared-key: workspace
+          # kache holds compiled crates; this cache keeps the registry only.
+          cache-targets: false
+          cache-on-failure: true
+      - uses: ./.github/actions/kache
+        with:
+          manifest-key: ci-rust
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: bubblewrap (sandbox tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 blocks unprivileged user namespaces, and bwrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # nextest reads .config/nextest.toml: indexer tests run at most 3 at once.
+      - run: cargo nextest run --workspace
+      - run: cargo test --workspace --doc
+      - uses: ./.github/actions/kache-save
+        if: always()
+        with:
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  rust-macos:
+    name: Rust tests (macOS, Seatbelt)
+    environment: production-release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain + rust-analyzer (check tests index real code)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rust-analyzer
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # kache holds compiled crates; this cache keeps the registry only.
+          cache-targets: false
+          cache-on-failure: true
+      - uses: ./.github/actions/kache
+        with:
+          manifest-key: ci-rust-macos
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace
+      - run: cargo test --workspace --doc
+      - uses: ./.github/actions/kache-save
+        if: always()
+        with:
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  sarah:
+    name: sarah (size and folder limits)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aiman2039/sarah@v0.1.9
+        with:
+          fail-on-warn: 'true'
+
+  action:
+    name: GitHub Action (action.yml steps, with a fake release)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/checks/action-steps.sh
+
+  connor-check:
+    name: connor check (architecture rules)
+    environment: production-release
+    runs-on: ubuntu-24.04
+    env:
+      # CI has no terminal to answer the trust prompt, and it checks out this repo only.
+      CONNOR_TRUST_REPO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain + rust-analyzer (SCIP indexer)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rust-analyzer
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Both Rust jobs build the same workspace; save even when a later step fails.
+          shared-key: workspace
+          # kache holds compiled crates; this cache keeps the registry only.
+          cache-targets: false
+          cache-on-failure: true
+      - uses: ./.github/actions/kache
+        with:
+          manifest-key: ci-connor-check
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - run: cargo build -q -p connor-cli
+      - name: connor check
+        run: |
+          set +e
+          ./target/debug/connor check --format json > check.json
+          code=$?
+          set -e
+          # One annotation per finding on the PR diff; exit 2 (could not run) prints stderr.
+          jq -r '.diagnostics[]? | "::error file=\(.file),line=\(.line // 1),title=\(.code)::\(.message)"' check.json || true
+          ./target/debug/connor check || true
+          exit $code
+      - uses: ./.github/actions/kache-save
+        if: always()
+        with:
+          read-only: ${{ github.event_name == 'pull_request' }}
+          s3-bucket: ${{ secrets.KACHE_BUCKET }}
+          s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
+          s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
