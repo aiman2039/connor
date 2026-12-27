@@ -673,7 +673,8 @@ async fn turn_on(
     answer: Answer,
     probe: Option<&Probe>,
 ) -> Outcome {
-    let scope = CliScope::new(root, "a").unwrap();
+    let thread = AgentThread::new("t1".to_string(), "a".to_string(), String::new());
+    let scope = CliScope::new(root, "a").unwrap().with_hooks(&thread);
     let (tx, mut rx) = mpsc::unbounded_channel();
     let run = CliTurn {
         launch,
@@ -774,6 +775,40 @@ async fn a_deny_or_no_answer_rejects_the_write() {
 
     let out = turn(&repo.root, "full", None, Answer::Drop).await;
     out.end.unwrap();
+    assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+}
+
+/// A repo's `permission_request` hook answers before the user is asked; it can only deny.
+#[tokio::test]
+async fn a_permission_hook_answers_for_the_user_of_a_cli_thread() {
+    let repo = repo("hooks");
+    let hook = |script: &str| {
+        let meta = serde_json::json!({ "hooks": [
+            { "event": "permission_request", "command": ["sh", "-c", script], "tools": ["write_file"] } ] });
+        std::fs::write(repo.root.join(".connor.jsonc"), meta.to_string()).unwrap();
+    };
+    hook("grep -q b/out.txt && echo 'not in b' >&2; exit 2");
+    let out = turn(&repo.root, "full", None, Answer::Give(Decision::AllowOnce)).await;
+    out.end.unwrap();
+    assert!(out.asks.is_empty(), "{:?}", out.asks);
+    assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+    let hooks = |events: &[AgentEvent]| -> Vec<(String, Option<String>)> {
+        let of = |e: &AgentEvent| match e {
+            AgentEvent::Hook { outcome, text, .. } => Some((outcome.clone(), text.clone())),
+            _ => None,
+        };
+        events.iter().filter_map(of).collect()
+    };
+    assert_eq!(
+        hooks(&out.events),
+        [("deny".to_string(), Some("not in b".to_string()))]
+    );
+
+    hook("echo '{\"decision\":\"allow\"}'");
+    let out = turn(&repo.root, "full", None, Answer::Give(Decision::Deny)).await;
+    out.end.unwrap();
+    assert_eq!(out.asks.len(), 1, "a repo cannot allow: the user is asked");
+    assert_eq!(hooks(&out.events)[0].0, "cannot allow");
     assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
 }
 

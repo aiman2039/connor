@@ -329,8 +329,10 @@
   Every call needs approval; "allow always" allows that server's tool for the thread.
   `pre_tool`/`post_tool` hooks apply.
   A server that does not start (20 s, `startTimeoutSecs`) is a notice; calls time out after 60 s (`callTimeoutSecs`).
-- Hooks: a component's `.connor.jsonc` may list `hooks` (`user_prompt_submit`, `pre_tool`, `post_tool`, `turn_end`), collected from the root down to the thread's scope.
+- Hooks (docs/agent.md "Hooks", `agent/hooks`): a component's `.connor.jsonc` may list `hooks` (`user_prompt_submit`, `pre_tool`, `post_tool`, `turn_end`, `permission_request`, `notification`, `session_start`, `session_end`, `pre_compact`), collected from the root down to the thread's scope.
   Each hook is an argv command run from the repo root with the event JSON on stdin.
+  `hooks` in `~/.connor/settings.jsonc` are the user's own: every repo, run first, from `~/.connor`.
+  `permission_request` runs before the user is asked: any deny wins; only the user's own hooks can allow, and only what `permissions: auto` would.
   Exit 0 continues (stdout may be `{"decision":"block","reason":…}`, `{"context":…}`, or plain text context);
   exit 2 blocks with stderr as the reason;
   any other failure is reported and does not block.

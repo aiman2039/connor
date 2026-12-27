@@ -298,6 +298,17 @@ pub enum HookEvent {
     PostTool,
     /// When the model ends its turn. Can send it back to work with a reason.
     TurnEnd,
+    /// Before Connor asks the user to allow a write, a command or an MCP call. Can deny it;
+    /// a hook in the user's own settings can also allow it.
+    PermissionRequest,
+    /// The thread waits for the user's answer. Only told.
+    Notification,
+    /// Before the first message of a thread in this process. Can add context.
+    SessionStart,
+    /// The thread was closed, its delegated run ended, or Connor stops. Only told.
+    SessionEnd,
+    /// Before older messages become a summary. Its context tells the summary what to keep.
+    PreCompact,
 }
 
 impl HookEvent {
@@ -307,7 +318,24 @@ impl HookEvent {
             Self::PreTool => "pre_tool",
             Self::PostTool => "post_tool",
             Self::TurnEnd => "turn_end",
+            Self::PermissionRequest => "permission_request",
+            Self::Notification => "notification",
+            Self::SessionStart => "session_start",
+            Self::SessionEnd => "session_end",
+            Self::PreCompact => "pre_compact",
         }
+    }
+
+    /// A block (exit 2) means something for this event.
+    pub fn can_block(self) -> bool {
+        matches!(
+            self,
+            Self::UserPromptSubmit
+                | Self::PreTool
+                | Self::PostTool
+                | Self::TurnEnd
+                | Self::PermissionRequest
+        )
     }
 }
 
@@ -318,11 +346,15 @@ pub struct HookEntry {
     pub event: HookEvent,
     /// Program and arguments, run from the repo root without a shell.
     pub command: Vec<String>,
-    /// For `pre_tool` / `post_tool`: only these tools. Empty = all tools.
+    /// For `pre_tool`, `post_tool` and `permission_request`: only these tools. Empty = all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
+    /// The folder of the user's own settings file that lists the hook; it runs there.
+    /// `None` = the repo's `.connor.jsonc` lists it. Never read from a file.
+    #[serde(skip)]
+    pub home: Option<PathBuf>,
 }
 
 /// One `connor check` suppression, stored in the `.connor.jsonc` of the component that owns

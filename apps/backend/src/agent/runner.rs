@@ -9,9 +9,10 @@ use super::cancel::RunCancel;
 use super::checks::ChecksHelpers;
 use super::delegate::{DelegateEnd, ResumeChild};
 use super::grants::GrantHelpers;
-use super::hooks::{HookHelpers, HookOutcome};
+use super::hooks::{HookHelpers, HookOutcome, PermissionAnswer, PermissionAsk};
 use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
+use super::permissions::PermissionMode;
 use super::prompt_parts::{MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts};
 use super::proposal::ProposalHelpers;
 use super::prune::{KEEP_STEPS, PruneHelpers};
@@ -37,6 +38,8 @@ mod compact;
 mod delegates;
 #[path = "runner_gate.rs"]
 mod gate;
+#[path = "runner_hooks.rs"]
+mod hook_runs;
 #[path = "runner_prompt.rs"]
 mod prompt;
 #[path = "runner_reads.rs"]
@@ -45,6 +48,7 @@ mod reads;
 mod thread_tools;
 
 use delegates::DelegateBatch;
+use hook_runs::HookedCall;
 use reads::ReadBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadCall, NOTHING_TO_WAIT};
@@ -221,6 +225,7 @@ impl AgentRunner<'_> {
         thread.turn_gate = None;
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
+        let started = self.start_session(thread, &hooks, on_event).await;
         let verdict = self
             .fire(
                 thread,
@@ -251,7 +256,8 @@ impl AgentRunner<'_> {
             })
             .into_iter()
             .collect();
-        blocks.extend(verdict.contexts.into_iter().map(|c| ContentBlock::Text {
+        let contexts = started.into_iter().chain(verdict.contexts);
+        blocks.extend(contexts.map(|c| ContentBlock::Text {
             text: format!("[hook] {c}"),
         }));
         thread.push_user_blocks(blocks);
@@ -340,7 +346,7 @@ impl AgentRunner<'_> {
         {
             CallEnd::NeedsApproval { approval, .. } => {
                 let approval =
-                    Self::pause(thread, Pending::UserCommand { call, approval }, on_event)?;
+                    self.pause(thread, Pending::UserCommand { call, approval }, on_event)?;
                 Ok(RunEnd::Paused(approval))
             }
             CallEnd::Done(result) => {
@@ -453,7 +459,7 @@ impl AgentRunner<'_> {
                     ahead,
                 };
                 let pending = Pending::step(step, approval, child);
-                return Ok(RunEnd::Paused(Self::pause(thread, pending, on_event)?));
+                return Ok(RunEnd::Paused(self.pause(thread, pending, on_event)?));
             }
         }
         let hooks = self.hooks(thread, on_event);
@@ -477,23 +483,6 @@ impl AgentRunner<'_> {
         {
             tracing::warn!("cannot save thread {}: {err}", thread.id);
         }
-    }
-
-    /// Stores what the run waits for, tells the frontend, and returns the request.
-    fn pause(
-        thread: &mut AgentThread,
-        pending: Pending,
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> Result<Approval, AgentError> {
-        let approval = pending.approval().clone();
-        on_event(AgentEvent::PermissionRequest {
-            tool_call_id: pending.head().id.clone(),
-            approval: approval.clone(),
-            child_thread: pending.child_thread().map(str::to_string),
-        });
-        Self::step(thread, RunEvent::NeedsApproval, on_event)?;
-        thread.pending = Some(pending);
-        Ok(approval)
     }
 
     /// `!cmd`: runs `argv` for the user through the gate of the agent's `run_command`
@@ -540,7 +529,7 @@ impl AgentRunner<'_> {
             }),
             CallEnd::NeedsApproval { approval, .. } => {
                 let approval =
-                    Self::pause(thread, Pending::UserCommand { call, approval }, on_event)?;
+                    self.pause(thread, Pending::UserCommand { call, approval }, on_event)?;
                 return Ok(RunEnd::Paused(approval));
             }
         }
@@ -779,7 +768,7 @@ impl AgentRunner<'_> {
                         ahead,
                     };
                     let pending = Pending::step(step, approval, Some(child));
-                    return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));
+                    return Ok(StepEnd::Paused(self.pause(thread, pending, on_event)?));
                 }
                 index += delegates;
                 continue;
@@ -844,7 +833,7 @@ impl AgentRunner<'_> {
                         ahead,
                     };
                     let pending = Pending::step(step, approval, child);
-                    return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));
+                    return Ok(StepEnd::Paused(self.pause(thread, pending, on_event)?));
                 }
             }
         }
@@ -944,14 +933,14 @@ impl AgentRunner<'_> {
                     Err(reason) => (reason, true, false),
                 };
             }
-            let ctx = ToolContext {
-                workspace_root: self.workspace_root,
-                scope: &thread.scope,
-                thread_id: &thread.id,
-            };
             let cancel = thread.cancel.clone();
             let mut gate = gate;
             let outcome = loop {
+                let ctx = ToolContext {
+                    workspace_root: self.workspace_root,
+                    scope: &thread.scope,
+                    thread_id: &thread.id,
+                };
                 let work = async {
                     match mcp.execute(&call.name, &call.input, gate).await {
                         Some(outcome) => outcome,
@@ -963,13 +952,24 @@ impl AgentRunner<'_> {
                 };
                 // `permissions: auto` (#848): the call runs as if the user allowed it once.
                 // A protected write, or a command the sandbox then stops, still asks.
-                match &outcome {
-                    ToolOutcome::NeedsApproval(approval)
-                        if gate == Gate::Check && self.limits.permissions.allows(approval) =>
-                    {
-                        gate = Gate::Approved;
+                let ToolOutcome::NeedsApproval(approval) = &outcome else {
+                    break outcome;
+                };
+                if gate == Gate::Check && self.limits.permissions.allows(approval) {
+                    gate = Gate::Approved;
+                    continue;
+                }
+                let asked = HookedCall {
+                    call,
+                    approval,
+                    gate,
+                };
+                match self.ask_hooks(thread, hooks, asked, on_event).await {
+                    PermissionAnswer::Allow => gate = Gate::Approved,
+                    PermissionAnswer::Deny(reason) => {
+                        break 'run (format!("blocked by hook: {reason}"), true, true);
                     }
-                    _ => break outcome,
+                    PermissionAnswer::Ask => break outcome,
                 }
             };
             match outcome {
@@ -1118,71 +1118,6 @@ impl AgentRunner<'_> {
             Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         mcp
-    }
-
-    /// Hooks for the thread's current scope; unreadable `.connor.jsonc` files become notices.
-    fn hooks(
-        &self,
-        thread: &mut AgentThread,
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> Vec<HookEntry> {
-        let (hooks, warnings) = HookHelpers::collect(self.workspace_root, &thread.scope);
-        for text in warnings {
-            Self::emit(thread, on_event, AgentEvent::Notice { text });
-        }
-        hooks
-    }
-
-    /// Runs the matching hooks in order until one blocks.
-    async fn fire(
-        &self,
-        thread: &mut AgentThread,
-        hooks: &[HookEntry],
-        event: HookEvent,
-        tool: Option<&str>,
-        extra: Value,
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> HookVerdict {
-        let mut payload =
-            json!({ "threadId": thread.id, "scope": thread.scope, "goal": thread.goal });
-        if let (Some(map), Value::Object(extra)) = (payload.as_object_mut(), extra) {
-            map.extend(extra);
-        }
-        let mut verdict = HookVerdict::default();
-        let cancel = thread.cancel.clone();
-        for hook in HookHelpers::matching(hooks, event, tool) {
-            let command = hook.command.join(" ");
-            let work = HookHelpers::run(self.workspace_root, hook, &payload);
-            let Some(result) = RunCancel::race(cancel.as_ref(), work).await else {
-                break;
-            };
-            let (outcome, text) = match result {
-                HookOutcome::Continue { context: None } => continue,
-                HookOutcome::Continue { context: Some(c) } => {
-                    verdict.contexts.push(c.clone());
-                    ("context", c)
-                }
-                HookOutcome::Block { reason } => {
-                    verdict.block = Some(reason.clone());
-                    ("block", reason)
-                }
-                HookOutcome::Failed { reason } => ("failed", reason),
-            };
-            Self::emit(
-                thread,
-                on_event,
-                AgentEvent::Hook {
-                    event,
-                    command,
-                    outcome: outcome.to_string(),
-                    text: Some(text),
-                },
-            );
-            if verdict.block.is_some() {
-                break;
-            }
-        }
-        verdict
     }
 
     fn last_text(thread: &AgentThread) -> String {

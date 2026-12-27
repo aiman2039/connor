@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
-    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, NewWorktree, QuestionAnswer,
+    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, HookHelpers, NewWorktree, QuestionAnswer,
     QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
     ThreadWorktree, WorktreeHelpers,
 };
@@ -184,7 +184,9 @@ impl ChatCommand {
             Out::line(&format!("! {text}"));
         }
         Out::worktree(header.worktree.as_ref());
-        runtime.block_on(session.run(message.as_deref()))?;
+        let ran = runtime.block_on(session.run(message.as_deref()));
+        runtime.block_on(HookHelpers::end_all_sessions());
+        ran?;
         Ok(ExitCode::SUCCESS)
     }
 

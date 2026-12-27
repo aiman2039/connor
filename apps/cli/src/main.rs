@@ -69,6 +69,7 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use config::{ConfigCommand, ConfigCommands};
 use connor_backend::acp::{AcpServer, AcpServerInput};
+use connor_backend::agent::HookHelpers;
 use connor_backend::agent::{RunMachine, ThreadStore};
 use connor_backend::check::{
     CheckHelpers, CheckHistory, CheckMode, CheckOptions, CheckReport, Code, EvidenceMode, Verdict,
@@ -449,9 +450,9 @@ impl AcpCommand {
             .enable_all()
             .build()
             .map_err(|err| format!("cannot start runtime: {err}"))?;
-        runtime
-            .block_on(server.serve_stdio())
-            .map_err(|err| format!("acp: {err}"))?;
+        let served = runtime.block_on(server.serve_stdio());
+        runtime.block_on(HookHelpers::end_all_sessions());
+        served.map_err(|err| format!("acp: {err}"))?;
         Ok(ExitCode::SUCCESS)
     }
 }

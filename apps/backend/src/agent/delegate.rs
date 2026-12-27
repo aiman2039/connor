@@ -22,6 +22,7 @@ use std::pin::Pin;
 use serde_json::Value;
 
 use super::checks::ChecksHelpers;
+use super::hooks::HookHelpers;
 use super::limits::RunLimits;
 use super::run_phase::RunPhase;
 use super::runner::{AgentError, AgentRunner};
@@ -435,6 +436,9 @@ impl AgentRunner<'_> {
             Ok(RunEnd::Cancelled) => ("cancelled by the user".to_string(), false),
             Err(err) => (format!("failed: {err}"), false),
         };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            HookHelpers::end_session(&runtime, &thread.id, "finished");
+        }
         let outcome = match save_error {
             Some(err) => format!("{outcome} (thread not saved: {err})"),
             None => outcome,

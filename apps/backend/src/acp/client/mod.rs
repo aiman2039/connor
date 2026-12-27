@@ -37,8 +37,8 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::{Agent, Client, ConnectionTo};
 use tokio::sync::{mpsc, oneshot};
 
-use gate::Verdict;
 pub use gate::{CliAsk, CliScope};
+use gate::{ToolInfo, Verdict};
 use mapper::UpdateMapper;
 use mode::ModeState;
 pub use one_shot::CliOneShot;
@@ -46,7 +46,9 @@ pub use probe::CliModelProbe;
 pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 
-use crate::agent::{AgentEvent, CliRunState, CliStateReport, Decision, RunCancel};
+use crate::agent::{
+    AgentEvent, CliRunState, CliStateReport, Decision, PermissionAnswer, RunCancel,
+};
 use crate::llm::{CliLaunch, StopReason};
 
 /// Time for the adapter to start a session.
@@ -118,6 +120,7 @@ pub struct CliTurnEnd {
 struct Shared {
     mapper: Mutex<UpdateMapper>,
     scope: CliScope,
+    cancel: Option<RunCancel>,
     events: mpsc::UnboundedSender<CliEvent>,
 }
 
@@ -145,6 +148,7 @@ impl CliTurn<'_> {
     ) -> Result<CliTurnEnd, CliError> {
         let (process, lines) = AdapterProcess::spawn(self.launch, self.scope.cwd())?;
         let shared = Arc::new(Shared {
+            cancel: self.cancel.cloned(),
             mapper: Mutex::new(UpdateMapper::new(&self.launch.mode)),
             scope: self.scope.clone(),
             events,
@@ -169,9 +173,8 @@ impl CliTurn<'_> {
                     let shared = Arc::clone(&on_permission);
                     match Self::judge(&on_permission, &request) {
                         Ok(decision) => responder.respond(Self::outcome(decision, &options)),
-                        Err(asked) => cx.spawn(async move {
-                            // A dropped sender (nobody answered) denies.
-                            let decision = asked.await.unwrap_or(Decision::Deny);
+                        Err(request) => cx.spawn(async move {
+                            let decision = Self::ask(&shared, request).await;
                             shared.report(CliRunState::Working, None);
                             responder.respond(Self::outcome(decision, &options))
                         }),
@@ -457,11 +460,35 @@ impl CliTurn<'_> {
         Ok(())
     }
 
-    /// The verdict now, or a receiver for the user's answer.
+    /// The answer of the `permission_request` hooks, else the user's. A dropped sender
+    /// (nobody answered) denies.
+    async fn ask(shared: &Shared, (ask, info): (CliAsk, ToolInfo)) -> Decision {
+        let hooks = shared.scope.ask_hooks(&ask, &info);
+        // A cancelled turn asks nobody.
+        let Some((answer, events)) = RunCancel::race(shared.cancel.as_ref(), hooks).await else {
+            return Decision::Deny;
+        };
+        for event in events {
+            shared.emit(event);
+        }
+        match answer {
+            PermissionAnswer::Allow => return Decision::AllowOnce,
+            PermissionAnswer::Deny(_) => return Decision::Deny,
+            PermissionAnswer::Ask => {}
+        }
+        let (reply, answer) = oneshot::channel();
+        shared.report(CliRunState::Blocked, None);
+        shared.scope.notify(&ask);
+        // No listener: the dropped sender denies.
+        let _ = shared.events.send(CliEvent::Ask { ask, reply });
+        answer.await.unwrap_or(Decision::Deny)
+    }
+
+    /// The verdict now, or the request to ask about.
     fn judge(
         shared: &Shared,
         request: &RequestPermissionRequest,
-    ) -> Result<Decision, oneshot::Receiver<Decision>> {
+    ) -> Result<Decision, (CliAsk, ToolInfo)> {
         let id = request.tool_call.tool_call_id.0.to_string();
         let (info, left) = {
             let mut mapper = shared.mapper();
@@ -481,13 +508,7 @@ impl CliTurn<'_> {
                 });
                 Ok(Decision::Deny)
             }
-            Verdict::Ask(ask) => {
-                let (reply, answer) = oneshot::channel();
-                shared.report(CliRunState::Blocked, None);
-                // No listener: the dropped sender denies.
-                let _ = shared.events.send(CliEvent::Ask { ask, reply });
-                Err(answer)
-            }
+            Verdict::Ask(ask) => Err((ask, info)),
         }
     }
 

@@ -1321,6 +1321,9 @@ async fn prompt_hook_blocks_or_adds_context() {
     assert!(matches!(&sent.content[1], ContentBlock::Text { text } if text == "[hook] scope is a"));
 }
 
+#[path = "runner_hooks_test.rs"]
+mod hook_runs;
+
 #[tokio::test]
 async fn failing_hook_is_reported_and_does_not_block() {
     let mut f = Fixture::new(vec![

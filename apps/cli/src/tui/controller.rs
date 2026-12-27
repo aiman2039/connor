@@ -17,9 +17,10 @@ use std::sync::Arc;
 use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
-    ForgeStart, ForkHelpers, ForkInput, Gh, ImportedThreadModel, LegacyThreadImport, ModelFallback,
-    NewWorktree, PromptParts, RunCancel, RunEnd, RunHeartbeat, ThreadHeader, ThreadHost,
-    ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, WorktreeHelpers,
+    ForgeStart, ForkHelpers, ForkInput, Gh, HookHelpers, ImportedThreadModel, LegacyThreadImport,
+    ModelFallback, NewWorktree, PromptParts, RunCancel, RunEnd, RunHeartbeat, ThreadHeader,
+    ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
+    WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -1045,6 +1046,9 @@ impl Controller {
         self.app.sheet = None;
         self.app.view = View::Chat;
         self.recall = None;
+        if self.open.as_ref().is_some_and(|o| o.header.id != header.id) {
+            self.end_session();
+        }
         self.open = Some(OpenThread {
             lock,
             header,
@@ -1067,6 +1071,13 @@ impl Controller {
         self.app.changes = super::diff::Changes::default();
         self.refresh_changes();
         Ok(())
+    }
+
+    /// The open thread is left: its `session_end` hooks run in the background.
+    fn end_session(&self) {
+        if let Some(open) = &self.open {
+            HookHelpers::end_session(self.bridge.handle(), &open.header.id, "closed");
+        }
     }
 
     /// The client for the thread's provider at its effort. A CLI thread gets its
