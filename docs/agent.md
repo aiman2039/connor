@@ -12,6 +12,14 @@ are saved in `.connor-state/threads/` and are shared by `connor chat`,
 > (hooks firing, checks after a turn, MCP calls, delegation, compaction, handoff,
 > recording) were not run by hand for this guide.
 
+## Diagrams
+
+Drawn from the code; edit the `.excalidraw` files at excalidraw.com and export the SVG again.
+
+- [The agent loop](diagrams/agent-loop.svg): one message until the turn ends, with the hooks ([source](diagrams/agent-loop.excalidraw))
+- [What the model receives](diagrams/model-context.svg): system prompt, prefix and suffix, the scope context pack, notes, tools ([source](diagrams/model-context.excalidraw))
+- [Tools and permissions](diagrams/tools-permissions.svg): the tools, and when Connor asks you ([source](diagrams/tools-permissions.excalidraw))
+
 ## Scope and write approval
 
 - The agent can read any file in the repo.
