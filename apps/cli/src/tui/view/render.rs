@@ -215,7 +215,7 @@ impl Render {
             lines.extend([Line::raw(""), Line::raw("")]);
             lines.push(Line::styled(" Pick up where you left off", DIM));
             // Nothing is chosen until ↓: the message has the keys.
-            let selected = app.recent_cursor.filter(|_| app.input.text().is_empty());
+            let selected = app.recent_cursor;
             let rows: Vec<_> = recents
                 .iter()
                 .map(|row| {

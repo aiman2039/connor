@@ -982,7 +982,9 @@ Before you send, see exactly what the model gets:
   message, the parts of the system prompt with token estimates (instructions, rules, pack
   sections, pinned files), the notes for the next message and the tools (each with its
   description and token estimate; MCP tools are added once their servers start). "See it as
-  the model gets it" shows the whole text. A thread on a CLI instance gets none of it from
+  the model gets it" shows the whole text. The pack comes from the code index, which takes
+  a moment to read in a large repo: `connor tui` reads it in the background when it starts,
+  and the list says so while it waits. A thread on a CLI instance gets none of it from
   Connor except the notes: its agent has its own system prompt.
 - `connor context <folder>` prints the pack of a component folder.
 
@@ -1006,7 +1008,7 @@ first message, for the next one:
 
 | Command | Does |
 | --- | --- |
-| `/context` | The list. Space turns a part on or off (or unpins a file), Enter shows its text. |
+| `/context` | The list, with the tokens of each part. Space turns a part on or off (or unpins a file), Enter shows its text. |
 | `/context on <part>`, `/context off <part>` | The same by name, e.g. `/context off message prefix`. |
 | `/context pin <path>`, `/context unpin <path>` | Pin a file, or drop it. |
 | `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in your editor. It is saved only when Connor can read it. |
@@ -1488,7 +1490,9 @@ model (`openai/gpt-5`), or a CLI instance (`cli:claude-home`):
 Each thread keeps its own provider and model. Every provider with a key is available.
 
 - `connor tui`: `/model` picks the provider and model for the open thread or the next
-  new thread; a fork keeps its own model.
+  new thread; a fork keeps its own model. The list has the models you can use now, with
+  their price per million tokens in and out, the provider in use first; providers without
+  a key and tools that are not ready are one row each under "Not set up".
 - `connor chat --resume <id> --provider … --model …` moves the thread to that model from now on.
 
 After a change to another model of the same provider, the history goes to it as it is.

@@ -6,7 +6,8 @@
 //! prompt.
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, CliStates, ContextItem, PromptParts, PromptPreview, ThreadStore,
+    AgentRunner, AgentThread, CliStates, ContextItem, PromptParts, PromptPreview, ScopePack,
+    ThreadStore,
 };
 use connor_backend::scope::ScopeHelpers;
 
@@ -118,14 +119,17 @@ impl Controller {
 
     /// Opens the list, or fills it again at the same row.
     fn show_context(&mut self) -> Result<(), String> {
-        let (thread, root) = self.context_thread()?;
+        let (mut thread, root) = self.context_thread()?;
         let cli = self.open.as_ref().and_then(|o| {
             CliStates::instance_of(&o.header.provider)?;
             Some(o.header.model.clone())
         });
         let rows = match cli {
             Some(tool) => ContextLines::cli(&tool, &thread),
-            None => ContextLines::rows(&AgentRunner::preview(&root, &thread, ""), &thread),
+            None if self.pack_ready(&root, &mut thread) => {
+                ContextLines::rows(&AgentRunner::preview(&root, &thread, ""), &thread)
+            }
+            None => vec![SheetRow::Text("Reading the code index…".to_string())],
         };
         let at = self
             .app
@@ -137,9 +141,9 @@ impl Controller {
             kind: SheetKind::Context,
             title: "What Connor adds".to_string(),
             subtitle: if self.open.is_some() {
-                "to what you write, in this thread"
+                "in this thread"
             } else {
-                "to what you write, in the next new thread"
+                "in the next new thread"
             }
             .to_string(),
             rows,
@@ -150,6 +154,38 @@ impl Controller {
         sheet.move_by(0);
         self.app.sheet = Some(sheet);
         Ok(())
+    }
+
+    /// Puts the scope pack into `thread` (a copy) when it is in memory. Else a background
+    /// thread reads it, and [`Self::pack_read`] fills the list: decoding the code index
+    /// here would freeze the screen.
+    fn pack_ready(&mut self, root: &std::path::Path, thread: &mut AgentThread) -> bool {
+        if let Some(pack) = ScopePack::built(root, &thread.scope) {
+            thread.scope_pack = pack;
+            return true;
+        }
+        if !std::mem::replace(&mut self.reading_pack, true) {
+            self.bridge
+                .read_pack(root.to_path_buf(), thread.scope.clone());
+        }
+        false
+    }
+
+    /// Reads the scope pack ahead, so that `/context` and the first message find it ready.
+    pub fn warm_context(&mut self) {
+        if let Ok((mut thread, root)) = self.context_thread() {
+            self.pack_ready(&root, &mut thread);
+        }
+    }
+
+    pub(in crate::tui::controller) fn pack_read(&mut self) {
+        self.reading_pack = false;
+        let sheet = self.app.sheet.as_ref();
+        if sheet.is_some_and(|s| s.kind == SheetKind::Context)
+            && let Err(reason) = self.show_context()
+        {
+            self.app.flash = Some(reason);
+        }
     }
 
     /// The open thread (as last saved during a run), or what the next one starts with, and
@@ -176,7 +212,10 @@ impl Controller {
     }
 
     fn context_preview(&self) -> Result<PromptPreview, String> {
-        let (thread, root) = self.context_thread()?;
+        let (mut thread, root) = self.context_thread()?;
+        if let Some(pack) = ScopePack::built(&root, &thread.scope) {
+            thread.scope_pack = pack;
+        }
         Ok(AgentRunner::preview(&root, &thread, "<your message>"))
     }
 
@@ -443,30 +482,56 @@ impl Controller {
 struct ContextLines;
 
 impl ContextLines {
+    /// What goes with every message first (the biggest part of the cost), then what the
+    /// user can add.
     fn rows(preview: &PromptPreview, thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Head("Around every message you send".to_string())];
-        if preview.message.is_empty() {
-            rows.push(SheetRow::Text("Nothing yet".to_string()));
-        }
-        rows.extend(preview.message.iter().map(|(item, _)| Self::part(item)));
-        rows.push(Self::act("edit", "Edit this text"));
-        rows.push(SheetRow::Head(format!(
-            "System prompt, about {} tokens",
-            preview.total_tokens
-        )));
+        let around: u64 = preview
+            .message
+            .iter()
+            .filter(|(item, _)| !item.off)
+            .map(|(item, _)| item.tokens)
+            .sum();
+        let mut rows = vec![
+            SheetRow::Total(
+                "Sent with every message".to_string(),
+                format!(
+                    "{} tokens",
+                    Self::tokens(preview.total_tokens + preview.tools_tokens + around)
+                ),
+            ),
+            SheetRow::Item(SheetItem {
+                id: "tools".to_string(),
+                label: format!("{} tools", preview.tools.len()),
+                hint: Self::tokens(preview.tools_tokens),
+                ..SheetItem::default()
+            }),
+            Self::act("sent", "See it as the model gets it"),
+            SheetRow::Total(
+                "System prompt".to_string(),
+                Self::tokens(preview.total_tokens),
+            ),
+        ];
         rows.extend(preview.items.iter().filter(|i| !i.pin).map(Self::part));
-        rows.push(SheetRow::Head("Files in the system prompt".to_string()));
         rows.extend(preview.items.iter().filter(|i| i.pin).map(Self::part));
         rows.push(Self::act("new-pin", "+ Pin a file"));
+        rows.push(SheetRow::Total(
+            "Around your message".to_string(),
+            if around == 0 {
+                String::new()
+            } else {
+                Self::tokens(around)
+            },
+        ));
+        rows.extend(preview.message.iter().map(|(item, _)| Self::part(item)));
+        rows.push(Self::act(
+            "edit",
+            if preview.message.is_empty() {
+                "+ Add text before or after"
+            } else {
+                "Edit this text"
+            },
+        ));
         rows.extend(Self::notes(thread));
-        rows.push(SheetRow::Head("The rest".to_string()));
-        rows.push(SheetRow::Item(SheetItem {
-            id: "tools".to_string(),
-            label: format!("{} tools", preview.tools.len()),
-            hint: Self::tokens(preview.tools_tokens),
-            ..SheetItem::default()
-        }));
-        rows.push(Self::act("sent", "See it as the model gets it"));
         if !preview.prompt_hooks.is_empty() {
             rows.push(SheetRow::Text(format!(
                 "Hooks that run when you send: {}",
@@ -490,7 +555,7 @@ impl ContextLines {
     }
 
     fn notes(thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Head("With your next message only".to_string())];
+        let mut rows = vec![SheetRow::Head("Only with your next message".to_string())];
         if let Some(notes) = thread.pending_context() {
             let first = notes.lines().find(|l| !l.trim().is_empty());
             rows.push(SheetRow::Item(SheetItem {
@@ -512,23 +577,26 @@ impl ContextLines {
     }
 
     fn part(item: &ContextItem) -> SheetRow {
-        let value = match (PromptParts::toggleable(item), item.off) {
-            (_, true) => "off",
-            (true, false) => "on",
-            (false, false) => "always on",
-        };
+        let fixed = !item.pin && !PromptParts::toggleable(item);
         SheetRow::Item(SheetItem {
             id: format!("part:{}", item.source),
             label: Self::label(item),
-            value: if item.pin { "" } else { value }.to_string(),
+            value: match (item.pin, fixed) {
+                (true, _) => "pinned",
+                (_, true) => "always on",
+                _ => "",
+            }
+            .to_string(),
             hint: Self::tokens(item.tokens),
             dim: item.off,
+            on: Some(!item.off),
             ..SheetItem::default()
         })
     }
 
+    /// `2561` → `2,561`: an estimate.
     fn tokens(tokens: u64) -> String {
-        format!("~{tokens} tokens")
+        super::model::StatusLines::tokens(tokens)
     }
 
     /// A part's name for people.
@@ -545,12 +613,12 @@ impl ContextLines {
             "plan mode" => "Plan mode",
             "goal" => "The goal of the thread",
             "summary" => "Summary of earlier messages",
-            "component statements" => "Rules this part of the project must keep",
-            "pack: about" => "Where this part is and what it is for",
-            "pack: spec" => "Notes about this part of the project",
-            "pack: children" => "Parts below this one",
-            "pack: edges" => "What this part uses and what uses it",
-            "pack: public API" => "Public API of this part",
+            "component statements" => "Rules it must keep",
+            "pack: about" => "What this folder is for",
+            "pack: spec" => "Its notes (.connor.md and .connor.jsonc)",
+            "pack: children" => "Folders below it",
+            "pack: edges" => "What it uses and what uses it",
+            "pack: public API" => "Its public API",
             "pack: findings" => "Open problems in the notes",
             other => return other.to_string(),
         };

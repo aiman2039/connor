@@ -120,6 +120,8 @@ pub struct Controller {
     held: Option<(View, String)>,
     /// What the next new thread leaves out of its context, and its pinned files.
     draft_parts: PromptParts,
+    /// The context list waits for [`BridgeMsg::PackRead`].
+    reading_pack: bool,
     /// What a blocked thread waits for, by its id and the time it was saved.
     waits: HashMap<String, (u64, String)>,
     compact_at_tokens: u64,
@@ -235,6 +237,7 @@ impl Controller {
             orchestrate_next: false,
             held: None,
             draft_parts: PromptParts::default(),
+            reading_pack: false,
             waits: HashMap::new(),
             compact_at_tokens,
             bridge,
@@ -305,6 +308,9 @@ impl Controller {
         if !matches!(action, Action::MentionUp | Action::MentionDown) {
             self.refresh_mention();
         }
+        if self.app.transcript.entries.len() != before || !self.app.input.text().is_empty() {
+            self.app.hide_recents();
+        }
     }
 
     /// Applies every bridge message that arrived.
@@ -355,6 +361,7 @@ impl Controller {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
+            BridgeMsg::PackRead => self.pack_read(),
             BridgeMsg::Ask { approval, reply } => {
                 self.set_request(Some(approval));
                 self.live_ask = Some(reply);

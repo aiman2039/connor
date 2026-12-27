@@ -123,6 +123,7 @@ impl TuiCommand {
         if let Some(id) = &args.thread {
             controller.open_thread(id)?;
         }
+        controller.warm_context();
         let mut guard = TerminalGuard::enter()?;
         Self::run(&mut guard, &mut controller)?;
         drop(guard);

@@ -23,11 +23,17 @@ pub struct SheetItem {
     pub indent: usize,
     /// Cannot be used now.
     pub dim: bool,
+    /// A box before the name: on or off.
+    pub on: Option<bool>,
+    /// The setting at the bottom of the sheet does not work with this item.
+    pub no_choice: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SheetRow {
     Head(String),
+    /// A group title with its sum, or the unit of its hints, at the right.
+    Total(String, String),
     Text(String),
     Item(SheetItem),
 }
@@ -136,7 +142,11 @@ impl Sheet {
         if let Some(choice) = &self.choice {
             lines.push(Line::raw(""));
             let mut spans = vec![Span::raw(format!(" {}  ", choice.label))];
-            for (at, option) in choice.options.iter().enumerate() {
+            let used = !self.picked().is_some_and(|item| item.no_choice);
+            if !used {
+                spans.push(Span::styled(" not used by this model", DIM));
+            }
+            for (at, option) in choice.options.iter().enumerate().filter(|_| used) {
                 let style = if at == choice.selected {
                     ACCENT.add_modifier(Modifier::BOLD | Modifier::REVERSED)
                 } else {
@@ -176,7 +186,7 @@ impl SheetHelpers {
     pub fn items(rows: &[SheetRow]) -> impl Iterator<Item = &SheetItem> {
         rows.iter().filter_map(|r| match r {
             SheetRow::Item(item) => Some(item),
-            SheetRow::Head(_) | SheetRow::Text(_) => None,
+            SheetRow::Head(_) | SheetRow::Total(..) | SheetRow::Text(_) => None,
         })
     }
 
@@ -204,7 +214,7 @@ impl SheetHelpers {
         let mut head = None;
         for row in rows {
             match row {
-                SheetRow::Head(_) => head = Some(row.clone()),
+                SheetRow::Head(_) | SheetRow::Total(..) => head = Some(row.clone()),
                 SheetRow::Text(_) => {}
                 SheetRow::Item(item) => {
                     let text = format!("{} {} {}", item.label, item.words, item.hint);
@@ -249,6 +259,16 @@ impl SheetHelpers {
                         DIM,
                     ));
                 }
+                SheetRow::Total(text, sum) => {
+                    if !lines.is_empty() {
+                        lines.push(Line::raw(""));
+                    }
+                    lines.push(Self::two_ends(
+                        Span::styled(format!(" {text}"), DIM),
+                        sum,
+                        &Columns { width, hints, most },
+                    ));
+                }
                 SheetRow::Text(text) => {
                     lines.extend(
                         LineHelpers::wrap_hanging(text, width.saturating_sub(4))
@@ -271,8 +291,16 @@ impl SheetHelpers {
                 }
             }
         }
+        // The last row says that the list goes on.
         let skip = picked.end.saturating_sub(height);
-        lines.into_iter().skip(skip).take(height).collect()
+        if height < 4 || skip + height >= lines.len() {
+            return lines.into_iter().skip(skip).take(height).collect();
+        }
+        let room = height - 1;
+        let skip = picked.end.saturating_sub(room);
+        let mut shown: Vec<_> = lines.into_iter().skip(skip).take(room).collect();
+        shown.push(Line::styled("   ↓ more", DIM));
+        shown
     }
 
     fn item_lines(item: &SheetItem, selected: bool, columns: &Columns) -> Vec<Line<'static>> {
@@ -293,8 +321,13 @@ impl SheetHelpers {
             Style::new()
         };
         let mark = if selected { "›" } else { " " };
+        let on = match item.on {
+            Some(true) => "[x] ",
+            Some(false) => "[ ] ",
+            None => "",
+        };
         let mut lines = vec![Self::two_ends(
-            Span::styled(format!(" {mark} {indent}{}", item.label), label_style),
+            Span::styled(format!(" {mark} {indent}{on}{}", item.label), label_style),
             &right,
             columns,
         )];
@@ -371,6 +404,42 @@ mod tests {
     }
 
     #[test]
+    fn boxes_sums_and_the_setting_an_item_does_not_have() {
+        let mut s = sheet(SheetKind::Models);
+        s.rows = vec![
+            SheetRow::Total("Prompt".into(), "640".into()),
+            SheetRow::Item(SheetItem {
+                label: "Rules".into(),
+                on: Some(true),
+                ..SheetItem::default()
+            }),
+            SheetRow::Item(SheetItem {
+                label: "API".into(),
+                on: Some(false),
+                no_choice: true,
+                ..SheetItem::default()
+            }),
+        ];
+        s.choice = Some(SheetChoice {
+            label: "Effort".into(),
+            options: vec!["low".into(), "high".into()],
+            selected: 1,
+        });
+        let text = |s: &Sheet| -> Vec<String> {
+            s.lines(40, 12).iter().map(ToString::to_string).collect()
+        };
+        let shown = text(&s);
+        assert!(shown[2].starts_with(" Prompt") && shown[2].ends_with("640"));
+        assert!(shown[3].starts_with(" › [x] Rules"), "{shown:#?}");
+        assert!(shown[4].starts_with("   [ ] API"), "{shown:#?}");
+        assert!(shown[6].contains("low") && shown[6].contains("high"));
+        s.move_by(1);
+        let shown = text(&s);
+        assert!(shown[6].contains("not used by this model"), "{shown:#?}");
+        assert!(!shown[6].contains("high"), "{shown:#?}");
+    }
+
+    #[test]
     fn the_selection_stays_inside_and_on_screen() {
         let mut s = sheet(SheetKind::Context);
         s.move_by(9);
@@ -378,6 +447,10 @@ mod tests {
         let text: Vec<String> = s.lines(30, 5).iter().map(ToString::to_string).collect();
         assert_eq!(text.len(), 5);
         assert!(text[4].starts_with(" › Label c"), "{text:#?}");
+        s.move_by(-1);
+        let text: Vec<String> = s.lines(30, 6).iter().map(ToString::to_string).collect();
+        assert!(text[4].starts_with(" › Label b"), "{text:#?}");
+        assert_eq!(text[5], "   ↓ more");
         s.move_by(-9);
         let text: Vec<String> = s.lines(30, 5).iter().map(ToString::to_string).collect();
         assert_eq!(text[2], " One");

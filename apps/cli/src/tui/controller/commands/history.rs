@@ -384,6 +384,9 @@ mod tests {
 
         // `/context` shows the pending notes.
         enter(&mut c, "/context");
+        while c.reading_pack {
+            assert!(c.next().await);
+        }
         let view = format!("{:?}", c.app.sheet.take().unwrap().rows);
         assert!(view.contains("the API is v2"), "{view}");
 
