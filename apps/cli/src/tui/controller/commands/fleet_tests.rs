@@ -77,7 +77,7 @@ async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() 
     );
     type_line(&mut first, "write it");
     settle(&mut first).await;
-    assert!(first.app.modal.is_some());
+    assert!(first.app.request.is_some());
     drop(first);
 
     // Another one sees it on the board and approves it from there.
@@ -96,7 +96,7 @@ async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() 
     assert!(text.contains("blocked  update deps"), "{text}");
     assert!(text.contains("a · anthropic"), "{text}");
     assert!(text.contains("no worktree"), "{text}");
-    assert!(text.contains("waits: Write `b/x.txt`"), "{text}");
+    assert!(text.contains("waits: Wants to edit b/x.txt"), "{text}");
     let picker = view.picker.as_ref().unwrap();
     assert_eq!(picker.kind, PickKind::Fleet);
     assert_eq!(picker.items.len(), 1);
@@ -105,7 +105,7 @@ async fn fleet_lists_a_blocked_thread_with_its_request_and_a_approves_it_once() 
     assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
     settle(&mut c).await;
     assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
-    assert!(c.app.modal.is_none());
+    assert!(c.app.request.is_none());
 }
 
 #[test]

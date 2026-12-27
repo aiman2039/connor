@@ -224,18 +224,22 @@ async fn delete_asks_first_refuses_dirty_worktrees_and_keeps_the_branch() {
 
     c.app.input.take();
     type_line(&mut c, "/delete --force");
-    let view = c.app.overlay.as_ref().unwrap();
-    assert_eq!(view.title, "Delete thread");
-    let text = view.lines.join("\n");
+    let panel = c.app.choice.as_ref().unwrap();
+    assert!(panel.title.contains("to delete"), "{}", panel.title);
+    let body: Vec<&str> = panel.body.iter().map(|(_, l)| l.as_str()).collect();
+    let text = body.join("\n");
     assert!(text.contains("discarded (--force)"), "{text}");
     assert!(text.contains(&format!("Branch `{}` is kept", worktree.branch)));
-    // Esc keeps the thread.
+    // Esc keeps the thread, and so does a second Enter: "Keep it" comes first.
     key(&mut c, KeyCode::Esc);
-    assert!(c.app.overlay.is_none());
+    assert!(c.app.choice.is_none());
+    type_line(&mut c, "/delete --force");
+    key(&mut c, KeyCode::Enter);
+    assert!(c.app.choice.is_none());
     assert!(ThreadStore::new(&root).header(&id).is_ok());
 
     type_line(&mut c, "/delete --force");
-    key(&mut c, KeyCode::Enter);
+    key(&mut c, KeyCode::Char('3'));
     assert!(ThreadStore::new(&root).header(&id).is_err(), "deleted");
     assert!(!root.join(&worktree.path).exists());
     assert_eq!(c.app.status.thread_id, None);

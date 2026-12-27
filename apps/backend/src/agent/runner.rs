@@ -309,6 +309,8 @@ impl AgentRunner<'_> {
                 let end = self
                     .execute_call(thread, &hooks, &mcp, &step.head, mode, on_event)
                     .await;
+                // The child took it; a later question must not get this answer.
+                thread.pending_answer = None;
                 self.continue_step(thread, &mcp, step, end, on_event).await
             }
         }

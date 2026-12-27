@@ -111,7 +111,7 @@ impl Controller {
     }
 
     fn wake_lead(&mut self, id: &str) {
-        if self.app.status.running || self.app.modal.is_some() {
+        if self.app.status.running || self.app.request.is_some() {
             return;
         }
         let Ok(mut rows) = self.store.summaries() else {

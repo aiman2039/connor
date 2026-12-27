@@ -279,6 +279,8 @@ impl AgentRunner<'_> {
             return paused;
         }
         thread.cancel.clone_from(&parent.cancel);
+        // The user answers a child's question on the parent.
+        thread.pending_answer.clone_from(&parent.pending_answer);
         let saver = Self::child_saver(self.workspace_root, saved);
         let child = self.child_runner(&saver);
         let result = {

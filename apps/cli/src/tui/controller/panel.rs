@@ -1,0 +1,143 @@
+//! The choice panel: what opens it, and what each option does.
+
+use connor_backend::agent::{Approval, Decision, QuestionAnswer, ToolHelpers};
+
+use super::Controller;
+use crate::tui::panel::{Panel, PanelAct, RequestInput};
+use crate::tui::state::Overlay;
+use crate::tui::transcript::{Entry, ToolStatus};
+
+impl Controller {
+    /// Shows what the open thread waits for, or clears it. A draft in the input keeps the
+    /// keys, so typing never answers a request.
+    pub(super) fn set_request(&mut self, approval: Option<Approval>) {
+        self.app.telling = false;
+        self.app.request = approval.map(|approval| {
+            let diff = self.pending_edit(&approval);
+            Panel::request(RequestInput {
+                approval,
+                scope: &self.scope(),
+                diff: diff.as_deref(),
+                focused: self.app.input.text().is_empty(),
+            })
+        });
+    }
+
+    /// The diff of the edit `approval` is about, from the call that waits.
+    fn pending_edit(&self, approval: &Approval) -> Option<String> {
+        let Approval::Write { .. } = approval else {
+            return None;
+        };
+        let root = &self.open.as_ref()?.thread_root;
+        let call = self
+            .app
+            .transcript
+            .entries
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Entry::Tool(t) if matches!(t.status, ToolStatus::Waiting | ToolStatus::Running) => {
+                    Some(t)
+                }
+                _ => None,
+            })?;
+        let input = serde_json::from_str(&call.input).ok()?;
+        ToolHelpers::preview_write(root, &call.name, &input)
+    }
+
+    pub(super) fn panel_move(&mut self, delta: isize) {
+        if let Some(panel) = self.app.panel_mut() {
+            panel.move_by(delta);
+        }
+    }
+
+    /// A number key: picks that option.
+    pub(super) fn panel_number(&mut self, number: usize) -> Result<(), String> {
+        match self.app.panel_mut() {
+            Some(panel) if number <= panel.options.len() => {
+                panel.selected = number.saturating_sub(1);
+                self.panel_pick()
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Enter: does what the selected option says.
+    pub(super) fn panel_pick(&mut self) -> Result<(), String> {
+        let Some(act) = self
+            .app
+            .panel_mut()
+            .and_then(|p| p.options.get(p.selected).map(|o| o.act.clone()))
+        else {
+            return Ok(());
+        };
+        // A confirmation closes with any pick; a request closes when it is answered.
+        self.app.choice = None;
+        match act {
+            PanelAct::Decide(decision) => self.decide(decision),
+            PanelAct::Answer(choice) => self.answer(choice),
+            PanelAct::Tell => {
+                self.app.telling = true;
+                self.panel_close();
+                Ok(())
+            }
+            PanelAct::ShowEdit => {
+                self.show_edit();
+                Ok(())
+            }
+            PanelAct::Delete(force) => self.confirm_delete(force),
+            PanelAct::Archive => self.archive_open(),
+            PanelAct::Close => Ok(()),
+        }
+    }
+
+    /// Esc: a confirmation goes away; a request waits while the user does something else.
+    pub(super) fn panel_close(&mut self) {
+        if self.app.choice.take().is_some() {
+            return;
+        }
+        if let Some(request) = &mut self.app.request {
+            request.focused = false;
+        }
+    }
+
+    /// Esc while a request waits: back to it.
+    pub(super) fn panel_open(&mut self) {
+        self.app.telling = false;
+        if let Some(request) = &mut self.app.request {
+            request.focused = true;
+        }
+    }
+
+    fn show_edit(&mut self) {
+        let diff = self
+            .app
+            .request
+            .as_ref()
+            .and_then(|r| r.approval.clone())
+            .and_then(|a| self.pending_edit(&a))
+            .unwrap_or_default();
+        let lines = diff.lines().map(str::to_string).collect();
+        self.app.overlay = Some(Overlay::new("Waiting edit", lines));
+    }
+
+    /// The user's pick for the agent's question.
+    fn answer(&mut self, choice: usize) -> Result<(), String> {
+        if self.live_ask.is_none()
+            && let Some(thread) = self.open.as_mut().and_then(|o| o.run.thread_mut())
+        {
+            thread.pending_answer = Some(QuestionAnswer { choice, note: None });
+        }
+        self.decide(Decision::AllowOnce)
+    }
+
+    /// "Tell Connor what to do instead": the message is queued, then the request is denied,
+    /// so it is the next thing the agent reads after this turn.
+    pub(super) fn tell(&mut self, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        self.queue_message(text)?;
+        self.decide(Decision::Deny)
+    }
+}

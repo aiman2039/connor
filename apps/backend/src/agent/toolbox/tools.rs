@@ -545,6 +545,41 @@ impl ToolHelpers {
         }))
     }
 
+    /// The unified diff a `write_file` or `edit_file` call would make now, for the
+    /// permission request. Writes nothing. `None` for another tool, a secret file, a file
+    /// that is too large, or a call that would fail.
+    pub fn preview_write(workspace_root: &Path, name: &str, input: &Value) -> Option<String> {
+        let raw = Self::str_arg(input, "path").ok()?;
+        let (rel, path) = Self::resolve_in(workspace_root, &raw).ok()?;
+        if rel.split('/').any(ScopeHelpers::secret_name) {
+            return None;
+        }
+        let before = if path.exists() {
+            let (text, cut) = Self::read_limited(&path).ok()?;
+            (!cut).then_some(text)?
+        } else {
+            String::new()
+        };
+        let after = match name {
+            "write_file" => Self::str_arg(input, "content").ok()?,
+            "edit_file" => {
+                let hunks = Self::edit_hunks(input).ok()?;
+                let replace_all = input
+                    .get("replace_all")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Self::apply_hunks(&rel, before.clone(), &hunks, replace_all).ok()?
+            }
+            _ => return None,
+        };
+        Some(
+            similar::TextDiff::from_lines(&before, &after)
+                .unified_diff()
+                .context_radius(2)
+                .to_string(),
+        )
+    }
+
     /// The `(old_string, new_string)` pairs of an `edit_file` call: `edits`, or the
     /// single top-level pair; not both.
     fn edit_hunks(input: &Value) -> Result<Vec<(String, String)>, String> {
@@ -988,11 +1023,15 @@ impl ToolHelpers {
 
     /// Repo-relative path plus absolute path, or an error when it leaves the repo.
     fn resolve(ctx: &ToolContext<'_>, raw: &str) -> Result<(String, PathBuf), String> {
+        Self::resolve_in(ctx.workspace_root, raw)
+    }
+
+    fn resolve_in(workspace_root: &Path, raw: &str) -> Result<(String, PathBuf), String> {
         let candidate = Path::new(raw);
         let joined = if candidate.is_absolute() {
             candidate.to_path_buf()
         } else {
-            ctx.workspace_root.join(candidate)
+            workspace_root.join(candidate)
         };
         let mut normal = PathBuf::new();
         for part in joined.components() {
@@ -1022,7 +1061,7 @@ impl ToolHelpers {
             canonical.join(rest)
         };
         let rel = real
-            .strip_prefix(ctx.workspace_root)
+            .strip_prefix(workspace_root)
             .map_err(|_| format!("`{raw}` is outside the repo"))?;
         let rel = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/"));
         Ok((rel, real))
@@ -1157,6 +1196,43 @@ pub(crate) mod tests {
         let edit = json!({ "path": "a/long.log", "old_string": "line", "new_string": "x" });
         let out = run(&root, "a", "edit_file", edit).await;
         assert!(content(&out).0.contains("too large to edit"));
+    }
+
+    #[test]
+    fn a_write_preview_is_the_diff_and_writes_nothing() {
+        let root = repo();
+        let lib = root.join("a/src/lib.rs");
+        let before = std::fs::read_to_string(&lib).unwrap();
+        let edit = json!({ "path": "a/src/lib.rs", "old_string": "fn two() {}", "new_string": "fn 2() {}" });
+        let diff = ToolHelpers::preview_write(&root, "edit_file", &edit).unwrap();
+        assert!(
+            diff.contains("-fn two() {}") && diff.contains("+fn 2() {}"),
+            "{diff}"
+        );
+        assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+        let new = json!({ "path": "b/new.txt", "content": "hi\n" });
+        let diff = ToolHelpers::preview_write(&root, "write_file", &new).unwrap();
+        assert!(
+            diff.contains("+hi") && !root.join("b/new.txt").exists(),
+            "{diff}"
+        );
+        // A secret file, a path outside the repo and a failing edit show nothing.
+        std::fs::write(root.join(".env"), "TOKEN=topsecret\n").unwrap();
+        for (tool, input) in [
+            ("write_file", json!({ "path": ".env", "content": "x" })),
+            ("write_file", json!({ "path": "../x", "content": "x" })),
+            (
+                "edit_file",
+                json!({ "path": "a/src/lib.rs", "old_string": "missing", "new_string": "x" }),
+            ),
+            ("read_file", json!({ "path": "a/src/lib.rs" })),
+        ] {
+            assert_eq!(
+                ToolHelpers::preview_write(&root, tool, &input),
+                None,
+                "{input}"
+            );
+        }
     }
 
     #[tokio::test]

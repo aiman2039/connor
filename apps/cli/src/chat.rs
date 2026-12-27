@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
-    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, NewWorktree, RequestStore, RunEnd,
-    RunLimits, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, NewWorktree, QuestionAnswer,
+    QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
+    ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{
@@ -523,7 +524,20 @@ impl Session<'_> {
 
     async fn decide_and_resume(&mut self) -> Result<(), String> {
         while let Some(pending) = &self.thread.pending {
-            let decision = Input::decision(pending.approval())?;
+            let decision = match pending.approval() {
+                Approval::Question {
+                    question, choices, ..
+                } => {
+                    let choice = Input::choice(question, choices)?;
+                    self.thread.pending_answer =
+                        choice.map(|choice| QuestionAnswer { choice, note: None });
+                    match choice {
+                        Some(_) => Decision::AllowOnce,
+                        None => Decision::Deny,
+                    }
+                }
+                approval => Input::decision(approval)?,
+            };
             let mut usage = Usage::default();
             let mut live = LiveLine::default();
             let input = DecideInput {
@@ -837,6 +851,31 @@ impl Input {
         Ok((n > 0).then_some(line))
     }
 
+    /// The agent's question: the 0-based choice, or `None` when the agent decides.
+    fn choice(question: &str, choices: &[QuestionChoice]) -> Result<Option<usize>, String> {
+        Out::line(&format!("? the agent asks: {question}"));
+        for (at, choice) in choices.iter().enumerate() {
+            let detail = choice.detail.as_deref().unwrap_or("");
+            Out::line(&format!("  {}. {}  {detail}", at + 1, choice.label));
+        }
+        loop {
+            let ask = format!("  1-{}, or Enter to let the agent decide > ", choices.len());
+            let Some(answer) = Self::read(&ask)? else {
+                return Ok(None);
+            };
+            match answer.trim() {
+                "" => return Ok(None),
+                typed => {
+                    if let Some(at) = typed.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+                        && at < choices.len()
+                    {
+                        return Ok(Some(at));
+                    }
+                }
+            }
+        }
+    }
+
     /// Asks until the answer is valid. End of input denies.
     fn decision(approval: &Approval) -> Result<Decision, String> {
         let (what, always) = match approval {
@@ -872,20 +911,7 @@ impl Input {
                 ),
                 "always = the same as once",
             ),
-            Approval::Question {
-                question, choices, ..
-            } => (
-                format!(
-                    "the agent asks: {question}\n{}\n  pick a choice in the TUI; any answer here lets the agent decide",
-                    choices
-                        .iter()
-                        .enumerate()
-                        .map(|(i, c)| format!("  {}. {}", i + 1, c.label))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                ),
-                "always = the same as once",
-            ),
+            Approval::Question { question, .. } => (question.clone(), "always = the same as once"),
         };
         Out::line(&format!("? permission: {what}"));
         loop {

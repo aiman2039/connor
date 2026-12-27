@@ -19,7 +19,7 @@ use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::run_state::CancelCause;
 use crate::tui::lines::LineHelpers;
-use crate::tui::render::Render;
+use crate::tui::panel::Panel;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
 
 pub(super) const FLEET_TITLE: &str = "Fleet · needs you";
@@ -41,7 +41,7 @@ impl Controller {
         let live_approval = self
             .live_ask
             .is_some()
-            .then(|| self.app.modal.clone())
+            .then(|| self.app.request.as_ref().and_then(|r| r.approval.clone()))
             .flatten();
         for row in rows.iter().filter(|r| Self::on_board(r)) {
             let pending = (row.status == ThreadRunStatus::Blocked)
@@ -53,13 +53,13 @@ impl Controller {
                                 .then(|| live_approval.clone())
                                 .flatten()
                         })
-                        .map(|approval| Render::describe(&approval).0)
+                        .map(|approval| Panel::one_line(&approval, ""))
                         .or_else(|| {
                             self.store
                                 .load(&row.header.id)
                                 .ok()
                                 .and_then(|(_, thread, _)| thread.pending)
-                                .map(|p| Render::describe(p.approval()).0)
+                                .map(|p| Panel::one_line(p.approval(), ""))
                         })
                 })
                 .flatten();
@@ -292,7 +292,7 @@ impl Controller {
             return Ok(());
         }
         self.fleet_open(id)?;
-        if self.app.modal.is_none() {
+        if self.app.request.is_none() {
             return Err(format!("thread {id} does not wait for a decision"));
         }
         self.decide(decision)

@@ -9,6 +9,7 @@ use connor_backend::commands::ParsedCommand;
 use connor_backend::llm::{ApiAccount, ModelChoice, ProvidersView};
 
 use super::Controller;
+use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker, SecretPrompt};
 use crate::tui::terminal_setup::{SetupPlan, TerminalSetupHelpers};
 use crate::tui::transcript::Transcript;
@@ -19,9 +20,6 @@ pub(in crate::tui::controller) struct SecretInput {
     account: ApiAccount,
     key: String,
 }
-
-/// The item id of a forced delete in the confirm view.
-const FORCE: &str = "force";
 
 impl Controller {
     pub(super) fn account_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
@@ -199,6 +197,11 @@ impl Controller {
         }
     }
 
+    /// "Hide it from the list instead" in the delete panel.
+    pub(in crate::tui::controller) fn archive_open(&mut self) -> Result<(), String> {
+        self.set_archived(true)
+    }
+
     fn set_archived(&mut self, archived: bool) -> Result<(), String> {
         let id = self.account_header()?.id.clone();
         let header =
@@ -233,15 +236,7 @@ impl Controller {
                 "this thread was delegated by `{parent}` and shares its worktree; delete the parent thread (it deletes its delegated threads too), or /archive this one"
             ));
         }
-        let mut lines = vec![
-            format!(
-                "Delete thread {} ({})?",
-                header.label().unwrap_or("(no goal)"),
-                header.id
-            ),
-            String::new(),
-            "The thread log is deleted; this cannot be undone.".to_string(),
-        ];
+        let mut lines = vec!["Its conversation is deleted. This cannot be undone.".to_string()];
         if let Some(worktree) = &header.worktree {
             let exists = WorktreeHelpers::exists(&self.root, worktree);
             let uncommitted = if exists {
@@ -268,37 +263,41 @@ impl Controller {
                 worktree.branch
             ));
         }
-        lines.push(String::new());
-        lines.push("Enter deletes · q/Esc keeps the thread".to_string());
-        let id = if force { FORCE } else { "" };
-        self.app.overlay = Some(Overlay {
-            picker: Some(Picker {
-                kind: PickKind::Delete,
-                items: vec![PickItem {
-                    line: 0,
-                    id: id.to_string(),
-                }],
-                selected: 0,
-            }),
-            ..Overlay::new("Delete thread", lines)
-        });
+        let mut options = vec![PanelOption::new("Keep it", PanelAct::Close)];
+        if !header.archived {
+            options.push(PanelOption::new(
+                "Hide it from the list instead",
+                PanelAct::Archive,
+            ));
+        }
+        options.push(PanelOption::new(
+            "Delete it for good",
+            PanelAct::Delete(force),
+        ));
+        let row = self.app.threads.iter().find(|r| r.id == header.id);
+        let name = row.map_or_else(|| header.id.clone(), |r| r.label.clone());
+        self.app.choice = Some(Panel::confirm(
+            format!("Delete \u{201c}{name}\u{201d}?"),
+            lines,
+            options,
+        ));
         Ok(())
     }
 
-    /// Enter in the delete view: deletes the open thread and shows no thread.
-    pub(in crate::tui::controller) fn confirm_delete(&mut self, item: &str) -> Result<(), String> {
+    /// "Delete it for good": deletes the open thread and shows no thread.
+    pub(in crate::tui::controller) fn confirm_delete(&mut self, force: bool) -> Result<(), String> {
         self.app.overlay = None;
         self.not_running("delete the thread")?;
         let id = self.account_header()?.id.clone();
         let deleted = ThreadLifecycle::delete(DeleteInput {
             root: &self.root,
             id: &id,
-            force: item == FORCE,
+            force,
         })
         .map_err(|err| err.to_string())?;
         self.open = None;
         self.app.transcript = Transcript::default();
-        self.app.modal = None;
+        self.app.request = None;
         self.app.todos.clear();
         self.app.status = self.status();
         self.refresh_threads();

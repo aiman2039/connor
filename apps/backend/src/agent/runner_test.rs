@@ -2154,6 +2154,35 @@ async fn child_approval_pauses_the_parent_and_resume_continues_the_child() {
     );
 }
 
+#[tokio::test]
+async fn an_answer_on_the_parent_reaches_the_child_that_asked() {
+    let ask = json!({ "question": "Which?", "choices": [{ "label": "A" }, { "label": "B" }] });
+    let mut f = delegate_fixture(vec![
+        delegate_call("d1", "a/c"),
+        call("c1", "ask_user", ask),
+        text("child done"),
+        text("parent done"),
+    ]);
+    assert!(matches!(
+        f.send("go").await,
+        RunEnd::Paused(Approval::Question { .. })
+    ));
+    let pending = f.thread.pending.clone().unwrap();
+    let child_id = pending.child_thread().unwrap().to_string();
+    f.thread.pending_answer = Some(crate::agent::QuestionAnswer {
+        choice: 1,
+        note: None,
+    });
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert!(f.thread.pending_answer.is_none());
+    let (_, child, _) = ThreadStore::new(&f.root).load(&child_id).unwrap();
+    let said = child.messages.iter().flat_map(tool_results).next().unwrap();
+    assert!(said.0.starts_with("The user chose: B"), "{}", said.0);
+}
+
 /// Paused on a request `write` by the child of a delegated `d1` call: the fixture of
 /// the two race tests below.
 async fn paused_on_child(extra: Vec<ModelResponse>) -> (Fixture, String) {
