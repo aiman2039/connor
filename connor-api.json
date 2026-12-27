@@ -5058,7 +5058,13 @@
         "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
         "kind": "Method",
         "name": "remove",
-        "signature": "pub fn remove(&self, id: &str, store: &ThreadStore) -> std::io::Result<()>"
+        "signature": "pub fn remove(&self, id: &str) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
+        "kind": "StaticMethod",
+        "name": "folder",
+        "signature": "pub fn folder(id: &str) -> String"
       },
       {
         "path": "connor_backend::agent::inputs::attachments::AttachmentStore",
