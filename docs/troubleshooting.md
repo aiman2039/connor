@@ -23,7 +23,7 @@ One line per check, then its fixes: run the `fix:` line, or one of the `or:` lin
 
 | Check | `FAIL` when | `warn` when |
 | --- | --- | --- |
-| `indexer …` | `rust-analyzer` (a root `Cargo.toml`), `scip-typescript` (each TypeScript project), `scip-python` (each Python project) or `scip-go` (each Go module) is not found, by the lookup `connor check` uses | the indexer is skipped (`--skip-index`, `index.skip`) |
+| `indexer …` | `rust-analyzer` (a root `Cargo.toml`), `scip-typescript` (each TypeScript project), `scip-python` (each Python project) or `scip-go` (each Go module) is not found, by the lookup `connor check` uses; the Rust toolchain of a trusted repo has no `rust-src`, or `rustc` does not run | the indexer is skipped (`--skip-index`, `index.skip`) |
 | `sandbox` | macOS has no `/usr/bin/sandbox-exec`; Linux has no `bwrap`, or `bwrap` cannot run (AppArmor or `kernel.unprivileged_userns_clone=0` blocks user namespaces) | `CONNOR_SANDBOX=off` |
 | `git` | `git` is not on `PATH` | |
 | `gh` | | `gh` is not found (`PATH`, `CONNOR_GH`), or has no token |
@@ -38,7 +38,8 @@ command could not run. `connor doctor --format json` prints
 
 `connor doctor` only looks: it searches `PATH`, reads files, asks `git` for its version,
 `gh auth token` whether a token is set (no request is made and the token is dropped) and
-a CLI adapter for its version. It writes no file, downloads nothing, asks nothing and
+a CLI adapter for its version. In a trusted repo with Rust code it asks `rustc` for its
+sysroot, to look for `rust-src`; in a repo that is not trusted it does not. It writes no file, downloads nothing, asks nothing and
 does not change the repo's trust. It prints the names of key variables, never a key. It
 does not run an indexer, so a `rust-analyzer` that is only a rustup proxy without the
 component shows as found; `connor check` then uses the pinned copy Connor fetched, or
@@ -105,8 +106,18 @@ use your own:
     rust-analyzer --version
 
 The toolchain also needs `rust-src`. Without it types and calls of `std` do not resolve:
-effect rules miss calls such as `std::net`, and C0013 reports changes nobody made. Add it
-with `rustup component add rust-src`, or list it in `rust-toolchain.toml` for CI too.
+effect rules would miss calls such as `std::net`, and C0013 would report changes nobody
+made. So `connor check` then builds no Rust index: it reports the Rust code as not indexed
+(exit 2, never a pass), and `connor doctor` shows `FAIL  indexer rust`:
+
+    warning: the Rust toolchain has no rust-src (no `std` sources in …/lib/rustlib/src/rust/library), so `std` does not resolve; its components are not indexed: .
+      install:
+        rustup component add rust-src
+
+Run that command in the repo (it changes the toolchain the repo uses), or list `rust-src`
+in the `components` of `rust-toolchain.toml` for CI too. Without rustup, install your
+distribution's rust-src package. The next run then builds the index: one made without the
+sources is never reused.
 
 Python: a Python project is an outermost folder with `pyproject.toml`, `setup.py`,
 `setup.cfg` or `requirements.txt`; loose `.py` files outside one are not indexed. Connor

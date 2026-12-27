@@ -7,8 +7,8 @@ Connor is alpha. Commands and file formats can change.
 The release archive is standalone (see [Install](#install)). `connor check` needs an
 indexer per language, and the archive carries a pinned, unmodified upstream build of each
 in `tools/` beside the binary. Connor uses those first, so every machine indexes with the
-versions this release was tested with. No `rustup` component, Node, npm, Python or extra
-download is needed:
+versions this release was tested with. No Node, npm, Python or extra download is needed; Rust
+code needs the `rust-src` component of its toolchain (below):
 
 | Language | Indexer shipped in the release |
 |---|---|
@@ -24,7 +24,8 @@ The release also carries `codex-acp`, the ACP adapter of the Codex CLI instances
 see [CLI instances](agent.md#cli-instances-local-use).
 
 Rust indexing still uses the repo's own toolchain (`rustc`, `cargo`) for the standard
-library and dependencies, and a TypeScript project needs its `node_modules` (`npm ci`) for
+library and dependencies. It needs the standard library sources: `rustup component add
+rust-src` (without them `connor check` reports the Rust code as not indexed). And a TypeScript project needs its `node_modules` (`npm ci`) for
 imports to resolve.
 
 Built from source, connor has no bundled indexers. It then looks in the repo

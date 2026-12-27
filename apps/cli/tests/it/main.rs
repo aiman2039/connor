@@ -12,5 +12,7 @@ mod cases {
     mod config;
     mod doctor;
     mod init_auto;
+    #[cfg(unix)]
+    mod rust_src;
     mod semver;
 }

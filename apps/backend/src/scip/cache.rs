@@ -15,6 +15,7 @@ use super::langs::{self, LangIndexers};
 use super::no_build::{ConfigFile, NoBuild};
 use super::rust_analyzer::RustAnalyzer;
 use super::rust_crates::{CRATES_DIR, RustCrates};
+use super::rust_sources::RustSources;
 use super::rust_targets::RustTargets;
 use super::sources::{SourceHelpers, SourceMap};
 use super::tools::{IndexLanguage, IndexSkip};
@@ -207,9 +208,10 @@ impl IndexCacheHelpers {
     /// One Rust index, keyed per package when it can be built per package (#645).
     fn rust_plan(workspace_root: &Path, sources: &SourceMap) -> IndexPlan {
         let tag = format!(
-            "{} {}",
+            "{} {} {}",
             Self::rust_analyzer_version(workspace_root),
-            NoBuild::KEY_TAG
+            NoBuild::KEY_TAG,
+            Self::rust_sources_tag(workspace_root)
         );
         let key = RustCrates::plan(workspace_root, sources, &tag)
             .map_or_else(|| SourceHelpers::rust_key(sources, &tag), |plan| plan.key);
@@ -245,6 +247,16 @@ impl IndexCacheHelpers {
     /// runs (or the repo is not trusted: even `--version` runs its toolchain).
     fn rust_analyzer_version(workspace_root: &Path) -> String {
         RustAnalyzer::program(workspace_root).map_or_else(|_| "unknown".to_string(), |p| p.version)
+    }
+
+    /// Whether the repo's toolchain has the `std` sources, `unknown` when the repo is not
+    /// trusted (`rustc` there runs its toolchain).
+    fn rust_sources_tag(workspace_root: &Path) -> &'static str {
+        if RepoTrust::is_trusted(workspace_root) {
+            RustSources::of(workspace_root).key_tag()
+        } else {
+            "unknown"
+        }
     }
 
     /// One fingerprint for the whole set of indexes, for the in-memory cache.
@@ -427,6 +439,7 @@ impl IndexCacheHelpers {
         match &plan.kind {
             IndexerKind::Rust => {
                 let program = RustAnalyzer::program(workspace_root)?.path;
+                RustSources::of(workspace_root).require()?;
                 let run = match RustCrates::remembered(&plan.key) {
                     Some(crates) => RustCrates::build(workspace_root, &program, &crates, target),
                     None => ConfigFile::create().and_then(|config| {

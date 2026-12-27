@@ -122,6 +122,9 @@
   it and `cargo metadata` run with `RUSTC=rustc` and no `RUSTC_WRAPPER`/`RUSTC_WORKSPACE_WRAPPER`,
   so a `rustc` or wrapper in the repo's `.cargo/config.toml` never runs (`NoBuild` in `apps/backend/src/scip`).
   So `build.rs` and proc macros never run, and the index has no code they generate (see "Generated symbols").
+- Rust `std` sources (#895): without `rust-src` in the repo's toolchain (`RustSources` in `apps/backend/src/scip`) no Rust index is built:
+  its code is reported as not indexed with the fix, and `connor doctor` fails (trusted repos only: the probe runs `rustc`).
+  The Rust index key says whether the sources were there.
 - Child environment (#732): no child process gets a provider API key
   (each `Provider::key_var` and every `keyEnv` of the providers file, registered by `llm::ProviderKeys::protect` at start-up and on each providers-file read):
   every builder that starts one calls `scope::ChildEnv::scrub` (`ProcessHelpers`, `GitHelpers`, worktree run actions, MCP servers, ACP adapters);

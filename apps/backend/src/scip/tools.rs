@@ -18,6 +18,7 @@ use super::langs::LangIndexers;
 use super::langs::SCIP_GO;
 use super::rust_analyzer::RUST_ANALYZER;
 use super::rust_analyzer::RustAnalyzer;
+use super::rust_sources::RustSources;
 use super::worktree::WorktreeIndexHelpers;
 use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::scope::RepoTrust;
@@ -640,14 +641,23 @@ impl ScipTools {
 
     /// The indexers the code of `workspace_root` needs (the ones `connor check` would
     /// run), each with the program found or the fix. Lookups only: no indexer runs,
-    /// nothing is fetched or asked, and trust is not needed.
+    /// nothing is fetched or asked, and trust is not needed; only a trusted repo's
+    /// toolchain is asked for its `std` sources (#895).
     pub fn needs(workspace_root: &Path) -> Vec<IndexerNeed> {
         let mut out = Vec::new();
         if workspace_root.join("Cargo.toml").exists() {
             let found = if IndexSkip::skips_language(IndexLanguage::Rust) {
                 Err(IndexError::skipped(&IndexerKind::Rust))
             } else {
-                RustAnalyzer::lookup().ok_or_else(|| IndexError::no_rust_analyzer(None))
+                RustAnalyzer::lookup()
+                    .ok_or_else(|| IndexError::no_rust_analyzer(None))
+                    .and_then(|program| {
+                        // `rustc` runs the toolchain the repo names: only when trusted.
+                        if RepoTrust::is_trusted(workspace_root) {
+                            RustSources::lookup(workspace_root).require()?;
+                        }
+                        Ok(program)
+                    })
             };
             out.push(IndexerNeed::of(IndexLanguage::Rust, ".", found));
         }
