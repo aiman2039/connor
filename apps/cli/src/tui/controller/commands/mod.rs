@@ -56,19 +56,13 @@ impl Controller {
             Some(name)
                 if CommandHelpers::find(name).is_none() && self.app.custom.find(name).is_some() =>
             {
-                let custom = self
-                    .app
-                    .custom
-                    .find(name)
-                    .map(HelpView::custom)
-                    .unwrap_or_default();
+                let custom = self.app.custom.find(name).map_or_default(HelpView::custom);
                 Overlay::new("Help", custom)
             }
             Some(name) => {
                 let spec = CommandHelpers::find(name).ok_or_else(|| {
                     let hint = CommandHelpers::suggest(name, Surface::Tui)
-                        .map(|s| format!("; did you mean `/{s}`?"))
-                        .unwrap_or_default();
+                        .map_or_default(|s| format!("; did you mean `/{s}`?"));
                     format!("unknown command `/{}`{hint}", name.trim_start_matches('/'))
                 })?;
                 Overlay::new("Help", HelpView::one(spec))

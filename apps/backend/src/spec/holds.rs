@@ -196,8 +196,7 @@ impl StatementWriter {
             .collect();
         let diff = new
             .as_ref()
-            .map(|new| super::SpecDiff::between(old.as_ref(), new).describe())
-            .unwrap_or_default();
+            .map_or_default(|new| super::SpecDiff::between(old.as_ref(), new).describe());
         let path = Self::spec_path(&folder);
         Ok(Some(StatementProposal {
             lines: added

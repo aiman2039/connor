@@ -101,8 +101,7 @@ impl ChecksHelpers {
             let path = path.trim_start_matches("./").trim_end_matches('/');
             let dir = Path::new(path)
                 .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
+                .map_or_default(|p| p.to_string_lossy().to_string());
             let dir = if dir.is_empty() { ".".to_string() } else { dir };
             let owner = ScopeHelpers::folder_chain(&dir)
                 .into_iter()

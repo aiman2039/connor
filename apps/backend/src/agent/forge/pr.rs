@@ -239,18 +239,14 @@ impl PrHelpers {
         )?;
         let checks: Vec<PrCheck> = runs["check_runs"]
             .as_array()
-            .map(|runs| runs.iter().map(Self::check).collect())
-            .unwrap_or_default();
+            .map_or_default(|runs| runs.iter().map(Self::check).collect());
         let author = pull["user"]["login"].as_str().unwrap_or_default();
         let raw = gh.api(
             root,
             &format!("repos/{repo}/pulls/{number}/comments?per_page=100"),
             &[],
         )?;
-        let comments = Self::waiting(
-            raw.as_array().map(Vec::as_slice).unwrap_or_default(),
-            author,
-        );
+        let comments = Self::waiting(raw.as_array().map_or_default(Vec::as_slice), author);
         let state = if pull["merged"].as_bool().unwrap_or(false) {
             "merged"
         } else {

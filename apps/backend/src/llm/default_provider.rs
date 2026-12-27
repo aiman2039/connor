@@ -85,7 +85,7 @@ impl DefaultProvider {
                 Some(found) if found.config.driver.api_provider().is_none() => Ok(()),
                 Some(found) => Err(named(format!(
                     "instance `{id}` is an API instance: use `{}`",
-                    found.api().map(|a| a.label()).unwrap_or_default()
+                    found.api().map_or_default(|a| a.label())
                 ))),
                 None => Err(named(format!(
                     "no CLI instance `{id}` in the providers file; `connor providers` lists them"

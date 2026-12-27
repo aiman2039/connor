@@ -298,8 +298,7 @@ impl ReviewHelpers {
         let mut findings: Vec<ReviewFinding> = value
             .get("findings")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
             .iter()
             .filter_map(|item| {
                 Some(ReviewFinding {
@@ -527,9 +526,7 @@ impl ReviewHelpers {
         } else {
             dir.join(component).join(".connor.md")
         };
-        std::fs::read_to_string(file)
-            .map(|text| Self::spec_block(&text))
-            .unwrap_or_default()
+        std::fs::read_to_string(file).map_or_default(|text| Self::spec_block(&text))
     }
 
     /// The lines between the ```` ```connor ```` fence and its closing fence.

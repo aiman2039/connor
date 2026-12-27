@@ -8,7 +8,7 @@ resolver = "3"
 [workspace.package]
 version = "0.1.0-alpha.1"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.101"
 license = "MIT"
 
 [workspace.dependencies]
@@ -88,6 +88,8 @@ cast_possible_wrap = "allow"
 default_trait_access = "allow"
 match_same_arms = "allow"
 unused_async = "allow"
+unused_async_trait_impl = "allow"
+assert_is_empty = "allow"
 manual_let_else = "allow"
 used_underscore_binding = "allow"
 ref_option_ref = "allow"

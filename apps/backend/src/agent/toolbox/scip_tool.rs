@@ -262,8 +262,7 @@ impl ScipToolHelpers {
         let place = query
             .path
             .as_ref()
-            .map(|p| format!(" under `{p}`"))
-            .unwrap_or_default();
+            .map_or_default(|p| format!(" under `{p}`"));
         let hint = if similar.is_empty() {
             String::new()
         } else {

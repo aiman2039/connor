@@ -487,6 +487,7 @@
   each is cached in `.connor-cache/scip/rust-crates/<package>/` (a worktree also reads the main checkout's, read only),
   and the merge is the `rust` index.
   Same symbols and references as `rust-analyzer scip .` (only the hover text of bin/test crate roots differs);
+  rust-analyzer 1.101 and newer put the Cargo target in front of each symbol (`lib/…`, `bin/<name>/…`); `scip/rust_targets.rs` takes it off on read, so baselines and caches keep one form.
   untrusted, non-Unix or a failed `cargo metadata` falls back to the whole-workspace run.
   Measured 2026-11-10 under heavy machine load (load average ~35): `connor check` 5.6 s warm, 15.5 s after an `apps/cli` edit,
   29 s after an `apps/backend` edit (it and its dependent `apps/cli` re-index), 43 s cold.

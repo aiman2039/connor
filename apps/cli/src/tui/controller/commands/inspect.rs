@@ -557,8 +557,7 @@ impl InspectText {
             let thread = r
                 .thread_id
                 .as_deref()
-                .map(|t| format!(" · thread {t}"))
-                .unwrap_or_default();
+                .map_or_default(|t| format!(" · thread {t}"));
             lines.push(format!(
                 "  {:<8} {:<18} {:<12} {}",
                 Self::ago(r.at_ms, now),

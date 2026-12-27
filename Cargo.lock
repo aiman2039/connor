@@ -515,7 +515,6 @@ dependencies = [
  "flate2",
  "futures-util",
  "ignore",
- "jiff",
  "jsonc-parser",
  "petgraph",
  "protobuf",

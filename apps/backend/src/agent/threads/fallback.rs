@@ -184,7 +184,7 @@ impl ModelFallback {
     }
 
     fn targets(setting: Option<&str>) -> Vec<&str> {
-        let setting = setting.map(str::trim).unwrap_or_default();
+        let setting = setting.map_or_default(str::trim);
         if setting.eq_ignore_ascii_case("off") {
             return Vec::new();
         }
@@ -214,8 +214,7 @@ impl ModelFallback {
                 provider
                     .curated_models()
                     .first()
-                    .map(|m| (*m).to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|m| (*m).to_string()),
             ),
             None if raw
                 .split_once('/')

@@ -254,8 +254,7 @@ impl AgentThread {
     pub fn pending_context(&self) -> Option<String> {
         let notes: Vec<&str> = self
             .unsent_tail()
-            .map(|tail| tail.content.iter().filter_map(Self::context_text).collect())
-            .unwrap_or_default();
+            .map_or_default(|tail| tail.content.iter().filter_map(Self::context_text).collect());
         (!notes.is_empty()).then(|| notes.join("\n\n"))
     }
 

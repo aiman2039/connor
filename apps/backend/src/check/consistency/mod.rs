@@ -613,7 +613,7 @@ impl ConsistencyHelpers {
                 }
             }
             while let Some((here, reached)) = queue.pop() {
-                for &(next, dep) in out.get(here).map(Vec::as_slice).unwrap_or_default() {
+                for &(next, dep) in out.get(here).map_or_default(Vec::as_slice) {
                     if next == start {
                         continue;
                     }

@@ -504,8 +504,7 @@ impl ScopePack {
             declared
                 .iter()
                 .find(|(f, _)| f == folder)
-                .map(|(_, uses)| uses.clone())
-                .unwrap_or_default()
+                .map_or_default(|(_, uses)| uses.clone())
         };
         let own = uses_of(component);
         let mut out = Budgeted::new(budget);

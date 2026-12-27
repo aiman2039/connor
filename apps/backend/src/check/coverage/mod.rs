@@ -324,8 +324,7 @@ impl CoverageHelpers {
             .iter()
             .find(|c| c.folder == ".")
             .and_then(|c| c.spec.as_ref())
-            .map(|s| s.requires.iter().map(|r| r.rule).collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.requires.iter().map(|r| r.rule).collect())
     }
 
     /// True when `user`'s use of `owner` is one that an `expose` line of `owner` limits:

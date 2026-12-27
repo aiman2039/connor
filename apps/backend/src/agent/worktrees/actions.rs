@@ -396,9 +396,7 @@ impl RunActions {
     }
 
     fn configured(main: &Path) -> Result<BTreeMap<String, ScriptCommand>, String> {
-        Ok(WorktreeScriptHelpers::config(main)?
-            .map(|meta| meta.scripts.run)
-            .unwrap_or_default())
+        Ok(WorktreeScriptHelpers::config(main)?.map_or_default(|meta| meta.scripts.run))
     }
 
     fn unknown(name: &str, configured: &BTreeMap<String, ScriptCommand>) -> String {

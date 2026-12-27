@@ -34,8 +34,7 @@ impl ScriptedAsker {
             .repairs
             .iter()
             .find(|(f, _, _)| *f == folder)
-            .map(|(_, add, remove)| (add.clone(), remove.clone()))
-            .unwrap_or_default();
+            .map_or_default(|(_, add, remove)| (add.clone(), remove.clone()));
         json!({ "component": folder, "add": add, "remove": remove })
     }
 }

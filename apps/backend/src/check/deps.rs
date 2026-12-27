@@ -345,8 +345,7 @@ impl DependencyHelpers {
         let packages = value
             .get("packages")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         // Package name -> repo-relative folder of its manifest.
         let mut package_folder: BTreeMap<&str, String> = BTreeMap::new();
         for pkg in packages {
@@ -373,7 +372,7 @@ impl DependencyHelpers {
             let manifest = ComponentHelpers::rel_file(pkg_folder, "Cargo.toml");
             let manifest_text = std::fs::read_to_string(root.join(&manifest)).unwrap_or_default();
             let deps = pkg.get("dependencies").and_then(Value::as_array);
-            for dep in deps.map(Vec::as_slice).unwrap_or_default() {
+            for dep in deps.map_or_default(Vec::as_slice) {
                 let Some(dep_name) = dep.get("name").and_then(Value::as_str) else {
                     continue;
                 };

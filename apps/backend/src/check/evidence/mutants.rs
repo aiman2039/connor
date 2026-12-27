@@ -301,9 +301,8 @@ pub(super) struct MutantsTool;
 impl MutantsTool {
     /// `PATH`, then `$CARGO_HOME/bin` (default `~/.cargo/bin`), where `cargo install` puts it.
     fn search_dirs() -> Vec<PathBuf> {
-        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default();
+        let mut dirs: Vec<PathBuf> =
+            std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect());
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));

@@ -194,9 +194,7 @@ impl PriceTable {
     /// The table of this process: built-in, with the overrides of the loaded settings.
     pub fn current() -> &'static Self {
         CURRENT.get_or_init(|| {
-            let layers = LayeredSettings::global()
-                .map(|s| s.objects(PRICES_KEY))
-                .unwrap_or_default();
+            let layers = LayeredSettings::global().map_or_default(|s| s.objects(PRICES_KEY));
             Self::builtin().with_overrides(layers)
         })
     }

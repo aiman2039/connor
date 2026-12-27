@@ -258,7 +258,7 @@ pub enum CommandError {
     Empty,
     #[error(
         "unknown command `/{name}`{}",
-        .suggestion.map(|s| format!("; did you mean `/{s}`?")).unwrap_or_default()
+        .suggestion.map_or_default(|s| format!("; did you mean `/{s}`?"))
     )]
     Unknown {
         name: String,

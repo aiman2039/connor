@@ -92,8 +92,7 @@ impl GitHelpers {
             .current_dir(dir)
             .stdin(Stdio::null())
             .output()
-            .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
-            .unwrap_or_default()
+            .map_or_default(|out| String::from_utf8_lossy(&out.stdout).to_string())
     }
 
     /// Only drivers set by the repo: a user's global `filter.lfs.*` is not a risk, and
@@ -102,15 +101,17 @@ impl GitHelpers {
     fn neutral_drivers(listing: &str) -> Vec<String> {
         let fields: Vec<&str> = listing.split('\0').collect();
         fields
-            .chunks_exact(2)
-            .filter(|pair| matches!(pair[0], "local" | "worktree"))
-            .map(|pair| {
-                let value = if pair[1].ends_with(".textconv") {
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|[origin, _]| matches!(*origin, "local" | "worktree"))
+            .map(|[_, key]| {
+                let value = if key.ends_with(".textconv") {
                     "cat"
                 } else {
                     ""
                 };
-                format!("{}={value}", pair[1])
+                format!("{key}={value}")
             })
             .collect()
     }

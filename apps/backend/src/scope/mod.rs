@@ -623,8 +623,7 @@ impl ScopeHelpers {
             for path in cursor {
                 let name = path
                     .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|n| n.to_string_lossy().to_string());
                 if let Some(text) = read(&format!(".cursor/rules/{name}")) {
                     out.push((label(&format!(".cursor/rules/{name}")), text));
                 }

@@ -151,10 +151,7 @@ impl SpecEdit {
                 reason,
                 until,
             } => {
-                let until = until
-                    .as_ref()
-                    .map(|d| format!(" until {d}"))
-                    .unwrap_or_default();
+                let until = until.as_ref().map_or_default(|d| format!(" until {d}"));
                 let line = format!(
                     "allow {code} {target} reason {}{until}",
                     Quote::text(reason)

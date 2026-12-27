@@ -141,8 +141,7 @@ impl ImportedThreadModel {
             model: provider
                 .curated_models()
                 .first()
-                .map(|m| (*m).to_string())
-                .unwrap_or_default(),
+                .map_or_default(|m| (*m).to_string()),
         }
     }
 }

@@ -270,8 +270,7 @@ impl Transcript {
                 "{} hook `{command}` {outcome}{}",
                 event.as_str(),
                 text.as_deref()
-                    .map(|t| format!(": {t}"))
-                    .unwrap_or_default()
+                    .map_or_default(|t| format!(": {t}"))
             )),
             AgentEvent::Notice { text } => self.notice(text.clone()),
             AgentEvent::Check { run } => self.notice(if run.ok {

@@ -28,7 +28,7 @@ impl ProviderKeys {
             .iter()
             .map(|p| p.key_var().to_string())
             .collect();
-        names.extend(file_text.map(Self::file_key_envs).unwrap_or_default());
+        names.extend(file_text.map_or_default(Self::file_key_envs));
         names
     }
 

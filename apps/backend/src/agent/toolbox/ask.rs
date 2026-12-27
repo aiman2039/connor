@@ -87,8 +87,7 @@ impl AskHelpers {
                 let label = c
                     .get("label")
                     .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default();
+                    .map_or_default(str::trim);
                 let detail = c
                     .get("detail")
                     .and_then(Value::as_str)
@@ -162,8 +161,7 @@ impl AskHelpers {
             .as_deref()
             .map(str::trim)
             .filter(|n| *allow_note && !n.is_empty())
-            .map(|n| format!(" Their note: {n}"))
-            .unwrap_or_default();
+            .map_or_default(|n| format!(" Their note: {n}"));
         (format!("The user chose: {}.{note}", choice.label), false)
     }
 }

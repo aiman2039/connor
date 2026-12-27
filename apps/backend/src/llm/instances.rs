@@ -671,10 +671,7 @@ impl ProviderInstance {
             // OpenCode's own default can be a retired model: prefer the user's recent ones.
             let state = host.var("XDG_STATE_HOME");
             if let Some(path) = RecentModels::path(state.as_deref(), home.as_deref()) {
-                preferred_models = host
-                    .read(&path)
-                    .map(|t| RecentModels::parse(&t))
-                    .unwrap_or_default();
+                preferred_models = host.read(&path).map_or_default(|t| RecentModels::parse(&t));
             }
         }
         if driver == InstanceDriver::OpenCodeCli {

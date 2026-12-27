@@ -27,9 +27,8 @@ impl SandboxedEvidence {
     /// touched (the deepest component that holds each file), in the sandbox. A failing
     /// test is C0032, new by definition: the baseline check runs no tests.
     pub fn for_touched(workspace_root: &Path, touched: &[String]) -> EvidenceMode {
-        let folders = CheckHelpers::layout(workspace_root)
-            .map(|layout| layout.components)
-            .unwrap_or_default();
+        let folders =
+            CheckHelpers::layout(workspace_root).map_or_default(|layout| layout.components);
         let mut only: Vec<String> = touched
             .iter()
             .filter_map(|file| {

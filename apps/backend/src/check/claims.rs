@@ -282,8 +282,7 @@ impl ClaimHelpers {
                 .output()
                 .ok()
                 .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-                .unwrap_or_default()
+                .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         };
         let head = git(&["rev-parse", "HEAD"]).trim().to_string();
         let status = git(&["status", "--porcelain"]);

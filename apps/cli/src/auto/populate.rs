@@ -333,7 +333,7 @@ impl Populate<'_> {
                     outcome.filled.push(pending.folder.clone());
                     outcome.proposals.push(Proposal {
                         folder: pending.folder.clone(),
-                        lines: item.map(Self::rules).unwrap_or_default(),
+                        lines: item.map_or_default(Self::rules),
                     });
                 }
             }
@@ -356,8 +356,7 @@ impl Populate<'_> {
         let purpose = item
             .get("purpose")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
+            .map_or_default(str::trim);
         let content = if pending.needs_purpose && !purpose.is_empty() {
             SpecEditor::set_purpose(&filled.content, &pending.folder, purpose)
                 .unwrap_or(filled.content)

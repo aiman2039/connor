@@ -1185,20 +1185,16 @@ impl AgentRunner<'_> {
     }
 
     fn last_text(thread: &AgentThread) -> String {
-        thread
-            .messages
-            .last()
-            .map(|m| {
-                m.content
-                    .iter()
-                    .filter_map(|b| match b {
-                        ContentBlock::Text { text } => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default()
+        thread.messages.last().map_or_default(|m| {
+            m.content
+                .iter()
+                .filter_map(|b| match b {
+                    ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
     }
 
     /// "Allow always": widen the scope for a write, remember the argv for a command, the
@@ -1403,11 +1399,7 @@ impl AgentRunner<'_> {
                 .filter(|h| h.event == HookEvent::UserPromptSubmit)
                 .map(|h| h.command.join(" "))
                 .collect(),
-            pack: probe
-                .scope_pack
-                .as_ref()
-                .map(ScopePack::text)
-                .unwrap_or_default(),
+            pack: probe.scope_pack.as_ref().map_or_default(ScopePack::text),
             tools,
             tools_tokens,
         }
