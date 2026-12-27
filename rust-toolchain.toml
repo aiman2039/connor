@@ -1,4 +1,5 @@
 [toolchain]
 channel = "1.97.1"
 profile = "minimal"
-components = ["clippy", "rustfmt"]
+# rust-src: without it rust-analyzer cannot resolve `std`, so effects and API types are wrong.
+components = ["clippy", "rustfmt", "rust-src"]

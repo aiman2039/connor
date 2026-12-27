@@ -196,8 +196,11 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     // `/` lists every terminal command; Tab completes, Esc closes, typing reopens.
     press(&mut c, KeyCode::Char('/'));
     assert!(c.app.menu_open());
-    let short = c.app.menu_rows().len();
-    assert!(short >= 6, "the menu starts with {short} rows");
+    assert_eq!(
+        c.app.popup_selection().map(|s| s.line).as_deref(),
+        Some("model"),
+        "`/` and Enter by accident only open a list"
+    );
     press(&mut c, KeyCode::Down);
     assert_eq!(c.app.popup.selected, 1);
     type_text(&mut c, "th");
@@ -570,9 +573,10 @@ async fn a_command_from_another_view_gives_the_draft_back() {
     press(&mut c, KeyCode::Tab);
     press(&mut c, KeyCode::Char('/'));
     assert!(c.app.menu_open());
+    assert_eq!(c.app.shown(), View::Changes, "the changes stay on screen");
     type_text(&mut c, "stat");
     press(&mut c, KeyCode::Esc);
-    assert_eq!(c.app.view, View::Changes);
+    assert_eq!((c.app.view, c.app.over), (View::Changes, None));
     assert_eq!(c.app.input.text(), "my draft");
 
     // A command that runs gives it back too.
@@ -584,6 +588,7 @@ async fn a_command_from_another_view_gives_the_draft_back() {
         Some("Status")
     );
     assert_eq!(c.app.input.text(), "my draft");
+    assert_eq!(c.app.shown(), View::Chat);
 }
 
 #[tokio::test(flavor = "multi_thread")]

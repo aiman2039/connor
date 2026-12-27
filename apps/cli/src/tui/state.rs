@@ -196,13 +196,13 @@ pub struct Popup {
     pub selected: usize,
     /// Esc closed it; typing opens it again.
     pub closed: bool,
-    /// ↓ went past the short list.
-    pub expanded: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct App {
     pub view: View,
+    /// The view a command line was started in: it stays above the line.
+    pub over: Option<View>,
     /// Columns and rows of the terminal; the main loop sets it.
     pub size: (u16, u16),
     pub threads: Vec<TreeRow>,
@@ -271,6 +271,14 @@ impl App {
         self.request.as_mut()
     }
 
+    /// The view on screen: the chat's message line can be open below another view.
+    pub fn shown(&self) -> View {
+        match self.view {
+            View::Chat => self.over.unwrap_or_default(),
+            view => view,
+        }
+    }
+
     pub fn key_context(&self) -> KeyContext {
         let panel = self.panel();
         let typing = self.view == View::Chat && panel.is_none() && !self.covered();
@@ -322,7 +330,6 @@ impl App {
             custom: &self.custom,
             values: &self.menu_values(),
             thread: !self.on_start(),
-            expanded: self.popup.expanded,
         })
     }
 
@@ -387,14 +394,7 @@ impl App {
     /// Moves the menu's choice; ↓ past the short list shows every command.
     pub fn move_popup(&mut self, delta: isize) {
         let rows = self.menu_rows();
-        let next = SheetHelpers::step(&rows, self.popup.selected, delta);
-        let short = self.input.text() == "/" && !self.popup.expanded;
-        if delta > 0 && next == self.popup.selected && short {
-            self.popup.expanded = true;
-            self.popup.selected += 1;
-        } else {
-            self.popup.selected = next;
-        }
+        self.popup.selected = SheetHelpers::step(&rows, self.popup.selected, delta);
     }
 
     // ----- the thread list -----
@@ -601,11 +601,9 @@ mod tests {
             assert_eq!(app.menu_open(), open, "{text}");
         }
         app.input.restore("/".to_string());
-        let short = SheetHelpers::items(&app.menu_rows()).count();
         app.move_popup(99);
-        assert_eq!((app.popup.selected, app.popup.expanded), (short - 1, false));
-        app.move_popup(1);
-        assert_eq!((app.popup.selected, app.popup.expanded), (short, true));
+        let last = app.menu_rows().len() - 1;
+        assert_eq!(app.popup.selected, last, "every command is in the list");
         app.input.restore("/new".to_string());
         app.popup = Popup::default();
         assert_eq!(

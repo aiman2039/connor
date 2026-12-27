@@ -88,7 +88,10 @@ impl SearchToolHelpers {
         let limit = Self::limit(input);
         let mut found = Vec::new();
         let mut more = 0_usize;
-        for file in Self::files(root, &target) {
+        // Sorted before the cut: the walk's order differs between file systems.
+        let mut files = Self::files(root, &target);
+        files.sort();
+        for file in files {
             if !Self::matches(&matcher, &target, &file) {
                 continue;
             }
@@ -98,7 +101,6 @@ impl SearchToolHelpers {
                 more += 1;
             }
         }
-        found.sort();
         if found.is_empty() {
             return Ok(format!(
                 "no files match `{pattern}` in `{}`",

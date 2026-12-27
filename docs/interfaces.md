@@ -56,7 +56,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | Tab | everywhere | next view: Chat, Changes, Threads |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
 | PgUp / PgDn | everywhere | scroll, also while the agent waits for an answer |
-| / | empty message, Changes | the menu: every command by a plain name; type to filter, Enter runs, Tab completes |
+| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes |
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |

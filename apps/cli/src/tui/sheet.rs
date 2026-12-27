@@ -131,6 +131,7 @@ impl Sheet {
             selected: Some(self.selected),
             width,
             height: room,
+            cut_names: false,
         }));
         if let Some(choice) = &self.choice {
             lines.push(Line::raw(""));
@@ -156,6 +157,17 @@ pub struct SheetLines<'a> {
     pub selected: Option<usize>,
     pub width: usize,
     pub height: usize,
+    /// A long name is cut before the value and the hint are.
+    pub cut_names: bool,
+}
+
+/// How the rows of one list share the width.
+struct Columns {
+    width: usize,
+    /// The widest hint.
+    hints: usize,
+    /// The part the right side may take at most, in percent.
+    most: usize,
 }
 
 pub struct SheetHelpers;
@@ -214,12 +226,15 @@ impl SheetHelpers {
             selected,
             width,
             height,
+            cut_names,
         } = *input;
         // Values end where the widest hint starts, so they form a column.
         let hints = Self::items(rows)
             .map(|i| i.hint.chars().count())
             .max()
             .unwrap_or(0);
+        // The part of a row its right side may take at most, in percent.
+        let most = if cut_names { 65 } else { 40 };
         let mut lines = Vec::new();
         let mut picked = 0..0;
         let mut at = 0;
@@ -243,7 +258,11 @@ impl SheetHelpers {
                 }
                 SheetRow::Item(item) => {
                     let start = lines.len();
-                    lines.extend(Self::item_lines(item, selected == Some(at), width, hints));
+                    lines.extend(Self::item_lines(
+                        item,
+                        selected == Some(at),
+                        &Columns { width, hints, most },
+                    ));
                     if selected == Some(at) {
                         // The first item shows with the title of its group.
                         picked = if at == 0 { 0 } else { start }..lines.len();
@@ -256,17 +275,15 @@ impl SheetHelpers {
         lines.into_iter().skip(skip).take(height).collect()
     }
 
-    fn item_lines(
-        item: &SheetItem,
-        selected: bool,
-        width: usize,
-        hints: usize,
-    ) -> Vec<Line<'static>> {
+    fn item_lines(item: &SheetItem, selected: bool, columns: &Columns) -> Vec<Line<'static>> {
+        let Columns { width, hints, most } = *columns;
+        let most = width * most / 100;
         let indent = "  ".repeat(item.indent.min(4));
         let right = if item.value.is_empty() {
             item.hint.clone()
         } else {
-            format!("{}  {:>hints$}", item.value, item.hint)
+            let value = LineHelpers::cut(&item.value, most.saturating_sub(hints + 2).max(8));
+            format!("{value}  {:>hints$}", item.hint)
         };
         let label_style = if selected {
             ACCENT.add_modifier(Modifier::BOLD)
@@ -279,23 +296,23 @@ impl SheetHelpers {
         let mut lines = vec![Self::two_ends(
             Span::styled(format!(" {mark} {indent}{}", item.label), label_style),
             &right,
-            width,
+            columns,
         )];
         if let Some((left, right)) = &item.detail {
             lines.push(Self::two_ends(
                 Span::styled(format!("   {indent}{left}"), DIM),
                 right,
-                width,
+                columns,
             ));
         }
         lines
     }
 
     /// `left` at the left and `right` dimmed at the right; the longer one gives way.
-    fn two_ends(left: Span<'static>, right: &str, width: usize) -> Line<'static> {
+    fn two_ends(left: Span<'static>, right: &str, columns: &Columns) -> Line<'static> {
+        let Columns { width, most, .. } = *columns;
         let left_len = left.content.chars().count();
-        // The label keeps at least 60 % of the row.
-        let most = width.saturating_sub(left_len + 3).max(width * 2 / 5);
+        let most = width.saturating_sub(left_len + 3).max(width * most / 100);
         let right = LineHelpers::cut(right.trim_end(), most);
         let used = right.chars().count();
         let room = width.saturating_sub(if used == 0 { 1 } else { used + 3 });

@@ -104,6 +104,10 @@ use your own:
     rustup component add rust-analyzer
     rust-analyzer --version
 
+The toolchain also needs `rust-src`. Without it types and calls of `std` do not resolve:
+effect rules miss calls such as `std::net`, and C0013 reports changes nobody made. Add it
+with `rustup component add rust-src`, or list it in `rust-toolchain.toml` for CI too.
+
 Python: a Python project is an outermost folder with `pyproject.toml`, `setup.py`,
 `setup.cfg` or `requirements.txt`; loose `.py` files outside one are not indexed. Connor
 looks for `scip-python` on `PATH`, then the fetched copy. Or:

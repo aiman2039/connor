@@ -25,6 +25,8 @@ use crate::tui::state::{App, Overlay, PickKind, Status};
 const TOP: usize = 2;
 /// Rows the view keeps above a panel.
 const MIN_BODY: usize = 3;
+/// Rows of the `/` menu, with the one that counts the rest.
+const MENU_ROWS: usize = 8;
 /// Files the `@` picker shows at most.
 const MENTION_ROWS: usize = 8;
 /// Rows a long message takes at most.
@@ -141,7 +143,7 @@ impl Render {
         )];
         for (view, text) in tabs {
             spans.push(Span::raw(gap));
-            let style = if view == app.view {
+            let style = if view == app.shown() {
                 ACCENT.add_modifier(Modifier::BOLD)
             } else if view == View::Threads && waiting > 0 {
                 WAITS
@@ -162,10 +164,7 @@ impl Render {
         if let Some(sheet) = &app.sheet {
             return sheet.lines(width, height);
         }
-        if app.menu_open() {
-            return Self::menu(app, width, height);
-        }
-        match app.view {
+        match app.shown() {
             View::Threads => Self::threads(app, width, height),
             View::Changes => DiffHelpers::view(&app.changes, width, height),
             View::Chat if app.on_start() => Self::start(app, width, height),
@@ -236,6 +235,7 @@ impl Render {
                 selected,
                 width,
                 height,
+                cut_names: false,
             }));
         }
         lines
@@ -251,25 +251,7 @@ impl Render {
             selected: Some(app.thread_cursor),
             width,
             height: height.saturating_sub(2),
-        }));
-        lines
-    }
-
-    fn menu(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
-        let query = app.input.text().trim_start_matches('/');
-        let mut lines = vec![
-            Self::typed(query, "/", "Type what you want to do"),
-            Line::raw(""),
-        ];
-        let rows = app.menu_rows();
-        if SheetHelpers::items(&rows).next().is_none() {
-            lines.push(Line::styled(" Nothing matches.", DIM));
-        }
-        lines.extend(SheetHelpers::lines(&SheetLines {
-            rows: &rows,
-            selected: Some(app.popup.selected),
-            width,
-            height: height.saturating_sub(2),
+            cut_names: false,
         }));
         lines
     }
@@ -390,12 +372,8 @@ impl Render {
                 ],
                 cursor: Some((3 + shown, 3)),
             }
-        } else if app.view == View::Chat
-            && app.overlay.is_none()
-            && app.sheet.is_none()
-            && !app.menu_open()
-        {
-            Self::composer(app, width)
+        } else if app.view == View::Chat && app.overlay.is_none() && app.sheet.is_none() {
+            Self::composer(app, width, height)
         } else {
             Dock::default()
         };
@@ -405,10 +383,20 @@ impl Render {
         dock
     }
 
-    /// What goes on, a rule, and the message being written.
-    fn composer(app: &App, width: usize) -> Dock {
-        let mut lines = Self::mention(app, width);
-        lines.extend(Self::progress(app, width));
+    /// What goes on, the open list, a rule, and the message being written.
+    fn composer(app: &App, width: usize, height: usize) -> Dock {
+        let mut lines = if app.menu_open() {
+            let mut lines = Self::progress(app, width);
+            // The two rules, the message, the blank row and the keys.
+            let room = height.saturating_sub(TOP + MIN_BODY + lines.len() + 5);
+            lines.push(Self::rule(width, &["commands".to_string()], DIM));
+            lines.extend(Self::menu(app, width, room.clamp(1, MENU_ROWS)));
+            lines
+        } else {
+            let mut lines = Self::mention(app, width);
+            lines.extend(Self::progress(app, width));
+            lines
+        };
         let mut marks = Vec::new();
         if app.status.plan {
             marks.push("plan mode, Shift+Tab ends it".to_string());
@@ -459,6 +447,35 @@ impl Render {
             lines,
             cursor: Some((3 + column, top + row - skip)),
         }
+    }
+
+    /// The commands in exactly `height` rows, so nothing moves while the user types. The
+    /// last row says how many more there are, until ↓ goes to them.
+    fn menu(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
+        let rows = app.menu_rows();
+        let selected = app.popup.selected.min(rows.len().saturating_sub(1));
+        let short = height.saturating_sub(1).max(1);
+        let more = rows.len() > height && selected < short && height > 1;
+        let shown = if more { short } else { height };
+        let skip = (selected + 1).saturating_sub(shown);
+        let end = rows.len().min(skip + shown);
+        let mut lines = SheetHelpers::lines(&SheetLines {
+            rows: &rows[skip..end],
+            selected: Some(selected - skip),
+            width,
+            height: shown,
+            cut_names: true,
+        });
+        if rows.is_empty() {
+            lines.push(Line::styled("   Nothing matches", DIM));
+        }
+        if more {
+            let count = rows.len() - shown;
+            let text = format!("   {count} more: keep typing, or press ↓");
+            lines.push(Line::styled(LineHelpers::cut(&text, width), DIM));
+        }
+        lines.resize(height, Line::raw(""));
+        lines
     }
 
     /// The text in rows of `width` chars, and the row and column of the cursor (a byte
@@ -679,7 +696,7 @@ impl Render {
                 "Tab threads",
             ]),
             View::Chat if app.menu_open() => {
-                hints(&["↑↓ choose", "Enter run", "Esc close", "Tab complete"])
+                hints(&["↑↓ choose", "Enter run", "Tab complete", "Esc close"])
             }
             View::Chat if app.key_context().mention => {
                 hints(&["↑↓ choose", "Enter attach", "Esc close"])
@@ -941,37 +958,78 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_groups_commands_and_a_message_replaces_the_keys() {
+    fn the_menu_opens_above_the_message_and_moves_nothing_else() {
         let mut app = app();
         app.input.restore("/".into());
-        for (width, height) in [(96, 28), (60, 24)] {
+        for (width, height) in [(96, 28), (60, 24), (60, 16)] {
             let rows = sized(&app, width, height);
-            assert!(rows.iter().all(|r| !r.contains("Message Connor")));
+            let row = |text: &str| rows.iter().position(|r| r.contains(text));
             shows(
                 &rows.join("\n"),
                 &[
-                    "/ Type what you want to do",
-                    "This thread",
-                    "› Go back to an earlier reply",
-                    "/rewind",
+                    "Added the flag.",
+                    "commands ─",
+                    "› Model",
                     "claude-opus-5-5",
+                    "more: keep typing, or press ↓",
                     "Enter run",
                 ],
             );
+            let line = row(" › /").unwrap();
+            assert!(row("› Model") < Some(line), "{rows:#?}");
+            // The list keeps its height and the message its row while the list gets short.
+            app.input.restore("/undo".into());
+            let after = sized(&app, width, height);
+            assert_eq!(after[line], " › /undo", "{after:#?}");
+            assert_eq!(
+                after[..row("commands ─").unwrap()],
+                rows[..row("commands ─").unwrap()]
+            );
+            assert!(after.iter().any(|r| r.contains("/rewind")), "{after:#?}");
+            assert!(after.iter().all(|r| !r.contains("/fork")), "{after:#?}");
+            app.input.restore("/".into());
         }
-        assert!(screen(&app).contains("more: keep typing, or press ↓"));
-        app.input.restore("/undo".into());
-        let text = screen(&app);
-        assert!(
-            text.contains("/rewind") && !text.contains("/fork"),
-            "{text}"
-        );
+        app.input.restore("/zzz".into());
+        shows(&screen(&app), &["Nothing matches", "Added the flag."]);
+        app.input.restore("/".into());
         app.flash = Some("unknown command `/x`".into());
         assert!(screen(&app).contains("unknown command `/x`"));
         // While arguments are typed the bottom line shows what goes there.
         app.flash = None;
         app.input.restore("/new ".into());
         assert!(screen(&app).contains("/new [goal]"));
+    }
+
+    #[test]
+    fn the_menu_scrolls_to_every_command_and_never_wraps_a_name() {
+        let mut app = app();
+        app.input.restore("/".into());
+        app.status.permission = "auto".into();
+        let rows = sized(&app, 60, 24);
+        let long = rows.iter().find(|r| r.contains("/permissions")).unwrap();
+        assert!(long.contains("…  most things"), "{rows:#?}");
+        let count = app.menu_rows().len();
+        for at in 0..count {
+            let rows = sized(&app, 60, 24);
+            let picked = rows.iter().filter(|r| r.starts_with(" › ")).count();
+            assert_eq!(picked, 2, "the command {at} and the message: {rows:#?}");
+            app.move_popup(1);
+        }
+        shows(&sized(&app, 60, 24).join("\n"), &["› Quit Connor"]);
+    }
+
+    #[test]
+    fn a_menu_opened_in_changes_keeps_the_changes_on_screen() {
+        let mut app = app();
+        app.changes.files = vec![ChangedFile {
+            path: "b/x.txt".into(),
+            ..ChangedFile::default()
+        }];
+        app.over = Some(View::Changes);
+        app.input.restore("/".into());
+        let text = screen(&app);
+        shows(&text, &["b/x.txt", "› Model"]);
+        assert!(!text.contains("Added the flag."), "{text}");
     }
 
     #[test]

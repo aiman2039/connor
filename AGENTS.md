@@ -145,6 +145,7 @@
   Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
 - TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
+  The menu is a list of fixed height docked above the message; the view stays visible above it.
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
   (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
   gets `stalled_secs` on its row:
