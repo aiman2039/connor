@@ -110,7 +110,7 @@ impl Controller {
             .messages
             .last()
             .filter(|m| m.role == Role::User)
-            .map(|m| {
+            .map_or_default(|m| {
                 m.content
                     .iter()
                     .filter_map(|b| match b {
@@ -119,7 +119,6 @@ impl Controller {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// The picker's files for `query`, from the open thread's root (its worktree).

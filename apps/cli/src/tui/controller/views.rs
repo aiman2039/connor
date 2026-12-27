@@ -283,9 +283,8 @@ impl Controller {
         let gate_off = TurnGateHelpers::state(gate_root)
             .off_reason()
             .map(str::to_string);
-        let permission = PermissionStore::user()
-            .map(|store| PermissionsView::of(&store).mode)
-            .unwrap_or_default();
+        let permission =
+            PermissionStore::user().map_or_default(|store| PermissionsView::of(&store).mode);
         let common = Status {
             gate_off,
             permission,

@@ -223,10 +223,7 @@ impl TraceVerifier {
         report.streams = streams
             .into_iter()
             .map(|s| TraceStream {
-                machine: all
-                    .get(s.target)
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default(),
+                machine: all.get(s.target).map_or_default(|t| t.name.clone()),
                 instance: s.instance,
                 steps: s.steps,
                 runs: s.runs,
@@ -606,12 +603,11 @@ impl TraceVerifier {
             instance: text(&fields.instance),
             vars: Self::lookup(&value, &fields.vars)
                 .and_then(Value::as_object)
-                .map(|vars| {
+                .map_or_default(|vars| {
                     vars.iter()
                         .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
                         .collect()
-                })
-                .unwrap_or_default(),
+                }),
         })
     }
 

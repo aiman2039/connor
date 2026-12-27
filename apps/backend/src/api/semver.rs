@@ -51,9 +51,7 @@ impl SemverHelpers {
     /// The tool: the first `cargo-semver-checks` in `path_var` (the `PATH` value), then in
     /// `cargo_home/bin`. `None` when neither has it.
     pub fn find_tool(path_var: Option<&OsStr>, cargo_home: Option<&Path>) -> Option<PathBuf> {
-        let dirs = path_var
-            .map(|p| std::env::split_paths(p).collect::<Vec<_>>())
-            .unwrap_or_default();
+        let dirs = path_var.map_or_default(|p| std::env::split_paths(p).collect::<Vec<_>>());
         dirs.into_iter()
             .chain(cargo_home.map(|home| home.join("bin")))
             .filter(|dir| dir.is_absolute())

@@ -362,8 +362,7 @@ impl OpenAiMapping {
                     for part in item
                         .get("content")
                         .and_then(Value::as_array)
-                        .map(Vec::as_slice)
-                        .unwrap_or_default()
+                        .map_or_default(Vec::as_slice)
                     {
                         match part.get("type").and_then(Value::as_str) {
                             Some("output_text") => content.push(ContentBlock::Text {

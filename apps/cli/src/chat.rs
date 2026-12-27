@@ -785,8 +785,7 @@ impl Render {
                 "⚑ {} hook `{command}` {outcome}{}",
                 event.as_str(),
                 text.as_deref()
-                    .map(|t| format!(": {}", Self::short(t, SHOWN_RESULT_CHARS)))
-                    .unwrap_or_default()
+                    .map_or_default(|t| format!(": {}", Self::short(t, SHOWN_RESULT_CHARS)))
             )),
             AgentEvent::Usage { usage: u } => {
                 usage.input_tokens += u.input_tokens;

@@ -297,8 +297,7 @@ impl CheckHelpers {
             .map(|c| {
                 let uses = c
                     .intent()
-                    .map(|i| i.uses.into_iter().map(|d| d.folder).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|i| i.uses.into_iter().map(|d| d.folder).collect());
                 (c.folder.clone(), uses)
             })
             .collect())
@@ -356,7 +355,7 @@ impl CheckHelpers {
         options: &CheckOptions,
         spec: Option<&crate::spec::Spec>,
     ) -> Result<CheckReport, BackendError> {
-        let specs = spec.map(std::slice::from_ref).unwrap_or_default();
+        let specs = spec.map_or_default(std::slice::from_ref);
         Self::run_specs(workspace_root, scip, options, specs, &Stage::ALL)
     }
 
@@ -435,8 +434,7 @@ impl CheckHelpers {
             )?);
             let affected = cache
                 .as_ref()
-                .map(|facts| UnindexedHelpers::components(&facts.not_indexed))
-                .unwrap_or_default();
+                .map_or_default(|facts| UnindexedHelpers::components(&facts.not_indexed));
             raw.retain(|d| !UnindexedHelpers::unverifiable(d, &affected));
             reported = Self::reported(&components, &raw, stage, today);
             reported.retain(|d| !UnindexedHelpers::unverifiable(d, &affected));
@@ -459,8 +457,7 @@ impl CheckHelpers {
         ClaimHelpers::mark_declared(&mut claims, &extras.declared);
         let not_indexed = cache
             .as_ref()
-            .map(|facts| facts.not_indexed.clone())
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.not_indexed.clone());
         UnindexedHelpers::mark_claims(&mut claims, &not_indexed);
         let exceptions = ClaimHelpers::exceptions(&components, &raw, today);
         let fingerprint = cache
@@ -476,9 +473,7 @@ impl CheckHelpers {
             exceptions,
             snapshot,
             coverage,
-            index: cache
-                .map(|facts| facts.graph.index.clone())
-                .unwrap_or_default(),
+            index: cache.map_or_default(|facts| facts.graph.index.clone()),
             not_indexed,
         })
     }
@@ -591,8 +586,7 @@ impl CheckHelpers {
     pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot {
         let components = ComponentHelpers::scan(workspace_root)
             .and_then(|folders| ComponentHelpers::load(workspace_root, &folders))
-            .map(|loaded| loaded.components)
-            .unwrap_or_default();
+            .map_or_default(|loaded| loaded.components);
         ClaimHelpers::snapshot(workspace_root, &components, index_fingerprint)
     }
 
@@ -1194,8 +1188,7 @@ mod tests {
                 .diagnostics
                 .iter()
                 .find(|d| d.file == file)
-                .map(|d| d.message.clone())
-                .unwrap_or_default()
+                .map_or_default(|d| d.message.clone())
         };
         assert!(message("none/.connor.md").starts_with("no ```connor block"));
         assert!(message("two/.connor.md").starts_with("only one ```connor block"));

@@ -363,8 +363,7 @@ impl SpecInitHelpers {
                 .join("; ")
         })?;
         let before_texts: Vec<String> = SpecParser::parse(base, folder)
-            .map(|old| old.unverified.into_iter().map(|u| u.text).collect())
-            .unwrap_or_default();
+            .map_or_default(|old| old.unverified.into_iter().map(|u| u.text).collect());
         let added_statements: Vec<String> = spec
             .unverified
             .iter()
@@ -439,8 +438,7 @@ impl SpecInitHelpers {
     /// spec lists under `never`, or an edit that would not parse, is left out).
     fn add_missing_uses(text: &str, folder: &str, uses: &[String]) -> (String, Vec<String>) {
         let listed: Vec<String> = SpecParser::parse(text, folder)
-            .map(|spec| spec.uses.into_iter().map(|u| u.folder).collect())
-            .unwrap_or_default();
+            .map_or_default(|spec| spec.uses.into_iter().map(|u| u.folder).collect());
         let mut out = text.to_string();
         let mut added = Vec::new();
         for target in uses.iter().filter(|u| !listed.contains(u)) {

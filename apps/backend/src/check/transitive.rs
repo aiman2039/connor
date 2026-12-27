@@ -74,7 +74,7 @@ impl TransitiveHelpers {
             let from_child = came_by
                 .get(here)
                 .is_some_and(|e| ComponentHelpers::is_inside(&e.from, here));
-            for &edge in adjacent.get(here).map(Vec::as_slice).unwrap_or_default() {
+            for &edge in adjacent.get(here).map_or_default(Vec::as_slice) {
                 let next = edge.to.as_str();
                 if (from_child && Self::is_manifest(edge)) || !seen.insert(next) {
                     continue;

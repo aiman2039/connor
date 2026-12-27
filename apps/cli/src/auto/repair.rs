@@ -115,8 +115,7 @@ impl Repair<'_> {
     fn written(draft: &Draft, path: &str) -> Vec<String> {
         let lines = |text: Option<String>| -> Vec<String> {
             text.and_then(|t| SpecMarkdown::block(&t).ok())
-                .map(|b| b.body)
-                .unwrap_or_default()
+                .map_or_default(|b| b.body)
                 .iter()
                 .map(|l| l.trim().to_string())
                 .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -162,8 +161,7 @@ impl Repair<'_> {
         let block = draft
             .read(&path)
             .and_then(|t| SpecMarkdown::block(&t).ok())
-            .map(|b| b.body.join("\n"))
-            .unwrap_or_default();
+            .map_or_default(|b| b.body.join("\n"));
         let findings: Vec<String> = target
             .findings
             .iter()

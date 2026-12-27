@@ -517,8 +517,7 @@ impl StrykerReport {
             .replacement
             .as_deref()
             .and_then(|r| r.lines().next())
-            .map(|r| format!(" -> {}", r.trim()))
-            .unwrap_or_default();
+            .map_or_default(|r| format!(" -> {}", r.trim()));
         Diagnostic {
             file: ComponentHelpers::rel_file(&statement.folder, SPEC_FILE),
             line: Some(statement.line),

@@ -48,8 +48,7 @@ fn assert_strict(dir: &TestRepo, outcome: &AutoOutcome) {
     assert!(!dir.join("connor-api.json").exists());
     let block = |text: Option<String>| -> Vec<String> {
         text.and_then(|t| SpecMarkdown::block(&t).ok())
-            .map(|b| b.body.iter().map(|l| l.trim().to_string()).collect())
-            .unwrap_or_default()
+            .map_or_default(|b| b.body.iter().map(|l| l.trim().to_string()).collect())
     };
     for path in outcome.draft.changed() {
         if Draft::spec_folder(path).is_none() {

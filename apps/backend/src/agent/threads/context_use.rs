@@ -36,16 +36,14 @@ impl ContextUse {
         calls: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>,
         pack: Option<&ScopePack>,
     ) {
-        let names: Vec<(&str, BTreeSet<String>)> = pack
-            .map(|pack| {
-                let skip = ScopeHelpers::folder_chain(&pack.scope);
-                pack.sections
-                    .iter()
-                    .filter(|(name, _)| name != "about")
-                    .map(|(name, text)| (name.as_str(), Self::names(text, &skip)))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let names: Vec<(&str, BTreeSet<String>)> = pack.map_or_default(|pack| {
+            let skip = ScopeHelpers::folder_chain(&pack.scope);
+            pack.sections
+                .iter()
+                .filter(|(name, _)| name != "about")
+                .map(|(name, text)| (name.as_str(), Self::names(text, &skip)))
+                .collect()
+        });
         for (tool, input) in calls {
             *self.tools.entry(tool.to_string()).or_default() += 1;
             let input = input.to_string();

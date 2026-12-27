@@ -479,8 +479,7 @@ impl PromptRun<'_> {
             .thread
             .pending
             .as_ref()
-            .map(|p| p.head().id.clone())
-            .unwrap_or_default();
+            .map_or_default(|p| p.head().id.clone());
         let request = RequestPermissionRequest::new(
             self.session_id.clone(),
             ToolCallUpdate::new(

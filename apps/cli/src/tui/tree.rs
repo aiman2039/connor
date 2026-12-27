@@ -161,8 +161,7 @@ impl TreeHelpers {
         let mut chars = line.chars();
         chars
             .next()
-            .map(|first| first.to_uppercase().chain(chars).collect())
-            .unwrap_or_default()
+            .map_or_default(|first| first.to_uppercase().chain(chars).collect())
     }
 
     fn reason(thread: &ThreadSummary, input: &TreeInput<'_>) -> String {

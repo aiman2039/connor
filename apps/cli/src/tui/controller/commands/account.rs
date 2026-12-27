@@ -146,7 +146,7 @@ impl Controller {
         let view = ProvidersView::new(&self.models, None);
         let row = view.providers.iter().find(|p| p.provider == name);
         let env = row.is_some_and(|p| p.env_key);
-        let var = row.map(|p| p.key_var.clone()).unwrap_or_default();
+        let var = row.map_or_default(|p| p.key_var.clone());
         let text = match (had, env) {
             (true, true) => format!(
                 "{name}: /login key forgotten; {var} from the environment is used again (it cannot be cleared here)"

@@ -3,6 +3,7 @@ name = "connor-backend"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 description = "Connor scoped agent harness backend library (agent loop, check engine, One-by-One review)."
 
@@ -14,7 +15,6 @@ futures-util = { workspace = true }
 flate2 = "=1.1.11"
 ignore = { workspace = true }
 regex = "=1.13.1"
-jiff = "=0.2.39"
 jsonc-parser = { workspace = true }
 petgraph = { workspace = true }
 protobuf = "=3.7.1"

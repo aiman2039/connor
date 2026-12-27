@@ -290,8 +290,7 @@ impl QueueFlow {
             max_tokens: QUEUE_MAX_TOKENS,
         })
         .await
-        .map(|value| Self::parse_subitems(&value, item))
-        .unwrap_or_default()
+        .map_or_default(|value| Self::parse_subitems(&value, item))
     }
 
     /// Submit Batch: `Blocked` when a staged answer targets a file outside the scope and
@@ -431,8 +430,7 @@ impl QueueFlow {
         value
             .get(key)
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
     }
 
     fn text<'v>(value: &'v Value, key: &str) -> Option<&'v str> {

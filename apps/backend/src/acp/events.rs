@@ -96,7 +96,7 @@ impl EventMapper {
             } => Some(Self::thought(format!(
                 "Hook `{command}` ({}) {outcome}{}",
                 event.as_str(),
-                text.map(|t| format!(": {t}")).unwrap_or_default()
+                text.map_or_default(|t| format!(": {t}"))
             ))),
             AgentEvent::Notice { text } => Some(Self::thought(text)),
             AgentEvent::Check { run } => Some(Self::thought(if run.ok {
@@ -186,8 +186,7 @@ impl EventMapper {
         }
         let locations = path
             .and_then(|p| self.absolute(&p))
-            .map(|p| vec![ToolCallLocation::new(p)])
-            .unwrap_or_default();
+            .map_or_default(|p| vec![ToolCallLocation::new(p)]);
         SessionUpdate::ToolCall(
             ToolCall::new(id.to_string(), ToolView::title(name, &input))
                 .kind(ToolView::kind(name))
@@ -371,14 +370,13 @@ impl ToolView {
         input
             .get("argv")
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_string)
                     .collect()
             })
-            .unwrap_or_default()
     }
 }
 

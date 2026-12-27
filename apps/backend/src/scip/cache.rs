@@ -15,6 +15,7 @@ use super::langs::{self, LangIndexers};
 use super::no_build::{ConfigFile, NoBuild};
 use super::rust_analyzer::RustAnalyzer;
 use super::rust_crates::{CRATES_DIR, RustCrates};
+use super::rust_targets::RustTargets;
 use super::sources::{SourceHelpers, SourceMap};
 use super::tools::{IndexLanguage, IndexSkip};
 use super::worktree::WorktreeIndexHelpers;
@@ -398,11 +399,12 @@ impl IndexCacheHelpers {
         if bytes.is_empty() {
             return Err(format!("{} is empty", path.display()));
         }
-        let index = scip::types::Index::parse_from_bytes(&bytes)
+        let mut index = scip::types::Index::parse_from_bytes(&bytes)
             .map_err(|err| format!("SCIP parse failed for {}: {err}", path.display()))?;
         if index.metadata.is_none() {
             return Err(format!("{} has no SCIP metadata", path.display()));
         }
+        RustTargets::strip(&mut index);
         Ok(index)
     }
 

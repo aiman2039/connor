@@ -342,14 +342,13 @@ impl ToolHelpers {
         input
             .get("argv")
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_string)
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     pub async fn execute(
@@ -680,8 +679,7 @@ impl ToolHelpers {
         }
         if !path.join(META_FILE).is_file() {
             let hint = Self::owner(ctx.workspace_root, &component)
-                .map(|owner| format!("; the component that owns it is `{owner}`"))
-                .unwrap_or_default();
+                .map_or_default(|owner| format!("; the component that owns it is `{owner}`"));
             return Err(format!(
                 "`{component}` is not a component folder (no `{META_FILE}`){hint}"
             ));
@@ -750,8 +748,7 @@ impl ToolHelpers {
         }
         if !path.join(META_FILE).is_file() {
             let hint = Self::owner(ctx.workspace_root, &component)
-                .map(|owner| format!("; the component that owns it is `{owner}`"))
-                .unwrap_or_default();
+                .map_or_default(|owner| format!("; the component that owns it is `{owner}`"));
             return Err(format!(
                 "`{component}` is not a component folder (no `{META_FILE}`){hint}"
             ));
@@ -830,9 +827,7 @@ impl ToolHelpers {
             .status
             .code()
             .map_or("signal".to_string(), |c| c.to_string());
-        let new_specs = specs_before
-            .map(|before| policy.remove_new_spec_files(&before))
-            .unwrap_or_default();
+        let new_specs = specs_before.map_or_default(|before| policy.remove_new_spec_files(&before));
         if !new_specs.is_empty() {
             return Ok(ToolOutcome::NeedsApproval(Approval::Unsandboxed {
                 argv,

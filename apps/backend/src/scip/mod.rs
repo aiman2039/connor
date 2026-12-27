@@ -11,6 +11,7 @@ mod rust_crates;
 #[cfg(test)]
 pub(crate) mod rust_crates_fixture;
 mod rust_surface;
+mod rust_targets;
 mod sources;
 mod test_modules;
 mod tools;
@@ -630,9 +631,8 @@ impl ScipHelpers {
                                 ExternalRef::package_of(&occ.symbol).filter(|&(m, p)| {
                                     !own.iter().any(|(om, on)| *om == m && on == p)
                                 })?;
-                            let path = SymbolPath::parse(&occ.symbol)
-                                .map(|p| p.segments)
-                                .unwrap_or_default();
+                            let path =
+                                SymbolPath::parse(&occ.symbol).map_or_default(|p| p.segments);
                             let package = if manager == "gomod" {
                                 LangIndexers::go_package(package, &occ.symbol)
                             } else {
@@ -771,8 +771,7 @@ impl ScipHelpers {
         };
         text.lines()
             .nth((line.saturating_sub(1)) as usize)
-            .map(|l| l.trim().trim_end_matches('{').trim().to_string())
-            .unwrap_or_default()
+            .map_or_default(|l| l.trim().trim_end_matches('{').trim().to_string())
     }
 
     fn file_spans(workspace_root: &Path, file: &str) -> FileSpans {
@@ -1070,15 +1069,14 @@ mod tests {
                 .symbols
                 .iter()
                 .find(|s| s.id == id)
-                .map(|s| s.name.clone())
-                .unwrap_or_default()
+                .map_or_default(|s| s.name.clone())
         };
         graph
             .refs
             .iter()
             .map(|r| {
                 (
-                    r.from_id.as_deref().map(name).unwrap_or_default(),
+                    r.from_id.as_deref().map_or_default(name),
                     r.line,
                     name(&r.to_id),
                 )

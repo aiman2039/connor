@@ -61,8 +61,7 @@ impl SectionHelpers {
         let checks = ScopeHelpers::read_connor_meta(workspace_root, &spec.component)
             .ok()
             .flatten()
-            .map(|meta| meta.checks)
-            .unwrap_or_default();
+            .map_or_default(|meta| meta.checks);
         GeneratedSections {
             interface: Self::interface(spec, api.as_ref()),
             invariants: Self::invariants(spec),
@@ -147,8 +146,7 @@ impl SectionHelpers {
         };
         let items = api
             .and_then(|api| api.components.get(&spec.component))
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         if items.is_empty() {
             out.push_str("\n\nNo public Rust items in `connor-api.json`.");
             return out;

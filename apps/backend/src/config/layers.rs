@@ -331,7 +331,7 @@ impl LayeredSettings {
     /// The keys of this process that the managed file locks (empty before
     /// [`Self::init_global`]).
     pub fn locks() -> Vec<SettingLock> {
-        Self::global().map(Self::managed_locks).unwrap_or_default()
+        Self::global().map_or_default(Self::managed_locks)
     }
 
     /// The keys that the managed file of these settings locks.
@@ -522,15 +522,12 @@ impl LayeredSettings {
                 source: file.path.display().to_string(),
             };
             for (server, names) in map {
-                let names: Vec<String> = names
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|n| n.as_str().map(|n| n.trim().to_string()))
-                            .filter(|n| !n.is_empty())
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let names: Vec<String> = names.as_array().map_or_default(|a| {
+                    a.iter()
+                        .filter_map(|n| n.as_str().map(|n| n.trim().to_string()))
+                        .filter(|n| !n.is_empty())
+                        .collect()
+                });
                 let reason = match (file.layer, out.servers.get(server)) {
                     (SettingsLayer::Local | SettingsLayer::Shared, _) => Some(format!(
                         "a user-level key: set it in {USER_FILE}; a repo file cannot set it"

@@ -1106,9 +1106,7 @@ impl LeadCall<'_> {
         let rows = self.host.rows()?;
         let children = ThreadTools::children(&rows, self.lead_id);
         let settings = LayeredSettings::global();
-        let locks = settings
-            .map(LayeredSettings::managed_locks)
-            .unwrap_or_default();
+        let locks = settings.map_or_default(LayeredSettings::managed_locks);
         let locked_model = locks
             .iter()
             .find(|l| l.key == "model.name")
@@ -1453,23 +1451,19 @@ impl AgentRunner<'_> {
         thread.rate_limit = None;
         thread.run.start(false);
         Self::step(thread, RunEvent::ResumeWait, on_event)?;
-        let calls: Vec<ToolCall> = thread
-            .messages
-            .last()
-            .map(|m| {
-                m.content
-                    .iter()
-                    .filter_map(|b| match b {
-                        ContentBlock::ToolUse { id, name, input } => Some(ToolCall {
-                            id: id.clone(),
-                            name: name.clone(),
-                            input: input.clone(),
-                        }),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let calls: Vec<ToolCall> = thread.messages.last().map_or_default(|m| {
+            m.content
+                .iter()
+                .filter_map(|b| match b {
+                    ContentBlock::ToolUse { id, name, input } => Some(ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        input: input.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect()
+        });
         let mut results = Vec::new();
         for call in &calls {
             let outcome = if call.id == wait.call_id {
