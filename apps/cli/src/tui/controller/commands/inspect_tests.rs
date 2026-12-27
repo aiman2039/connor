@@ -266,7 +266,7 @@ async fn feedback_shows_counts_and_latest_records() {
     let mut c = controller(&root);
     type_line(&mut c, "/feedback");
     assert!(overlay_text(&c).contains("No decisions yet"));
-    let log = root.join(".connor-state/feedback");
+    let log = connor_backend::scope::UserState::dir(&root).join("feedback");
     std::fs::create_dir_all(&log).unwrap();
     let lines = [
         r#"{"v":1,"at_ms":1,"source":"agent_permission","decision":"allow_once","subject":{"kind":"command","argv":["cargo","test"]},"scope":"a","thread_id":"t1"}"#,

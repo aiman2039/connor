@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use super::store::ThreadRunStatus;
+use super::store::{ThreadRunStatus, ThreadStore};
+use crate::scope::UserState;
 
 /// The `provider` prefix of a thread header that runs on a CLI instance.
 pub const CLI_PROVIDER_PREFIX: &str = "cli:";
@@ -94,7 +95,7 @@ impl CliStates {
     /// The folder of the main tree's thread logs.
     pub fn new(workspace_root: &Path) -> Self {
         Self {
-            dir: workspace_root.join(".connor-state/threads"),
+            dir: UserState::dir(workspace_root).join("threads"),
         }
     }
 
@@ -137,14 +138,14 @@ impl CliStates {
 
     /// `working` or `blocked` while a process holds the thread's writer lock and the last
     /// report says so; `None` otherwise (the log decides).
-    pub(super) fn live_status(dir: &Path, id: &str) -> Option<ThreadRunStatus> {
-        let record = Self::read(&dir.join(format!("{id}.cli.json")))?;
+    pub(super) fn live_status(store: &ThreadStore, id: &str) -> Option<ThreadRunStatus> {
+        let record = Self::read(&store.side_file(id, "cli.json"))?;
         let status = match record.state {
             CliRunState::Working => ThreadRunStatus::Working,
             CliRunState::Blocked => ThreadRunStatus::Blocked,
             CliRunState::Idle => return None,
         };
-        Self::lock_held(&dir.join(format!("{id}.lock"))).then_some(status)
+        Self::lock_held(&store.lock_path(id)).then_some(status)
     }
 
     /// The delegated children whose `delegate` MCP call (#670) waits, from
@@ -314,20 +315,21 @@ mod tests {
         states
             .apply("t2", &report(1, CliRunState::Blocked, None))
             .unwrap();
-        let dir = repo.join(".connor-state/threads");
+        let store = ThreadStore::new(&repo);
         // Nobody holds the lock: a crashed run is not shown as blocked.
-        assert_eq!(CliStates::live_status(&dir, "t2"), None);
-        let lock = std::fs::File::create(dir.join("t2.lock")).unwrap();
+        assert_eq!(CliStates::live_status(&store, "t2"), None);
+        std::fs::create_dir_all(ThreadStore::locks_dir(&repo)).unwrap();
+        let lock = std::fs::File::create(store.lock_path("t2")).unwrap();
         lock.try_lock().unwrap();
         assert_eq!(
-            CliStates::live_status(&dir, "t2"),
+            CliStates::live_status(&store, "t2"),
             Some(ThreadRunStatus::Blocked)
         );
         drop(lock);
         // A child process another test starts at this moment can hold a copy of the
         // handle until it runs its program: wait for the lock to end.
         let freed = (0..100).any(|_| {
-            let free = CliStates::live_status(&dir, "t2").is_none();
+            let free = CliStates::live_status(&store, "t2").is_none();
             if !free {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }

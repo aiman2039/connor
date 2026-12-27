@@ -17,7 +17,7 @@ use crate::agent::{
 };
 use crate::api::BASELINE_FILE;
 use crate::check::EvidenceGuard;
-use crate::scope::{HookEntry, META_FILE, ScopeHelpers};
+use crate::scope::{HookEntry, META_FILE, ScopeHelpers, UserState};
 use crate::spec::SPEC_FILE;
 
 /// What Connor knows about one tool call of the CLI agent (merged from `tool_call`,
@@ -377,9 +377,15 @@ impl CliScope {
     /// The rules Connor's own write tool applies inside the scope too: a component's
     /// `.connor.md` / `.connor.jsonc` and `connor-api.json` need approval, an agent never
     /// changes the owner's review fields, and a change to a test behind a `holds` statement
-    /// needs approval (checked when the agent sent the new text as a diff).
+    /// needs approval (checked when the agent sent the new text as a diff). The session data
+    /// in the home folder is never edited.
     fn guarded(&self, paths: &[PathBuf], info: &ToolInfo) -> Option<Guarded> {
         for path in paths {
+            if UserState::holds(&self.root, path) {
+                return Some(Guarded::Refuse(
+                    "writes to Connor's session data are not allowed".to_string(),
+                ));
+            }
             let Ok(rel) = path.strip_prefix(&self.root) else {
                 continue;
             };
@@ -544,6 +550,9 @@ mod tests {
             Verdict::Ask(_)
         ));
         assert!(matches!(judge(ToolKind::Edit, &[]), Verdict::Ask(_)));
+        // Connor's session data is refused, never asked.
+        let log = UserState::dir(&root).join("threads/t.jsonl");
+        assert!(matches!(judge(ToolKind::Edit, &[log]), Verdict::Deny(_)));
         let Verdict::Ask(run) = judge(ToolKind::Execute, &[]) else {
             panic!("commands ask");
         };

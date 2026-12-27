@@ -19,7 +19,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 
 use crate::llm::ToolSpec;
-use crate::scope::ScopeHelpers;
+use crate::scope::{ScopeHelpers, UserState};
 
 pub(in crate::agent) const GLOB_TOOL: &str = "glob";
 pub(in crate::agent) const GREP_TOOL: &str = "grep";
@@ -214,7 +214,7 @@ impl SearchToolHelpers {
             .to_string_lossy()
             .replace('\\', "/");
         let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-        if parts.iter().any(|p| DENIED_DIRS.contains(p)) {
+        if parts.iter().any(|p| DENIED_DIRS.contains(p)) || UserState::holds(root, &path) {
             return Err(format!(
                 "`{rel}` is Connor or git state and is not searched"
             ));

@@ -18,7 +18,7 @@ use crate::agent::{
     StoreError, ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
-use crate::scope::{RepoTrust, ScopeHelpers};
+use crate::scope::{RepoTrust, ScopeHelpers, UserState};
 
 /// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
 /// sits outside the lock so `session/cancel` reaches a running prompt.
@@ -65,6 +65,7 @@ impl SessionHelpers {
     pub(super) fn create(shared: &Shared, cwd: &Path) -> Result<SessionState, Error> {
         let (root, scope) = Self::locate(cwd)?;
         Self::require_trust(&root)?;
+        Self::prepare(&root);
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let worktree = WorktreeHelpers::create(NewWorktree {
             root: &root,
@@ -110,6 +111,7 @@ impl SessionHelpers {
     pub(super) fn load(shared: &Shared, cwd: &Path, id: &str) -> Result<SessionState, Error> {
         let (root, _) = Self::locate(cwd)?;
         Self::require_trust(&root)?;
+        Self::prepare(&root);
         let store = ThreadStore::new(&root);
         let not_found = |err: StoreError| {
             Error::resource_not_found(None).data(json!(format!("thread `{id}`: {err}")))
@@ -237,6 +239,17 @@ impl SessionHelpers {
         let rel = cwd.strip_prefix(&root).unwrap_or(Path::new(""));
         let scope = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/"));
         Ok((root, scope))
+    }
+
+    /// Moves the session data of older versions to the home folder; a failure only warns.
+    fn prepare(root: &Path) {
+        match UserState::prepare(root) {
+            Ok(done) => done
+                .warnings()
+                .iter()
+                .for_each(|warning| tracing::warn!("{warning}")),
+            Err(err) => tracing::warn!("cannot prepare the session data of the repo: {err}"),
+        }
     }
 
     /// Refuses a repo that is not trusted: stdin and stdout carry the protocol, so ACP

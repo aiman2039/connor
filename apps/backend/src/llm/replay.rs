@@ -526,7 +526,7 @@ mod tests {
             role: Role::User,
             content: vec![ContentBlock::Image(crate::llm::ImageRef {
                 media_type: media_type.to_string(),
-                path: format!(".connor-state/attachments/t/{sha256}.png"),
+                path: format!("attachments/t/{sha256}.png"),
                 sha256: sha256.to_string(),
                 name: None,
                 width: None,

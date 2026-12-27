@@ -10,6 +10,7 @@ use connor_backend::llm::{CostEstimate, PRICES_KEY, PriceTable};
 
 use crate::RootHelpers;
 use crate::chat::Out;
+use crate::state::SessionData;
 
 #[derive(Args)]
 pub(crate) struct UsageArgs {
@@ -26,6 +27,7 @@ pub(crate) struct UsageCommand;
 impl UsageCommand {
     pub(crate) fn execute(args: &UsageArgs) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(args.root.as_deref())?;
+        SessionData::prepare(&root);
         let threads = ThreadStore::new(&root)
             .summaries()
             .map_err(|e| e.to_string())?;

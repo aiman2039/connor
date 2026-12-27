@@ -99,7 +99,7 @@ pub struct CliTurn<'a> {
     pub prompt: &'a str,
     /// Stops the turn: Connor sends `session/cancel` and waits for the agent to end it.
     pub cancel: Option<&'a RunCancel>,
-    /// The repo whose `.connor-state/cli-quota` keeps the quota windows the adapter reports
+    /// The repo whose session data keeps the quota windows the adapter reports
     /// (`llm::CliQuotas`); `None` keeps nothing.
     pub quota_root: Option<&'a std::path::Path>,
     /// Connor's MCP server for the session; `None` = the session gets no MCP server.

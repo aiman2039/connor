@@ -1,8 +1,8 @@
-//! Imports the scoped threads of older versions (`threads` in `.connor-state/web.json`)
+//! Imports the scoped threads of older versions (`threads` in `web.json`)
 //! as agent threads with review queues (#353). Runs at startup; a thread already imported
 //! is left alone, so a run that stops halfway starts again safely. A thread with nothing
 //! in it (no user message, no real queue item) is dropped. The file before the import is
-//! kept as `.connor-state/web.legacy.json`; the import then rewrites `web.json` with only
+//! kept as `web.legacy.json`; the import then rewrites `web.json` with only
 //! the usage logs.
 
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use super::super::thread::AgentThread;
 use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore};
 use crate::llm::Provider;
 use crate::queue::{Answer, ItemState, QueueStore, ReviewItem, ReviewQueue};
-use crate::scope::{AtomicFile, ScopeHelpers};
+use crate::scope::{AtomicFile, ScopeHelpers, UserState};
 
 /// Longest transcript imported as a context note, in characters.
 const MAX_TRANSCRIPT_CHARS: usize = 20_000;
@@ -133,9 +133,9 @@ pub struct ImportedThreadModel {
 pub struct LegacyThreadImport;
 
 impl LegacyThreadImport {
-    /// The saved web state file (`.connor-state/web.json`).
+    /// The saved web state file (`web.json` in the session data folder).
     fn path(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(".connor-state/web.json")
+        UserState::dir(workspace_root).join("web.json")
     }
 
     /// Imports the legacy threads of `workspace_root` once, then rewrites `web.json`
@@ -271,7 +271,7 @@ mod tests {
 
     fn root() -> crate::scope::TestRepo {
         let dir = crate::scope::TestRepo::new("import").canonical();
-        std::fs::create_dir_all(dir.join(".connor-state")).unwrap();
+        std::fs::create_dir_all(UserState::dir(&dir)).unwrap();
         dir
     }
 
@@ -283,12 +283,14 @@ mod tests {
     }
 
     fn write_web(root: &Path, json: &str) {
-        std::fs::write(root.join(".connor-state/web.json"), json).unwrap();
+        std::fs::write(UserState::dir(root).join("web.json"), json).unwrap();
     }
 
     fn web(root: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(root.join(".connor-state/web.json")).unwrap())
-            .unwrap()
+        serde_json::from_str(
+            &std::fs::read_to_string(UserState::dir(root).join("web.json")).unwrap(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -338,7 +340,7 @@ mod tests {
         let rewritten = web(&root);
         assert!(rewritten.get("threads").is_none());
         assert_eq!(rewritten["usageLogs"][0]["keep"], true);
-        assert!(root.join(".connor-state/web.legacy.json").exists());
+        assert!(UserState::dir(&root).join("web.legacy.json").exists());
 
         // Running again changes nothing.
         LegacyThreadImport::run(&root, &model());
@@ -392,7 +394,7 @@ mod tests {
         write_web(&root, text);
         LegacyThreadImport::run(&root, &model());
         assert_eq!(
-            std::fs::read_to_string(root.join(".connor-state/web.json")).unwrap(),
+            std::fs::read_to_string(UserState::dir(&root).join("web.json")).unwrap(),
             text,
             "nothing is rewritten"
         );
@@ -404,7 +406,7 @@ mod tests {
         let root = root();
         write_web(&root, r#"{"usageLogs":[{"keep":1}]}"#);
         LegacyThreadImport::run(&root, &model());
-        assert!(!root.join(".connor-state/web.legacy.json").exists());
+        assert!(!UserState::dir(&root).join("web.legacy.json").exists());
         assert_eq!(web(&root)["usageLogs"][0]["keep"], 1);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -415,7 +417,7 @@ mod tests {
         write_web(&root, "not json");
         LegacyThreadImport::run(&root, &model());
         assert_eq!(
-            std::fs::read_to_string(root.join(".connor-state/web.json")).unwrap(),
+            std::fs::read_to_string(UserState::dir(&root).join("web.json")).unwrap(),
             "not json"
         );
         let _ = std::fs::remove_dir_all(&root);

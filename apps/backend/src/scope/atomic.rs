@@ -37,6 +37,11 @@ impl AtomicFile {
         Ok(())
     }
 
+    /// Makes a new name of `path` durable: fsync of its folder.
+    pub(super) fn sync_parent(path: &Path) {
+        Self::sync_dir(Self::parent(path));
+    }
+
     fn parent(path: &Path) -> &Path {
         match path.parent() {
             Some(dir) if !dir.as_os_str().is_empty() => dir,

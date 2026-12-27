@@ -7,7 +7,7 @@
 //! - Neither available: commands run unsandboxed and the caller says so.
 //!
 //! A write policy also protects files that decide what Connor runs or allows: component
-//! specs, `.git`, `.connor-state`, `.connor-cache` (the SCIP index and the evidence passes
+//! specs, `.git`, `.connor-state`, the session data in `~/.connor/repos`, `.connor-cache` (the SCIP index and the evidence passes
 //! the check and the turn gate trust), the API baseline and the repo-local settings file
 //! (`.connor/settings.local.jsonc`, it may set worktree scripts) stay read-only inside a writable
 //! scope. Seatbelt denies them by path. Bubblewrap can only re-bind paths that exist, so
@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
 use crate::config::LOCAL_FILE;
-use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers};
+use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers, UserState};
 use crate::spec::SPEC_FILE;
 
 /// Folders the protected-file scan does not enter: build output and dependencies.
@@ -254,6 +254,7 @@ impl WritePolicy {
         PROTECTED_DIRS
             .into_iter()
             .map(|name| self.root.join(name))
+            .chain(UserState::repos_dir(&self.root))
             .chain(self.spec_files())
             .filter_map(|path| path.canonicalize().ok())
             .map(|path| path.display().to_string())
@@ -357,9 +358,15 @@ impl WritePolicy {
             .iter()
             .map(|dir| format!("(subpath {})", path(dir)))
             .collect();
+        // Seatbelt matches real paths.
+        let sessions = UserState::repos_dir(&self.root).and_then(|dir| dir.canonicalize().ok());
         let protected: Vec<String> = PROTECTED_DIRS
             .iter()
             .map(|dir| format!("(subpath {})", path(dir)))
+            .chain(
+                sessions
+                    .map(|dir| format!("(subpath {})", Sandbox::quote(&dir.display().to_string()))),
+            )
             .collect();
         let secrets = self.secret_regex();
         format!(
@@ -766,6 +773,32 @@ mod tests {
         for allowed in ["a/ok.rs", "target/tests/.connor.jsonc"] {
             assert!(try_write(allowed), "{allowed} was refused");
         }
+    }
+
+    /// The session data is out of reach also when a writable folder holds the home folder.
+    #[test]
+    fn a_sandboxed_command_cannot_write_the_session_data() {
+        let sandbox = Sandbox::detect();
+        if sandbox == Sandbox::None {
+            crate::scope::test_skip::skipped("no OS sandbox");
+            return;
+        }
+        let root = crate::scope::TestRepo::new("sandbox-sessions").canonical();
+        let data = UserState::ensure(&root).unwrap();
+        let home = crate::scope::TestRepo::home_of(&root).unwrap();
+        let policy = policy(&root, std::slice::from_ref(&home));
+        let write = |path: PathBuf| {
+            let argv = sandbox.wrap(&["touch".into(), path.display().to_string()], &policy);
+            std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(write(home.join("ok")));
+        assert!(!write(data.join("planted.jsonl")));
+        assert!(!write(home.join(".connor/repos/planted")));
     }
 
     #[test]

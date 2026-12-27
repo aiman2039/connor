@@ -373,7 +373,11 @@ mod tests {
             other => panic!("not an image: {other:?}"),
         };
         assert_eq!(image.name.as_deref(), Some("shot.png"));
-        assert!(root.join(&image.path).is_file());
+        assert!(
+            crate::scope::UserState::dir(&root)
+                .join(&image.path)
+                .is_file()
+        );
         assert!(
             report
                 .summary()

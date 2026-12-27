@@ -52,7 +52,7 @@ impl HandoffHelpers {
             CliStates::new(workspace_root)
                 .create(&to.id, instance)
                 .map_err(|source| StoreError::Io {
-                    path: format!(".connor-state/threads/{}.cli.json", to.id),
+                    path: format!("threads/{}.cli.json", to.id),
                     source,
                 })?;
         }

@@ -96,6 +96,7 @@ pub struct ChatCommand;
 impl ChatCommand {
     pub fn execute(args: &ChatArgs) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(args.root.as_deref())?;
+        crate::state::SessionData::prepare(&root);
         let store = ThreadStore::new(&root);
         if args.list {
             Self::list(&store)?;

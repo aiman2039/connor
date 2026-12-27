@@ -1,4 +1,4 @@
-//! The messages queued on a thread while it runs (#781): `.connor-state/threads/<id>.queue.json`
+//! The messages queued on a thread while it runs (#781): `<id>.queue.json`
 //! beside the thread log, so they survive a restart and every frontend sees the same list.
 //!
 //! The process that runs the thread (`connor tui`) starts the first queued

@@ -156,6 +156,12 @@
   `AttentionReport.stalled` counts them.
   Waiting for a CLI permission answer does not count.
   The TUI (row and bottom line) shows it; nothing stops the run.
+- Session data (#910, `scope/user_state.rs`, `UserState`): thread logs and their side files, review queues, images, GitHub links, feedback, TUI history, model catalog and CLI quota are in `~/.connor/repos/<name>-<path hash>/`, shared by the git worktrees of a repo.
+  `.connor-state/` keeps what belongs to the checkout: `worktrees/`, `requests/`, `locks/`, the `threads/*.lock` files and `repo-id`, which finds the data again after the checkout moved.
+  `UserState::prepare` (at the start of `chat`, `tui`, `usage`, `spec replay` and each ACP session; never `check`) moves the data of older versions with `StateMover`: it never overwrites, a different file stays as `<name>.kept`.
+  Agents never write there (sandbox, file tools, CLI-agent gate).
+  `connor state list|remove` shows and deletes it.
+  A `TestRepo` has its own home folder; a test that starts `connor` sets it with `test_home`.
 - One writer per thread: a thread log has a file lock, `.connor-state/threads/<id>.lock`.
   `connor tui`, `connor chat` and ACP sessions hold it while the thread is open.
   A second writer is refused at once with "open in another process".
@@ -163,7 +169,7 @@
 - GitHub (#526): `gh` on `PATH` (or `CONNOR_GH`), REST only (`gh api`), never GraphQL, never merges.
   `connor chat --issue 123` or `/issue <ref>` in `connor tui` starts a thread from an issue or pull request
   (goal `#123 <title>`, issue text as first message or `[context]` note, branch `connor/123-<slug>`, a pull request's worktree from its head commit).
-  Links: `.connor-state/forge/<thread>.json`; code in `apps/backend/src/agent/forge`.
+  Links: `~/.connor/repos/<repo>/forge/<thread>.json`; code in `apps/backend/src/agent/forge`.
 - Notifications: a thread that moves to blocked, done or error (failed) notifies the user, except the thread on screen.
   `connor tui`: other threads (the list is read every 5 s) always;
   the open thread only while the terminal does not have focus (focus reports; a terminal without them counts as focused).
@@ -172,14 +178,14 @@
   Settings: `CONNOR_NOTIFY=off` (quiet mode: none), `blocked` or `done` (one kind; `done` covers error), default both.
 - Feedback log: each human decision on a machine suggestion
   (inferred edge approve/reject, submitted review-item answer, agent permission allow once / allow always / deny, in `connor tui` or `connor chat`)
-  appends one JSON line to `.connor-state/feedback/decisions.jsonl` (git-ignored, local only):
+  appends one JSON line to `~/.connor/repos/<repo>/feedback/decisions.jsonl` (local only):
   `{v, at_ms, source, decision, subject, scope, thread_id?, model?}`.
   No file contents or tool output; commands as argv, with secret-looking values redacted first (best effort); text cut to 2 KB.
   Turn off with `CONNOR_FEEDBACK=off`.
 
 ## Models and settings
 
-- Model catalog (`llm/catalog.rs`): lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `.connor-state/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. A CLI instance can load models (`acp::client::CliModelProbe` runs `initialize` + `session/new`, reads the model selector, no prompt; saved as `cli:<id>`); a per-thread model (thread `model` ≠ driver name) sets the session's `model`.
+- Model catalog (`llm/catalog.rs`): lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `~/.connor/repos/<repo>/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. A CLI instance can load models (`acp::client::CliModelProbe` runs `initialize` + `session/new`, reads the model selector, no prompt; saved as `cli:<id>`); a per-thread model (thread `model` ≠ driver name) sets the session's `model`.
 - Rate limits (#543, docs/agent.md "Rate limits and fallback"):
   an HTTP 429 or a rate-limit/quota error body (`llm::RateLimit`, reset from `retry-after` or the providers' reset headers)
   or a CLI adapter error / short reply that names a used-up limit
@@ -206,7 +212,7 @@
   one-shot default asks need an API model.
 - CLI quota (#669, docs/agent.md "Usage and cost"): CLI quota windows (5-hour, weekly) are what the adapter's `usage_update` `_meta` reported
   (only `claude-agent-acp`'s `_claude/rateLimit` today),
-  kept in `.connor-state/cli-quota/<id>.json` (`llm::CliQuotas`)
+  kept in `~/.connor/repos/<repo>/cli-quota/<id>.json` (`llm::CliQuotas`)
   and shown as reported or n/a in `connor usage` and `connor providers`;
   never estimated, never asked for.
 - Layered settings (`config::LayeredSettings`, docs/agent.md "Settings"):
@@ -546,7 +552,7 @@
   References in Python `def`s and Go functions and methods get their caller from tree-sitter (`tree-sitter-python`, `tree-sitter-go`).
 - API instance base URL (#609 §1, docs/agent.md "API instances"): an API instance in the user-level providers file may set `baseUrl` (http/https, no credentials; `ProviderInstance::refused_base_url`), which wins over the provider's `*_BASE_URL` for that instance only (`ModelSettings::overridden_var`); shown by `connor config show --origin` and `connor providers`.
 - Spec Mermaid check marks (#135, docs/components.md "Render the specs"): `classDef finding` (red) on a component with a `violated` claim, `classDef open` (dashed) on one with only `open` claims; machine transitions read `event [guard] / updates`; `connor spec mermaid --plain` skips the check. A transitive C0010 names the path (`` `a` → `b` → `c` ``) before the hops.
-- Thread message queue (#781, docs/agent.md "Message queue"): messages sent during a run wait in `.connor-state/threads/<id>.queue.json` (`agent/threads/queue.rs`, `ThreadQueue`, at most 20; `QueuedMessage` names `user`, `cli` or `lead`); the thread view has `queued`.
+- Thread message queue (#781, docs/agent.md "Message queue"): messages sent during a run wait in `~/.connor/repos/<repo>/threads/<id>.queue.json` (`agent/threads/queue.rs`, `ThreadQueue`, at most 20; `QueuedMessage` names `user`, `cli` or `lead`); the thread view has `queued`.
   A run that ends done or at the step limit hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel, a hook block or an error keep the queue.
   `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.

@@ -1,4 +1,5 @@
-//! Append-only thread logs: `.connor-state/threads/<id>.jsonl` (git-ignored).
+//! Append-only thread logs: `threads/<id>.jsonl` in the repo's session data folder
+//! ([`UserState`], `~/.connor/repos/<repo>/`).
 //!
 //! Line 1 is a header. Each save appends the messages that became final plus one state
 //! record. A trailing user message is not final (the loop may still add blocks to it
@@ -26,10 +27,18 @@ use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, Thre
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, RateLimit, Role, Usage};
-use crate::scope::AtomicFile;
+use crate::scope::{AtomicFile, UserState};
 
 /// When the user last saw each thread (`{id: ms}`), beside the thread logs.
 const SEEN_FILE: &str = "seen.json";
+/// Files beside `<id>.jsonl` that go with the thread.
+const SIDE_FILES: [&str; 5] = [
+    "queue.json",
+    "cli.json",
+    "cli_runs.json",
+    "delegating.json",
+    "lead_wait.json",
+];
 
 /// Facts about a thread, written first. A later header record (a model, goal or title
 /// change) replaces it.
@@ -477,14 +486,22 @@ impl ThreadLock {
 pub struct ThreadStore {
     root: PathBuf,
     dir: PathBuf,
+    /// The writer locks stay in the main checkout.
+    locks: PathBuf,
 }
 
 impl ThreadStore {
     pub fn new(workspace_root: &Path) -> Self {
         Self {
             root: workspace_root.to_path_buf(),
-            dir: workspace_root.join(".connor-state/threads"),
+            dir: UserState::dir(workspace_root).join("threads"),
+            locks: Self::locks_dir(workspace_root),
         }
+    }
+
+    /// `<main checkout>/.connor-state/threads`: the writer locks of the threads.
+    pub(super) fn locks_dir(workspace_root: &Path) -> PathBuf {
+        UserState::checkout_dir(workspace_root).join("threads")
     }
 
     /// The store of the main tree, also when `thread_root` is a thread worktree.
@@ -492,7 +509,7 @@ impl ThreadStore {
         Self::new(&WorktreeHelpers::main_root(thread_root))
     }
 
-    /// Takes the thread's writer lock (`<id>.lock` beside the log), or refuses at once
+    /// Takes the thread's writer lock (`.connor-state/threads/<id>.lock`), or refuses at once
     /// with [`StoreError::Locked`]. Take it before [`Self::load`] when the result will be
     /// saved: a saved count read without the lock can be out of date. Keep it as long as
     /// the thread stays in memory.
@@ -501,6 +518,9 @@ impl ThreadStore {
             return Err(StoreError::NotFound { id: id.to_string() });
         }
         let path = self.lock_path(id);
+        UserState::ensure(&self.root)
+            .and_then(|_| std::fs::create_dir_all(&self.locks))
+            .map_err(|source| Self::io(&self.locks, source))?;
         let file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -552,8 +572,9 @@ impl ThreadStore {
         header: &ThreadHeader,
         thread: &AgentThread,
     ) -> Result<(), StoreError> {
-        std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
-        self.ignore_state_dir()?;
+        UserState::ensure(&self.root)
+            .and_then(|_| std::fs::create_dir_all(&self.dir))
+            .map_err(|source| Self::io(&self.dir, source))?;
         let mut lines = Self::line(&Record::Header(Box::new(header.clone())))?;
         let final_len = Self::final_len(thread);
         for message in thread.messages.iter().take(final_len) {
@@ -638,10 +659,25 @@ impl ThreadStore {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
             _ => Self::io(&path, source),
         })?;
-        // Only the log counts; a lock or queue file left behind is harmless.
+        // Only the log counts; a lock or side file left behind is harmless.
         let _ = std::fs::remove_file(self.lock_path(id));
-        let _ = std::fs::remove_file(self.dir.join(format!("{id}.queue.json")));
+        for kind in SIDE_FILES {
+            let _ = std::fs::remove_file(self.side_file(id, kind));
+        }
         Ok(())
+    }
+
+    /// True when the text of a saved log has `text`.
+    pub(in crate::agent) fn any_log_names(&self, text: &str) -> std::io::Result<bool> {
+        for entry in std::fs::read_dir(&self.dir)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|e| e == "jsonl")
+                && String::from_utf8_lossy(&std::fs::read(&path)?).contains(text)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Ids are generated words; anything else (a path) never names a log.
@@ -831,9 +867,7 @@ impl ThreadStore {
                     .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
                 let seen_ms = seen.get(&header.id).copied().unwrap_or(0);
                 let mut row = Self::summary(header, &text, modified_ms, seen_ms);
-                if let Some(live) =
-                    super::cli_state::CliStates::live_status(&self.dir, &row.header.id)
-                {
+                if let Some(live) = super::cli_state::CliStates::live_status(self, &row.header.id) {
                     row.status = live;
                 }
                 rows.push(row);
@@ -1109,32 +1143,23 @@ impl ThreadStore {
         file.set_len(start as u64).map_err(io)
     }
 
+    /// `<id>.<kind>` beside the thread's log.
+    pub(super) fn side_file(&self, id: &str, kind: &str) -> PathBuf {
+        self.dir.join(format!("{id}.{kind}"))
+    }
+
     fn path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
     }
 
-    fn lock_path(&self, id: &str) -> PathBuf {
-        self.dir.join(format!("{id}.lock"))
+    pub(super) fn lock_path(&self, id: &str) -> PathBuf {
+        self.locks.join(format!("{id}.lock"))
     }
 
     /// The queued messages of a saved thread (#781, `threads/queue.rs`); `None` when no
     /// thread `id` is saved.
     pub(super) fn queue_path(&self, id: &str) -> Option<PathBuf> {
-        (Self::is_valid_id(id) && self.path(id).exists())
-            .then(|| self.dir.join(format!("{id}.queue.json")))
-    }
-
-    /// Keeps `.connor-state/` (thread logs, history, attachments, feedback) out of
-    /// `git status`, also in a repo whose `.gitignore` does not list it.
-    fn ignore_state_dir(&self) -> Result<(), StoreError> {
-        let Some(state) = self.dir.parent() else {
-            return Ok(());
-        };
-        let ignore = state.join(".gitignore");
-        if ignore.exists() {
-            return Ok(());
-        }
-        std::fs::write(&ignore, "*\n").map_err(|source| Self::io(&ignore, source))
+        (Self::is_valid_id(id) && self.path(id).exists()).then(|| self.side_file(id, "queue.json"))
     }
 
     fn io(path: &Path, source: std::io::Error) -> StoreError {
@@ -1208,7 +1233,7 @@ mod tests {
         let store = ThreadStore::new(&root);
         let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
         store.create(&header("t1"), &thread).unwrap();
-        std::fs::write(root.join(".connor-state/tui-history.jsonl"), "{}\n").unwrap();
+        std::fs::write(root.join(".connor-state/other.json"), "{}\n").unwrap();
         let status = git(&["status", "--porcelain", "--untracked-files=all"]);
         assert_eq!(String::from_utf8_lossy(&status.stdout), "");
         // An existing ignore file is left as it is.
@@ -1252,7 +1277,7 @@ mod tests {
             raw: None,
         });
         store.save(&mut thread, 0).unwrap();
-        let log = std::fs::read_to_string(root.join(".connor-state/threads/img.jsonl")).unwrap();
+        let log = std::fs::read_to_string(UserState::dir(&root).join("threads/img.jsonl")).unwrap();
         assert!(log.contains("\"type\":\"image\""), "{log}");
         assert!(log.contains("\"media_type\":\"image/png\""));
         assert!(!log.contains("iVBOR"), "bytes must not be in the log");
@@ -1262,7 +1287,7 @@ mod tests {
         };
         assert_eq!(image.data, None);
         assert_eq!(image.name.as_deref(), Some("shot.png"));
-        assert!(root.join(&image.path).is_file());
+        assert!(UserState::dir(&root).join(&image.path).is_file());
         let mut expected = thread.messages.clone();
         if let ContentBlock::Image(image) = &mut expected[0].content[0] {
             image.data = None;
@@ -1764,7 +1789,8 @@ mod tests {
         .unwrap()
         .unwrap();
         // A file where the threads folder should be: writing the log fails.
-        std::fs::write(root.join(".connor-state/threads"), "").unwrap();
+        let data = UserState::ensure(&root).unwrap();
+        std::fs::write(data.join("threads"), "").unwrap();
         let store = ThreadStore::new(&root);
         let header = ThreadHeader {
             worktree: Some(worktree.clone()),
