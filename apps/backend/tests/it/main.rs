@@ -8,5 +8,12 @@
 mod cases {
     mod acp;
     mod acp_client;
+    #[allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        reason = "test assertions and fixtures may panic"
+    )]
+    mod fake_acp;
     mod replay;
 }

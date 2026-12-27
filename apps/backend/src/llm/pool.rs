@@ -74,7 +74,7 @@ impl std::fmt::Debug for SessionKey {
     }
 }
 
-/// Where a provider's key comes from (`/providers`, `GET /api/agent/providers`). Never holds
+/// Where a provider's key comes from (`/account`). Never holds
 /// the key itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

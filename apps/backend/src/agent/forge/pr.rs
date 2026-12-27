@@ -35,7 +35,7 @@ pub struct PrDraft {
     pub existing: Option<ForgeLink>,
 }
 
-/// `POST /api/agent/threads/{id}/pr`: the confirmed draft.
+/// The confirmed draft of `/pr`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct CreatePr {
     pub title: String,

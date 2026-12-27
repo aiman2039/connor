@@ -2689,12 +2689,6 @@
         "signature": "pub fn is_notice(&self) -> bool"
       },
       {
-        "path": "connor_backend::agent::thread::AgentEvent",
-        "kind": "Method",
-        "name": "is_stream_piece",
-        "signature": "pub fn is_stream_piece(&self) -> bool"
-      },
-      {
         "path": "connor_backend::agent::thread::AgentEvent::Check",
         "kind": "Field",
         "name": "run",
@@ -5969,12 +5963,6 @@
         "signature": "pub provider: Provider"
       },
       {
-        "path": "connor_backend::agent::threads::migrate::ImportedThreadModel",
-        "kind": "StaticMethod",
-        "name": "first_curated",
-        "signature": "pub fn first_curated() -> Self"
-      },
-      {
         "path": "connor_backend::agent::threads::migrate::LegacyThreadImport",
         "kind": "StaticMethod",
         "name": "run",
@@ -6612,12 +6600,6 @@
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",
-        "kind": "Method",
-        "name": "worktree_root",
-        "signature": "pub fn worktree_root(&self, root: &Path, id: &str) -> Result<Option<PathBuf>, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::threads::store::ThreadStore",
         "kind": "StaticMethod",
         "name": "for_thread_root",
         "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
@@ -7191,12 +7173,6 @@
       {
         "path": "connor_backend::agent::toolbox::proposal",
         "kind": "Struct",
-        "name": "PlanPreview",
-        "signature": "pub struct PlanPreview"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal",
-        "kind": "Struct",
         "name": "PlanProposal",
         "signature": "pub struct PlanProposal"
       },
@@ -7247,18 +7223,6 @@
         "kind": "Field",
         "name": "y",
         "signature": "pub y: i32"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::PlanPreview",
-        "kind": "Field",
-        "name": "note",
-        "signature": "pub note: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::PlanPreview",
-        "kind": "Field",
-        "name": "plan",
-        "signature": "pub plan: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::toolbox::proposal::PlanProposal",
@@ -7383,18 +7347,6 @@
       {
         "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
         "kind": "StaticMethod",
-        "name": "parse_user",
-        "signature": "pub fn parse_user(input: &Value) -> Result<Option<PlanProposal>, String>"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
-        "kind": "StaticMethod",
-        "name": "preview",
-        "signature": "pub fn preview(proposal: &PlanProposal) -> PlanPreview"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
-        "kind": "StaticMethod",
         "name": "result",
         "signature": "pub fn result(proposal: Option<&PlanProposal>) -> String"
       },
@@ -7403,18 +7355,6 @@
         "kind": "StaticMethod",
         "name": "spec",
         "signature": "pub fn spec() -> ToolSpec"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
-        "kind": "StaticMethod",
-        "name": "take_user_note",
-        "signature": "pub fn take_user_note(thread: &mut AgentThread) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::proposal::ProposalHelpers",
-        "kind": "StaticMethod",
-        "name": "user_note",
-        "signature": "pub fn user_note(proposal: &PlanProposal) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::toolbox::rules",
@@ -8415,12 +8355,6 @@
         "signature": "pub struct WorktreeScriptHelpers"
       },
       {
-        "path": "connor_backend::agent::worktrees::scripts::WorktreeScriptHelpers",
-        "kind": "StaticMethod",
-        "name": "setup_failed",
-        "signature": "pub fn setup_failed(main_root: &Path, worktree_path: &str) -> bool"
-      },
-      {
         "path": "connor_backend::agent::worktrees::worktree",
         "kind": "Constant",
         "name": "WORKTREES_DIR",
@@ -9209,12 +9143,6 @@
         "kind": "StaticMethod",
         "name": "component_facts",
         "signature": "pub fn component_facts(workspace_root: &Path, scip: &ScipIndex) -> Result<std::collections::BTreeMap<String, ComponentFacts>, BackendError>"
-      },
-      {
-        "path": "connor_backend::check::CheckHelpers",
-        "kind": "StaticMethod",
-        "name": "counts_as_dependency",
-        "signature": "pub fn counts_as_dependency(from: &str, to: &str) -> bool"
       },
       {
         "path": "connor_backend::check::CheckHelpers",
@@ -10455,12 +10383,6 @@
       {
         "path": "connor_backend::check::history::CheckHistory",
         "kind": "StaticMethod",
-        "name": "run_all",
-        "signature": "pub fn run_all(workspace_root: &Path, main: Option<&ScipIndex>) -> Result<CheckReport, BackendError>"
-      },
-      {
-        "path": "connor_backend::check::history::CheckHistory",
-        "kind": "StaticMethod",
         "name": "trend",
         "signature": "pub fn trend(workspace_root: &Path, limit: usize) -> FindingsTrend"
       },
@@ -11431,12 +11353,6 @@
       {
         "path": "connor_backend::commands",
         "kind": "Struct",
-        "name": "CommandCatalog",
-        "signature": "pub struct CommandCatalog"
-      },
-      {
-        "path": "connor_backend::commands",
-        "kind": "Struct",
         "name": "CommandHelpers",
         "signature": "pub struct CommandHelpers"
       },
@@ -11445,12 +11361,6 @@
         "kind": "Struct",
         "name": "CommandSpec",
         "signature": "pub struct CommandSpec"
-      },
-      {
-        "path": "connor_backend::commands",
-        "kind": "Struct",
-        "name": "GroupView",
-        "signature": "pub struct GroupView"
       },
       {
         "path": "connor_backend::commands",
@@ -11529,24 +11439,6 @@
         "kind": "StaticMethod",
         "name": "required",
         "signature": "pub const fn required(name: &'static str, kind: ArgKind) -> Self"
-      },
-      {
-        "path": "connor_backend::commands::CommandCatalog",
-        "kind": "Field",
-        "name": "commands",
-        "signature": "pub commands: Vec<&'static CommandSpec, Global>"
-      },
-      {
-        "path": "connor_backend::commands::CommandCatalog",
-        "kind": "Field",
-        "name": "custom",
-        "signature": "pub custom: CustomCommandSet"
-      },
-      {
-        "path": "connor_backend::commands::CommandCatalog",
-        "kind": "Field",
-        "name": "groups",
-        "signature": "pub groups: Vec<GroupView, Global>"
       },
       {
         "path": "connor_backend::commands::CommandError",
@@ -11737,12 +11629,6 @@
       {
         "path": "connor_backend::commands::CommandHelpers",
         "kind": "StaticMethod",
-        "name": "catalog_view",
-        "signature": "pub fn catalog_view(custom: CustomCommandSet) -> CommandCatalog"
-      },
-      {
-        "path": "connor_backend::commands::CommandHelpers",
-        "kind": "StaticMethod",
         "name": "complete",
         "signature": "pub fn complete(prefix: &str, surface: Surface) -> Vec<&'static CommandSpec>"
       },
@@ -11871,18 +11757,6 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub const fn new(name: &'static str, group: CommandGroup, summary: &'static str) -> Self"
-      },
-      {
-        "path": "connor_backend::commands::GroupView",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: CommandGroup"
-      },
-      {
-        "path": "connor_backend::commands::GroupView",
-        "kind": "Field",
-        "name": "label",
-        "signature": "pub label: &'static str"
       },
       {
         "path": "connor_backend::commands::ParsedCommand",
@@ -12151,12 +12025,6 @@
         "signature": "pub fn default_source() -> String"
       },
       {
-        "path": "connor_backend::config::ConfigHelpers",
-        "kind": "StaticMethod",
-        "name": "uses_model",
-        "signature": "pub fn uses_model(source: &str) -> bool"
-      },
-      {
         "path": "connor_backend::config::HarnessConfig",
         "kind": "Field",
         "name": "model",
@@ -12377,12 +12245,6 @@
         "kind": "StaticMethod",
         "name": "load",
         "signature": "pub fn load(home: Option<&Path>, root: &Path) -> Result<Self, String>"
-      },
-      {
-        "path": "connor_backend::config::layers::LayeredSettings",
-        "kind": "StaticMethod",
-        "name": "lock_conflict",
-        "signature": "pub fn lock_conflict(key: &str, wanted: &str) -> Option<String>"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
@@ -15025,12 +14887,6 @@
       {
         "path": "connor_backend::llm::instances::InstanceStatus",
         "kind": "Field",
-        "name": "quota",
-        "signature": "pub quota: Option<CliQuota>"
-      },
-      {
-        "path": "connor_backend::llm::instances::InstanceStatus",
-        "kind": "Field",
         "name": "reason",
         "signature": "pub reason: Option<String>"
       },
@@ -15099,12 +14955,6 @@
         "kind": "Method",
         "name": "statuses",
         "signature": "pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus>"
-      },
-      {
-        "path": "connor_backend::llm::instances::ProviderInstances",
-        "kind": "Method",
-        "name": "statuses_with_quota",
-        "signature": "pub fn statuses_with_quota(&self, host: &dyn InstanceHost, root: &Path) -> Vec<InstanceStatus>"
       },
       {
         "path": "connor_backend::llm::instances::ProviderInstances",
@@ -15997,12 +15847,6 @@
       {
         "path": "connor_backend::llm::quota::QuotaWindow",
         "kind": "Method",
-        "name": "is_five_hour",
-        "signature": "pub fn is_five_hour(&self) -> bool"
-      },
-      {
-        "path": "connor_backend::llm::quota::QuotaWindow",
-        "kind": "Method",
         "name": "is_weekly",
         "signature": "pub fn is_weekly(&self) -> bool"
       },
@@ -16783,12 +16627,6 @@
         "kind": "Field",
         "name": "title",
         "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::queue::ReviewItem",
-        "kind": "Method",
-        "name": "is_untouched",
-        "signature": "pub fn is_untouched(&self) -> bool"
       },
       {
         "path": "connor_backend::queue::ReviewQueue",
@@ -19367,18 +19205,6 @@
         "signature": "Unreviewed"
       },
       {
-        "path": "connor_backend::scope::Freshness",
-        "kind": "Method",
-        "name": "is_stale",
-        "signature": "pub fn is_stale(&self) -> bool"
-      },
-      {
-        "path": "connor_backend::scope::Freshness",
-        "kind": "Method",
-        "name": "stale_reason",
-        "signature": "pub fn stale_reason(&self) -> Option<&str>"
-      },
-      {
         "path": "connor_backend::scope::Freshness::Stale",
         "kind": "Field",
         "name": "reason",
@@ -19389,12 +19215,6 @@
         "kind": "StaticMethod",
         "name": "assign_layout",
         "signature": "pub fn assign_layout(nodes: &mut [FlowNode])"
-      },
-      {
-        "path": "connor_backend::scope::GraphScanHelpers",
-        "kind": "StaticMethod",
-        "name": "resolve_workspace_root",
-        "signature": "pub fn resolve_workspace_root() -> PathBuf"
       },
       {
         "path": "connor_backend::scope::GraphScanHelpers",

@@ -1,4 +1,4 @@
-//! A thread as Markdown (`/export`, `GET /api/agent/threads/{id}/export.md`): the header
+//! A thread as Markdown (`/export`): the header
 //! (goal, scope, model), the summary, then the messages. Tool calls are collapsed
 //! `<details>` blocks with their (cut) results.
 

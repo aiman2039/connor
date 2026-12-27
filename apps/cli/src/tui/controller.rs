@@ -1,6 +1,8 @@
 //! Applies actions and bridge messages to the view state and the saved threads.
 //! Slash commands run in [`commands`].
 
+#[cfg(test)]
+mod cli_tests;
 mod commands;
 mod input;
 mod mention;

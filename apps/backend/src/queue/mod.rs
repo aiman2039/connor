@@ -118,14 +118,6 @@ pub struct ReviewItem {
     pub target_files: Vec<String>,
 }
 
-impl ReviewItem {
-    /// True when no answer is staged and the user left no note.
-    #[must_use]
-    pub fn is_untouched(&self) -> bool {
-        self.state == ItemState::Open && self.comments.is_empty()
-    }
-}
-
 /// What can be refused on a queue.
 #[derive(Debug, thiserror::Error)]
 pub enum QueueError {

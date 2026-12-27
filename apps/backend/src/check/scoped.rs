@@ -1,5 +1,4 @@
-//! `connor check` for one component: `/check [component]` in the TUI and web, and
-//! `GET /api/check?component=…`. Every stage runs; only the component's findings are kept.
+//! `connor check` for one component: `/check [component]` in the TUI. Every stage runs; only the component's findings are kept.
 
 use std::path::Path;
 

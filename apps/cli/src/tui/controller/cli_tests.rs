@@ -1,0 +1,600 @@
+//! Threads on a CLI instance (`cli:<id>`) through the controller, the bridge and the thread
+//! host, with a fake ACP agent process. No real CLI, adapter, login or network.
+//!
+//! Each test runs its `_inner` half in a child process: the providers file and the keys
+//! come from the environment, which a test may not change in its own process.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::Parser as _;
+use connor_backend::agent::{
+    Approval, CliStates, ThreadRunStatus, ThreadStore, ThreadSummary, UsageReport,
+};
+use connor_backend::llm::{CliQuotas, DefaultProvider, ModelSettings, PriceTable, Provider};
+use connor_backend::queue::QueueStore;
+use connor_backend::scope::TestRepo;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde_json::{Value, json};
+
+use super::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use crate::tui::keys::KeyMap;
+use crate::tui::transcript::Entry;
+use crate::tui::{TuiArgs, TuiCommand};
+use fake_acp::{SCENARIO_ENV, TestChild};
+
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test assertions and fixtures may panic"
+)]
+#[path = "../../../../backend/tests/it/cases/fake_acp.rs"]
+mod fake_acp;
+
+/// The fake adapter: answers `--version` with a supported version and otherwise runs the
+/// fake agent of this binary.
+fn adapter(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = std::env::current_exe().unwrap();
+    let path = dir.join("fake-claude-agent-acp");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 0.104.1; exit 0; fi\nexec '{}' {} \"$@\"\n",
+        exe.display(),
+        TestChild::agent_args().join(" ")
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// A fake Claude CLI instance on its own account folder `dir/<account>`, playing `scenario`.
+fn instance(dir: &Path, account: &str, scenario: &str) -> Value {
+    let folder = dir.join(account);
+    std::fs::create_dir_all(&folder).unwrap();
+    json!({
+        "driver": "claude-cli",
+        "command": [adapter(dir).display().to_string()],
+        "env": {
+            "CLAUDE_CONFIG_DIR": folder.display().to_string(),
+            "CLAUDE_CODE_EXECUTABLE": "/bin/false",
+            SCENARIO_ENV: scenario
+        }
+    })
+}
+
+fn config_dir(tag: &str) -> TestRepo {
+    TestRepo::new(&format!("tui-cli-{tag}-cfg")).canonical()
+}
+
+fn run_inner(dir: &Path, inner: &str, instances: &Value, env: &[(&str, &str)]) {
+    let providers = json!({ "instances": instances });
+    TestChild::run(dir, (module_path!(), inner), &providers, env);
+}
+
+/// A repo with the components `a`, `a/c`, `a/d` and `b`.
+fn repo() -> TestRepo {
+    let dir = TestRepo::new("tui-cli");
+    for component in ["a", "a/c", "a/d", "b"] {
+        std::fs::create_dir_all(dir.join(component)).unwrap();
+        std::fs::write(dir.join(component).join(".connor.jsonc"), "{}").unwrap();
+    }
+    dir.canonical()
+}
+
+fn start(root: &Path, defaults: NewThreadDefaults) -> Controller {
+    Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults,
+        clients: ClientSource::Provider {
+            effort: "high".to_string(),
+        },
+        max_steps: 10,
+        compact_at_tokens: 0,
+    })
+}
+
+/// New threads start in `a` on the CLI instance `instance`.
+fn controller(root: &Path, instance: &str) -> Controller {
+    start(
+        root,
+        NewThreadDefaults {
+            scope: "a".into(),
+            goal: "g".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: Some(DefaultProvider::Cli(instance.to_string())),
+            worktree: false,
+        },
+    )
+}
+
+fn press(c: &mut Controller, code: KeyCode) {
+    let key = KeyEvent::new(code, KeyModifiers::NONE);
+    if let Some(action) = KeyMap::action(c.app.key_context(), key) {
+        c.dispatch(action);
+    }
+}
+
+fn type_line(c: &mut Controller, line: &str) {
+    for ch in line.chars() {
+        press(c, KeyCode::Char(ch));
+    }
+    press(c, KeyCode::Enter);
+}
+
+/// Waits (at most 30 s) until `done` holds; the controller takes its messages meanwhile.
+async fn until(c: &mut Controller, what: &str, done: impl Fn(&Controller) -> bool) {
+    for _ in 0..600 {
+        c.drain();
+        if done(c) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(done(c), "timed out waiting until {what}: {}", said(c));
+}
+
+async fn asks(c: &mut Controller) {
+    until(c, "the agent asks", |c| c.app.request.is_some()).await;
+}
+
+async fn ended(c: &mut Controller) {
+    until(c, "the run ended", |c| !c.app.status.running).await;
+}
+
+/// The agent's text and the notices on the screen.
+fn said(c: &Controller) -> String {
+    let lines: Vec<&str> = c
+        .app
+        .transcript
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Assistant(text) | Entry::Notice(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    lines.join("\n")
+}
+
+fn open_id(c: &Controller) -> String {
+    c.open.as_ref().unwrap().header.id.clone()
+}
+
+/// The saved threads as the list shows them: with the runs of this terminal.
+fn rows(c: &Controller) -> Vec<ThreadSummary> {
+    let mut rows = c.store.summaries().unwrap();
+    c.mark_running(&mut rows);
+    rows
+}
+
+fn status(c: &Controller, id: &str) -> ThreadRunStatus {
+    rows(c)
+        .into_iter()
+        .find(|row| row.header.id == id)
+        .unwrap()
+        .status
+}
+
+/// The child of `parent` that waits for the user.
+fn blocked_child(c: &Controller, parent: &str) -> Option<String> {
+    rows(c)
+        .into_iter()
+        .find(|row| {
+            row.header.origin.parent() == Some(parent) && row.status == ThreadRunStatus::Blocked
+        })
+        .map(|row| row.header.id)
+}
+
+/// The child asks to write outside its scope `a/c`; the user allows it in the thread list.
+fn allow_child(c: &mut Controller, root: &Path, child: &str) {
+    assert!(
+        matches!(c.threads.approval(child), Some(Approval::Write { path, .. }) if path == "a/out.txt"),
+        "{:?}",
+        c.threads.approval(child)
+    );
+    let (_, thread, _) = ThreadStore::new(root).load(child).unwrap();
+    assert_eq!(thread.scope, "a/c");
+    c.refresh_threads();
+    let row = c.app.threads.iter().find(|r| r.id == child).unwrap();
+    assert_eq!((row.depth, row.waits), (1, true), "{row:?}");
+    c.thread_act(child, crate::tui::panel::ThreadAct::Allow)
+        .unwrap();
+}
+
+/// A live ask, its answers, the next message on the same agent session after a restart,
+/// and a move to another instance with the history handoff (#544).
+#[test]
+fn a_cli_thread_asks_live_resumes_its_session_and_moves_to_another_instance() {
+    let dir = config_dir("ask");
+    let instances = json!({
+        "fake": instance(&dir, "claude-fake", "full"),
+        "echo": instance(&dir, "claude-echo", "echo"),
+    });
+    run_inner(&dir, "ask_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "go");
+    // The write outside the scope waits inside the run.
+    asks(&mut c).await;
+    let id = open_id(&c);
+    let request = c.app.request.as_ref().unwrap();
+    assert!(
+        matches!(&request.approval, Some(Approval::Write { path, .. }) if path == "b/out.txt"),
+        "{request:?}"
+    );
+    assert!(c.app.status.running);
+    assert_eq!(status(&c, &id), ThreadRunStatus::Blocked);
+    c.choose("Allow this edit").unwrap();
+    ended(&mut c).await;
+    assert!(
+        said(&c).contains("t1=allow t2=allow mode=default"),
+        "{}",
+        said(&c)
+    );
+    // It ended on the screen, so the list has nothing to tell.
+    assert_eq!(status(&c, &id), ThreadRunStatus::Idle);
+
+    // Connor starts again: the next message continues the agent's session.
+    drop(c);
+    let mut c = controller(&root, "fake");
+    c.open_thread(&id).unwrap();
+    type_line(&mut c, "again");
+    asks(&mut c).await;
+    c.choose("Don't allow it").unwrap();
+    ended(&mut c).await;
+    assert!(
+        said(&c).contains("t1=allow t2=reject mode=default loaded"),
+        "{}",
+        said(&c)
+    );
+    // Connor's own `!cmd` does not run on a CLI thread.
+    type_line(&mut c, "!ls");
+    assert!(!c.app.status.running);
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.contains("takes messages only"), "{flash}");
+
+    // Another instance starts a new session; its first prompt carries the handoff.
+    c.app.input.take();
+    type_line(&mut c, "/model cli:echo");
+    assert!(
+        said(&c).contains("Moved from cli:fake/claude-cli to cli:echo/claude-cli"),
+        "{}",
+        said(&c)
+    );
+    let record = CliStates::new(&root).load(&id).unwrap();
+    assert_eq!(
+        (record.instance.as_str(), record.session_id),
+        ("echo", None)
+    );
+    type_line(&mut c, "next step");
+    ended(&mut c).await;
+    let text = said(&c);
+    assert!(
+        text.contains("echo: [handoff] This conversation moved here from cli:fake/claude-cli"),
+        "{text}"
+    );
+    assert!(
+        text.contains("User: again") && text.contains("next step"),
+        "{text}"
+    );
+    // The handoff goes once: the next message is only the message.
+    type_line(&mut c, "third");
+    ended(&mut c).await;
+    assert!(said(&c).ends_with("echo: third"), "{}", said(&c));
+}
+
+/// #670: a CLI thread's `delegate` over its turn's MCP server. The child is a CLI thread
+/// under the caller; its request shows in the thread list while the call waits, and the
+/// caller gets the child's result after the user answers.
+#[test]
+fn a_cli_turns_delegate_waits_for_the_childs_approval() {
+    let dir = config_dir("delegate");
+    let instances = json!({ "fake": instance(&dir, "claude", "delegate") });
+    run_inner(&dir, "delegate_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delegate_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "delegate it");
+    let id = open_id(&c);
+    until(&mut c, "the child asks", |c| {
+        blocked_child(c, &id).is_some()
+    })
+    .await;
+    let child = blocked_child(&c, &id).unwrap();
+    assert!(c.app.status.running, "the caller waits");
+    allow_child(&mut c, &root, &child);
+    ended(&mut c).await;
+    let text = said(&c);
+    assert!(
+        text.contains("tools=delegate,propose_plan,todo error=false"),
+        "{text}"
+    );
+    assert!(text.contains("child wrote=allow"), "{text}");
+    assert!(
+        text.contains(&format!("[delegated] thread `{child}` on `a/c`: done")),
+        "{text}"
+    );
+}
+
+/// #783: a lead on a CLI instance gets the lead tools over its turn's MCP server. Its CLI
+/// child's request goes to the user, never to the lead; the user's CLI run cap (here 1)
+/// refuses a second CLI child.
+#[test]
+fn a_cli_lead_gets_the_lead_tools_and_its_cli_runs_are_capped() {
+    let dir = config_dir("lead");
+    let instances = json!({ "fake": instance(&dir, "claude", "lead") });
+    let cap = [("CONNOR_THREADS_CLI_RUNS", "1")];
+    run_inner(&dir, "lead_inner", &instances, &cap);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lead_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "/orchestrate split the work");
+    let id = open_id(&c);
+    type_line(&mut c, "lead it");
+    // The lead's wait ends when the child asks; the child stays blocked for the user.
+    ended(&mut c).await;
+    let text = said(&c);
+    assert!(
+        text.contains("tools=delegate,propose_plan,todo,spawn_thread,list_threads,read_thread,wait_threads,prompt_thread,thread_options"),
+        "{text}"
+    );
+    for word in ["approve", "deny", "grant"] {
+        assert!(!text.contains(&format!("_{word}")), "{text}");
+    }
+    assert!(text.contains("first=error=false started thread"), "{text}");
+    assert!(
+        text.contains("second=error=true CLI run cap reached: your threads on CLI instances ran 1 times, the user's cap is 1"),
+        "{text}"
+    );
+    assert!(text.contains("wait=error=false wait ended"), "{text}");
+    let child = blocked_child(&c, &id).unwrap();
+    allow_child(&mut c, &root, &child);
+    until(&mut c, "the child ended", |c| !c.threads.is_running(&child)).await;
+    let (_, thread, _) = ThreadStore::new(&root).load(&child).unwrap();
+    let text = serde_json::to_string(&thread.messages).unwrap();
+    assert!(text.contains("child wrote=allow"), "{text}");
+}
+
+/// #513: two Claude CLI accounts run side by side, each on its own `CLAUDE_CONFIG_DIR`; a
+/// missing or signed-out instance says why and leaves the other threads alone; API keys
+/// work as before.
+#[test]
+fn cli_accounts_run_side_by_side_and_a_broken_one_stays_apart() {
+    let dir = config_dir("accounts");
+    let mut gone = instance(&dir, "claude-gone", "full");
+    gone["env"]["CLAUDE_CONFIG_DIR"] = json!(dir.join("never-signed-in").display().to_string());
+    let mut no_adapter = instance(&dir, "claude-noadapter", "full");
+    no_adapter["command"] = json!([dir.join("no-such-adapter").display().to_string()]);
+    let codex_home = dir.join("codex-out");
+    std::fs::create_dir_all(&codex_home).unwrap();
+    let instances = json!({
+        "work": instance(&dir, "claude-work", "whoami"),
+        "home": instance(&dir, "claude-home", "whoami"),
+        "gone": gone,
+        "noadapter": no_adapter,
+        "signedout": instance(&dir, "claude-out", "signedout"),
+        "codex": { "driver": "codex-cli", "command": ["/bin/false"],
+                   "env": { "CODEX_HOME": codex_home.display().to_string() } }
+    });
+    let env = [("OPENROUTER_API_KEY", "env-key-for-the-test")];
+    run_inner(&dir, "accounts_inner", &instances, &env);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    // No thread starts on a broken instance.
+    for (id, reason) in [
+        ("gone", "does not exist: sign in first"),
+        ("noadapter", "the ACP adapter is not installed"),
+        ("codex", "not signed in: run `CODEX_HOME="),
+    ] {
+        let mut c = controller(&root, id);
+        type_line(&mut c, "go");
+        assert!(c.open.is_none(), "{id}");
+        assert!(said(&c).contains(reason), "{id}: {}", said(&c));
+    }
+
+    // Two accounts, each in its own terminal: both runs wait on an ask at the same time.
+    let mut work = controller(&root, "work");
+    let mut home = controller(&root, "home");
+    for c in [&mut work, &mut home] {
+        type_line(c, "go");
+    }
+    asks(&mut work).await;
+    asks(&mut home).await;
+
+    // A signed-out instance fails its own thread only.
+    let mut out = controller(&root, "signedout");
+    type_line(&mut out, "go");
+    ended(&mut out).await;
+    assert!(
+        said(&out).contains("uthentication required"),
+        "{}",
+        said(&out)
+    );
+
+    // Each run names the account folder its adapter ran on.
+    for (c, own, other) in [
+        (&mut work, "claude-work", "claude-home"),
+        (&mut home, "claude-home", "claude-work"),
+    ] {
+        assert_eq!(status(c, &open_id(c)), ThreadRunStatus::Blocked);
+        c.choose("Don't allow it").unwrap();
+        ended(c).await;
+        let text = said(c);
+        assert!(text.contains(&format!("{own} w1=reject")), "{text}");
+        assert!(!text.contains(other), "{text}");
+    }
+
+    // A key from the environment and one from `/login` work with CLI instances set up.
+    let mut c = controller(&root, "work");
+    assert!(c.models.has_key(Provider::OpenRouter));
+    assert!(!c.models.has_key(Provider::OpenAi));
+    type_line(&mut c, "/login openai");
+    type_line(&mut c, "sk-login-key-for-the-test");
+    assert!(c.models.has_key(Provider::OpenAi), "{}", said(&c));
+}
+
+#[derive(clap::Parser)]
+struct TuiLine {
+    #[command(flatten)]
+    args: TuiArgs,
+}
+
+/// What `connor tui` starts new threads with.
+fn defaults(root: &Path) -> Result<NewThreadDefaults, String> {
+    let line = TuiLine::parse_from(["tui", "--scope", "a", "--no-worktree"]);
+    TuiCommand::defaults(&line.args, root)
+}
+
+/// #669: `CONNOR_PROVIDER` naming a CLI instance makes it the default of new threads, its
+/// quota windows are kept after a turn (n/a before), and an unknown instance is an error
+/// that names it, never another account.
+#[test]
+fn a_cli_instance_as_the_default_provider_and_its_quota() {
+    let dir = config_dir("default");
+    let instances = json!({ "quota": instance(&dir, "claude", "quota") });
+    let env = [("CONNOR_PROVIDER", "cli:quota")];
+    run_inner(&dir, "default_inner", &instances, &env);
+    let env = [("CONNOR_PROVIDER", "cli:nope")];
+    run_inner(&dir, "unknown_default_inner", &instances, &env);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn default_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let quotas = CliQuotas::new(&root);
+    assert_eq!(quotas.load("quota").five_hour, None, "n/a before a turn");
+    let mut c = start(&root, defaults(&root).unwrap());
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert_eq!(c.open.as_ref().unwrap().header.provider, "cli:quota");
+    assert!(said(&c).contains("done"), "{}", said(&c));
+
+    let report = UsageReport::of(&rows(&c), PriceTable::current()).with_cli_quota(&root);
+    let row = report
+        .instances
+        .iter()
+        .find(|row| row.instance == "cli:quota")
+        .unwrap();
+    let quota = row.quota.as_ref().unwrap();
+    let window = quota.five_hour.as_ref().unwrap();
+    assert_eq!(
+        window.utilization.as_ref().and_then(|u| u.as_f64()),
+        Some(0.9)
+    );
+    assert_eq!(window.status.as_deref(), Some("allowed_warning"));
+    assert_eq!(quota.weekly, None, "not reported, so n/a");
+}
+
+#[test]
+fn unknown_default_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let err = defaults(&repo()).err().unwrap();
+    assert!(
+        err.contains("model.provider `cli:nope`: no CLI instance `nope`"),
+        "{err}"
+    );
+}
+
+/// #671: `/review`, `/init` and `/bisect` run on a CLI instance without an API key.
+#[test]
+fn structured_asks_run_on_a_cli_instance_without_an_api_key() {
+    let dir = config_dir("one-shot");
+    let instances = json!({ "oneshot": instance(&dir, "claude", "json") });
+    run_inner(&dir, "structured_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn structured_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    std::fs::write(root.join(".connor.jsonc"), "{}").unwrap();
+    std::fs::write(root.join(".gitignore"), ".connor-state/\n").unwrap();
+    std::fs::write(
+        root.join("a/.connor.md"),
+        "# A\n\nOld.\n\n```connor\ncomponent a\n```\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("a/f.txt"), "one\n").unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "t@t"],
+        &["config", "user.name", "t"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "-A"],
+        &["commit", "-qm", "base"],
+    ] {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&*root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let overlay = |c: &Controller| {
+        c.app
+            .overlay
+            .as_ref()
+            .map_or_else(String::new, |view| view.lines.join("\n"))
+    };
+
+    let mut c = controller(&root, "oneshot");
+    assert!(!Provider::ALL.into_iter().any(|p| c.models.has_key(p)));
+    type_line(&mut c, "/new");
+    type_line(&mut c, "/review HEAD");
+    until(&mut c, "the review ended", |c| {
+        overlay(c).contains("The model found no problems.")
+    })
+    .await;
+    press(&mut c, KeyCode::Esc);
+
+    type_line(&mut c, "/init");
+    until(&mut c, "/init proposes a text", |c| {
+        c.init_proposal.is_some()
+    })
+    .await;
+    c.choose("Drop it").unwrap();
+    c.app.overlay = None;
+
+    type_line(&mut c, "/bisect tidy");
+    until(&mut c, "the queue has an item", |c| {
+        overlay(c).contains("1. Name")
+    })
+    .await;
+    let queue = QueueStore::new(&root).load(&open_id(&c)).unwrap();
+    assert_eq!(queue.last_reply(), Some("Plan ready"));
+}

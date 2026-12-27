@@ -396,7 +396,7 @@ impl ModeSetting {
     }
 }
 
-/// `GET /api/agent/permissions`.
+/// The permission mode and command rules in force.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionsView {

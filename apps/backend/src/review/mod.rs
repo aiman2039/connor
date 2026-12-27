@@ -136,7 +136,7 @@ pub struct ReviewFinding {
     pub suggestion: Option<String>,
 }
 
-/// `POST /api/agent/threads/{id}/review` and `/review` in the TUI.
+/// The result of `/review`.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewReport {

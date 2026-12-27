@@ -9,7 +9,7 @@
 //!   component inside the caller's scope, depth 2, at most 3 calls per turn, and a call
 //!   whose component overlaps a running one waits for it.
 //! - The child is a saved thread (`parent`, `delegated_by_call` = `mcp-…`) on the
-//!   caller's provider and worktree, run on this server like any run. Its permission
+//!   caller's provider and worktree, run in this process like any run. Its permission
 //!   requests take the normal paths (attention state, Fleet), and the call blocks until
 //!   the child's run ends. Its result is the child's last message and a summary line.
 //! - Fails closed: a timeout, a stopped turn or a cancelled call returns "delegation

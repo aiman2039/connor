@@ -1,6 +1,5 @@
 //! What "allow always" remembered for a thread, and how to take it back. `/scope` in the
-//! TUI and `GET`/`DELETE /api/agent/threads/{id}/grants` in the web both use
-//! [`GrantHelpers`]. Grants only widen through approvals; nothing here widens a scope.
+//! TUI uses [`GrantHelpers`]. Grants only widen through approvals; nothing here widens a scope.
 
 use std::path::Path;
 
@@ -54,7 +53,7 @@ pub struct ScopeLink {
     pub one_liner: Option<String>,
 }
 
-/// `GET /api/agent/threads/{id}/grants`, and `/scope` in the TUI.
+/// What `/scope` in the TUI shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeView {

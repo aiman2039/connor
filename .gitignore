@@ -9,9 +9,5 @@
 /.connor-layout.json
 /.connor/settings.local.jsonc
 
-# tsc -b build info
-*.tsbuildinfo
-.playwright-cli/
-.playwright-mcp/
 output/
 /docs/mockups/

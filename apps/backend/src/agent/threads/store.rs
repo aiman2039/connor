@@ -63,8 +63,7 @@ pub struct ThreadHeader {
     pub archived: bool,
     /// A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
     /// and `wait_threads` (in `connor tui`). Only the user sets it, when the thread
-    /// is made (`POST /api/agent/threads {"orchestrate": true}`,
-    /// `/orchestrate`); no tool, repo file or setting changes it.
+    /// is made (`/orchestrate`); no tool, repo file or setting changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub orchestrate: bool,
     /// Wake on child done (#780): when one of this lead's spawned children ends (done,
@@ -788,17 +787,6 @@ impl ThreadStore {
             line: 1,
             reason: "missing header record".to_string(),
         })
-    }
-
-    /// The worktree folder thread `id` works in, `None` for a thread in the main tree at
-    /// `root`. A missing worktree folder is restored from the thread's branch.
-    pub fn worktree_root(&self, root: &Path, id: &str) -> Result<Option<PathBuf>, StoreError> {
-        let Some(worktree) = self.header(id)?.worktree else {
-            return Ok(None);
-        };
-        WorktreeHelpers::thread_root(root, Some(&worktree))
-            .map(Some)
-            .map_err(|err| Self::io(&root.join(&worktree.path), std::io::Error::other(err)))
     }
 
     /// Headers of all saved threads, oldest first.
