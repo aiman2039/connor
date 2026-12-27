@@ -48,7 +48,8 @@ pub enum ToolsCommands {
     /// with the target's.
     Bundle {
         /// A release target: `aarch64-apple-darwin`, `x86_64-apple-darwin`,
-        /// `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (or `macos-aarch64`, …).
+        /// `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`
+        /// (or `macos-aarch64`, …).
         #[arg(long)]
         target: String,
         /// The folder to write (`<out>/<tool>/<version>/…`).

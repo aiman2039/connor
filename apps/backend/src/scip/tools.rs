@@ -28,6 +28,9 @@ pub const SCIP_TYPESCRIPT_PACKAGE: &str = "@sourcegraph/scip-typescript";
 /// The tool's folder under the home folder; one subfolder per version.
 const TOOLS_DIR: &str = ".connor/tools/scip-typescript";
 /// The program inside a version folder.
+#[cfg(windows)]
+const BIN: &str = "node_modules/.bin/scip-typescript.cmd";
+#[cfg(not(windows))]
 const BIN: &str = "node_modules/.bin/scip-typescript";
 
 /// A language whose indexer `--skip-index` can turn off.

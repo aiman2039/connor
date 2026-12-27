@@ -706,13 +706,15 @@ Outputs: `exit-code` (0 no findings, 1 findings, 2 could not run or some code wa
 indexed) and `sarif-file`. The job fails when the exit code is not 0; with `sarif: true`
 the upload happens first, so the findings reach code scanning also when the job fails.
 
-- Targets: Linux x86_64 and arm64, macOS arm64 and x86_64 (the release targets).
+- Targets: Linux x86_64 and arm64, macOS arm64 and x86_64, Windows x86_64 (the
+  release targets; Windows uses the `.zip` archive).
 - The download uses `gh release download`, which GitHub-hosted runners have. A wrong
   digest stops the job before anything is unpacked or run.
 - `--trust` is always passed: CI has no terminal for the trust prompt (see
   [Trust](#trust)). Run the action only on code you would run CI on.
 - The release archive carries `rust-analyzer`, `scip-typescript`, `scip-python` and
-  `scip-go` (none for Intel macOS); the action links `connor` so it finds them. Go code
+  `scip-go` (none for Intel macOS or Windows); the action links `connor` so it finds
+  them. Go code
   needs `go` on the runner. A TypeScript project still needs its `node_modules` (run
   `npm ci` before the action); without it the check exits 2 and the log names the fix (see
   [troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed)).

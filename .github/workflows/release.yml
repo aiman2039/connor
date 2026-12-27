@@ -36,14 +36,21 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
+            bin: connor
           # Cross-compiled on Apple silicon; the Intel macOS runners are being retired.
           - os: macos-latest
             target: x86_64-apple-darwin
+            bin: connor
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            bin: connor
           # Built and smoke-tested on a native arm64 runner: no cross toolchain, no emulation.
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            bin: connor
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            bin: connor.exe
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,7 +72,16 @@ jobs:
           fi
           echo "version=$crate" >> "$GITHUB_OUTPUT"
 
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Toolchain (rust-toolchain.toml) + target
+        shell: bash
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add ${{ matrix.target }}
@@ -75,6 +91,7 @@ jobs:
           shared-key: release-${{ matrix.target }}
           # kache holds compiled crates; this cache keeps the registry only.
           cache-targets: false
+          cache-bin: false
           cache-on-failure: true
 
       - uses: ./.github/actions/kache
@@ -91,8 +108,8 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          bin=./target/${{ matrix.target }}/release/connor
-          file "$bin"
+          bin=./target/${{ matrix.target }}/release/${{ matrix.bin }}
+          if [ "${{ matrix.target }}" != x86_64-pc-windows-msvc ]; then file "$bin"; fi
           if [ "${{ matrix.target }}" = x86_64-apple-darwin ]; then
             # Cross-compiled on Apple silicon: runs only when Rosetta is installed.
             "$bin" --version || echo "::warning::could not run the x86_64 binary (no Rosetta?)"
@@ -103,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/connor
+          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
           if-no-files-found: error
 
       - uses: ./.github/actions/kache-save
@@ -115,9 +132,9 @@ jobs:
           s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
   # Each archive carries connor's own pinned indexers in tools/ (#812). One Linux job
-  # packs all four targets with the Linux connor: archives are sha256-checked upstream
+  # packs all five targets with the Linux connor: archives are sha256-checked upstream
   # builds for the target; the JavaScript indexers are installed by this runner's Bun
-  # and run by the target's.
+  # and run by the target's. Windows gets a .zip; the other targets get a .tar.gz.
   package:
     name: Package ${{ matrix.target }}
     needs: build
@@ -130,6 +147,7 @@ jobs:
           - x86_64-apple-darwin
           - x86_64-unknown-linux-gnu
           - aarch64-unknown-linux-gnu
+          - x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
         with:
@@ -152,40 +170,66 @@ jobs:
           name: bin-${{ matrix.target }}
           path: built
 
+      - name: Cache bundled indexers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/connor-tools/${{ matrix.target }}
+          key: connor-tools-${{ matrix.target }}-${{ hashFiles('apps/backend/src/scip/rust_analyzer.rs', 'apps/backend/src/scip/bun.rs', 'apps/backend/src/scip/langs.rs', 'apps/backend/src/scip/bun_locks/*.lock') }}
+
       - name: Bundle indexers and package
         id: package
         shell: bash
         run: |
           set -euo pipefail
-          chmod 755 host/connor built/connor
-          name="connor-${{ steps.version.outputs.version }}-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          HOME="$RUNNER_TEMP/bundle-home" host/connor tools bundle \
-            --target "${{ matrix.target }}" --out "dist/$name/tools"
-          cp built/connor "dist/$name/"
+          target="${{ matrix.target }}"
+          if [ "$target" = x86_64-pc-windows-msvc ]; then bin=connor.exe; ext=zip; else bin=connor; ext=tar.gz; fi
+          chmod 755 host/connor "built/$bin"
+          name="connor-${{ steps.version.outputs.version }}-$target"
+          mkdir -p "dist/$name" "$HOME/.cache/connor-tools/$target" "$RUNNER_TEMP/bundle-home"
+          cache="$HOME/.cache/connor-tools/$target"
+          HOME="$RUNNER_TEMP/bundle-home" host/connor tools bundle --target "$target" --out "$cache"
+          mkdir -p "dist/$name/tools"
+          cp -a "$cache/." "dist/$name/tools/"
+          cp "built/$bin" "dist/$name/"
           cp README.md THIRD_PARTY_NOTICES.md "dist/$name/"
           [ -f LICENSE ] && cp LICENSE "dist/$name/"
           # License texts of the bundled tools whose downloads carry none (#813).
           cp -R licenses "dist/$name/LICENSES"
           du -sh "dist/$name" "dist/$name/tools"/*
           cd dist
-          tar -czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          cat "$name.tar.gz.sha256"
-          ls -l "$name.tar.gz"
+          if [ "$ext" = zip ]; then
+            python3 - "$name" <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+          name = sys.argv[1]
+          root = pathlib.Path(name)
+          with zipfile.ZipFile(f"{name}.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob("*")):
+                  if path.is_symlink() or not path.is_file():
+                      continue
+                  archive.write(path, path)
+          PY
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          asset="$name.$ext"
+          sha256sum "$asset" > "$asset.sha256"
+          cat "$asset.sha256"
+          ls -l "$asset"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "ext=$ext" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
           path: |
-            dist/${{ steps.package.outputs.name }}.tar.gz
-            dist/${{ steps.package.outputs.name }}.tar.gz.sha256
+            dist/${{ steps.package.outputs.name }}.${{ steps.package.outputs.ext }}
+            dist/${{ steps.package.outputs.name }}.${{ steps.package.outputs.ext }}.sha256
           if-no-files-found: error
 
-  # Install each native archive with scripts/install.sh into an empty HOME and index a
-  # Rust + TypeScript + Python fixture with the bundled indexers only (no Intel macOS
-  # runner).
+  # Install each native archive into an empty HOME and index a Rust + TypeScript + Python
+  # fixture with the bundled indexers only (no Intel macOS runner).
   smoke:
     name: Smoke ${{ matrix.target }}
     needs: package
@@ -200,6 +244,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
         with:
@@ -217,11 +263,67 @@ jobs:
           name: connor-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: release/v${{ steps.version.outputs.version }}
 
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Toolchain for the Rust fixture
+        shell: bash
         run: rustup show active-toolchain || rustup toolchain install
 
       - name: Install and index offline
+        if: runner.os != 'Windows'
         run: scripts/checks/release-smoke.sh release "${{ steps.version.outputs.version }}"
+
+      - name: Install and index offline (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.version.outputs.version }}"
+          $name = "connor-$version-x86_64-pc-windows-msvc"
+          $zip = "release/v$version/$name.zip"
+          if (-not (Test-Path $zip)) { throw "missing $zip" }
+          $destination = Join-Path $env:RUNNER_TEMP 'release'
+          Expand-Archive -LiteralPath $zip -DestinationPath $destination -Force
+          $dir = Join-Path $destination $name
+          $bin = Join-Path $dir 'connor.exe'
+          & $bin --version
+          if ($LASTEXITCODE -ne 0) { throw "connor --version failed" }
+          $tools = & $bin tools list
+          $tools | Write-Output
+          foreach ($tool in @('rust-analyzer', 'scip-typescript', 'scip-python')) {
+            if (-not ($tools | Select-String -SimpleMatch $tool | Select-String -SimpleMatch '(bundled)')) {
+              throw "$tool is not bundled"
+            }
+          }
+          $env:CONNOR_TRUST_REPO = '1'
+          $repo = Join-Path $env:RUNNER_TEMP 'connor-smoke-repo'
+          Remove-Item -Recurse -Force $repo -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path (Join-Path $repo 'src') | Out-Null
+          Set-Content -Path (Join-Path $repo 'Cargo.toml') -Value @'
+          [package]
+          name = "smoke"
+          version = "0.1.0"
+          edition = "2021"
+          '@
+          Set-Content -Path (Join-Path $repo 'src/lib.rs') -Value 'pub fn add(a: u8, b: u8) -> u8 { a + b }'
+          Push-Location $repo
+          try {
+            git init -q
+            git add -A
+            git -c user.email=smoke@example.invalid -c user.name=smoke commit -qm fixture
+            & $bin init
+            if ($LASTEXITCODE -ne 0) { throw "connor init failed" }
+            & $bin check
+            if ($LASTEXITCODE -ne 0) { throw "connor check failed" }
+          } finally {
+            Pop-Location
+          }
 
   release:
     name: GitHub Release
@@ -244,6 +346,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -l assets
+          (cd assets && for f in *.tar.gz *.zip; do [ -f "$f" ] && sha256sum "$f"; done > SHA256SUMS.txt)
+          cat assets/SHA256SUMS.txt
           version="${REF#v}"
           # Pre-release while < 1.0 or for any -alpha/-beta/-rc suffix.
           prerelease=""

@@ -48,6 +48,13 @@ pub const RUST_ANALYZER: PinnedTool = PinnedTool {
             kind: ArchiveKind::Gz,
             bin: "rust-analyzer",
         },
+        ToolAsset {
+            target: "windows-x86_64",
+            url: "https://github.com/rust-lang/rust-analyzer/releases/download/2026-10-26/rust-analyzer-x86_64-pc-windows-msvc.zip",
+            sha256: "13549dd0c380647685c82c87b8d80904f81bc4de92a82c099b6083c5b9aa1ca1",
+            kind: ArchiveKind::Zip,
+            bin: "rust-analyzer.exe",
+        },
     ],
 };
 
@@ -158,11 +165,17 @@ mod tests {
             "macos-x86_64",
             "linux-x86_64",
             "linux-aarch64",
+            "windows-x86_64",
         ] {
             let asset = RUST_ANALYZER.asset_for(target).unwrap();
             assert!(asset.url.contains(RUST_ANALYZER.version), "{target}");
             assert_eq!(asset.sha256.len(), 64, "{target}");
-            assert_eq!(asset.kind, ArchiveKind::Gz);
+            let expected = if target.starts_with("windows") {
+                (ArchiveKind::Zip, "rust-analyzer.exe")
+            } else {
+                (ArchiveKind::Gz, "rust-analyzer")
+            };
+            assert_eq!((asset.kind, asset.bin), expected, "{target}");
         }
     }
 

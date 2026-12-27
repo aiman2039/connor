@@ -47,6 +47,13 @@ pub const BUN: PinnedTool = PinnedTool {
             kind: ArchiveKind::Zip,
             bin: "bun-linux-aarch64/bun",
         },
+        ToolAsset {
+            target: "windows-x86_64",
+            url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-windows-x64-baseline.zip",
+            sha256: "0f20ce6674d4f2dbcc8c5d59fdf99f7ba45f8c3b367e0f5781cbfa30a1c78d99",
+            kind: ArchiveKind::Zip,
+            bin: "bun-windows-x64-baseline/bun.exe",
+        },
     ],
 };
 
@@ -113,7 +120,11 @@ pub const CODEX_ACP_BUN: BunPackage = BunPackage {
 impl BunPackage {
     /// The launcher in an install folder.
     pub fn launcher(&self, dir: &Path) -> std::path::PathBuf {
-        dir.join("node_modules/.bin").join(self.program)
+        #[cfg(windows)]
+        let name = format!("{}.cmd", self.program);
+        #[cfg(not(windows))]
+        let name = self.program.to_string();
+        dir.join("node_modules/.bin").join(name)
     }
 }
 
@@ -196,14 +207,17 @@ impl BunInstall {
     /// `node_modules/.bin/<program>`: runs the entry script with the pinned Bun
     /// (`bun_bin`: its path in the Bun version folder). Both are found from the launcher's
     /// own place (four folders below the store root), so the store can move: a release
-    /// bundle, a renamed install folder.
+    /// bundle, a renamed install folder. Writes the POSIX launcher and the Windows `.cmd`
+    /// launcher, so one bundle serves every target it is packed for.
     fn write_launcher(prefix: &Path, bun_bin: &str, package: &BunPackage) -> Result<(), String> {
         let bin_dir = prefix.join("node_modules/.bin");
         std::fs::create_dir_all(&bin_dir)
             .map_err(|err| format!("cannot create {}: {err}", bin_dir.display()))?;
         let launcher = bin_dir.join(package.program);
+        let cmd_launcher = bin_dir.join(format!("{}.cmd", package.program));
         // Bun links the package's own bin here, which needs Node: replace it.
         let _ = std::fs::remove_file(&launcher);
+        let _ = std::fs::remove_file(&cmd_launcher);
         let text = format!(
             "#!/bin/sh\n# Written by Connor: runs {} with the pinned Bun, no Node needed.\nhere=$(dirname \"$0\")\nexec \"$here/../../../../bun/{}/{bun_bin}\" \"$here/../{}\" \"$@\"\n",
             package.program, BUN.version, package.entry
@@ -216,6 +230,14 @@ impl BunInstall {
             std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755))
                 .map_err(|err| format!("cannot make {} executable: {err}", launcher.display()))?;
         }
+        let bun_win = bun_bin.replace('/', "\\");
+        let entry_win = package.entry.replace('/', "\\");
+        let cmd = format!(
+            "@echo off\r\nrem Written by Connor: runs {} with the pinned Bun, no Node needed.\r\n\"%~dp0..\\..\\..\\..\\bun\\{}\\{}\" \"%~dp0..\\{}\" %*\r\n",
+            package.program, BUN.version, bun_win, entry_win
+        );
+        std::fs::write(&cmd_launcher, cmd)
+            .map_err(|err| format!("cannot write {}: {err}", cmd_launcher.display()))?;
         Ok(())
     }
 }
@@ -231,6 +253,7 @@ mod tests {
             "macos-x86_64",
             "linux-x86_64",
             "linux-aarch64",
+            "windows-x86_64",
         ] {
             let asset = BUN.asset_for(target).unwrap();
             assert!(
@@ -238,7 +261,9 @@ mod tests {
                 "{target}"
             );
             assert_eq!(asset.sha256.len(), 64);
-            assert!(asset.bin.ends_with("/bun"));
+            let wants_exe = target.starts_with("windows");
+            assert_eq!(asset.bin.ends_with("bun.exe"), wants_exe, "{target}");
+            assert!(asset.bin.ends_with("/bun") || asset.bin.ends_with("/bun.exe"));
         }
         for (package, npm, at_least) in [
             (SCIP_TYPESCRIPT_BUN, "@sourcegraph/scip-typescript", 5),
@@ -295,6 +320,12 @@ mod tests {
         let moved = base.join("moved tools");
         std::fs::rename(&root, &moved).unwrap();
         let launcher = moved.join("scip-typescript/0.4.0/node_modules/.bin/scip-typescript");
+        let cmd = std::fs::read_to_string(
+            moved.join("scip-typescript/0.4.0/node_modules/.bin/scip-typescript.cmd"),
+        )
+        .unwrap();
+        assert!(cmd.starts_with("@echo off\r\n"), "{cmd}");
+        assert!(cmd.contains("bun\\1.4.4\\it's bun\\bun"), "{cmd}");
         let out = std::process::Command::new(&launcher)
             .arg("index")
             .output()

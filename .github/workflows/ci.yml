@@ -4,6 +4,9 @@ name: CI (PR)
 on:
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,8 +19,16 @@ jobs:
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
       - name: Toolchain + rust-analyzer (check tests index real code)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -45,8 +56,16 @@ jobs:
   rust-macos:
     name: Rust tests (macOS, Seatbelt)
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
       - name: Toolchain + rust-analyzer (check tests index real code)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -60,9 +79,32 @@ jobs:
       - run: cargo nextest run --workspace
       - run: cargo test --workspace --doc
 
+  rust-windows:
+    name: Rust check (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
+      - name: Toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workspace
+          cache-on-failure: true
+      - run: cargo check --workspace --locked
+
   sarah:
     name: sarah (size and folder limits)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: aiman2039/sarah@v0.1.9
@@ -72,6 +114,7 @@ jobs:
   action:
     name: GitHub Action (action.yml steps, with a fake release)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/checks/action-steps.sh
@@ -79,11 +122,19 @@ jobs:
   connor-check:
     name: connor check (architecture rules)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       # CI has no terminal to answer the trust prompt, and it checks out this repo only.
       CONNOR_TRUST_REPO: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Rust toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.rustup
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+          restore-keys: |
+            rustup-${{ runner.os }}-${{ runner.arch }}-
       - name: Toolchain + rust-analyzer (SCIP indexer)
         run: |
           rustup show active-toolchain || rustup toolchain install

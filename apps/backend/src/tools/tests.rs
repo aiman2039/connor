@@ -236,7 +236,8 @@ fn the_current_target_names_os_and_arch() {
             "macos-aarch64",
             "macos-x86_64",
             "linux-x86_64",
-            "linux-aarch64"
+            "linux-aarch64",
+            "windows-x86_64"
         ]
         .contains(&target.as_str()),
         "{target}"
@@ -257,7 +258,14 @@ fn release_triples_name_the_targets() {
         PinnedTool::target_of("linux-aarch64"),
         Some("linux-aarch64")
     );
-    assert_eq!(PinnedTool::target_of("x86_64-pc-windows-msvc"), None);
+    assert_eq!(
+        PinnedTool::target_of("x86_64-pc-windows-msvc"),
+        Some("windows-x86_64")
+    );
+    assert_eq!(
+        PinnedTool::target_of("windows-x86_64"),
+        Some("windows-x86_64")
+    );
     assert!(PinnedTool::target_of(&PinnedTool::current_target()).is_some());
 }
 
