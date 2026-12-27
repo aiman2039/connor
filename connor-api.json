@@ -2379,6 +2379,12 @@
       {
         "path": "connor_backend::agent::scope_pack::ScopePack",
         "kind": "StaticMethod",
+        "name": "built",
+        "signature": "pub fn built(workspace_root: &Path, scope: &str) -> Option<Option<Self>>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
         "name": "current",
         "signature": "pub fn current(workspace_root: &Path, scope: &str) -> Option<Self>"
       },
@@ -15625,6 +15631,12 @@
         "kind": "Method",
         "name": "estimate",
         "signature": "pub fn estimate(&self, provider: &str, model: &str, usage: Usage) -> CostEstimate"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "Method",
+        "name": "price",
+        "signature": "pub fn price(&self, model: &str) -> Option<ModelPrice>"
       },
       {
         "path": "connor_backend::llm::prices::PriceTable",
