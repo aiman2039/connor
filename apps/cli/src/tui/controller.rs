@@ -418,7 +418,7 @@ impl Controller {
             Action::RecentDown => self.app.move_recent(1),
             Action::RecentOpen => {
                 let recents = self.app.recents();
-                let picked = recents.get(self.app.recent_cursor);
+                let picked = self.app.recent_cursor.and_then(|at| recents.get(at));
                 if let Some(id) = picked.map(|row| row.id.clone()) {
                     self.go_to_thread(&id)?;
                 }
@@ -900,8 +900,9 @@ impl Controller {
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
-        // A new thread keeps the plan mode that is on screen.
-        thread.plan = self.app.status.plan;
+        // Plan mode chosen on the start screen counts for the thread started there; that of
+        // another open thread does not.
+        thread.plan = self.open.is_none() && self.app.status.plan;
         thread.prompt_parts = std::mem::take(&mut self.draft_parts);
         if let Some(item) = item {
             thread.add_context(&ForgeStart::first_message(item));

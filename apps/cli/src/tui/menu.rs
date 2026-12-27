@@ -50,7 +50,11 @@ const SECTIONS: &[(&str, &[MenuEntry])] = &[
                 "Try something else in a copy",
                 "branch duplicate split",
             ),
-            top("plan", "Plan first, without editing", "mode read only"),
+            top(
+                "plan",
+                "Plan first, without editing",
+                "mode read only leave exit stop edit",
+            ),
             top(
                 "compact",
                 "Shorten the history",
@@ -306,7 +310,11 @@ impl MenuHelpers {
         } = entry;
         SheetItem {
             id: (*line).to_string(),
-            label: (*title).to_string(),
+            label: if *line == "plan" && input.values.get(line).is_some_and(|v| v == "on") {
+                "Leave plan mode, let Connor edit".to_string()
+            } else {
+                (*title).to_string()
+            },
             value: input.values.get(line).cloned().unwrap_or_default(),
             hint: format!("/{line}"),
             words: (*words).to_string(),

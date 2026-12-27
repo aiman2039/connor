@@ -68,6 +68,10 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     let root = repo();
     let mut c = controller(&root, json!([]));
     // Before a thread exists, the mode is kept for the next new thread.
+    type_line(&mut c, "/plan on");
+    assert!(c.app.status.plan, "{:?}", c.app.flash);
+    type_line(&mut c, "/plan off");
+    assert!(!c.app.status.plan, "{:?}", c.app.flash);
     key(&mut c, KeyCode::BackTab, KeyModifiers::SHIFT);
     assert!(c.app.status.plan);
     type_line(&mut c, "/new plan first");
@@ -88,6 +92,22 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     c.app.input.take();
     type_line(&mut c, "/plan off");
     assert!(!c.app.status.plan && !saved_thread(&root, &c).plan);
+
+    // The mode of an open thread stays with it: a new thread may edit.
+    type_line(&mut c, "/plan on");
+    let planned = c.app.status.thread_id.clone().unwrap();
+    type_line(&mut c, "/new edit now");
+    assert!(!c.app.status.plan && !saved_thread(&root, &c).plan);
+    c.open_thread(&planned).unwrap();
+    assert!(c.app.status.plan);
+    c.leave_thread().unwrap();
+    assert!(!c.app.status.plan, "the start screen starts without it");
+    // Enter on the empty start screen opens nothing; ↓ chooses a thread first.
+    key(&mut c, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(c.app.status.thread_id.is_none());
+    key(&mut c, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut c, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(c.app.status.thread_id.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -212,7 +212,7 @@ pub struct App {
     pub thread_cursor: usize,
     pub thread_query: String,
     /// The choice on the start screen.
-    pub recent_cursor: usize,
+    pub recent_cursor: Option<usize>,
     pub transcript: Transcript,
     /// What the open thread changed.
     pub changes: Changes,
@@ -495,9 +495,14 @@ impl App {
             .collect()
     }
 
+    /// ↓ from the message goes to the first one, ↑ from it back to the message.
     pub fn move_recent(&mut self, delta: isize) {
         let last = self.recents().len().saturating_sub(1);
-        self.recent_cursor = self.recent_cursor.saturating_add_signed(delta).min(last);
+        self.recent_cursor = match self.recent_cursor {
+            None => (delta > 0).then_some(0),
+            Some(0) if delta < 0 => None,
+            Some(at) => Some(at.saturating_add_signed(delta).min(last)),
+        };
     }
 
     // ----- moving -----

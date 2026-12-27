@@ -163,7 +163,9 @@ impl Controller {
         self.app.telling = false;
         self.app.todos.clear();
         self.app.changes = Changes::default();
-        self.app.recent_cursor = 0;
+        self.app.recent_cursor = None;
+        // Plan mode belongs to the thread that was open.
+        self.app.status.plan = false;
         self.app.status = self.status();
         self.reload_queue();
         self.refresh_threads();
