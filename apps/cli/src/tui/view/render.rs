@@ -215,8 +215,8 @@ impl Render {
         if !recents.is_empty() {
             lines.extend([Line::raw(""), Line::raw("")]);
             lines.push(Line::styled(" Pick up where you left off", DIM));
-            // The choice counts only while Enter opens it.
-            let selected = app.input.text().is_empty().then_some(app.recent_cursor);
+            // Nothing is chosen until ↓: the message has the keys.
+            let selected = app.recent_cursor.filter(|_| app.input.text().is_empty());
             let rows: Vec<_> = recents
                 .iter()
                 .map(|row| {
@@ -411,7 +411,7 @@ impl Render {
         lines.extend(Self::progress(app, width));
         let mut marks = Vec::new();
         if app.status.plan {
-            marks.push("plan mode".to_string());
+            marks.push("plan mode, Shift+Tab ends it".to_string());
         }
         if app.transcript.scroll > 0 {
             marks.push(format!("{} more below", app.transcript.scroll));
@@ -699,7 +699,11 @@ impl Render {
                     (true, _) => hints(&["Esc stop", "Enter queue", "/ menu", next]),
                     (false, false) => hints(&["Enter send", "Shift+Enter new line", next]),
                     (false, true) if app.key_context().start => {
-                        hints(&["Enter open", "↑↓ recent", "/ menu", "? keys"])
+                        if app.recent_cursor.is_some() {
+                            hints(&["Enter open", "↑↓ recent", "/ menu", "? keys"])
+                        } else {
+                            hints(&["Enter send", "↓ recent threads", "/ menu", "? keys"])
+                        }
                     }
                     (false, true) => hints(&["Enter send", "/ menu", next, "? keys"]),
                 }
@@ -998,7 +1002,7 @@ mod tests {
         shows(
             &screen(&app),
             &[
-                " plan mode ─",
+                " plan mode, Shift+Tab ends it ─",
                 "Working   Step 2 of 3  add the flag",
                 "Next (+1): then run the tests",
                 "Esc stop",
@@ -1073,11 +1077,19 @@ mod tests {
             &[
                 "What should Connor work on?",
                 "It can edit files in src",
-                "› Sign webhooks",
+                "Sign webhooks",
                 "Describe a change or ask a question",
-                "Enter open   ↑↓ recent",
+                "Enter send   ↓ recent threads",
             ],
         );
+        assert!(!rows.join("\n").contains("› Sign"), "nothing is chosen");
+        app.move_recent(1);
+        shows(
+            &sized(&app, 60, 24).join("\n"),
+            &["› Sign webhooks", "Enter open   ↑↓ recent"],
+        );
+        app.move_recent(-1);
+        assert_eq!(app.recent_cursor, None);
         assert!(rows[0].ends_with("Chat  1 waits"), "{rows:#?}");
     }
 

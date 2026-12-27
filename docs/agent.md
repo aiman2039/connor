@@ -150,7 +150,8 @@ order. Other tools run one at a time, in order.
 ## Plan mode
 
 `/plan` (toggle), `/plan on`, `/plan off`; Shift+Tab in the terminal UI. Saved on
-the thread (a fork keeps it; a new thread in the TUI starts in the mode on screen).
+the thread (a fork keeps it; a new thread starts without it, unless it
+was turned on in the start screen of the TUI).
 While it is on:
 
 - These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `scip_query` without
