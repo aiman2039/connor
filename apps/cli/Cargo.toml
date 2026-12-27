@@ -16,7 +16,6 @@ base64 = { workspace = true }
 clap = { workspace = true }
 connor-backend = { workspace = true }
 crossterm = { workspace = true }
-futures-util = { workspace = true }
 ratatui = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
