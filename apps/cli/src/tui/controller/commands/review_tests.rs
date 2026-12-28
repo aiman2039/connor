@@ -178,6 +178,54 @@ async fn review_shows_findings_snippets_and_sends_them_as_context() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_review_stays_with_its_thread() {
+    let root = repo();
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let finding = |title: &str| {
+        reply(&json!({ "findings": [
+            { "file": "a/f.txt", "line": 1, "severity": "high", "title": title, "detail": "d" }
+        ]}))
+    };
+    let mut c = controller(&root, vec![finding("Of the first"), finding("Again")]);
+    type_line(&mut c, "/new");
+    let first = c.app.status.thread_id.clone().unwrap();
+    type_line(&mut c, "/review HEAD");
+    wait_for(&mut c, PickKind::ReviewFindings, |_| true)
+        .await
+        .unwrap();
+    press(&mut c, KeyCode::Esc);
+
+    // A second review of the first thread ends while another thread is open.
+    type_line(&mut c, "/review HEAD");
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/new");
+    let second = c.app.status.thread_id.clone().unwrap();
+    assert_ne!(first, second);
+    for _ in 0..500 {
+        c.drain();
+        if notices(&c).iter().any(|n| n.contains("review of thread")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = notices(&c);
+    assert!(said.iter().any(|n| n.contains(&first)), "{said:?}");
+    assert!(c.app.overlay.is_none(), "no window opens in this thread");
+    type_line(&mut c, "/review send");
+    let refused = c.app.flash.clone().unwrap_or_default();
+    assert!(refused.contains("no review of this thread"), "{refused}");
+    c.app.input.take();
+    let store = ThreadStore::new(&root);
+    assert_eq!(store.load(&second).unwrap().1.pending_context(), None);
+
+    // The first thread still has it.
+    c.open_thread(&first).unwrap();
+    type_line(&mut c, "/review send");
+    let (_, thread, _) = store.load(&first).unwrap();
+    assert!(thread.pending_context().unwrap().contains("Again"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     let root = repo();
     let items = json!({
@@ -261,4 +309,78 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     press(&mut c, KeyCode::Esc);
     type_line(&mut c, "/bisect");
     assert!(overlay_text(&c).contains("[locked] 1. Name"));
+}
+
+/// A thread whose queue has two answered items and a submit that waits for a yes to their
+/// statements.
+async fn paused_submit(root: &Path) -> Controller {
+    let items = json!({
+        "assistantReply": "Two steps.",
+        "items": [
+            { "title": "Name", "prompt": "Pick a name", "options": ["keep", "rename"], "targetFiles": ["a/.connor.jsonc"] },
+            { "title": "Tests", "prompt": "Add tests?", "options": ["yes", "no"], "targetFiles": ["a/.connor.jsonc"] }
+        ]
+    });
+    let mut c = controller(root, vec![reply(&items), reply(&items)]);
+    type_line(&mut c, "/new");
+    type_line(&mut c, "/bisect");
+    wait_for(&mut c, PickKind::Queue, |_| true).await.unwrap();
+    for line in [
+        "/bisect answer 1 rename",
+        "/bisect answer 2 yes",
+        "/bisect submit",
+    ] {
+        press(&mut c, KeyCode::Esc);
+        type_line(&mut c, line);
+    }
+    assert!(overlay_text(&c).contains("Submit, and add 2 statement(s)"));
+    c
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_answer_starts_the_submit_over() {
+    let root = repo();
+    let mut c = paused_submit(&root).await;
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect answer 1 keep");
+    let text = overlay_text(&c);
+    assert!(text.contains("Submit the answers"), "{text}");
+    assert!(!text.contains("Submit, and add"), "{text}");
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect submit accept");
+    let refused = c.app.flash.clone().unwrap_or_default();
+    assert!(refused.contains("no statements wait"), "{refused}");
+    c.app.input.take();
+    // The new statements are shown, and then written.
+    type_line(&mut c, "/bisect submit");
+    assert!(overlay_text(&c).contains("1. Name: keep"));
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect submit accept");
+    let spec = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
+    assert!(
+        spec.contains("1. Name: keep") && spec.contains("2. Tests: yes"),
+        "{spec}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_submit_stays_with_its_thread() {
+    let root = repo();
+    let mut c = paused_submit(&root).await;
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/new");
+    type_line(&mut c, "/bisect submit accept");
+    let refused = c.app.flash.clone().unwrap_or_default();
+    assert!(refused.contains("no statements wait"), "{refused}");
+    c.app.input.take();
+    type_line(&mut c, "/bisect answer 1 keep");
+    let refused = c.app.flash.clone().unwrap_or_default();
+    assert!(refused.contains("no review queue is open"), "{refused}");
+    c.app.input.take();
+    type_line(&mut c, "/bisect");
+    wait_for(&mut c, PickKind::Queue, |_| true).await.unwrap();
+    let text = overlay_text(&c);
+    assert!(text.contains("0 answered"), "{text}");
+    assert!(!text.contains("Your answers would add"), "{text}");
+    assert!(!root.join("a/.connor.md").exists());
 }

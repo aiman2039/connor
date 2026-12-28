@@ -156,6 +156,7 @@ impl Controller {
         let live_ask = self.threads.approval(id).is_some();
         let spawned = self.store.header(id).is_ok_and(|h| h.origin.is_spawned());
         if !open && (spawned || live_ask) {
+            self.not_quitting()?;
             // A lead's child goes on here in the background; the lead's run is not touched.
             self.threads.decide(id, decision)?;
             self.refresh_threads();

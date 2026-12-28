@@ -10,9 +10,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui::TuiCommand;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-use crate::tui::external::EditTarget;
 use crate::tui::keys::KeyMap;
 use crate::tui::state::PickKind;
+use crate::tui::system::external::EditTarget;
 use crate::tui::transcript::Entry;
 
 fn repo() -> connor_backend::scope::TestRepo {

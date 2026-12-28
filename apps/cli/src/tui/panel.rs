@@ -9,8 +9,9 @@ use connor_backend::agent::{Approval, Decision, GrantHelpers};
 use super::diff::{DiffHelpers, DiffKind};
 use super::view::lines::LineHelpers;
 
-/// A request that has just appeared takes no Enter and no number for this long, so a key
-/// the user was already typing does not answer it. Tests press keys at once.
+/// A panel the user did not ask for takes no Enter and no number for this long after it is
+/// first on screen with the keys, so a key the user was already typing does not answer it.
+/// Tests press keys at once.
 const GUARD: Duration = if cfg!(test) {
     Duration::ZERO
 } else {
@@ -38,6 +39,7 @@ pub enum PanelAct {
     Draft(String),
     /// Writes the `/init` proposal in the window above.
     WriteProposal,
+    DropProposal,
     /// Something done with a thread of the list.
     Thread(String, ThreadAct),
     /// Asks before it undoes a file's changes.
@@ -106,6 +108,27 @@ impl PanelOption {
     }
 }
 
+/// What the user does with a panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attention {
+    /// It gets the keys.
+    Keys,
+    /// A request that waits while the user does something else.
+    Later,
+    /// "Tell Connor what to do instead": the next message denies the request first.
+    Telling,
+}
+
+/// Whether a key can pick an option yet (see [`GUARD`]).
+#[derive(Clone, Copy, Debug)]
+enum Guard {
+    /// The user opened the panel.
+    Off,
+    /// The panel was not on screen with the keys yet.
+    Unseen,
+    Since(Instant),
+}
+
 #[derive(Clone, Debug)]
 pub struct Panel {
     /// The request the panel answers; `None` for a confirmation.
@@ -116,11 +139,10 @@ pub struct Panel {
     pub selected: usize,
     /// Picking wrong loses data (drawn in red).
     pub danger: bool,
-    /// The panel gets the keys. A request loses them while the user writes a message.
-    pub focused: bool,
+    pub attention: Attention,
     /// The panel belongs to the window above it: closing one closes the other.
     pub window: bool,
-    shown_at: Instant,
+    guard: Guard,
 }
 
 /// Input for [`Panel::request`].
@@ -144,9 +166,9 @@ impl Panel {
             options,
             selected: 0,
             danger: true,
-            focused: true,
+            attention: Attention::Keys,
             window: false,
-            shown_at: Instant::now(),
+            guard: Guard::Off,
         }
     }
 
@@ -162,6 +184,14 @@ impl Panel {
     pub fn of_window(self) -> Self {
         Self {
             window: true,
+            ..self
+        }
+    }
+
+    /// The panel opens without a key of the user: see [`GUARD`].
+    pub fn unasked(self) -> Self {
+        Self {
+            guard: Guard::Unseen,
             ..self
         }
     }
@@ -198,15 +228,45 @@ impl Panel {
             options,
             selected: 0,
             danger: false,
-            focused,
+            attention: if focused {
+                Attention::Keys
+            } else {
+                Attention::Later
+            },
             window: false,
-            shown_at: Instant::now(),
+            guard: Guard::Unseen,
         }
     }
 
-    /// False just after the panel appeared (see [`GUARD`]).
+    /// False until the panel was on screen with the keys for the guard time.
     pub fn ready(&self) -> bool {
-        self.approval.is_none() || self.shown_at.elapsed() >= GUARD
+        self.ready_at(Instant::now(), GUARD)
+    }
+
+    pub(super) fn ready_at(&self, now: Instant, guard: Duration) -> bool {
+        match self.guard {
+            Guard::Off => true,
+            Guard::Unseen => guard.is_zero(),
+            Guard::Since(at) => now.saturating_duration_since(at) >= guard,
+        }
+    }
+
+    /// The panel was drawn while it had the keys.
+    pub(super) fn seen(&mut self, now: Instant) {
+        if matches!(self.guard, Guard::Unseen) {
+            self.guard = Guard::Since(now);
+        }
+    }
+
+    /// Something took the screen or the keys: the guard starts over.
+    pub(super) fn hidden(&mut self) {
+        self.guard = Guard::Unseen;
+    }
+
+    /// The user went to the panel with a key.
+    pub fn focus(&mut self) {
+        self.attention = Attention::Keys;
+        self.guard = Guard::Off;
     }
 
     pub fn move_by(&mut self, delta: isize) {

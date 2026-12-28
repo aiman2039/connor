@@ -11,7 +11,7 @@ use connor_backend::llm::{ApiAccount, ModelChoice, ProvidersView};
 use super::Controller;
 use crate::tui::panel::{Panel, PanelAct, PanelOption, ThreadAct};
 use crate::tui::state::{Overlay, PickItem, PickKind, SecretPrompt};
-use crate::tui::terminal_setup::{SetupPlan, TerminalSetupHelpers};
+use crate::tui::system::terminal_setup::{SetupPlan, TerminalSetupHelpers};
 
 /// The `/login` prompt's provider (or named API instance) and the key typed so far. Not
 /// `Debug`, not `Clone`.

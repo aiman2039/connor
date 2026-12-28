@@ -477,11 +477,9 @@ async fn quitting_stops_the_children_and_waits_until_they_saved() {
     settle(&mut c).await;
     // The cancel ends the child's hook too; `release` only bounds a slow stop.
     std::fs::write(root.join("release"), "").unwrap();
-    until(
-        &mut c,
-        "the child saved and the terminal may end",
-        Controller::done,
-    )
+    until(&mut c, "the child saved and the terminal may end", |c| {
+        c.ended().is_some()
+    })
     .await;
     assert!(!c.threads.is_running(&kid));
     // The child stopped before its next model call; nothing runs it again.
