@@ -10,7 +10,7 @@
 //! answer in the user's words (`/bisect answer <n> <text>`), or a split; the last row
 //! submits the batch. `/bisect reopen <n>` makes a submitted item editable.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -35,10 +35,10 @@ use crate::tui::state::{Overlay, PickItem, PickKind};
 pub(in crate::tui::controller) struct ReviewJobs {
     /// `/review` running.
     review: Option<Receiver<Result<ReviewReport, String>>>,
-    /// The checkout of the running review.
-    root: Option<PathBuf>,
-    /// The last review and where its files are (the thread's checkout).
-    last: Option<(ReviewReport, PathBuf)>,
+    /// The thread of the running review, and its checkout.
+    review_of: Option<(String, PathBuf)>,
+    /// The last review of each thread and where its files are (the thread's checkout).
+    last: BTreeMap<String, (ReviewReport, PathBuf)>,
     /// A model ask for the queue (new items or a split) running, and its thread.
     queue_job: Option<Receiver<Result<ReviewQueue, String>>>,
     queue_job_thread: String,
@@ -185,9 +185,7 @@ impl Controller {
             .and_then(|(f, l)| Some((f, l.parse::<usize>().ok()?)))
             .ok_or_else(|| format!("cannot read the location `{at}`"))?;
         let root = self
-            .review
-            .last
-            .as_ref()
+            .last_review()
             .map_or_else(|| self.root.clone(), |(_, root)| root.clone());
         let view = Self::snippet_view(&root, file, line)?;
         self.app.overlay = Some(view.over(self.app.overlay.take()));
@@ -202,7 +200,7 @@ impl Controller {
         }
         let open = self.open.as_ref().ok_or("`/review` needs an open thread")?;
         let place = self.model_place()?;
-        let thread_root = open.thread_root.clone();
+        let (id, thread_root) = (open.header.id.clone(), open.thread_root.clone());
         let target = ReviewHelpers::target(TargetInput {
             thread_root: &thread_root,
             worktree: open.header.worktree.as_ref(),
@@ -230,7 +228,7 @@ impl Controller {
             let _ = tx.send(result);
         });
         self.review.review = Some(rx);
-        self.review.last = None;
+        self.review.last.remove(&id);
         self.app.overlay = Some(Overlay::new(
             REVIEW_TITLE,
             vec![
@@ -238,16 +236,24 @@ impl Controller {
                 "Checks the project rules for the parts you touched, then asks the model. You can close this; the result shows when it is done.".to_string(),
             ],
         ));
-        self.review.root = Some(thread_root);
+        self.review.review_of = Some((id, thread_root));
         Ok(())
     }
 
     fn review_done(&mut self, result: Result<ReviewReport, String>) {
         let waiting = self.overlay_is(REVIEW_TITLE);
+        let Some((thread, root)) = self.review.review_of.take() else {
+            return;
+        };
+        let here = self.thread_id().is_ok_and(|open| open == thread);
         match result {
             Ok(report) => {
-                let root = self.review.root.take().unwrap_or_else(|| self.root.clone());
-                if waiting {
+                if !here {
+                    self.app.transcript.notice(format!(
+                        "review of thread {thread}: {} finding(s); open it and `/review send` adds them as context",
+                        report.findings.len()
+                    ));
+                } else if waiting {
                     self.app.overlay = Some(Self::review_view(&report));
                 } else {
                     self.app.transcript.notice(format!(
@@ -255,10 +261,10 @@ impl Controller {
                         report.findings.len()
                     ));
                 }
-                self.review.last = Some((report, root));
+                self.review.last.insert(thread, (report, root));
             }
             Err(reason) => {
-                if waiting {
+                if waiting && here {
                     self.app.overlay = None;
                 }
                 self.app
@@ -350,13 +356,16 @@ impl Controller {
     }
 
     /// "Send to agent": the last review's note goes with the next message.
+    /// The open thread's last review.
+    fn last_review(&self) -> Option<&(ReviewReport, PathBuf)> {
+        self.review.last.get(&self.open.as_ref()?.header.id)
+    }
+
     fn send_review(&mut self) -> Result<(), String> {
         let note = self
-            .review
-            .last
-            .as_ref()
+            .last_review()
             .map(|(report, _)| report.context_note.clone())
-            .ok_or("no review yet; run `/review` first")?;
+            .ok_or("no review of this thread yet; run `/review` first")?;
         self.change_thread("send the review", |t| t.add_context(&note))?;
         self.app.overlay = None;
         self.app.transcript.notice(

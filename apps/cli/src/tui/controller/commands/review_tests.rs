@@ -178,6 +178,54 @@ async fn review_shows_findings_snippets_and_sends_them_as_context() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_review_stays_with_its_thread() {
+    let root = repo();
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let finding = |title: &str| {
+        reply(&json!({ "findings": [
+            { "file": "a/f.txt", "line": 1, "severity": "high", "title": title, "detail": "d" }
+        ]}))
+    };
+    let mut c = controller(&root, vec![finding("Of the first"), finding("Again")]);
+    type_line(&mut c, "/new");
+    let first = c.app.status.thread_id.clone().unwrap();
+    type_line(&mut c, "/review HEAD");
+    wait_for(&mut c, PickKind::ReviewFindings, |_| true)
+        .await
+        .unwrap();
+    press(&mut c, KeyCode::Esc);
+
+    // A second review of the first thread ends while another thread is open.
+    type_line(&mut c, "/review HEAD");
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/new");
+    let second = c.app.status.thread_id.clone().unwrap();
+    assert_ne!(first, second);
+    for _ in 0..500 {
+        c.drain();
+        if notices(&c).iter().any(|n| n.contains("review of thread")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = notices(&c);
+    assert!(said.iter().any(|n| n.contains(&first)), "{said:?}");
+    assert!(c.app.overlay.is_none(), "no window opens in this thread");
+    type_line(&mut c, "/review send");
+    let refused = c.app.flash.clone().unwrap_or_default();
+    assert!(refused.contains("no review of this thread"), "{refused}");
+    c.app.input.take();
+    let store = ThreadStore::new(&root);
+    assert_eq!(store.load(&second).unwrap().1.pending_context(), None);
+
+    // The first thread still has it.
+    c.open_thread(&first).unwrap();
+    type_line(&mut c, "/review send");
+    let (_, thread, _) = store.load(&first).unwrap();
+    assert!(thread.pending_context().unwrap().contains("Again"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     let root = repo();
     let items = json!({
