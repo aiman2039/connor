@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::store::{ThreadRunStatus, ThreadSummary};
-use crate::agent::AgentEvent;
+use crate::agent::{AgentEvent, RunPhase};
 use crate::llm::RateLimit;
 
 /// A run with no event (model piece, tool call or result, progress) for this long is
 /// stalled. A constant on purpose: the warning cannot be turned off.
 pub const STALL_AFTER: Duration = Duration::from_mins(2);
-/// The same while a tool call runs (a build or a test can be quiet for minutes).
+/// The same while tools, hooks or checks run (a build or a test can be quiet for minutes).
 pub const STALL_AFTER_TOOL: Duration = Duration::from_mins(15);
 
 /// When a run last showed progress, to tell a stalled run (a hung HTTP stream or CLI
@@ -21,8 +21,41 @@ pub const STALL_AFTER_TOOL: Duration = Duration::from_mins(15);
 #[derive(Clone, Copy, Debug)]
 pub struct RunHeartbeat {
     last: Instant,
-    /// Tool calls started and not answered yet.
-    tools: usize,
+    work: BeatWork,
+}
+
+/// What a run does now, which sets how long it may be quiet.
+#[derive(Clone, Copy, Debug)]
+enum BeatWork {
+    /// The phase of a run of Connor's own loop: it also covers an approved call, a resumed
+    /// wait, and the hooks and checks at the end of a turn, which no `ToolCall` starts.
+    Phase(RunPhase),
+    /// A CLI turn sends no phases: the tool calls started and not answered yet.
+    Calls(usize),
+}
+
+impl BeatWork {
+    fn limit(self) -> Duration {
+        match self {
+            Self::Phase(RunPhase::RunningTools | RunPhase::Finishing) => STALL_AFTER_TOOL,
+            Self::Phase(
+                RunPhase::Idle | RunPhase::CallingModel | RunPhase::Paused | RunPhase::Ended,
+            )
+            | Self::Calls(0) => STALL_AFTER,
+            Self::Calls(_) => STALL_AFTER_TOOL,
+        }
+    }
+
+    fn note(self, event: &AgentEvent) -> Self {
+        match (self, event) {
+            (_, AgentEvent::Phase(view)) => Self::Phase(view.phase),
+            (Self::Calls(open), AgentEvent::ToolCall { .. }) => Self::Calls(open + 1),
+            (Self::Calls(open), AgentEvent::ToolResult { .. }) => {
+                Self::Calls(open.saturating_sub(1))
+            }
+            (work, _) => work,
+        }
+    }
 }
 
 impl RunHeartbeat {
@@ -30,7 +63,7 @@ impl RunHeartbeat {
     pub fn new(now: Instant) -> Self {
         Self {
             last: now,
-            tools: 0,
+            work: BeatWork::Calls(0),
         }
     }
 
@@ -39,26 +72,17 @@ impl RunHeartbeat {
         self.last = now;
     }
 
-    /// Any event is progress; a tool call keeps the longer limit until its result.
+    /// Any event is progress; the work it starts or ends sets the limit from now on.
     pub fn note(&mut self, event: &AgentEvent, now: Instant) {
         self.last = now;
-        match event {
-            AgentEvent::ToolCall { .. } => self.tools += 1,
-            AgentEvent::ToolResult { .. } => self.tools = self.tools.saturating_sub(1),
-            _ => {}
-        }
+        self.work = self.work.note(event);
     }
 
     /// Whole seconds since the last event, once past the limit; `None` = not stalled.
     #[must_use]
     pub fn stalled_secs(&self, now: Instant) -> Option<u64> {
         let quiet = now.saturating_duration_since(self.last);
-        let limit = if self.tools > 0 {
-            STALL_AFTER_TOOL
-        } else {
-            STALL_AFTER
-        };
-        (quiet >= limit).then_some(quiet.as_secs())
+        (quiet >= self.work.limit()).then_some(quiet.as_secs())
     }
 }
 
@@ -111,9 +135,14 @@ pub struct AttentionReport {
 pub struct AttentionHelpers;
 
 impl AttentionHelpers {
-    /// A blocked delegated child marks its parent blocked, and so on up: the parent's run
-    /// waits for the same decision. Forks are separate runs and do not pass it on.
-    pub fn roll_up(rows: &mut [ThreadSummary]) {
+    /// A blocked delegated child marks its parent blocked, and so on up, while the parent's
+    /// run waits for it (`waits`: the children each live CLI turn waits for): the same
+    /// decision holds both. A parent on Connor's own loop has the request itself, so it is
+    /// blocked without this. A parent that no longer waits, and a fork's, keep their state.
+    pub(in crate::agent) fn roll_up(
+        rows: &mut [ThreadSummary],
+        waits: &HashMap<String, Vec<String>>,
+    ) {
         let index: HashMap<String, usize> = rows
             .iter()
             .enumerate()
@@ -129,7 +158,12 @@ impl AttentionHelpers {
             let mut at = start;
             let mut visited = HashSet::from([at]);
             while rows[at].header.origin.is_delegated() {
-                let Some(&parent) = rows[at].header.origin.parent().and_then(|p| index.get(p))
+                let header = &rows[at].header;
+                let Some(&parent) = header
+                    .origin
+                    .parent()
+                    .filter(|p| waits.get(*p).is_some_and(|c| c.contains(&header.id)))
+                    .and_then(|p| index.get(p))
                 else {
                     break;
                 };
@@ -263,6 +297,28 @@ mod tests {
         };
         beat.note(&result, at(1000));
         assert_eq!(beat.stalled_secs(at(1120)), Some(120));
+    }
+
+    /// The events of a run after the user allowed a call: no `ToolCall` comes again.
+    #[test]
+    fn the_phase_of_a_run_sets_its_limit() {
+        use crate::agent::{RunEvent, RunMachine};
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut beat = RunHeartbeat::new(start);
+        let mut run = RunMachine::default();
+        run.start(true);
+        for (event, long) in [
+            (RunEvent::Decision, true),
+            (RunEvent::Results, false),
+            (RunEvent::Finish, true),
+            (RunEvent::TurnEndBlock, false),
+        ] {
+            run.apply(event).unwrap();
+            beat.note(&AgentEvent::Phase(run.view()), start);
+            let quiet = beat.stalled_secs(at(600)).is_none();
+            assert_eq!(quiet, long, "{event:?}");
+        }
     }
 
     #[test]

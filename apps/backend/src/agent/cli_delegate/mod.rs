@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 
 use crate::acp::client::CliMcp;
+use crate::agent::run_phase::RunOutcome;
 use crate::agent::{
     CliStates, DelegateInput, DelegateRules, PlanProposal, ProposalHelpers, RunCancel, ThreadHost,
     ThreadRunStatus, ThreadSpawn, ThreadStore, TodoHelpers, TodoItem,
@@ -232,18 +233,20 @@ impl TurnDelegates {
         let Some(status) = end else {
             return DelegateReply::interrupted(&child_id);
         };
-        let (outcome, ok) = match status {
-            Some(ThreadRunStatus::Done) => ("done", true),
-            Some(ThreadRunStatus::Error) => ("failed", false),
-            Some(_) => ("ended without a result", false),
-            None => ("ended; the thread is not listed", false),
+        let Ok((_, thread, _)) = ThreadStore::new(&self.main_root).load(&child_id) else {
+            return DelegateReply::interrupted(&child_id);
         };
-        match ThreadStore::new(&self.main_root).load(&child_id) {
-            Ok((_, thread, _)) => DelegateReply {
-                text: DelegateRules::result(&thread, outcome),
-                is_error: !ok,
-            },
-            Err(_) => DelegateReply::interrupted(&child_id),
+        // How the run ended, not the list state: that one also says whether the user has
+        // seen the child.
+        let outcome = thread.run.outcome();
+        let text = match (outcome, status) {
+            (Some(outcome), Some(_)) => outcome.label(),
+            (None, Some(_)) => "ended without a result",
+            (_, None) => "ended; the thread is not listed",
+        };
+        DelegateReply {
+            text: DelegateRules::result(&thread, text),
+            is_error: outcome != Some(RunOutcome::Done) || status.is_none(),
         }
     }
 
@@ -563,9 +566,12 @@ mod tests {
 
     use super::*;
     use crate::agent::{
-        AgentThread, HostFuture, SpawnedThread, ThreadHeader, ThreadOrigin, ThreadSummary,
+        AgentThread, HostFuture, RunEvent, SpawnedThread, ThreadHeader, ThreadOrigin, ThreadSummary,
     };
     use crate::llm::{ContentBlock as LlmBlock, Message, Role};
+
+    /// A run that ended done and that the user has not seen.
+    pub(super) const DONE: (RunEvent, ThreadRunStatus) = (RunEvent::EndTurn, ThreadRunStatus::Done);
 
     /// Children's runs: `working` until the test ends them, or done at once with `auto`.
     pub(super) struct FakeHost {
@@ -591,10 +597,19 @@ mod tests {
             self.spawned.lock().unwrap().clone()
         }
 
-        /// Ends the child's run with `reply` as its last message.
-        pub(super) fn finish(&self, id: &str, status: ThreadRunStatus, reply: &str) {
+        /// Ends the child's run by `event` with `reply` as its last message; thread lists
+        /// then show `status`.
+        pub(super) fn finish(
+            &self,
+            id: &str,
+            (event, status): (RunEvent, ThreadRunStatus),
+            reply: &str,
+        ) {
             let store = ThreadStore::new(&self.root);
             let (_, mut thread, saved) = store.load(id).unwrap();
+            thread.run.start(false);
+            thread.run.apply(RunEvent::Send).unwrap();
+            thread.run.apply(event).unwrap();
             thread.messages.push(Message {
                 role: Role::Assistant,
                 content: vec![LlmBlock::Text {
@@ -621,7 +636,7 @@ mod tests {
                     .insert(id.clone(), ThreadRunStatus::Working);
                 self.spawned.lock().unwrap().push(id.clone());
                 if self.auto {
-                    self.finish(&id, ThreadRunStatus::Done, "child done");
+                    self.finish(&id, DONE, "child done");
                 }
                 Ok(SpawnedThread {
                     id,
@@ -837,19 +852,56 @@ mod tests {
         host.signal.send_modify(|v| *v += 1);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!outer.is_finished());
-        host.finish(&first, ThreadRunStatus::Done, "outer done");
+        host.finish(&first, DONE, "outer done");
         assert!(outer.await.unwrap().text.starts_with("outer done"));
         tokio::time::sleep(Duration::from_millis(100)).await;
         let spawned = host.spawned();
         assert_eq!(spawned.len(), 3, "a/b/x started after a/b ended");
-        host.finish(&spawned[1], ThreadRunStatus::Error, "c failed");
+        host.finish(
+            &spawned[1],
+            (RunEvent::ModelError, ThreadRunStatus::Error),
+            "c failed",
+        );
         let failed = apart.await.unwrap();
         assert!(
-            failed.is_error && failed.text.contains(": failed"),
+            failed.is_error && failed.text.contains("the model call failed"),
             "{failed:?}"
         );
-        host.finish(&spawned[2], ThreadRunStatus::Done, "x done");
+        host.finish(&spawned[2], DONE, "x done");
         assert!(!inner.await.unwrap().is_error);
+    }
+
+    /// The list state also says whether the user saw the child; the result does not.
+    #[tokio::test]
+    async fn the_result_says_how_the_run_ended_whatever_the_list_shows() {
+        let repo = repo(0);
+        let host = FakeHost::new(&repo, false);
+        let turn = turn(&repo, Arc::clone(&host), DELEGATE_WAIT);
+        for (at, (event, status), is_error, says) in [
+            (0, (RunEvent::EndTurn, ThreadRunStatus::Idle), false, "done"),
+            (
+                1,
+                (RunEvent::Cancel, ThreadRunStatus::Done),
+                true,
+                "stopped",
+            ),
+            (
+                2,
+                (RunEvent::StepLimit, ThreadRunStatus::Done),
+                true,
+                "step limit",
+            ),
+        ] {
+            let finish = async {
+                while host.spawned().len() <= at {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                host.finish(&host.spawned()[at], (event, status), "so far");
+            };
+            let (reply, ()) = tokio::join!(call(&turn, "a/b"), finish);
+            assert_eq!(reply.is_error, is_error, "{event:?}: {reply:?}");
+            assert!(reply.text.contains(says), "{event:?}: {reply:?}");
+        }
     }
 
     #[tokio::test]

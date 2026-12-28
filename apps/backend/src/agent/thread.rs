@@ -23,6 +23,11 @@ pub struct AgentThread {
     pub messages: Vec<Message>,
     /// What a paused run waits for. Set exactly while the run is paused.
     pub pending: Option<Pending>,
+    /// Results of the current tool step that its pause already had, kept from the
+    /// decision until the step ends: a restart in between answers only the other calls
+    /// "interrupted" (see [`Self::close_interrupted`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_results: Vec<ContentBlock>,
     /// Exact commands the user allowed for the rest of the thread.
     pub allowed_commands: BTreeSet<Vec<String>>,
     /// Exact commands the user allowed to run without the sandbox for the thread.
@@ -150,6 +155,7 @@ impl AgentThread {
             goal,
             messages: Vec::new(),
             pending: None,
+            step_results: Vec::new(),
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             allowed_mcp_tools: BTreeSet::new(),
@@ -205,26 +211,76 @@ impl AgentThread {
     /// run that was interrupted mid-step (a restart, a crash). Without this the
     /// next model request is invalid. A paused call keeps waiting for its decision.
     pub fn close_interrupted(&mut self) {
-        if self.pending.is_some() {
-            return;
+        if self.pending.is_none() {
+            self.close_calls(INTERRUPTED);
         }
-        let Some(last) = self.messages.last().filter(|m| m.role == Role::Assistant) else {
+    }
+
+    /// Ends the pause without a decision: its open calls get `reason` as their result,
+    /// the calls that already ran keep theirs. Returns the delegated children that wait
+    /// for the same decision.
+    pub(super) fn drop_pending(&mut self, reason: &str) -> Vec<String> {
+        let Some(pending) = self.pending.take() else {
+            return Vec::new();
+        };
+        let children = pending.waiting_children();
+        self.step_results = pending.known_results();
+        self.close_calls(reason);
+        children
+    }
+
+    /// Answers every call of the newest assistant message that has no result: from
+    /// [`Self::step_results`], else with `reason`.
+    fn close_calls(&mut self, reason: &str) {
+        let mut known = std::mem::take(&mut self.step_results);
+        let Some(at) = self
+            .messages
+            .iter()
+            .rposition(|m| m.role == Role::Assistant)
+        else {
             return;
         };
-        let results: Vec<ContentBlock> = last
-            .content
+        // A note may already wait in the user message after it.
+        let answered: BTreeSet<&str> = self.messages[at + 1..]
             .iter()
-            .filter_map(|block| match block {
-                ContentBlock::ToolUse { id, .. } => Some(ContentBlock::ToolResult {
-                    tool_use_id: id.clone(),
-                    content: INTERRUPTED.to_string(),
-                    is_error: true,
-                }),
-                _ => None,
-            })
+            .flat_map(|m| &m.content)
+            .filter_map(Self::result_id)
             .collect();
-        if !results.is_empty() {
-            self.push_user_blocks(results);
+        let mut results = Vec::new();
+        for block in &self.messages[at].content {
+            let ContentBlock::ToolUse { id, .. } = block else {
+                continue;
+            };
+            if answered.contains(id.as_str()) {
+                continue;
+            }
+            let kept = known
+                .iter()
+                .position(|r| Self::result_id(r) == Some(id.as_str()))
+                .map(|i| known.swap_remove(i));
+            results.push(kept.unwrap_or_else(|| ContentBlock::ToolResult {
+                tool_use_id: id.clone(),
+                content: reason.to_string(),
+                is_error: true,
+            }));
+        }
+        if results.is_empty() {
+            return;
+        }
+        match self.messages.get_mut(at + 1) {
+            // Providers want the results before any text.
+            Some(tail) => {
+                tail.content.splice(..0, results);
+            }
+            None => self.push_user_blocks(results),
+        }
+    }
+
+    /// The call a tool result answers; `None` for another block.
+    fn result_id(block: &ContentBlock) -> Option<&str> {
+        match block {
+            ContentBlock::ToolResult { tool_use_id, .. } => Some(tool_use_id),
+            _ => None,
         }
     }
 
@@ -477,6 +533,34 @@ impl Pending {
         }
     }
 
+    /// The results of the paused step that are already known.
+    pub(super) fn known_results(&self) -> Vec<ContentBlock> {
+        let (Self::Agent { step, .. } | Self::Child { step, .. }) = self else {
+            return Vec::new();
+        };
+        let ahead = step.ahead.iter().filter_map(|a| match a {
+            Ahead::Done { result } => Some(result.clone()),
+            Ahead::Waiting { .. } => None,
+        });
+        step.results.iter().cloned().chain(ahead).collect()
+    }
+
+    /// Every delegated child whose own pause this one waits for.
+    pub(super) fn waiting_children(&self) -> Vec<String> {
+        let (Self::Agent { step, .. } | Self::Child { step, .. }) = self else {
+            return Vec::new();
+        };
+        let ahead = step.ahead.iter().filter_map(|a| match a {
+            Ahead::Waiting { child, .. } => Some(child.as_str()),
+            Ahead::Done { .. } => None,
+        });
+        self.child_thread()
+            .into_iter()
+            .chain(ahead)
+            .map(str::to_string)
+            .collect()
+    }
+
     /// The delegated child thread that asks, if any.
     pub fn child_thread(&self) -> Option<&str> {
         match self {
@@ -705,6 +789,7 @@ impl ChildProgress {
             (None, RunPhase::CallingModel) => "thinking",
             (None, RunPhase::RunningTools) => "running tools",
             (None, RunPhase::Paused) => "waiting for approval",
+            (None, RunPhase::Finishing) => "finishing",
             (None, RunPhase::Ended) => "ended",
             (None, RunPhase::Idle) => "starting",
         };

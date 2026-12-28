@@ -7,7 +7,6 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use super::*;
-use crate::agent::AttentionHelpers;
 use crate::agent::thread::ToolStep;
 use crate::agent::thread_host::{HostFuture, SpawnedThread};
 use crate::llm::{Message, ModelResponse, Role, ScriptedClient, Usage};
@@ -558,6 +557,64 @@ async fn an_overlapping_active_child_is_refused() {
     assert!(!results[3].1, "`b` does not overlap `a`");
 }
 
+/// A child's run that ended, as its log says.
+fn ended_child(lead: &Lead, id: &str, component: &str, event: RunEvent) {
+    lead.child(id, component, None);
+    let store = ThreadStore::new(&lead.root);
+    let (_, mut thread, saved) = store.load(id).unwrap();
+    thread.run.apply(RunEvent::Send).unwrap();
+    thread.run.apply(event).unwrap();
+    store.save(&mut thread, saved).unwrap();
+}
+
+#[tokio::test]
+async fn a_lead_reads_how_a_child_ended_whether_or_not_the_user_saw_it() {
+    let list = || ("l1".to_string(), "list_threads", json!({}));
+    let mut lead = Lead::new(vec![
+        calls(vec![list()]),
+        text("ok"),
+        calls(vec![list()]),
+        text("ok"),
+    ]);
+    ended_child(&lead, "good", "a", RunEvent::EndTurn);
+    ended_child(&lead, "bad", "b", RunEvent::ModelError);
+    ended_child(&lead, "off", "c1", RunEvent::Cancel);
+    ended_child(&lead, "long", "c2", RunEvent::StepLimit);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    let states = |results: Vec<(String, bool)>| {
+        for line in [
+            "`good` done",
+            "`bad` error",
+            "`off` stopped on",
+            "`long` stopped at the step limit",
+        ] {
+            let (last, _) = results.last().unwrap();
+            assert!(last.contains(line), "{line}: {last}");
+        }
+    };
+    lead.send(Some(&*host)).await;
+    states(lead.results());
+    std::thread::sleep(Duration::from_millis(5));
+    let store = ThreadStore::new(&lead.root);
+    for id in ["good", "bad", "off", "long"] {
+        store.mark_seen(id);
+    }
+    lead.send(Some(&*host)).await;
+    states(lead.results());
+}
+
+/// A child whose run ended writes nothing more: its component is free, also before the
+/// user looks at the child.
+#[tokio::test]
+async fn an_ended_child_does_not_hold_its_component() {
+    let mut lead = Lead::new(vec![calls(vec![spawn_call("s1", "a")]), text("ok")]);
+    ended_child(&lead, "good", "a", RunEvent::EndTurn);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+}
+
 #[tokio::test]
 async fn plan_mode_refuses_spawn_thread_and_keeps_the_reads() {
     let mut lead = Lead::new(vec![
@@ -628,8 +685,7 @@ async fn a_blocked_child_stays_blocked_and_its_request_never_reaches_the_lead() 
     assert_eq!(kid.pending.as_ref().map(Pending::approval), Some(&approval));
 
     // A blocked spawned child does not mark the lead blocked.
-    let mut rows = store.summaries().unwrap();
-    AttentionHelpers::roll_up(&mut rows);
+    let rows = store.summaries().unwrap();
     let status = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap().status;
     assert_eq!(status("kid"), ThreadRunStatus::Blocked);
     assert_ne!(status("lead"), ThreadRunStatus::Blocked);

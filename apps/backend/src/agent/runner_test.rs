@@ -220,10 +220,11 @@ async fn a_run_follows_the_table_across_a_pause_and_replays_from_its_log() {
             RunEvent::NeedsApproval,
             RunEvent::Decision,
             RunEvent::Results,
+            RunEvent::Finish,
             RunEvent::EndTurn,
         ]
     );
-    assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(6));
+    assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(7));
     // The stream gets one `phase` event per transition, with the transition.
     let phases: Vec<(RunPhase, Option<RunEvent>)> = f
         .events
@@ -233,9 +234,9 @@ async fn a_run_follows_the_table_across_a_pause_and_replays_from_its_log() {
             _ => None,
         })
         .collect();
-    assert_eq!(phases.len(), 6);
+    assert_eq!(phases.len(), 7);
     assert_eq!(phases[2], (RunPhase::Paused, Some(RunEvent::NeedsApproval)));
-    assert_eq!(phases[5], (RunPhase::Ended, Some(RunEvent::EndTurn)));
+    assert_eq!(phases[6], (RunPhase::Ended, Some(RunEvent::EndTurn)));
 }
 
 #[tokio::test]
@@ -721,6 +722,59 @@ async fn a_run_that_stopped_mid_step_resumes_with_every_call_answered() {
         1
     );
     assert_eq!(crate::agent::RunMachine::replay(&log), Ok(log.len()));
+}
+
+/// A restart right after the user allowed a call: the log no longer asks for it, and
+/// keeps the results the step already had.
+#[tokio::test]
+async fn a_restart_after_a_decision_keeps_the_known_results_and_asks_nothing_again() {
+    use crate::agent::{ThreadSaver, ThreadStore};
+    let mut f = Fixture::new(vec![
+        calls(&[
+            ("c1", "todo", json!({ "items": [] })),
+            (
+                "c2",
+                "write_file",
+                json!({ "path": "b/new.txt", "content": "x" }),
+            ),
+        ]),
+        text("never saved"),
+        text("carried on"),
+    ]);
+    let store = ThreadStore::new(&f.root);
+    store
+        .create(&saved_header("t1", None, None), &f.thread)
+        .unwrap();
+    assert!(matches!(f.send("go").await, RunEnd::Paused(_)));
+    let known = f.thread.pending.as_ref().unwrap().known_results();
+    assert_eq!(known.len(), 1);
+    let saved = store.save(&mut f.thread, 0).unwrap();
+    let saver = ThreadSaver::new(ThreadStore::new(&f.root), saved);
+    // What a process that dies while the call runs leaves behind.
+    let mut left = None;
+    AgentRunner {
+        saver: Some(&saver),
+        ..runner(&f.client, &f.root, &f.config)
+    }
+    .resume(&mut f.thread, Decision::AllowOnce, &mut |event| {
+        if matches!(&event, AgentEvent::ToolResult { id, .. } if id == "c2") {
+            left = Some(store.load("t1").unwrap().1);
+        }
+    })
+    .await
+    .unwrap();
+    let left = left.unwrap();
+    assert!(
+        left.pending.is_none(),
+        "the allowed call is not asked again"
+    );
+    f.thread = left;
+    f.send("carry on").await;
+    assert_valid_history(&f.thread.messages);
+    assert_eq!(f.thread.messages[2].content[0], known[0]);
+    let results = tool_results(&f.thread.messages[2]);
+    assert!(results[1].0.starts_with("interrupted"), "{results:?}");
+    assert!(f.thread.step_results.is_empty());
 }
 
 #[tokio::test]
@@ -2036,7 +2090,7 @@ async fn delegate_runs_a_child_thread_and_returns_its_summary() {
             _ => None,
         })
         .collect();
-    use crate::agent::RunPhase::{CallingModel, Ended, RunningTools};
+    use crate::agent::RunPhase::{CallingModel, Ended, Finishing, RunningTools};
     assert_eq!(
         progress,
         [
@@ -2045,6 +2099,7 @@ async fn delegate_runs_a_child_thread_and_returns_its_summary() {
             (1, RunningTools, Some("write_file")),
             (1, RunningTools, None),
             (2, CallingModel, None),
+            (2, Finishing, None),
             (2, Ended, None),
         ]
     );
@@ -2307,6 +2362,38 @@ async fn a_parent_decision_for_an_old_request_is_not_applied_to_the_childs_new_o
         std::fs::read_to_string(f.root.join("a/two.txt")).unwrap(),
         "2"
     );
+}
+
+/// The user answered in the child itself, and its run did not end done: the parent's model
+/// must not hear "done".
+#[tokio::test]
+async fn a_parent_hears_how_the_run_of_a_child_answered_elsewhere_ended() {
+    for (event, says) in [
+        (Some(RunEvent::Cancel), "stopped"),
+        // The process stopped inside the child's run.
+        (None, "interrupted"),
+    ] {
+        let (mut f, child_id) = paused_on_child(vec![text("parent done")]).await;
+        let store = ThreadStore::new(&f.root);
+        let (_, mut child, saved) = store.load(&child_id).unwrap();
+        child.run.apply(RunEvent::Decision).unwrap();
+        if let Some(event) = event {
+            child.run.apply(event).unwrap();
+        }
+        child.drop_pending("not run");
+        store.save(&mut child, saved).unwrap();
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        let results = tool_results(&f.thread.messages[2]);
+        assert!(results[0].1, "{results:?}");
+        assert!(results[0].0.contains(says), "{results:?}");
+        assert_eq!(
+            delegated(&f.events).last().map(|d| d.1),
+            Some(DelegationStatus::Failed)
+        );
+    }
 }
 
 #[tokio::test]

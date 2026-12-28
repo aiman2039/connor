@@ -3,6 +3,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
+use crate::agent::run_phase::RunOutcome;
 use crate::agent::store::{
     ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadStore, ThreadSummary,
 };
@@ -118,7 +119,7 @@ impl ThreadTools {
             ),
             spec(
                 "list_threads",
-                "List the threads you started: status (working, blocked, done, error, idle), stall time, scope, branch, model calls, tokens, files written, and what a blocked thread waits for.",
+                "List the threads you started: status (working, blocked, or how its last run ended: done, stopped, error, interrupted), stall time, scope, branch, model calls, tokens, files written, and what a blocked thread waits for.",
                 json!({ "type": "object", "properties": {}, "additionalProperties": false }),
             ),
             spec(
@@ -131,7 +132,7 @@ impl ThreadTools {
             ),
             spec(
                 "wait_threads",
-                "Wait until threads you started stop working (done, error, blocked or idle), without model calls. `until`: `any` (default) or `all`. `ids`: default, your working threads. Returns on timeout (at most 900 s). You cannot answer a blocked thread's request; tell the user.",
+                "Wait until threads you started stop working (their run ended, or they are blocked), without model calls. `until`: `any` (default) or `all`. `ids`: default, your working threads. Returns on timeout (at most 900 s). You cannot answer a blocked thread's request; tell the user.",
                 json!({ "type": "object", "properties": {
                     "ids": { "type": "array", "items": { "type": "string" } },
                     "until": { "type": "string", "enum": ["any", "all"] },
@@ -140,7 +141,7 @@ impl ThreadTools {
             ),
             spec(
                 "prompt_thread",
-                "Send a follow-up message to a thread you started. A thread that is done, idle or ended with an error runs again in the background with this message. A thread that works or waits for the user's approval queues it: it runs when the current run ends done (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
+                "Send a follow-up message to a thread you started. A thread whose run ended runs again in the background with this message. A thread that works or waits for the user's approval queues it: it runs when the current run ends done (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
                 json!({ "type": "object", "properties": {
                     "id": { "type": "string" },
                     "prompt": { "type": "string", "description": "The thread's next message" } },
@@ -180,16 +181,24 @@ impl ThreadTools {
         }
     }
 
+    /// What a lead reads for a child: `working` or `blocked` from its row, else how its last
+    /// run ended, whether or not the user looked at the thread.
+    fn state(row: &ThreadSummary, thread: &AgentThread) -> &'static str {
+        if Self::runs(row) {
+            return Self::status(row.status);
+        }
+        thread
+            .run
+            .outcome()
+            .map_or_else(|| Self::status(row.status), RunOutcome::label)
+    }
+
     fn runs(row: &ThreadSummary) -> bool {
         !row.header.archived
             && matches!(
                 row.status,
                 ThreadRunStatus::Working | ThreadRunStatus::Blocked
             )
-    }
-
-    fn active(row: &ThreadSummary) -> bool {
-        !row.header.archived && row.status != ThreadRunStatus::Idle
     }
 
     fn overlap(a: &str, b: &str) -> bool {
@@ -250,7 +259,7 @@ impl ThreadTools {
         if let Some(other) = children.iter().find(|r| {
             Some(r.header.id.as_str()) != except
                 && !readers.contains(&r.header.id)
-                && Self::active(r)
+                && Self::runs(r)
                 && r.scope
                     .as_deref()
                     .is_some_and(|scope| Self::overlap(scope, component))
@@ -367,12 +376,12 @@ impl ThreadTools {
         Ok(Some(choice))
     }
 
-    /// The active children that are read-only (`plan: true`, #782): they write nothing,
+    /// The working and blocked children that are read-only (`plan: true`, #782): they write nothing,
     /// so they overlap nothing.
     fn readers(store: &ThreadStore, children: &[&ThreadSummary]) -> Vec<String> {
         children
             .iter()
-            .filter(|r| Self::active(r))
+            .filter(|r| Self::runs(r))
             .filter(|r| {
                 store
                     .load(&r.header.id)
@@ -622,7 +631,11 @@ impl ThreadTools {
 
     /// One `list_threads` / `wait_threads` line for a child.
     fn line(store: &ThreadStore, host: &dyn ThreadHost, row: &ThreadSummary) -> String {
-        let mut line = format!("- `{}` {}", row.header.id, Self::status(row.status));
+        let child = store.load(&row.header.id).ok().map(|(_, thread, _)| thread);
+        let state = child
+            .as_ref()
+            .map_or_else(|| Self::status(row.status), |t| Self::state(row, t));
+        let mut line = format!("- `{}` {state}", row.header.id);
         if let Some(secs) = row.stalled_secs {
             line.push_str(&format!(" (stalled {secs} s)"));
         }
@@ -639,7 +652,7 @@ impl ThreadTools {
         if let Some(micro) = row.cost.micro_usd {
             line.push_str(&format!(", about ${:.2}", micro as f64 / 1_000_000.0));
         }
-        if let Ok((_, thread, _)) = store.load(&row.header.id) {
+        if let Some(thread) = child {
             if thread.plan_locked {
                 line.push_str(", read-only");
             }
@@ -862,8 +875,8 @@ impl LeadCall<'_> {
         ))
     }
 
-    /// A follow-up message to a child. A child that is done, idle or ended with an error
-    /// runs it at once. A working or blocked child queues it (#781): it starts as the
+    /// A follow-up message to a child. A child whose run ended (or that never
+    /// ran) runs it at once. A working or blocked child queues it (#781): it starts as the
     /// child's next run when the current run ends done; a blocked child's request stays the
     /// user's (`POST …/decision`). A prompt to a CLI child counts toward the CLI run cap
     /// (#783) when it is sent or queued, even if a queued one is later dropped.
@@ -993,9 +1006,12 @@ impl LeadCall<'_> {
                 ));
             }
             status => {
+                let state = store.load(&id).map_or_else(
+                    |_| ThreadTools::status(status),
+                    |(_, t, _)| ThreadTools::state(child, &t),
+                );
                 return Ok(format!(
-                    "thread `{id}` is {}, not working; nothing to stop",
-                    ThreadTools::status(status)
+                    "thread `{id}` is {state}, not working; nothing to stop"
                 ));
             }
         }
@@ -1016,9 +1032,13 @@ impl LeadCall<'_> {
         // Taken once the run ended; a run started since (the user's) keeps its lock.
         let noted = store.lock(&id).ok().and_then(|_lock| {
             let (_, mut child, saved) = store.load(&id).ok()?;
+            let state = child
+                .run
+                .outcome()
+                .map_or_else(|| ThreadTools::status(status), RunOutcome::label);
             child.close_interrupted();
             child.add_context(&note);
-            store.save(&mut child, saved).ok()
+            store.save(&mut child, saved).ok().map(|_| state)
         });
         let kept = if noted.is_some() {
             format!(" Its next run sees the note \"{note}\".")
@@ -1027,7 +1047,7 @@ impl LeadCall<'_> {
         };
         Ok(format!(
             "stopped thread `{id}`: its run ended as the user's Stop ends a run (now {}).{kept} Call `prompt_thread` to give it new work.",
-            ThreadTools::status(status)
+            noted.unwrap_or_else(|| ThreadTools::status(status))
         ))
     }
 
@@ -1146,7 +1166,7 @@ impl LeadCall<'_> {
             ));
         };
         let (_, child, _) = self.store().load(&id).map_err(|err| err.to_string())?;
-        let mut status = ThreadTools::status(row.status).to_string();
+        let mut status = ThreadTools::state(row, &child).to_string();
         if let Some(ask) = ThreadTools::blocked_ask(self.host, row, &child) {
             status.push_str(&format!(" (waits for the user to allow {ask})"));
         }

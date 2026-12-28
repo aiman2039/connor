@@ -25,7 +25,8 @@ impl AgentRunner<'_> {
         hooks
     }
 
-    /// Runs the matching hooks in order until one blocks.
+    /// Runs the matching hooks in order until one blocks. A cancel stops them too, and is
+    /// never an "allow": the caller does not do what they guard.
     pub(super) async fn fire(
         &self,
         thread: &mut AgentThread,
@@ -41,6 +42,7 @@ impl AgentRunner<'_> {
         for hook in HookHelpers::matching(hooks, event, tool) {
             let work = HookHelpers::run(self.workspace_root, hook, &payload);
             let Some(result) = RunCancel::race(cancel.as_ref(), work).await else {
+                verdict.stop = Some(HookStop::Cancelled);
                 break;
             };
             let (outcome, text) = match result {
@@ -50,13 +52,13 @@ impl AgentRunner<'_> {
                     ("context", c)
                 }
                 HookOutcome::Block { reason } => {
-                    verdict.block = Some(reason.clone());
+                    verdict.stop = Some(HookStop::Blocked(reason.clone()));
                     ("block", reason)
                 }
                 HookOutcome::Failed { reason } => ("failed", reason),
             };
             Self::emit(thread, on_event, HookHelpers::event(hook, outcome, text));
-            if verdict.block.is_some() {
+            if verdict.stop.is_some() {
                 break;
             }
         }
@@ -98,28 +100,34 @@ impl AgentRunner<'_> {
     }
 
     /// Before the first message of the thread in this process: runs the `session_start`
-    /// hooks and returns the context they add to the message.
+    /// hooks and returns the context they add to the message. `None`: the user cancelled
+    /// them; they run again with the next message.
     pub(super) async fn start_session(
         &self,
         thread: &mut AgentThread,
         hooks: &[HookEntry],
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> Vec<String> {
+    ) -> Option<Vec<String>> {
         if !HookHelpers::begin_session(self.workspace_root, thread) {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let new = thread.messages.is_empty() && thread.summary.is_none();
         let source = if new { "new" } else { "resume" };
-        self.fire(
-            thread,
-            hooks,
-            HookEvent::SessionStart,
-            None,
-            json!({ "source": source }),
-            on_event,
-        )
-        .await
-        .contexts
+        let verdict = self
+            .fire(
+                thread,
+                hooks,
+                HookEvent::SessionStart,
+                None,
+                json!({ "source": source }),
+                on_event,
+            )
+            .await;
+        if matches!(verdict.stop, Some(HookStop::Cancelled)) {
+            HookHelpers::forget_session(self.workspace_root, &thread.id);
+            return None;
+        }
+        Some(verdict.contexts)
     }
 
     /// What the `pre_compact` hooks want the summary to keep, after the user's own focus.
@@ -164,6 +172,7 @@ impl AgentRunner<'_> {
             let payload = HookHelpers::payload(self.workspace_root, thread, Value::Null);
             HookHelpers::notify(self.workspace_root, &hooks, (payload, &approval));
         }
+        thread.step_results.clear();
         thread.pending = Some(pending);
         Ok(approval)
     }
