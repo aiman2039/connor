@@ -790,7 +790,7 @@ impl Render {
                 text.as_deref()
                     .map_or_default(|t| format!(": {}", Self::short(t, SHOWN_RESULT_CHARS)))
             )),
-            AgentEvent::Usage { usage: u } => {
+            AgentEvent::Usage { usage: u, .. } => {
                 usage.input_tokens += u.input_tokens;
                 usage.output_tokens += u.output_tokens;
                 usage.cache_read_tokens += u.cache_read_tokens;

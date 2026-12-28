@@ -605,14 +605,17 @@ impl Render {
     fn bottom(app: &App, width: usize) -> Line<'static> {
         let (mut hints, style) = Self::hints(app);
         let mut right = Self::use_parts(app);
-        let length = |parts: &[String]| {
+        let length = |parts: &[String], gap: usize| {
             let text: usize = parts.iter().map(|p| p.chars().count()).sum();
-            text + GAP.len() * parts.len()
+            text + gap * parts.len().saturating_sub(1)
         };
-        while !right.is_empty() && length(&hints) + length(&right) + 2 > width {
+        // A free column at each end, and a gap between the two sides.
+        while !right.is_empty()
+            && length(&hints, GAP.len()) + GAP.len() + length(&right, 2) + 2 > width
+        {
             right.remove(0);
         }
-        while hints.len() > 1 && length(&hints) > width + GAP.len() - 2 {
+        while hints.len() > 1 && length(&hints, GAP.len()) + 2 > width {
             hints.pop();
         }
         let left = LineHelpers::cut(&hints.join(GAP), width.saturating_sub(2));
@@ -784,6 +787,7 @@ impl Render {
             parts.push("checks off".to_string());
         }
         parts.push(model.clone());
+        parts.extend(Self::speed(app));
         parts.extend(Self::context_use(app));
         if let Some((provider, model)) = priced {
             let cost = PriceTable::current().estimate(provider, model, app.transcript.tokens.usage);
@@ -805,6 +809,16 @@ impl Render {
                 Self::short_number(sent),
                 Self::short_number(usage.output_tokens)
             )
+        })
+    }
+
+    /// `42 tok/s`: the average output speed of the thread's model calls.
+    fn speed(app: &App) -> Option<String> {
+        let speed = app.transcript.tokens.speed.per_second()?;
+        Some(if speed < 10.0 {
+            format!("{speed:.1} tok/s")
+        } else {
+            format!("{speed:.0} tok/s")
         })
     }
 
@@ -967,9 +981,10 @@ mod tests {
         app.transcript.tokens.context = 13_400;
         app.transcript.tokens.usage.output_tokens = 8_000;
         app.transcript.tokens.usage.cache_read_tokens = 210_000;
+        app.transcript.tokens.speed.add(8_000, 190_000);
         let rows = sized(&app, 110, 28);
         assert!(
-            rows[27].ends_with("↑210k ↓8.0k  claude-opus-5-5  13k of 150k  ~$0.20"),
+            rows[27].ends_with("↑210k ↓8.0k  claude-opus-5-5  42 tok/s  13k of 150k  ~$0.20"),
             "{rows:#?}"
         );
         let rows = sized(&app, 96, 28);
@@ -987,7 +1002,12 @@ mod tests {
             "{rows:#?}"
         );
         assert!(
-            rows[27].ends_with("claude-opus-5-5  13k of 150k  ~$0.20"),
+            rows[27].ends_with("claude-opus-5-5  42 tok/s  13k of 150k  ~$0.20"),
+            "{rows:#?}"
+        );
+        let rows = sized(&app, 80, 24);
+        assert!(
+            rows[23].ends_with("? keys       42 tok/s  13k of 150k  ~$0.20"),
             "{rows:#?}"
         );
         // A narrow terminal keeps the keys and the cost.
