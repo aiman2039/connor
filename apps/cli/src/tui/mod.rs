@@ -11,6 +11,7 @@
 //! - `keys`: key → action. `view`, `help`: drawing. `terminal`: setup
 //!   and restore.
 //! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
+//! - `recovery`: its unsaved text, kept when the process ends while it is open.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
@@ -31,6 +32,7 @@ mod mention;
 mod menu;
 mod panel;
 mod queue;
+mod recovery;
 mod sheet;
 mod state;
 mod terminal;
@@ -54,8 +56,8 @@ use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
-use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-use ending::{EndFlag, Ending};
+use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
+use ending::{EndFlag, EndHeld, Ending};
 use external::ExternalEditor;
 use keys::KeyMap;
 use terminal::TerminalGuard;
@@ -130,22 +132,30 @@ impl TuiCommand {
             controller.open_thread(id)?;
         }
         controller.warm_context();
-        let threads = controller.threads();
-        Ending::run(runtime, &threads, move |end| {
+        controller.show_unsaved();
+        let held = EndHeld {
+            threads: controller.threads(),
+            unsaved: controller.unsaved(),
+        };
+        Ending::run(runtime, &held, move |end| {
             let mut guard = TerminalGuard::enter()?;
             Self::run(&mut guard, &mut controller, end)
         })
     }
 
-    /// Draw, apply run events, read one key; until the user quits and no run is left, or
-    /// `end` is set.
+    /// Draw, apply run events, read one key; until the user quits and no run is left (or
+    /// those left do not stop), or `end` is set.
     fn run(
         guard: &mut TerminalGuard,
         controller: &mut Controller,
         end: &EndFlag,
-    ) -> Result<(), String> {
+    ) -> Result<UiEnd, String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
-        while !controller.done() && !end.is_set() {
+        while !end.is_set() {
+            if let Some(ended) = controller.ended() {
+                return Ok(ended);
+            }
+            guard.recover()?;
             let size = guard.terminal.size().map_err(io)?;
             controller.app.size = (size.width, size.height);
             controller.embedded_resize();
@@ -197,7 +207,7 @@ impl TuiCommand {
                 }
             }
         }
-        Ok(())
+        Ok(UiEnd::Idle)
     }
 
     /// Ctrl+Z: stops the process group like a shell's Ctrl+Z; `fg` continues it here.

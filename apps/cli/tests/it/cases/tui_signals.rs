@@ -204,6 +204,13 @@ impl Tui {
         writer.flush().unwrap();
     }
 
+    /// Types without Enter.
+    fn type_keys(&mut self, keys: &str) {
+        let (_, writer) = self.terminal.as_mut().unwrap();
+        writer.write_all(keys.as_bytes()).unwrap();
+        writer.flush().unwrap();
+    }
+
     /// Closes the terminal: the system sends SIGHUP to its session.
     fn close_terminal(&mut self) {
         self.closing.store(true, Ordering::Relaxed);
@@ -297,4 +304,36 @@ fn an_agent_that_does_not_stop_is_killed_at_the_time_limit() {
         start.elapsed()
     );
     tui.assert_no_agent_left();
+}
+
+#[test]
+fn a_second_ctrl_q_does_not_wait_for_an_agent_that_does_not_stop() {
+    let mut tui = Tui::with_working_child("hang");
+    tui.type_keys("\x11");
+    until("the quit waits", || tui.shows("Ctrl+Q again"));
+    assert!(tui.child.try_wait().unwrap().is_none(), "it still waits");
+    tui.type_keys("\x11");
+    assert_eq!(tui.exit_code(), 0);
+    assert!(tui.shows("\x1b[?1049l"), "the terminal is restored");
+    tui.assert_no_agent_left();
+}
+
+#[test]
+fn a_closed_terminal_keeps_the_unsaved_text_of_the_editor() {
+    let mut tui = Tui::with_working_child("until-cancel");
+    let spec = tui.repo.join("b/.connor.md");
+    std::fs::write(&spec, "# B\n").unwrap();
+    tui.type_line("/spec edit b");
+    until("the editor is open", || tui.shows("NORMAL"));
+    tui.type_keys("iZ");
+    until("the text changed", || tui.shows("[+]"));
+    tui.close_terminal();
+    assert_eq!(tui.exit_code(), 129);
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), "# B\n");
+    let dir = connor_backend::scope::UserState::dir(&tui.repo).join("unsaved");
+    let kept: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().collect();
+    assert_eq!(kept.len(), 1);
+    let text = std::fs::read_to_string(kept[0].path()).unwrap();
+    // `close_terminal` types one more letter.
+    assert!(text.starts_with('Z') && text.ends_with("# B\n"), "{text}");
 }

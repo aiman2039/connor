@@ -7,7 +7,7 @@ use connor_backend::agent::{Approval, ThreadQueue, ThreadStore};
 use connor_backend::llm::{ModelSettings, Provider};
 use serde_json::json;
 
-use super::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use super::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
 use super::keys::{Action, KeyMap, View};
 use super::transcript::{Entry, ToolStatus};
 use super::{ScriptedTurn, TuiCommand};
@@ -98,15 +98,15 @@ async fn quitting_while_idle_takes_ctrl_c_twice() {
         c.dispatch(KeyMap::action(c.app.key_context(), key).unwrap());
     };
     ctrl_c(&mut c);
-    assert!(!c.done());
+    assert_eq!(c.ended(), None);
     let flash = c.app.flash.clone().unwrap_or_default();
     assert!(flash.contains("not sent"), "{flash}");
     // Another key starts over.
     press(&mut c, KeyCode::Char('x'));
     ctrl_c(&mut c);
-    assert!(!c.done());
+    assert_eq!(c.ended(), None);
     ctrl_c(&mut c);
-    assert!(c.done());
+    assert_eq!(c.ended(), Some(UiEnd::Idle));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -301,7 +301,7 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     // `/exit` is `/quit`.
     type_text(&mut c, "/exit");
     press(&mut c, KeyCode::Enter);
-    assert!(c.done());
+    assert_eq!(c.ended(), Some(UiEnd::Idle));
 }
 
 fn scripted_controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {

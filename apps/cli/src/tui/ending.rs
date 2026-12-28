@@ -15,12 +15,16 @@ use connor_backend::agent::HookHelpers;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
+use super::controller::UiEnd;
 use super::host::TuiThreads;
+use super::recovery::Unsaved;
 
 /// How long the UI loop may take to end and restore the terminal.
 const UI_LIMIT: Duration = Duration::from_millis(500);
 /// How long the cancelled runs may take to stop and save.
 const RUNS_LIMIT: Duration = Duration::from_secs(5);
+/// The same after a quit that already waited for them, or that the user repeated.
+const FORCED_LIMIT: Duration = Duration::from_secs(1);
 /// How long the `session_end` hooks may take.
 const HOOKS_LIMIT: Duration = Duration::from_secs(3);
 /// How long the runtime may take to drop what is left (dropping a task kills its process).
@@ -47,9 +51,15 @@ impl EndFlag {
 /// How the UI ended.
 enum Ended {
     /// The loop returned: the user quit, or the terminal failed.
-    Ui(Result<(), String>),
+    Ui(Result<UiEnd, String>),
     /// This signal arrived.
     Signal(u8),
+}
+
+/// What is left to save when the UI is gone.
+pub struct EndHeld {
+    pub threads: Arc<TuiThreads>,
+    pub unsaved: Unsaved,
 }
 
 pub struct Ending;
@@ -58,8 +68,8 @@ impl Ending {
     /// Runs the UI loop `ui` until it returns or a signal ends the process.
     pub fn run(
         runtime: Runtime,
-        threads: &TuiThreads,
-        ui: impl FnOnce(&EndFlag) -> Result<(), String> + Send + 'static,
+        held: &EndHeld,
+        ui: impl FnOnce(&EndFlag) -> Result<UiEnd, String> + Send + 'static,
     ) -> Result<ExitCode, String> {
         let signal = {
             let _context = runtime.enter();
@@ -84,13 +94,22 @@ impl Ending {
                 ),
             }
         });
+        let threads = &*held.threads;
         match ended {
-            Ended::Ui(Ok(())) => {
+            Ended::Ui(Ok(UiEnd::Idle)) => {
+                Self::keep_unsaved(&held.unsaved);
                 runtime.block_on(HookHelpers::end_all_sessions());
                 Ok(ExitCode::SUCCESS)
             }
+            Ended::Ui(Ok(UiEnd::Forced)) => {
+                Self::keep_unsaved(&held.unsaved);
+                runtime.block_on(Self::stop_runs(threads, FORCED_LIMIT));
+                runtime.shutdown_timeout(RUNTIME_LIMIT);
+                Ok(ExitCode::SUCCESS)
+            }
             Ended::Ui(Err(err)) => {
-                runtime.block_on(Self::stop_runs(threads));
+                Self::keep_unsaved(&held.unsaved);
+                runtime.block_on(Self::stop_runs(threads, RUNS_LIMIT));
                 runtime.shutdown_timeout(RUNTIME_LIMIT);
                 Err(err)
             }
@@ -100,7 +119,8 @@ impl Ending {
                 runtime.block_on(async {
                     // First the UI, so it starts nothing new.
                     let _ = tokio::time::timeout(UI_LIMIT, ui_end).await;
-                    Self::stop_runs(threads).await;
+                    Self::keep_unsaved(&held.unsaved);
+                    Self::stop_runs(threads, RUNS_LIMIT).await;
                 });
                 runtime.shutdown_timeout(RUNTIME_LIMIT);
                 // What a shell reports for a process a signal ended.
@@ -109,8 +129,21 @@ impl Ending {
         }
     }
 
-    /// Cancels every run and waits until they saved, then runs the `session_end` hooks.
-    async fn stop_runs(threads: &TuiThreads) {
+    /// Writes the editor's unsaved text to the session data and says where it is.
+    fn keep_unsaved(unsaved: &Unsaved) {
+        use std::io::Write as _;
+        let line = match unsaved.keep() {
+            None => return,
+            Some(Ok(kept)) => kept.notice(),
+            Some(Err(reason)) => reason,
+        };
+        // The terminal may be gone.
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
+
+    /// Cancels every run and waits for `limit` until they saved, then runs the
+    /// `session_end` hooks.
+    async fn stop_runs(threads: &TuiThreads, limit: Duration) {
         let stopped = async {
             loop {
                 // Again on each look: a run may have started after the last one.
@@ -121,7 +154,7 @@ impl Ending {
                 tokio::time::sleep(TICK).await;
             }
         };
-        let _ = tokio::time::timeout(RUNS_LIMIT, stopped).await;
+        let _ = tokio::time::timeout(limit, stopped).await;
         let _ = tokio::time::timeout(HOOKS_LIMIT, HookHelpers::end_all_sessions()).await;
     }
 

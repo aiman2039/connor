@@ -1,0 +1,139 @@
+//! Runs that do not start or do not end as they should: a refused answer, a panic in the
+//! run's task, and a quit. Scripted model, no terminal.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
+use connor_backend::llm::{ModelClient, ModelSettings, OneShotClient, OneShotFn, Provider};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde_json::{Value, json};
+
+use super::run_state::Quit;
+use super::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use crate::tui::TuiCommand;
+use crate::tui::keys::KeyMap;
+
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-runs");
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    dir.canonical()
+}
+
+fn controller(root: &Path, turns: Value) -> Controller {
+    let turns = serde_json::from_value(turns).unwrap();
+    Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults: NewThreadDefaults {
+            scope: "a".into(),
+            goal: "g".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
+            worktree: false,
+        },
+        clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
+        max_steps: 10,
+        compact_at_tokens: 0,
+    })
+}
+
+fn reply(text: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }], "stop": "end_turn" })
+}
+
+fn press(c: &mut Controller, code: KeyCode) {
+    let event = KeyEvent::new(code, KeyModifiers::NONE);
+    if let Some(action) = KeyMap::action(c.app.key_context(), event) {
+        c.dispatch(action);
+    }
+}
+
+fn type_line(c: &mut Controller, line: &str) {
+    for ch in line.chars() {
+        press(c, KeyCode::Char(ch));
+    }
+    press(c, KeyCode::Enter);
+}
+
+async fn settle(c: &mut Controller) {
+    while c.app.status.running {
+        assert!(c.next().await, "bridge closed during a run");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_that_fails_queues_nothing_and_keeps_the_message() {
+    let root = repo();
+    let write = json!({ "type": "tool_use", "id": "c1", "name": "write_file",
+                        "input": { "path": "b/x.txt", "content": "hi" } });
+    let turn = json!({ "content": [write], "stop": "tool_use" });
+    let mut c = controller(&root, json!([turn]));
+    type_line(&mut c, "write it");
+    settle(&mut c).await;
+    // The provider's key is gone, so the thread cannot go on.
+    c.open.as_mut().unwrap().client = Err("no key".to_string());
+    press(&mut c, KeyCode::Char('4'));
+    assert!(c.app.telling());
+    type_line(&mut c, "use a/y.txt");
+    for _ in 0..2 {
+        assert!(c.app.telling(), "the request still waits for the message");
+        assert_eq!(c.app.input.text(), "use a/y.txt");
+        assert!(c.app.queue.is_empty());
+        press(&mut c, KeyCode::Enter);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_a_run_gives_the_thread_back() {
+    let root = repo();
+    let mut c = controller(&root, json!([reply("one"), reply("two")]));
+    type_line(&mut c, "first");
+    settle(&mut c).await;
+    type_line(&mut c, "second");
+    settle(&mut c).await;
+    // `/compact` asks this client, whose task panics.
+    let none: Option<u8> = None;
+    let ask: Arc<OneShotFn> = Arc::new(move |_| {
+        none.unwrap();
+        Box::pin(async { Ok(String::new()) })
+    });
+    let client = ModelClient::OneShot(OneShotClient::new("broken", ask));
+    let open = c.open.as_mut().unwrap();
+    let good = std::mem::replace(&mut open.client, Ok(Arc::new(client)));
+    type_line(&mut c, "/compact now");
+    assert!(c.app.status.running);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(20), settle(&mut c)).await;
+    assert!(ended.is_ok(), "the run ends");
+    let said = format!("{:?}", c.app.transcript.entries);
+    assert!(said.contains("a fault in Connor"), "{said}");
+    // The thread is whole, and works again.
+    let open = c.open.as_mut().unwrap();
+    assert_eq!(open.run.thread().unwrap().messages.len(), 4);
+    open.client = good;
+    type_line(&mut c, "/rename still here");
+    assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_starts_no_wake_run_and_no_message() {
+    let root = repo();
+    let mut c = controller(&root, json!([reply("woke")]));
+    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/wake on");
+    let id = c.app.status.thread_id.clone().unwrap();
+    let store = ThreadStore::new(&root);
+    ThreadQueue::open(&store)
+        .push(&id, NewQueued::new("- a child ended", QueuedFrom::Wake))
+        .unwrap();
+    c.quit();
+    c.wake_command(Some("on")).unwrap();
+    assert!(!c.app.status.running, "no wake run while quitting");
+    assert!(c.send("hello".to_string()).is_err());
+    assert_eq!(ThreadQueue::open(&store).items(&id).unwrap().len(), 1);
+    // The same wake starts a run when the user did not quit.
+    c.quit = Quit::No;
+    c.wake_command(Some("on")).unwrap();
+    assert!(c.app.status.running);
+    settle(&mut c).await;
+}
