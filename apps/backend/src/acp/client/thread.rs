@@ -102,6 +102,7 @@ impl CliThreadTurn<'_> {
             .run
             .apply(RunEvent::Send)
             .map_err(|err| start(err.to_string()))?;
+        self.thread.begin_turn();
         self.thread.messages.push(Message {
             role: Role::User,
             content: vec![ContentBlock::Text {

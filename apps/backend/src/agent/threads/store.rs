@@ -438,6 +438,8 @@ struct ThreadState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_gate: Option<crate::agent::TurnGateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn: Option<super::turn::Turn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rate_limit: Option<RateLimit>,
@@ -761,6 +763,7 @@ impl ThreadStore {
             todos,
             proposal,
             turn_gate,
+            turn,
             handoff_seed,
             rate_limit,
             parked_wait,
@@ -808,6 +811,7 @@ impl ThreadStore {
         thread.todos = todos;
         thread.proposal = proposal;
         thread.turn_gate = turn_gate;
+        thread.turn = turn;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
         thread.parked_wait = parked_wait;
@@ -1136,6 +1140,7 @@ impl ThreadStore {
             todos: thread.todos.clone(),
             proposal: thread.proposal.clone(),
             turn_gate: thread.turn_gate.clone(),
+            turn: thread.turn.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),
             parked_wait: thread.parked_wait.clone(),
@@ -1647,6 +1652,25 @@ mod tests {
         // A log with no transition records replays to nothing and still opens.
         let (_, loaded, _) = store.load("t1").unwrap();
         assert!(loaded.run.unsaved().is_empty());
+    }
+
+    #[test]
+    fn a_log_from_before_the_turn_record_still_loads() {
+        let store = store();
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
+        store.create(&header("t1"), &thread).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        let log = std::fs::read_to_string(store.path("t1")).unwrap();
+        assert!(
+            !log.contains("\"turn\"") && !log.contains("step_results"),
+            "{log}"
+        );
+        assert_eq!(store.load("t1").unwrap().1.turn, None);
+        thread.begin_turn();
+        store.save(&mut thread, saved).unwrap();
+        let (_, loaded, _) = store.load("t1").unwrap();
+        assert!(loaded.turn.is_some());
+        assert_eq!(loaded.turn, thread.turn);
     }
 
     #[test]

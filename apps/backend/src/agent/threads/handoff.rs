@@ -5,11 +5,12 @@
 
 use std::path::Path;
 
+use super::turn::TurnHelpers;
 use crate::agent::thread::{AgentEvent, AgentThread};
 use crate::agent::{
     AgentRunner, CliStates, PromptParts, RunLimits, ScopePack, StoreError, ThreadHeader,
 };
-use crate::llm::{ApiAccount, ContentBlock, Message, Role};
+use crate::llm::{ApiAccount, Message, Role};
 use crate::text::{Clip, Limit, TextHelpers};
 
 /// A move of a thread to another provider or instance.
@@ -117,7 +118,7 @@ impl HandoffHelpers {
         }
         let body_end = Self::body_end(&thread.messages);
         let mut cut = body_end;
-        for start in Self::turn_starts(&thread.messages[..body_end])
+        for start in TurnHelpers::starts(&thread.messages[..body_end])
             .into_iter()
             .rev()
         {
@@ -136,9 +137,9 @@ impl HandoffHelpers {
             .map(|p| AgentRunner::estimate_tokens(p))
             .sum::<u64>()
             + Self::tokens(&thread.messages[cut..]);
-        let older = &thread.messages[..cut];
+        let older = thread.leading(cut);
         if !older.is_empty() {
-            let transcript = AgentRunner::transcript(None, older);
+            let transcript = AgentRunner::transcript(None, &older);
             let room = budget.saturating_sub(used);
             if room > 0 {
                 parts.push(format!(
@@ -262,18 +263,6 @@ impl HandoffHelpers {
         }
     }
 
-    /// Where turns start: user messages that start with text (as compaction cuts).
-    fn turn_starts(messages: &[Message]) -> Vec<usize> {
-        messages
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| {
-                m.role == Role::User && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
-            })
-            .map(|(i, _)| i)
-            .collect()
-    }
-
     /// The head of `text` within `tokens`.
     fn clip_head(text: &str, tokens: u64) -> String {
         TextHelpers::clip(Clip {
@@ -299,6 +288,7 @@ impl HandoffHelpers {
 mod tests {
     use super::*;
     use crate::agent::{TodoItem, TodoStatus};
+    use crate::llm::ContentBlock;
     use serde_json::json;
 
     fn text(t: &str) -> ContentBlock {

@@ -15,7 +15,7 @@ use super::mcp::{McpStart, McpTools};
 use super::permissions::PermissionMode;
 use super::prompt_parts::{MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts};
 use super::proposal::ProposalHelpers;
-use super::prune::{KEEP_STEPS, PruneHelpers};
+use super::prune::PruneHelpers;
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::scope_pack::ScopePack;
 use super::store::ThreadSaver;
@@ -229,7 +229,6 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Send)?;
-        thread.turn_gate = None;
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
         let Some(started) = self.start_session(thread, &hooks, on_event).await else {
@@ -273,6 +272,7 @@ impl AgentRunner<'_> {
         blocks.extend(contexts.map(|c| ContentBlock::Text {
             text: format!("[hook] {c}"),
         }));
+        thread.begin_turn();
         thread.push_user_blocks(blocks);
         // Live, the prompt hooks show after the message: place them after it.
         let at = thread.compacted_messages + thread.messages.len();
@@ -750,6 +750,9 @@ impl AgentRunner<'_> {
                 steps: self.limits.max_steps,
             },
         );
+        if let Some(turn) = &mut thread.turn {
+            turn.unchecked = true;
+        }
         Self::step(thread, RunEvent::StepLimit, on_event)?;
         Ok(RunEnd::StepLimit)
     }

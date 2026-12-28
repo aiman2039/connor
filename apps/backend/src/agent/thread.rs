@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::cancel::RunCancel;
 use super::proposal::PlanProposal;
-use super::run_phase::{RunMachine, RunPhase, RunPhaseView};
+use super::run_phase::{IllegalTransition, RunEvent, RunMachine, RunPhase, RunPhaseView};
+use super::threads::turn::Turn;
 use super::todo::{TodoItem, TodoStatus};
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
@@ -27,7 +28,7 @@ pub struct AgentThread {
     /// decision until the step ends: a restart in between answers only the other calls
     /// "interrupted" (see [`Self::close_interrupted`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub step_results: Vec<ContentBlock>,
+    pub(in crate::agent) step_results: Vec<ContentBlock>,
     /// Exact commands the user allowed for the rest of the thread.
     pub allowed_commands: BTreeSet<Vec<String>>,
     /// Exact commands the user allowed to run without the sandbox for the thread.
@@ -116,6 +117,9 @@ pub struct AgentThread {
     /// runs. Saved, so a paused or restarted run keeps its baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_gate: Option<TurnGateState>,
+    /// The current user turn (see [`Turn`]); `None` in a log from before it was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::agent) turn: Option<Turn>,
     /// The history handoff a CLI instance's new session gets before the next message,
     /// after the thread moved to it with history (#544). Cleared once a turn sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,20 +184,12 @@ impl AgentThread {
             cancel: None,
             pending_answer: None,
             turn_gate: None,
+            turn: None,
             handoff_seed: None,
             rate_limit: None,
             parked_wait: None,
             run: RunMachine::default(),
         }
-    }
-
-    /// Drops the first `at` messages from the history sent to the model (compaction, a
-    /// handoff); the thread log keeps them.
-    pub(crate) fn drop_leading(&mut self, at: usize) {
-        self.messages.drain(..at);
-        self.compacted_messages += at;
-        let first = self.compacted_messages;
-        self.rewritten_messages.retain(|&index, _| index >= first);
     }
 
     /// Keeps `event` for the thread log when it is a notice line (see
@@ -214,6 +210,25 @@ impl AgentThread {
         if self.pending.is_none() {
             self.close_calls(INTERRUPTED);
         }
+    }
+
+    /// Ends a run whose task panicked, on the thread as the log has it: open calls are
+    /// answered as interrupted and `reason` is an error line. A request that waits for the
+    /// user keeps waiting.
+    pub fn close_crashed(&mut self, reason: &str) -> Result<(), IllegalTransition> {
+        if self.pending.is_none() {
+            self.close_interrupted();
+            if matches!(self.run.phase(), RunPhase::Idle | RunPhase::Ended) {
+                // The run stopped before its first save.
+                self.run.start(false);
+                self.run.apply(RunEvent::Send)?;
+            }
+            self.run.apply(RunEvent::Interrupted)?;
+        }
+        self.note(&AgentEvent::Notice {
+            text: format!("error: {reason}"),
+        });
+        Ok(())
     }
 
     /// Ends the pause without a decision: its open calls get `reason` as their result,

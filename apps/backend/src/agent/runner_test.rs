@@ -1250,6 +1250,40 @@ async fn denying_the_gate_sends_the_model_back_and_asks_again() {
     assert_eq!(f.requests().len(), 4);
 }
 
+/// The step limit stops a run before its gate: "continue" is still held for what that run
+/// wrote.
+#[tokio::test]
+async fn a_turn_after_the_step_limit_is_checked_against_the_old_baseline() {
+    let list = |id: &str| call(id, "list_dir", json!({ "path": "a" }));
+    let mut f = Fixture::new(vec![
+        write_manifest(),
+        list("c2"),
+        list("c3"),
+        list("c4"),
+        // This turn writes a clean file, which would else take a new baseline.
+        call(
+            "w2",
+            "write_file",
+            json!({ "path": "a/note.txt", "content": "x" }),
+        ),
+        text("done"),
+        text("still done"),
+        text("ok"),
+    ]);
+    gated_repo(&f);
+    assert_eq!(f.send("add a package").await, RunEnd::StepLimit);
+    let end = f.send("continue").await;
+    let RunEnd::Paused(Approval::TurnGate { reason }) = end else {
+        panic!("the gate should hold the turn: {end:?}");
+    };
+    assert!(reason.contains("C0001"), "{reason}");
+    // The turn after a checked turn starts new.
+    f.resume(Decision::AllowOnce).await;
+    assert_eq!(f.send("thanks").await, RunEnd::Done(StopReason::EndTurn));
+    assert!(f.thread.turn_files().is_empty());
+    assert!(f.thread.turn_gate.is_none());
+}
+
 #[tokio::test]
 async fn a_finding_from_before_the_turn_is_not_new() {
     let mut f = Fixture::new(vec![
@@ -1731,6 +1765,38 @@ async fn long_turn_still_over_after_pruning_is_compacted_inside_the_turn() {
     assert_eq!(loaded.messages, f.thread.messages);
     assert_eq!(loaded.compacted_messages, 4);
     assert_eq!(loaded.summary.as_deref(), Some("SUMMARY mid"));
+}
+
+/// The prompt after the step limit joins the last results: compaction cuts there, and
+/// takes those results along.
+#[tokio::test]
+async fn compaction_cuts_at_a_prompt_that_joined_tool_results() {
+    let mut f = long_turn(10, 9_000, vec![text("SUMMARY old"), text("done")]);
+    let store = ThreadStore::new(&f.root);
+    store
+        .create(&saved_header("t1", None, None), &f.thread)
+        .unwrap();
+    send_with_threshold(&mut f, "old task", 0).await;
+    assert_eq!(
+        f.thread.run.outcome(),
+        Some(crate::agent::run_phase::RunOutcome::StepLimit)
+    );
+    let saved = store.save(&mut f.thread, 0).unwrap();
+    send_with_threshold(&mut f, "new task", 3_000).await;
+    let requests = f.requests();
+    let summary = format!("{:?}", requests[10].messages);
+    assert!(!summary.contains("middle of the current turn"), "{summary}");
+    let last = &requests[11].messages;
+    assert_valid_history(last);
+    assert_eq!(last.len(), 1);
+    let sent = format!("{last:?}");
+    assert!(
+        sent.contains("new task") && !sent.contains("old task"),
+        "{sent}"
+    );
+    store.save(&mut f.thread, saved).unwrap();
+    let (_, loaded, _) = store.load("t1").unwrap();
+    assert_eq!(loaded.messages, f.thread.messages);
 }
 
 #[tokio::test]

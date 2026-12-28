@@ -1328,7 +1328,7 @@ impl AgentRunner<'_> {
             name: &call.name,
             call_id: &call.id,
             input: &call.input,
-            earlier_starts: AgentRunner::earlier_calls(thread, &STARTS, &call.id),
+            earlier_starts: thread.turn_calls(&STARTS, &call.id),
         })
     }
 
