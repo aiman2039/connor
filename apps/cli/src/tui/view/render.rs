@@ -907,7 +907,7 @@ mod tests {
     #[test]
     fn the_embedded_editor_draws_lines_gutter_status_and_command_line() {
         use crate::tui::embedded::EmbeddedEditor;
-        use crate::tui::external::{EditRequest, EditTarget};
+        use crate::tui::system::external::{EditRequest, EditTarget};
         let mut app = App::default();
         app.embedded = Some(EmbeddedEditor::new(
             EditRequest {

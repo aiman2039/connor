@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 
 use super::controller::UiEnd;
 use super::host::TuiThreads;
-use super::recovery::Unsaved;
+use super::system::recovery::Unsaved;
 
 /// How long the UI loop may take to end and restore the terminal.
 const UI_LIMIT: Duration = Duration::from_millis(500);

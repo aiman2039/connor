@@ -4,26 +4,25 @@
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `host`: runs a lead thread's children in this process (#657).
 //! - `ending`: ends the process on SIGHUP and SIGTERM as a quit does (#905).
+//! - `system`: the terminal and other programs. `terminal`: setup and restore. `recovery`:
+//!   the in-app editor's unsaved text, kept when the process ends while it is open.
+//!   `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
+//!   `clipboard`: `/copy` (OSC 52 and native tools).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. Three views share the screen: Chat, Changes (`diff`) and Threads (`tree`).
 //! - `panel`: the choice panel (permission requests, questions, confirmations). `sheet`:
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
-//! - `keys`: key → action. `view`, `help`: drawing. `terminal`: setup
-//!   and restore.
+//! - `keys`: key → action. `view`, `help`: drawing.
 //! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
-//! - `recovery`: its unsaved text, kept when the process ends while it is open.
-//! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
-//! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
+//! - `mention`: the `@` file picker.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
-mod clipboard;
 mod controller;
 mod diff;
 mod editor;
 mod embedded;
 mod ending;
-mod external;
 mod help;
 mod history;
 mod host;
@@ -32,11 +31,9 @@ mod mention;
 mod menu;
 mod panel;
 mod queue;
-mod recovery;
 mod sheet;
 mod state;
-mod terminal;
-mod terminal_setup;
+mod system;
 mod transcript;
 mod tree;
 mod view;
@@ -58,9 +55,9 @@ use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
 use ending::{EndFlag, EndHeld, Ending};
-use external::ExternalEditor;
 use keys::KeyMap;
-use terminal::TerminalGuard;
+use system::external::ExternalEditor;
+use system::terminal::TerminalGuard;
 use view::render::Render;
 
 /// How long the UI waits for a key before it checks for run events again.

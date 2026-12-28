@@ -12,10 +12,10 @@ use connor_backend::agent::{
 use connor_backend::scope::ScopeHelpers;
 
 use super::Controller;
-use crate::tui::external::{EditRequest, EditTarget};
 use crate::tui::panel::PanelAct;
 use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
+use crate::tui::system::external::{EditRequest, EditTarget};
 
 const META_FILE: &str = ".connor.jsonc";
 const USAGE: &str = "use `/context`, `/context add <text>`, `/context clear`, `/context pin <path>`, `/context unpin <path>`, `/context on <part>`, `/context off <part>` or `/context edit`";

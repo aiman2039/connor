@@ -7,8 +7,8 @@ use editor::vim::Effect;
 
 use super::Controller;
 use crate::tui::embedded::{self, EmbeddedEditor, Screen};
-use crate::tui::external::{EditRequest, EditTarget};
-use crate::tui::recovery::Draft;
+use crate::tui::system::external::{EditRequest, EditTarget};
+use crate::tui::system::recovery::Draft;
 
 const UNSAVED: &str = "E37: No write since last change (add ! to override)";
 /// Fits in 48 columns.
@@ -149,8 +149,8 @@ mod tests {
 
     use crate::tui::TuiCommand;
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-    use crate::tui::external::{EditRequest, EditTarget};
     use crate::tui::keys::KeyMap;
+    use crate::tui::system::external::{EditRequest, EditTarget};
 
     fn repo() -> TestRepo {
         let dir = TestRepo::new("tui-embedded");

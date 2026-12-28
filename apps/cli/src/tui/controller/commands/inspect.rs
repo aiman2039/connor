@@ -19,8 +19,8 @@ use connor_backend::scope::ScopeHelpers;
 use serde_json::Value;
 
 use super::Controller;
-use crate::tui::external::{EditRequest, EditTarget};
 use crate::tui::state::{Overlay, PickItem, PickKind};
+use crate::tui::system::external::{EditRequest, EditTarget};
 
 /// Records `/feedback` shows.
 const FEEDBACK_LIMIT: usize = 20;

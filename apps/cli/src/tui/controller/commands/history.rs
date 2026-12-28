@@ -10,9 +10,9 @@ use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::AfterRun;
 use crate::tui::controller::ShowThread;
-use crate::tui::external::{EditRequest, EditTarget};
 use crate::tui::queue::RunOutcome;
 use crate::tui::state::Overlay;
+use crate::tui::system::external::{EditRequest, EditTarget};
 
 impl Controller {
     pub(super) fn history_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
@@ -266,7 +266,7 @@ mod tests {
     use serde_json::json;
 
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-    use crate::tui::external::{EditRequest, EditTarget};
+    use crate::tui::system::external::{EditRequest, EditTarget};
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 

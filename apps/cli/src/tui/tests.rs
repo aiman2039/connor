@@ -514,15 +514,15 @@ async fn ctrl_g_edits_the_input_in_the_editor() {
     assert!(c.take_editor_request().is_none());
 
     // What the main loop does between suspend and resume, with a fake `$EDITOR`.
-    let editor = super::external::tests::fake_editor(&root.join("bin"), true);
-    let result = super::external::ExternalEditor { command: editor }.edit(&text);
+    let editor = super::system::external::tests::fake_editor(&root.join("bin"), true);
+    let result = super::system::external::ExternalEditor { command: editor }.edit(&text);
     c.editor_finished(result);
     assert_eq!(c.app.input.text(), "draft and more");
 
-    let failing = super::external::tests::fake_editor(&root.join("bin"), false);
+    let failing = super::system::external::tests::fake_editor(&root.join("bin"), false);
     ctrl(&mut c, 'g');
     let text = c.take_editor_request().unwrap();
-    let result = super::external::ExternalEditor { command: failing }.edit(&text);
+    let result = super::system::external::ExternalEditor { command: failing }.edit(&text);
     c.editor_finished(result);
     assert_eq!(c.app.input.text(), "draft and more");
     assert!(

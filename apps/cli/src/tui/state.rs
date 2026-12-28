@@ -631,8 +631,8 @@ mod tests {
     use connor_backend::agent::Approval;
 
     use super::*;
-    use crate::tui::external::{EditRequest, EditTarget};
     use crate::tui::panel::{PanelOption, RequestInput};
+    use crate::tui::system::external::{EditRequest, EditTarget};
 
     fn request() -> Panel {
         Panel::request(RequestInput {

@@ -37,14 +37,14 @@ use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, CliRunInput, Finished, Job, RunInput};
-use super::clipboard::{ClipboardBackend, SystemClipboard};
-use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
 use super::host::{HostInput, TuiThreads};
 use super::keys::{Action, View};
 use super::queue::RunOutcome;
-use super::recovery::Unsaved;
 use super::state::{App, Popup};
+use super::system::clipboard::{ClipboardBackend, SystemClipboard};
+use super::system::external::EditRequest;
+use super::system::recovery::Unsaved;
 use super::transcript::{Entry, TokenUse, Transcript};
 use crate::notify::TerminalNotify;
 use run_state::{CancelCause, Quit, RunState};
