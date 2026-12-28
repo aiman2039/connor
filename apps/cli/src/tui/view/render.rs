@@ -769,6 +769,10 @@ impl Render {
         if app.view != View::Chat || app.overlay.is_some() || app.sheet.is_some() {
             return parts;
         }
+        // First, so that a narrow terminal drops it before the rest.
+        if let Some(tokens) = Self::token_use(app) {
+            parts.insert(0, tokens);
+        }
         if gate_off.is_some() {
             parts.push("checks off".to_string());
         }
@@ -782,6 +786,19 @@ impl Render {
             }
         }
         parts
+    }
+
+    /// `↑210k ↓8.0k`: the tokens the thread sent (cached ones too) and got, all calls.
+    fn token_use(app: &App) -> Option<String> {
+        let usage = app.transcript.tokens.usage;
+        let sent = usage.all_input(app.transcript.provider);
+        (sent + usage.output_tokens > 0).then(|| {
+            format!(
+                "↑{} ↓{}",
+                Self::short_number(sent),
+                Self::short_number(usage.output_tokens)
+            )
+        })
     }
 
     /// `13k of 150k`: the last call's tokens, and where older turns are shortened.
@@ -919,6 +936,12 @@ mod tests {
         app.status.priced = Some(opus);
         app.transcript.tokens.context = 13_400;
         app.transcript.tokens.usage.output_tokens = 8_000;
+        app.transcript.tokens.usage.cache_read_tokens = 210_000;
+        let rows = sized(&app, 110, 28);
+        assert!(
+            rows[27].ends_with("↑210k ↓8.0k  claude-opus-5-5  13k of 150k  ~$0.20"),
+            "{rows:#?}"
+        );
         let rows = sized(&app, 96, 28);
         assert!(rows[0].starts_with(" Fix the parser"), "{rows:#?}");
         assert!(
@@ -934,14 +957,14 @@ mod tests {
             "{rows:#?}"
         );
         assert!(
-            rows[27].ends_with("claude-opus-5-5  13k of 150k  ~$0.16"),
+            rows[27].ends_with("claude-opus-5-5  13k of 150k  ~$0.20"),
             "{rows:#?}"
         );
-        // A narrow terminal keeps the keys and drops the model first.
+        // A narrow terminal keeps the keys and the cost.
         let rows = sized(&app, 60, 24);
         assert!(rows[0].ends_with("Chat  2 files  1 waits"), "{rows:#?}");
         assert!(rows[23].contains("? keys"), "{rows:#?}");
-        assert!(rows[23].ends_with("~$0.16"), "{rows:#?}");
+        assert!(rows[23].ends_with("~$0.20"), "{rows:#?}");
     }
 
     #[test]

@@ -59,9 +59,12 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
   filter, Enter opens, `/` shows what else can be done with it.
 
 The top bar names the thread, the views and how many threads wait for you. The bottom line
-shows the keys that work now and, at the right, the model, the size of the last call and
-the estimated cost. The model runs in the background; events show as they arrive. Linear
-agents and CLI instances (`claude`, `codex`) run as background threads, including lead
+shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
+too, `↓` received), the model, the size of the last call and the estimated cost. A narrow
+terminal drops them in that order, so the cost stays longest. A CLI instance reports no
+tokens, so it shows none and no cost.
+
+The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.
 Without `--thread`, the first message starts a
 new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
