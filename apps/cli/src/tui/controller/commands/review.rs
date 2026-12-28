@@ -355,12 +355,12 @@ impl Controller {
         }
     }
 
-    /// "Send to agent": the last review's note goes with the next message.
     /// The open thread's last review.
     fn last_review(&self) -> Option<&(ReviewReport, PathBuf)> {
         self.review.last.get(&self.open.as_ref()?.header.id)
     }
 
+    /// "Send to agent": the last review's note goes with the next message.
     fn send_review(&mut self) -> Result<(), String> {
         let note = self
             .last_review()
