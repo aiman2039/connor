@@ -4,7 +4,7 @@
 use connor_backend::agent::{
     AgentEvent, AgentThread, AttachmentHelpers, CommandRun, DisplayHelpers, DisplayItem,
 };
-use connor_backend::llm::{ContentBlock, ImageRef, Provider, Role, StopReason, Usage};
+use connor_backend::llm::{ContentBlock, ImageRef, ModelSpeed, Provider, Role, StopReason, Usage};
 
 /// Where a tool call is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,8 @@ pub struct TokenUse {
     pub usage: Usage,
     /// Tokens the last model call used (input incl. cache + output).
     pub context: u64,
+    /// The timed model calls, for the average tokens per second.
+    pub speed: ModelSpeed,
 }
 
 impl TokenUse {
@@ -49,6 +51,7 @@ impl TokenUse {
         Self {
             usage: thread.usage,
             context: thread.context_tokens,
+            speed: thread.speed,
         }
     }
 }
@@ -283,7 +286,8 @@ impl Transcript {
                     run.command, run.component, run.output
                 )
             }),
-            AgentEvent::Usage { usage } => {
+            AgentEvent::Usage { usage, millis } => {
+                self.tokens.speed.add(usage.output_tokens, *millis);
                 Self::add_usage(&mut self.tokens.usage, usage);
                 // As the runner counts it (`/status` shows the same).
                 self.tokens.context = usage.all_input(self.provider) + usage.output_tokens;
@@ -441,12 +445,14 @@ mod tests {
                 output_tokens: 2,
                 ..Usage::default()
             },
+            millis: 500,
         });
         t.apply(&AgentEvent::Usage {
             usage: Usage {
                 input_tokens: 5,
                 ..Usage::default()
             },
+            millis: 500,
         });
         t.apply(&AgentEvent::Context {
             items: Vec::new(),
@@ -513,6 +519,8 @@ mod tests {
         assert_eq!(t.tokens.usage.input_tokens, 15);
         // The last call's tokens, as `/status` counts them; not the context receipt.
         assert_eq!(t.tokens.context, 5);
+        // 2 output tokens in two calls of 0.5 s.
+        assert_eq!(t.tokens.speed.per_second(), Some(2.0));
         assert!(matches!(&t.entries[2], Entry::Notice(n) if n.contains("after 3 model calls")));
     }
 
@@ -534,6 +542,7 @@ mod tests {
                     cache_read_tokens: 80,
                     cache_write_tokens: 0,
                 },
+                millis: 500,
             });
             assert_eq!(t.tokens.context, context, "{provider:?}");
         }

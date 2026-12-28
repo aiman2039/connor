@@ -2439,6 +2439,12 @@
       {
         "path": "connor_backend::agent::status::ThreadStatus",
         "kind": "Field",
+        "name": "speed",
+        "signature": "pub speed: ModelSpeed"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
         "name": "thread_id",
         "signature": "pub thread_id: String"
       },
@@ -2943,6 +2949,12 @@
       {
         "path": "connor_backend::agent::thread::AgentEvent::Usage",
         "kind": "Field",
+        "name": "millis",
+        "signature": "pub millis: u64"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Usage",
+        "kind": "Field",
         "name": "usage",
         "signature": "pub usage: Usage"
       },
@@ -3113,6 +3125,12 @@
         "kind": "Field",
         "name": "scope_pack",
         "signature": "pub scope_pack: Option<ScopePack>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "speed",
+        "signature": "pub speed: ModelSpeed"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -13633,6 +13651,12 @@
       {
         "path": "connor_backend::llm",
         "kind": "Struct",
+        "name": "ModelSpeed",
+        "signature": "pub struct ModelSpeed"
+      },
+      {
+        "path": "connor_backend::llm",
+        "kind": "Struct",
         "name": "RawTurn",
         "signature": "pub struct RawTurn"
       },
@@ -14037,6 +14061,30 @@
         "kind": "Field",
         "name": "usage",
         "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_backend::llm::ModelSpeed",
+        "kind": "Field",
+        "name": "millis",
+        "signature": "pub millis: u64"
+      },
+      {
+        "path": "connor_backend::llm::ModelSpeed",
+        "kind": "Field",
+        "name": "output_tokens",
+        "signature": "pub output_tokens: u64"
+      },
+      {
+        "path": "connor_backend::llm::ModelSpeed",
+        "kind": "Method",
+        "name": "add",
+        "signature": "pub fn add(&mut self, output_tokens: u64, millis: u64)"
+      },
+      {
+        "path": "connor_backend::llm::ModelSpeed",
+        "kind": "Method",
+        "name": "per_second",
+        "signature": "pub fn per_second(self) -> Option<f64>"
       },
       {
         "path": "connor_backend::llm::Provider",
