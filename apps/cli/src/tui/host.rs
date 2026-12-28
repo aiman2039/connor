@@ -987,11 +987,10 @@ mod tests {
         let mut host = host();
         let models = ModelPool::offline();
         // The run compacts first, which asks this client.
-        let none: Option<u8> = None;
         let ask = OneShotClient::new(
             "broken",
-            Arc::new(move |_| {
-                none.unwrap();
+            Arc::new(|prompt: String| {
+                assert!(prompt.is_empty(), "this client is broken");
                 Box::pin(async { Ok(String::new()) })
             }),
         );
