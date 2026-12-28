@@ -39,14 +39,37 @@ pub(in crate::tui::controller) struct ReviewJobs {
     root: Option<PathBuf>,
     /// The last review and where its files are (the thread's checkout).
     last: Option<(ReviewReport, PathBuf)>,
-    /// A model ask for the queue (new items or a split) running.
+    /// A model ask for the queue (new items or a split) running, and its thread.
     queue_job: Option<Receiver<Result<ReviewQueue, String>>>,
-    /// The queue on screen.
-    queue: Option<ReviewQueue>,
-    /// The target a paused submit waits on; `/bisect submit allow` allows it once.
-    blocked: Option<String>,
-    /// The statements a paused submit would write, and the targets it allowed once.
-    confirm: Option<(StatementProposal, BTreeSet<String>)>,
+    queue_job_thread: String,
+    /// The queue last shown.
+    queue: Option<ShownQueue>,
+}
+
+/// The review queue of one thread, and how far its submit is. Both go when another thread's
+/// queue shows; the submit starts over when an item changes.
+struct ShownQueue {
+    thread: String,
+    queue: ReviewQueue,
+    submit: Submit,
+}
+
+/// Where the submit of a queue is.
+#[derive(Clone, Default)]
+enum Submit {
+    #[default]
+    Idle,
+    /// It waits on `target`, outside the scope; `/bisect submit allow` allows it once.
+    /// `allowed` were allowed before it.
+    Blocked {
+        target: String,
+        allowed: BTreeSet<String>,
+    },
+    /// It waits for a yes to the statements it would write.
+    Confirm {
+        proposal: StatementProposal,
+        allowed: BTreeSet<String>,
+    },
 }
 
 /// How `/bisect submit` goes on.
@@ -120,7 +143,7 @@ impl Controller {
 
     /// Enter on an item of the queue: its answers.
     pub(in crate::tui::controller) fn item_menu(&mut self, id: &str) -> Result<(), String> {
-        let queue = self.review.queue.as_ref().ok_or(NO_QUEUE)?;
+        let queue = &self.shown_queue().ok_or(NO_QUEUE)?.queue;
         let at = queue.items().iter().position(|i| i.id == id);
         let number = at.ok_or("that item is no longer in the queue")? + 1;
         let item = self.queue_item(id)?;
@@ -367,7 +390,7 @@ impl Controller {
             }),
             None => None,
         };
-        self.review.queue = Some(queue);
+        self.set_queue(queue, None)?;
         if let Some(text) = ask {
             return self.ask_items(text);
         }
@@ -454,7 +477,8 @@ impl Controller {
             change(queue, id).map_err(|err| err.to_string())?;
             Ok(queue.clone())
         })?;
-        self.review.queue = Some(saved);
+        // The statements a submit showed belong to the answers before this change.
+        self.set_queue(saved, Some(Submit::Idle))?;
         self.show_queue(Some(id));
         Ok(())
     }
@@ -495,13 +519,23 @@ impl Controller {
         let scope = self.scope();
         let (allowed, statements) = match choice {
             SubmitChoice::Plain => (BTreeSet::new(), None),
-            SubmitChoice::Allow => (self.review.blocked.iter().cloned().collect(), None),
+            SubmitChoice::Allow => {
+                let Submit::Blocked {
+                    target,
+                    mut allowed,
+                } = self.submit_state()
+                else {
+                    return Err("no submit waits for this; `/bisect submit` first".to_string());
+                };
+                allowed.insert(target);
+                (allowed, None)
+            }
             SubmitChoice::Accept | SubmitChoice::Reject => {
-                let (proposal, allowed) = self
-                    .review
-                    .confirm
-                    .clone()
-                    .ok_or("no statements wait for a decision; `/bisect submit` first")?;
+                let Submit::Confirm { proposal, allowed } = self.submit_state() else {
+                    return Err(
+                        "no statements wait for a decision; `/bisect submit` first".to_string()
+                    );
+                };
                 let accepted = if choice == SubmitChoice::Accept {
                     proposal.statements
                 } else {
@@ -523,11 +557,10 @@ impl Controller {
             })
             .map_err(|err| err.to_string())
         })?;
-        self.review.queue = Some(store.load(&id).map_err(|err| err.to_string())?);
-        let note = match outcome {
+        let queue = store.load(&id).map_err(|err| err.to_string())?;
+        self.set_queue(queue, Some(Submit::Idle))?;
+        let (note, submit) = match outcome {
             SubmitOutcome::Submitted { saved, note } => {
-                self.review.blocked = None;
-                self.review.confirm = None;
                 if let Some(note) = note {
                     self.change_thread("add the review answers", |t| t.add_context(&note))?;
                 }
@@ -535,7 +568,10 @@ impl Controller {
                     SubmitChoice::Accept => "statements added to its `.connor.md`",
                     _ => "no statement written",
                 };
-                format!("batch submitted: {saved} answer(s) for `{scope}`; {spec}")
+                (
+                    format!("batch submitted: {saved} answer(s) for `{scope}`; {spec}"),
+                    Submit::Idle,
+                )
             }
             SubmitOutcome::Confirm(proposal) => {
                 let text = format!(
@@ -549,19 +585,20 @@ impl Controller {
                         .join("\n"),
                     proposal.reason
                 );
-                self.review.blocked = None;
-                self.review.confirm = Some((proposal, allowed));
-                text
+                (text, Submit::Confirm { proposal, allowed })
             }
             SubmitOutcome::Blocked(blocked) => {
                 let text = format!(
                     "submit paused: `{}` is outside scope `{scope}`; `/bisect submit allow` allows it once",
                     blocked.target_path
                 );
-                self.review.blocked = Some(blocked.target_path);
-                text
+                let target = blocked.target_path;
+                (text, Submit::Blocked { target, allowed })
             }
         };
+        if let Some(shown) = &mut self.review.queue {
+            shown.submit = submit;
+        }
         self.app.transcript.notice(note);
         self.show_queue(None);
         Ok(())
@@ -569,10 +606,17 @@ impl Controller {
 
     fn queue_done(&mut self, result: Result<ReviewQueue, String>) {
         match result {
+            Ok(_) if self.thread_id().ok().as_ref() != Some(&self.review.queue_job_thread) => {
+                self.app.transcript.notice(format!(
+                    "review queue of thread {} updated; open it and `/bisect` shows it",
+                    self.review.queue_job_thread
+                ));
+            }
             Ok(queue) => {
                 let selected = queue.items().get(queue.active()).map(|i| i.id.clone());
-                self.review.queue = Some(queue);
-                if self.overlay_is(QUEUE_TITLE) {
+                if let Err(reason) = self.set_queue(queue, Some(Submit::Idle)) {
+                    self.app.transcript.notice(reason);
+                } else if self.overlay_is(QUEUE_TITLE) {
                     self.show_queue(selected.as_deref());
                 } else {
                     self.app
@@ -595,14 +639,15 @@ impl Controller {
         if self.review.queue_job.is_some() {
             return Err("the model is still working on the queue".to_string());
         }
+        self.review.queue_job_thread = self.thread_id()?;
         let (tx, rx) = std::sync::mpsc::channel();
         self.bridge.handle().spawn(async move {
             let _ = tx.send(job.await);
         });
         self.review.queue_job = Some(rx);
         let mut lines = vec![what, String::new()];
-        if let Some(queue) = self.review.queue.as_ref() {
-            lines.extend(self.queue_lines(queue).0);
+        if let Some(shown) = self.shown_queue() {
+            lines.extend(self.queue_lines(shown).0);
         }
         self.app.overlay = Some(Overlay::new(QUEUE_TITLE, lines));
         Ok(())
@@ -610,10 +655,11 @@ impl Controller {
 
     /// The queue overlay; `selected` = the item id to keep selected.
     fn show_queue(&mut self, selected: Option<&str>) {
-        let Some(queue) = self.review.queue.clone() else {
+        let Some(shown) = self.shown_queue() else {
             return;
         };
-        let (lines, items) = self.queue_lines(&queue);
+        let queue = &shown.queue;
+        let (lines, items) = self.queue_lines(shown);
         let selected = selected
             .and_then(|id| items.iter().position(|i| i.id == id))
             .unwrap_or_else(|| queue.active().min(items.len().saturating_sub(1)));
@@ -624,7 +670,8 @@ impl Controller {
         self.app.overlay = Some(view);
     }
 
-    fn queue_lines(&self, queue: &ReviewQueue) -> (Vec<String>, Vec<PickItem>) {
+    fn queue_lines(&self, shown: &ShownQueue) -> (Vec<String>, Vec<PickItem>) {
+        let ShownQueue { queue, submit, .. } = shown;
         let answered = queue.answered().count();
         let scope = self.scope();
         let mut lines = vec![
@@ -670,7 +717,7 @@ impl Controller {
             }
         }
         lines.push(String::new());
-        if let Some((proposal, _)) = &self.review.confirm {
+        if let Submit::Confirm { proposal, .. } = submit {
             lines.push(format!("Your answers would add to `{}`:", proposal.path));
             lines.extend(proposal.lines.iter().map(|l| format!("  + {l}")));
         }
@@ -679,26 +726,29 @@ impl Controller {
             items.push(PickItem::act(lines.len(), act));
             lines.push(label);
         };
-        if let Some(blocked) = &self.review.blocked {
-            row(
-                format!("Submit, and allow `{blocked}` outside the scope once"),
+        match submit {
+            Submit::Blocked { target, .. } => row(
+                format!("Submit, and allow `{target}` outside the scope once"),
                 "bisect submit allow",
-            );
-        } else if let Some((proposal, _)) = &self.review.confirm {
-            row(
-                format!(
-                    "Submit, and add {} statement(s) to `{}`",
-                    proposal.lines.len(),
-                    proposal.path
-                ),
-                "bisect submit accept",
-            );
-            row(
-                "Submit without adding them".to_string(),
-                "bisect submit reject",
-            );
-        } else if answered > 0 {
-            row("Submit the answers".to_string(), "bisect submit");
+            ),
+            Submit::Confirm { proposal, .. } => {
+                row(
+                    format!(
+                        "Submit, and add {} statement(s) to `{}`",
+                        proposal.lines.len(),
+                        proposal.path
+                    ),
+                    "bisect submit accept",
+                );
+                row(
+                    "Submit without adding them".to_string(),
+                    "bisect submit reject",
+                );
+            }
+            Submit::Idle if answered > 0 => {
+                row("Submit the answers".to_string(), "bisect submit");
+            }
+            Submit::Idle => {}
         }
         (lines, items)
     }
@@ -734,11 +784,37 @@ impl Controller {
         })
     }
 
+    /// The open thread's queue, once it was shown.
+    fn shown_queue(&self) -> Option<&ShownQueue> {
+        let thread = &self.open.as_ref()?.header.id;
+        let shown = self.review.queue.as_ref();
+        shown.filter(|shown| shown.thread == *thread)
+    }
+
+    fn submit_state(&self) -> Submit {
+        self.shown_queue()
+            .map_or(Submit::Idle, |shown| shown.submit.clone())
+    }
+
+    /// Keeps `queue` as the open thread's; `submit` = where its submit is now (`None`: as it
+    /// was, when the thread's queue is still the same).
+    fn set_queue(&mut self, queue: ReviewQueue, submit: Option<Submit>) -> Result<(), String> {
+        let kept = self.shown_queue().filter(|shown| shown.queue == queue);
+        let submit = submit
+            .or_else(|| kept.map(|shown| shown.submit.clone()))
+            .unwrap_or_default();
+        self.review.queue = Some(ShownQueue {
+            thread: self.thread_id()?,
+            queue,
+            submit,
+        });
+        Ok(())
+    }
+
     fn queue_item(&self, id: &str) -> Result<&ReviewItem, String> {
-        self.review
-            .queue
-            .as_ref()
+        self.shown_queue()
             .ok_or(NO_QUEUE)?
+            .queue
             .items()
             .iter()
             .find(|i| i.id == id)
@@ -747,7 +823,7 @@ impl Controller {
 
     /// The id of item `n` (1-based).
     fn item_id(&self, n: &str) -> Result<String, String> {
-        let queue = self.review.queue.as_ref().ok_or(NO_QUEUE)?;
+        let queue = &self.shown_queue().ok_or(NO_QUEUE)?.queue;
         n.trim_start_matches('#')
             .parse::<usize>()
             .ok()
