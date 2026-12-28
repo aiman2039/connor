@@ -32,6 +32,8 @@ pub struct ThreadStatus {
     pub context_tokens: u64,
     /// Every model call of the thread, summed.
     pub usage: Usage,
+    /// The thread's timed model calls.
+    pub speed: crate::llm::ModelSpeed,
     /// The estimated cost of `usage` (price table and its date in `cost.price_source`).
     pub cost: CostEstimate,
     /// Compaction starts above this many context tokens; `0` = never automatically.
@@ -108,6 +110,7 @@ impl StatusHelpers {
             }),
             context_tokens: thread.context_tokens,
             usage: thread.usage,
+            speed: thread.speed,
             cost: PriceTable::current().estimate(&header.provider, &header.model, thread.usage),
             compact_at_tokens,
             sandbox: Sandbox::detect().label(),

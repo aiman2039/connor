@@ -2,6 +2,8 @@
 //! suspends it while `$EDITOR` runs.
 
 use std::io::stdout;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::cursor::Show;
 use crossterm::event::{
@@ -19,6 +21,8 @@ use ratatui::DefaultTerminal;
 pub struct TerminalGuard {
     pub terminal: DefaultTerminal,
     enhanced: bool,
+    /// The panic hook left the full screen: a background task panicked.
+    left: Arc<AtomicBool>,
 }
 
 impl TerminalGuard {
@@ -37,8 +41,21 @@ impl TerminalGuard {
                 PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
             )
             .is_ok();
-        Self::chain_panic_hook(enhanced);
-        Ok(Self { terminal, enhanced })
+        let left = Arc::new(AtomicBool::new(false));
+        Self::chain_panic_hook(enhanced, Arc::clone(&left));
+        Ok(Self {
+            terminal,
+            enhanced,
+            left,
+        })
+    }
+
+    /// Enters the full screen again after a panic of a background task left it.
+    pub fn recover(&mut self) -> Result<(), String> {
+        if self.left.swap(false, Ordering::Relaxed) {
+            self.resume()?;
+        }
+        Ok(())
     }
 
     /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again.
@@ -75,7 +92,7 @@ impl TerminalGuard {
         Ok(())
     }
 
-    fn chain_panic_hook(enhanced: bool) {
+    fn chain_panic_hook(enhanced: bool, left: Arc<AtomicBool>) {
         let restore = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if enhanced {
@@ -83,6 +100,7 @@ impl TerminalGuard {
             }
             let _ = execute!(stdout(), DisableFocusChange);
             restore(info);
+            left.store(true, Ordering::Relaxed);
         }));
     }
 }

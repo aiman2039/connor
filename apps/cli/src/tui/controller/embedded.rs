@@ -7,17 +7,34 @@ use editor::vim::Effect;
 
 use super::Controller;
 use crate::tui::embedded::{self, EmbeddedEditor, Screen};
-use crate::tui::external::{EditRequest, EditTarget};
+use crate::tui::system::external::{EditRequest, EditTarget};
+use crate::tui::system::recovery::Draft;
 
 const UNSAVED: &str = "E37: No write since last change (add ! to override)";
+/// Fits in 48 columns.
+const KEPT: &str = "Earlier unsaved text is kept: see the chat";
 const CHANGED_ON_DISK: &str = "not saved: the file changed on disk (:w! overwrites, :e! reloads)";
 
 impl Controller {
     /// Open the in-app editor on `request`.
     pub fn open_embedded(&mut self, request: EditRequest) {
         let on_disk = self.embedded_file(&request).ok();
-        self.app.embedded = Some(EmbeddedEditor::new(request, on_disk));
+        let mut ed = EmbeddedEditor::new(request, on_disk);
+        let title = ed.title();
+        let kept = self.unsaved.list();
+        for text in kept.iter().filter(|k| k.title == title) {
+            self.app.transcript.notice(text.notice());
+            ed.set_message(KEPT);
+        }
+        self.app.embedded = Some(ed);
         self.app.flash = None;
+    }
+
+    /// Says where the unsaved texts of earlier ends of the process are.
+    pub fn show_unsaved(&mut self) {
+        for text in self.unsaved.list() {
+            self.app.transcript.notice(text.notice());
+        }
     }
 
     /// True while the in-app editor has the keys and the screen.
@@ -67,6 +84,10 @@ impl Controller {
                 _ => ed.set_message("not available here: this editor has one file"),
             }
         }
+        self.unsaved.hold((keep && ed.dirty()).then(|| Draft {
+            title: ed.title(),
+            text: ed.doc.text(),
+        }));
         if keep {
             ed.after_key(screen);
             self.app.embedded = Some(ed);
@@ -128,8 +149,8 @@ mod tests {
 
     use crate::tui::TuiCommand;
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-    use crate::tui::external::{EditRequest, EditTarget};
     use crate::tui::keys::KeyMap;
+    use crate::tui::system::external::{EditRequest, EditTarget};
 
     fn repo() -> TestRepo {
         let dir = TestRepo::new("tui-embedded");
@@ -227,6 +248,52 @@ mod tests {
             std::fs::read_to_string(dir.join("a/.connor.md")).unwrap(),
             original
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unsaved_text_is_held_for_the_end_of_the_process_and_named_later() {
+        let dir = repo();
+        let mut c = controller(&dir);
+        let path = dir.join("a/.connor.md");
+        let original = std::fs::read_to_string(&path).unwrap();
+        let request = EditRequest {
+            target: EditTarget::Spec { folder: "a".into() },
+            text: original.clone(),
+        };
+        c.open_embedded(request.clone());
+        type_text(&mut c, "Gomine");
+        // Discarded text is not kept.
+        let unsaved = c.unsaved();
+        c.embedded_key(plain(KeyCode::Esc));
+        type_text(&mut c, ":q!");
+        c.embedded_key(plain(KeyCode::Enter));
+        assert!(unsaved.keep().is_none());
+
+        // The process ends in the middle of an edit.
+        c.open_embedded(request.clone());
+        type_text(&mut c, "Gomine");
+        let kept = unsaved.keep().unwrap().unwrap();
+        assert!(
+            std::fs::read_to_string(&kept.path)
+                .unwrap()
+                .contains("mine")
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        // The next start says where it is, and so does the next edit of that file.
+        let mut c = controller(&dir);
+        c.show_unsaved();
+        let place = kept.path.display().to_string();
+        let said = |c: &Controller| {
+            let entries = format!("{:?}", c.app.transcript.entries);
+            entries.matches(&place).count()
+        };
+        assert_eq!(said(&c), 1);
+        c.open_embedded(request);
+        assert_eq!(said(&c), 2);
+        let ed = c.app.embedded.as_ref().unwrap();
+        let message = ed.message.clone().unwrap();
+        assert!(message.contains("kept") && message.len() <= 46, "{message}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

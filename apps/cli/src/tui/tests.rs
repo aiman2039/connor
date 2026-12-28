@@ -7,7 +7,7 @@ use connor_backend::agent::{Approval, ThreadQueue, ThreadStore};
 use connor_backend::llm::{ModelSettings, Provider};
 use serde_json::json;
 
-use super::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use super::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
 use super::keys::{Action, KeyMap, View};
 use super::transcript::{Entry, ToolStatus};
 use super::{ScriptedTurn, TuiCommand};
@@ -81,10 +81,10 @@ async fn a_draft_keeps_the_keys_when_a_request_appears() {
     // "Tell Connor what to do instead" refuses the edit and queues the message.
     press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Char('4'));
-    assert!(c.app.telling && c.app.request.is_some());
+    assert!(c.app.telling() && c.app.request.is_some());
     type_text(&mut c, "use a/y.txt");
     press(&mut c, KeyCode::Enter);
-    assert!(!c.app.telling && c.app.request.is_none());
+    assert!(!c.app.telling() && c.app.request.is_none());
     settle(&mut c).await;
     assert!(!root.join("b/x.txt").exists());
 }
@@ -98,15 +98,15 @@ async fn quitting_while_idle_takes_ctrl_c_twice() {
         c.dispatch(KeyMap::action(c.app.key_context(), key).unwrap());
     };
     ctrl_c(&mut c);
-    assert!(!c.done());
+    assert_eq!(c.ended(), None);
     let flash = c.app.flash.clone().unwrap_or_default();
     assert!(flash.contains("not sent"), "{flash}");
     // Another key starts over.
     press(&mut c, KeyCode::Char('x'));
     ctrl_c(&mut c);
-    assert!(!c.done());
+    assert_eq!(c.ended(), None);
     ctrl_c(&mut c);
-    assert!(c.done());
+    assert_eq!(c.ended(), Some(UiEnd::Idle));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -301,7 +301,7 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     // `/exit` is `/quit`.
     type_text(&mut c, "/exit");
     press(&mut c, KeyCode::Enter);
-    assert!(c.done());
+    assert_eq!(c.ended(), Some(UiEnd::Idle));
 }
 
 fn scripted_controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {
@@ -514,15 +514,15 @@ async fn ctrl_g_edits_the_input_in_the_editor() {
     assert!(c.take_editor_request().is_none());
 
     // What the main loop does between suspend and resume, with a fake `$EDITOR`.
-    let editor = super::external::tests::fake_editor(&root.join("bin"), true);
-    let result = super::external::ExternalEditor { command: editor }.edit(&text);
+    let editor = super::system::external::tests::fake_editor(&root.join("bin"), true);
+    let result = super::system::external::ExternalEditor { command: editor }.edit(&text);
     c.editor_finished(result);
     assert_eq!(c.app.input.text(), "draft and more");
 
-    let failing = super::external::tests::fake_editor(&root.join("bin"), false);
+    let failing = super::system::external::tests::fake_editor(&root.join("bin"), false);
     ctrl(&mut c, 'g');
     let text = c.take_editor_request().unwrap();
-    let result = super::external::ExternalEditor { command: failing }.edit(&text);
+    let result = super::system::external::ExternalEditor { command: failing }.edit(&text);
     c.editor_finished(result);
     assert_eq!(c.app.input.text(), "draft and more");
     assert!(
@@ -604,4 +604,25 @@ async fn esc_in_the_menu_drops_a_search_and_keeps_a_whole_command() {
     type_text(&mut c, "/new");
     press(&mut c, KeyCode::Esc);
     assert_eq!(c.app.input.text(), "/new");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_line_left_with_tab_gives_the_draft_back() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([reply("one")]));
+    type_text(&mut c, "first");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    type_text(&mut c, "my draft");
+    press(&mut c, KeyCode::Tab);
+    press(&mut c, KeyCode::Char('/'));
+    type_text(&mut c, "rename x");
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.input.text(), "my draft", "no command line is left");
+    // The next command line starts from this view and from the same draft.
+    let view = c.app.view;
+    c.dispatch(Action::OpenMenu);
+    assert_eq!(c.app.shown(), view);
+    press(&mut c, KeyCode::Esc);
+    assert_eq!((c.app.view, c.app.input.text()), (view, "my draft"));
 }

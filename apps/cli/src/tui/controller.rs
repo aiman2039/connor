@@ -11,6 +11,8 @@ mod panel;
 #[cfg(test)]
 mod reopen_tests;
 mod run_state;
+#[cfg(test)]
+mod run_tests;
 mod views;
 
 use std::collections::HashMap;
@@ -35,16 +37,19 @@ use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, CliRunInput, Finished, Job, RunInput};
-use super::clipboard::{ClipboardBackend, SystemClipboard};
-use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
 use super::host::{HostInput, TuiThreads};
 use super::keys::{Action, View};
 use super::queue::RunOutcome;
 use super::state::{App, Popup};
+use super::system::clipboard::{ClipboardBackend, SystemClipboard};
+use super::system::external::EditRequest;
+use super::system::recovery::Unsaved;
 use super::transcript::{Entry, TokenUse, Transcript};
 use crate::notify::TerminalNotify;
-use run_state::{CancelCause, RunState};
+use run_state::{CancelCause, Quit, RunState};
+
+pub use run_state::UiEnd;
 
 /// Lines a page key moves.
 const PAGE: isize = 10;
@@ -80,7 +85,8 @@ pub struct ControllerInput {
     pub compact_at_tokens: u64,
 }
 
-/// What to do when the current run ends well (set by `/compact` and `/handoff`).
+/// What to do when the current run ends well, not cancelled (set by `/compact` and
+/// `/handoff`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterRun {
     ShowSummary,
@@ -135,17 +141,16 @@ pub struct Controller {
     cancel: RunCancel,
     /// The decision a CLI thread's run waits for (its agent asked inside the run).
     live_ask: Option<tokio::sync::oneshot::Sender<Decision>>,
-    quitting: bool,
+    quit: Quit,
+    /// The in-app editor's unsaved text, for an end of the process while it is open.
+    unsaved: Unsaved,
     /// `/check` running on a background thread.
     check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
     /// Code index for `/check`, kept between runs.
     scip: Arc<ScipIndex>,
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
-    /// `/init` running on the runtime.
-    init: Option<commands::InitJob>,
-    /// The `/init` proposal the overlay shows; `y` writes it.
-    init_proposal: Option<connor_backend::init::SpecProposal>,
+    init: commands::InitState,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
@@ -228,6 +233,7 @@ impl Controller {
             compact_at_tokens,
             threads: Arc::clone(&threads),
         });
+        let unsaved = Unsaved::new(&root);
         let mut controller = Self {
             app: App::default(),
             history: InputHistory::load(&root),
@@ -249,12 +255,12 @@ impl Controller {
             open: None,
             cancel: RunCancel::new(),
             live_ask: None,
-            quitting: false,
+            quit: Quit::No,
+            unsaved,
             check: None,
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
-            init: None,
-            init_proposal: None,
+            init: commands::InitState::default(),
             review: commands::ReviewJobs::default(),
             after_run: None,
             edit: None,
@@ -289,9 +295,23 @@ impl Controller {
         Arc::clone(&self.threads)
     }
 
-    /// True once the user quit and no run is left to save (the lead's children too).
-    pub fn done(&self) -> bool {
-        self.quitting && !self.app.status.running && self.threads.running() == 0
+    /// The editor's unsaved text, for the end of the process.
+    pub fn unsaved(&self) -> Unsaved {
+        self.unsaved.clone()
+    }
+
+    /// Set once the user quit and no run is left to save (the lead's children too), or the
+    /// runs that are left do not stop.
+    pub fn ended(&self) -> Option<UiEnd> {
+        let busy = self.app.status.running || self.threads.running() > 0;
+        self.quit.end(busy, std::time::Instant::now())
+    }
+
+    fn not_quitting(&self) -> Result<(), String> {
+        if self.quit.asked() {
+            return Err("Connor is quitting and starts nothing new".to_string());
+        }
+        Ok(())
     }
 
     pub fn dispatch(&mut self, action: Action) {
@@ -302,10 +322,7 @@ impl Controller {
         let esc_armed = std::mem::take(&mut self.esc_armed);
         let before = self.app.transcript.entries.len();
         let result = self.apply(action, esc_armed);
-        let covered = self.app.view != View::Chat
-            || self.app.overlay.is_some()
-            || self.app.sheet.is_some()
-            || self.app.choice.is_some();
+        let covered = self.app.chat_covered();
         match result {
             Err(reason) if covered => self.app.flash = Some(reason),
             Err(reason) => self.app.transcript.notice(reason),
@@ -371,6 +388,7 @@ impl Controller {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
+            BridgeMsg::Crashed(reason) => self.crashed(&reason),
             BridgeMsg::PackRead => self.pack_read(),
             BridgeMsg::Ask { approval, reply } => {
                 self.set_request(Some(approval));
@@ -521,14 +539,19 @@ impl Controller {
     }
 
     fn quit(&mut self) {
-        self.quitting = true;
+        let again = self.quit.asked();
+        self.quit = self.quit.again(std::time::Instant::now());
+        if again {
+            return;
+        }
         // A lead's children run in this process: they stop and save before it ends.
         self.threads.stop_all();
-        if self.app.status.running {
-            self.cancel_run(CancelCause::Quit);
-            self.app
-                .transcript
-                .notice("quitting after the current step…".to_string());
+        self.cancel_run(CancelCause::Quit);
+        if self.ended().is_none() {
+            self.app.transcript.notice(
+                "Connor quits when its runs stopped. Ctrl+Q again does not wait for them"
+                    .to_string(),
+            );
         }
     }
 
@@ -591,6 +614,9 @@ impl Controller {
                 let sent = self.send(text);
                 if sent.is_ok() {
                     self.remember(&typed);
+                } else {
+                    // Nothing was sent or queued: the message is not lost.
+                    self.app.input.restore(typed);
                 }
                 sent
             }
@@ -635,12 +661,13 @@ impl Controller {
         if text.trim().is_empty() {
             return Ok(());
         }
-        if self.app.telling {
+        if self.app.telling() {
             return self.tell(&text);
         }
         if self.app.status.running || self.app.request.is_some() {
             return self.queue_message(&text);
         }
+        self.not_quitting()?;
         if self.open.is_none() {
             self.new_thread(None)?;
         }
@@ -648,9 +675,7 @@ impl Controller {
             && !Self::is_cli(&open.header)
             && let Err(reason) = &open.client
         {
-            let reason = format!("cannot call the model: {reason}");
-            self.app.input.restore(text);
-            return Err(reason);
+            return Err(format!("cannot call the model: {reason}"));
         }
         let text = self.attach_mentions(text)?;
         self.app.transcript.push(Entry::User(text.clone()));
@@ -665,28 +690,26 @@ impl Controller {
         let request = self.app.request.take();
         if let Some(reply) = self.live_ask.take() {
             // The CLI agent goes on inside the run that asked.
-            self.app.telling = false;
             let _ = reply.send(decision);
             self.refresh_threads();
             return Ok(());
         }
         let started = self.start(Job::Resume(decision));
         match started {
-            Ok(()) => {
-                self.app.telling = false;
-                self.refresh_threads();
-            }
+            Ok(()) => self.refresh_threads(),
             // Nothing was answered, so the request stays on the screen.
             Err(_) => self.app.request = request,
         }
         started
     }
 
-    /// Moves the open thread into a background run.
+    /// Moves the open thread into a background run. A queued message or a wake can start
+    /// it while the user reads a window, so what is open stays open.
     fn start(&mut self, job: Job) -> Result<(), String> {
         if self.app.request.is_some() {
             return Err("answer the waiting request first (Esc shows it)".to_string());
         }
+        self.not_quitting()?;
         let open = self.open.as_ref().ok_or("no thread is open")?;
         if Self::is_cli(&open.header) {
             return self.start_cli(job);
@@ -698,8 +721,6 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
-        self.app.overlay = None;
-        self.app.sheet = None;
         let saved = open.saved;
         let thread_root = open.thread_root.clone();
         let model = open.header.model.clone();
@@ -735,7 +756,6 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
-        self.app.overlay = None;
         let run = CliRunInput {
             thread,
             saved: open.saved,
@@ -747,6 +767,33 @@ impl Controller {
         self.sync_run_flags();
         self.bridge.start_cli(run);
         Ok(())
+    }
+
+    /// The run's task panicked and took the thread with it: the thread comes back as it
+    /// was last saved, like after a restart.
+    fn crashed(&mut self, reason: &str) {
+        let reason = format!("the run stopped because of a fault in Connor: {reason}");
+        let Some(id) = self.open.as_ref().map(|o| o.header.id.clone()) else {
+            return;
+        };
+        match self.store.load(&id) {
+            Ok((_, mut thread, saved)) => {
+                thread.cancel = Some(self.cancel.clone());
+                self.finish(Finished {
+                    thread,
+                    saved,
+                    result: Err(reason),
+                });
+            }
+            Err(err) => {
+                self.live_ask = None;
+                self.after_run = None;
+                self.close_thread();
+                self.sync_run_flags();
+                let notice = format!("error: {reason}. The thread cannot be read again: {err}");
+                self.app.transcript.notice(notice);
+            }
+        }
     }
 
     fn finish(&mut self, finished: Finished) {
@@ -789,7 +836,7 @@ impl Controller {
         self.refresh_threads();
         self.refresh_changes();
         self.notify_user(&result);
-        self.after_history_job(result.is_ok());
+        self.after_history_job(outcome);
         self.after_run(outcome);
     }
 

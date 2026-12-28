@@ -16,7 +16,7 @@ impl Controller {
     }
 
     /// The open thread's id, for its queue in the thread store (#781).
-    fn queue_thread(&self) -> Result<String, String> {
+    pub(super) fn queue_thread(&self) -> Result<String, String> {
         self.open
             .as_ref()
             .map(|o| o.header.id.clone())

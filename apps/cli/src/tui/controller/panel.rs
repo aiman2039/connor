@@ -4,7 +4,7 @@ use connor_backend::agent::{Approval, Decision, QuestionAnswer, ToolHelpers};
 use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 
 use super::Controller;
-use crate::tui::panel::{Panel, PanelAct, RequestInput};
+use crate::tui::panel::{Attention, Panel, PanelAct, RequestInput};
 use crate::tui::state::Overlay;
 use crate::tui::transcript::{Entry, ToolStatus};
 
@@ -12,7 +12,6 @@ impl Controller {
     /// Shows what the open thread waits for, or clears it. A draft in the input keeps the
     /// keys, so typing never answers a request.
     pub(super) fn set_request(&mut self, approval: Option<Approval>) {
-        self.app.telling = false;
         self.app.request = approval.map(|approval| {
             let diff = self.pending_edit(&approval);
             Panel::request(RequestInput {
@@ -77,10 +76,7 @@ impl Controller {
         if self.app.choice.take().is_some_and(|panel| panel.window) {
             self.app.overlay = None;
         }
-        let result = self.run_act(act);
-        // Whatever was picked, the proposal is written or dropped now.
-        self.init_proposal = None;
-        result
+        self.run_act(act)
     }
 
     /// Does what an option or a row of a window says.
@@ -89,8 +85,9 @@ impl Controller {
             PanelAct::Decide(decision) => self.decide(decision),
             PanelAct::Answer(choice) => self.answer(choice),
             PanelAct::Tell => {
-                self.app.telling = true;
-                self.panel_close();
+                if let Some(request) = &mut self.app.request {
+                    request.attention = Attention::Telling;
+                }
                 Ok(())
             }
             PanelAct::ShowEdit => {
@@ -104,6 +101,10 @@ impl Controller {
                 Ok(())
             }
             PanelAct::WriteProposal => self.write_proposal(),
+            PanelAct::DropProposal => {
+                self.drop_proposal();
+                Ok(())
+            }
             PanelAct::Thread(id, act) => self.thread_act(&id, act),
             PanelAct::AskUndo(path) => {
                 self.ask_undo(path);
@@ -134,20 +135,25 @@ impl Controller {
         if let Some(panel) = self.app.choice.take() {
             if panel.window {
                 self.app.overlay = None;
-                self.init_proposal = None;
+                if panel
+                    .options
+                    .iter()
+                    .any(|o| o.act == PanelAct::DropProposal)
+                {
+                    self.drop_proposal();
+                }
             }
             return;
         }
         if let Some(request) = &mut self.app.request {
-            request.focused = false;
+            request.attention = Attention::Later;
         }
     }
 
     /// Esc while a request waits: back to it.
     pub(super) fn panel_open(&mut self) {
-        self.app.telling = false;
         if let Some(request) = &mut self.app.request {
-            request.focused = true;
+            request.focus();
         }
     }
 
@@ -187,16 +193,24 @@ impl Controller {
         {
             thread.pending_answer = Some(QuestionAnswer { choice, note: None });
         }
-        self.decide(Decision::AllowOnce)
+        let decided = self.decide(Decision::AllowOnce);
+        if decided.is_err()
+            && let Some(thread) = self.open.as_mut().and_then(|o| o.run.thread_mut())
+        {
+            // The question waits again, without an answer.
+            thread.pending_answer = None;
+        }
+        decided
     }
 
-    /// "Tell Connor what to do instead": the message is queued, then the request is denied,
-    /// so it is the next thing the agent reads after this turn.
+    /// "Tell Connor what to do instead": the request is denied, then the message is queued,
+    /// so it is the next thing the agent reads after this turn. When the request cannot be
+    /// denied, nothing is queued and the user can send the message again.
     pub(super) fn tell(&mut self, text: &str) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());
         }
-        self.queue_message(text)?;
-        self.decide(Decision::Deny)
+        self.decide(Decision::Deny)?;
+        self.queue_message(text)
     }
 }

@@ -10,7 +10,7 @@ use editor::doc::{Buffer, Doc};
 use editor::vim::{Effect, Key as VimKey, ModalEngine, Mode, ViewScroll, VimEngine};
 use highlight::{Language, Span as HighlightSpan};
 
-use crate::tui::external::{EditRequest, EditTarget};
+use crate::tui::system::external::{EditRequest, EditTarget};
 
 /// The terminal size in cells; a size not set yet uses the renderer's default.
 #[derive(Clone, Copy, Debug)]

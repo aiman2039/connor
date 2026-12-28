@@ -4,25 +4,25 @@
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `host`: runs a lead thread's children in this process (#657).
 //! - `ending`: ends the process on SIGHUP and SIGTERM as a quit does (#905).
+//! - `system`: the terminal and other programs. `terminal`: setup and restore. `recovery`:
+//!   the in-app editor's unsaved text, kept when the process ends while it is open.
+//!   `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
+//!   `clipboard`: `/copy` (OSC 52 and native tools).
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. Three views share the screen: Chat, Changes (`diff`) and Threads (`tree`).
 //! - `panel`: the choice panel (permission requests, questions, confirmations). `sheet`:
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
-//! - `keys`: key → action. `view`, `help`: drawing. `terminal`: setup
-//!   and restore.
+//! - `keys`: key → action. `view`, `help`: drawing.
 //! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
-//! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
-//! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
+//! - `mention`: the `@` file picker.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
-mod clipboard;
 mod controller;
 mod diff;
 mod editor;
 mod embedded;
 mod ending;
-mod external;
 mod help;
 mod history;
 mod host;
@@ -33,8 +33,7 @@ mod panel;
 mod queue;
 mod sheet;
 mod state;
-mod terminal;
-mod terminal_setup;
+mod system;
 mod transcript;
 mod tree;
 mod view;
@@ -54,11 +53,11 @@ use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
-use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
-use ending::{EndFlag, Ending};
-use external::ExternalEditor;
+use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
+use ending::{EndFlag, EndHeld, Ending};
 use keys::KeyMap;
-use terminal::TerminalGuard;
+use system::external::ExternalEditor;
+use system::terminal::TerminalGuard;
 use view::render::Render;
 
 /// How long the UI waits for a key before it checks for run events again.
@@ -130,22 +129,30 @@ impl TuiCommand {
             controller.open_thread(id)?;
         }
         controller.warm_context();
-        let threads = controller.threads();
-        Ending::run(runtime, &threads, move |end| {
+        controller.show_unsaved();
+        let held = EndHeld {
+            threads: controller.threads(),
+            unsaved: controller.unsaved(),
+        };
+        Ending::run(runtime, &held, move |end| {
             let mut guard = TerminalGuard::enter()?;
             Self::run(&mut guard, &mut controller, end)
         })
     }
 
-    /// Draw, apply run events, read one key; until the user quits and no run is left, or
-    /// `end` is set.
+    /// Draw, apply run events, read one key; until the user quits and no run is left (or
+    /// those left do not stop), or `end` is set.
     fn run(
         guard: &mut TerminalGuard,
         controller: &mut Controller,
         end: &EndFlag,
-    ) -> Result<(), String> {
+    ) -> Result<UiEnd, String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
-        while !controller.done() && !end.is_set() {
+        while !end.is_set() {
+            if let Some(ended) = controller.ended() {
+                return Ok(ended);
+            }
+            guard.recover()?;
             let size = guard.terminal.size().map_err(io)?;
             controller.app.size = (size.width, size.height);
             controller.embedded_resize();
@@ -153,6 +160,7 @@ impl TuiCommand {
                 .terminal
                 .draw(|frame| Render::draw(frame, &controller.app))
                 .map_err(io)?;
+            controller.app.drawn(std::time::Instant::now());
             controller.drain();
             if !event::poll(TICK).map_err(io)? {
                 continue;
@@ -196,7 +204,7 @@ impl TuiCommand {
                 }
             }
         }
-        Ok(())
+        Ok(UiEnd::Idle)
     }
 
     /// Ctrl+Z: stops the process group like a shell's Ctrl+Z; `fg` continues it here.
