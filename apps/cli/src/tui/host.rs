@@ -284,7 +284,7 @@ impl TuiThreads {
             header.id.clone(),
             ChildRun {
                 lead,
-                cancel,
+                cancel: cancel.clone(),
                 beat: Arc::clone(&beat),
             },
         );
@@ -333,7 +333,7 @@ impl TuiThreads {
                     }
                 };
                 let _ = saver.save(&mut thread);
-                let drains = matches!(&end, Ok(end) if ThreadQueue::drains_after(end));
+                let drains = Self::drains(&end, &cancel);
                 ended = ChildEnd::of(&end);
                 match Self::next_queued(&root, &header.id, drains, lock, &runs) {
                     Some((next, text)) => {
@@ -510,7 +510,7 @@ impl TuiThreads {
                     }
                 };
                 let _ = saver.save(&mut thread);
-                let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
+                let drains = Self::drains(&result, &cancel);
                 ended = ChildEnd::of(&result);
                 match Self::next_queued(&root, &id, drains, lock, &runs) {
                     Some((next, next_text)) => {
@@ -524,6 +524,13 @@ impl TuiThreads {
             runs.bump();
         });
         Ok(())
+    }
+
+    /// True when the next queued message may start after a run that ended so. Not once the
+    /// user stopped the child: a stop that comes as the run ends would else cancel the
+    /// next message.
+    fn drains<E>(end: &Result<RunEnd, E>, cancel: &RunCancel) -> bool {
+        !cancel.is_cancelled() && matches!(end, Ok(end) if ThreadQueue::drains_after(end))
     }
 
     /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
@@ -893,6 +900,16 @@ mod tests {
         assert!(host.approval("kid").is_none());
         // A second answer finds no live request and no saved pending request.
         assert!(host.decide("kid", Decision::Deny).is_err());
+    }
+
+    #[test]
+    fn a_stopped_child_keeps_its_queue_also_when_the_stop_came_as_the_run_ended() {
+        let cancel = RunCancel::new();
+        let done: Result<RunEnd, String> =
+            Ok(RunEnd::Done(connor_backend::llm::StopReason::EndTurn));
+        assert!(TuiThreads::drains(&done, &cancel));
+        cancel.cancel();
+        assert!(!TuiThreads::drains(&done, &cancel));
     }
 
     #[tokio::test]
