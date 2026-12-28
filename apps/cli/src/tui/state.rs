@@ -1,6 +1,7 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use connor_backend::agent::{QueuedMessage, TodoItem};
 use connor_backend::commands::CustomCommandSet;
@@ -12,7 +13,7 @@ use super::history::HistorySearch;
 use super::keys::{KeyContext, View};
 use super::mention::MentionPicker;
 use super::menu::{MenuHelpers, MenuInput};
-use super::panel::{Panel, PanelAct};
+use super::panel::{Attention, Panel, PanelAct};
 use super::sheet::{Sheet, SheetHelpers, SheetItem, SheetRow};
 use super::transcript::Transcript;
 use super::tree::{ThreadGroup, TreeRow};
@@ -224,8 +225,6 @@ pub struct App {
     pub request: Option<Panel>,
     /// A panel the user opened (`/delete`, actions of a thread); Esc drops it.
     pub choice: Option<Panel>,
-    /// "Tell Connor what to do instead": the next message denies the request first.
-    pub telling: bool,
     /// Ctrl+C was pressed once while idle; the next one quits.
     pub quit_armed: bool,
     pub overlay: Option<Overlay>,
@@ -253,27 +252,89 @@ pub struct App {
     pub embedded: Option<EmbeddedEditor>,
 }
 
+/// What gets the keys. The drawing and the key map both read [`App::focus`], so what the
+/// user sees is what the keys act on.
+#[derive(Clone, Copy, Debug)]
+pub enum Focus<'a> {
+    /// The in-app editor; it has the whole screen.
+    Editor,
+    /// The `/login` key prompt.
+    Secret,
+    /// A panel the user opened, or the question of the window above it.
+    Choice(&'a Panel),
+    Overlay,
+    Sheet,
+    /// What the open thread waits for, in the chat.
+    Request(&'a Panel),
+    /// Nothing is open over the view.
+    View,
+}
+
 impl App {
-    /// The panel that gets the keys: what the user opened, else a request in the chat.
-    pub fn panel(&self) -> Option<&Panel> {
-        self.choice.as_ref().or_else(|| {
-            self.request
-                .as_ref()
-                .filter(|r| r.focused && self.view == View::Chat && !self.covered())
-        })
+    /// What is open first in this order gets the keys.
+    pub fn focus(&self) -> Focus<'_> {
+        if self.embedded.is_some() {
+            Focus::Editor
+        } else if self.secret.is_some() {
+            Focus::Secret
+        } else if let Some(panel) = &self.choice {
+            Focus::Choice(panel)
+        } else if self.overlay.is_some() {
+            Focus::Overlay
+        } else if self.sheet.is_some() {
+            Focus::Sheet
+        } else if let Some(request) = &self.request
+            && request.attention == Attention::Keys
+            && self.view == View::Chat
+        {
+            Focus::Request(request)
+        } else {
+            Focus::View
+        }
     }
 
-    /// Something is open over the view.
-    fn covered(&self) -> bool {
-        self.overlay.is_some() || self.sheet.is_some() || self.secret.is_some()
+    /// The panel that gets the keys: what the user opened, else a request in the chat.
+    pub fn panel(&self) -> Option<&Panel> {
+        match self.focus() {
+            Focus::Choice(panel) | Focus::Request(panel) => Some(panel),
+            _ => None,
+        }
     }
 
     pub fn panel_mut(&mut self) -> Option<&mut Panel> {
-        if self.choice.is_some() {
-            return self.choice.as_mut();
+        match self.focus() {
+            Focus::Choice(_) => self.choice.as_mut(),
+            Focus::Request(_) => self.request.as_mut(),
+            _ => None,
         }
-        self.panel()?;
-        self.request.as_mut()
+    }
+
+    /// The conversation is not on screen.
+    pub fn chat_covered(&self) -> bool {
+        self.view != View::Chat
+            || matches!(
+                self.focus(),
+                Focus::Editor | Focus::Choice(_) | Focus::Overlay | Focus::Sheet
+            )
+    }
+
+    /// The next message denies the request first ("Tell Connor what to do instead").
+    pub fn telling(&self) -> bool {
+        let request = self.request.as_ref();
+        request.is_some_and(|r| r.attention == Attention::Telling)
+    }
+
+    /// The screen was drawn: a panel that has the keys now can take an answer after its
+    /// guard time, and a request that something hides starts over when it shows again.
+    pub fn drawn(&mut self, now: Instant) {
+        if !matches!(self.focus(), Focus::Request(_))
+            && let Some(request) = &mut self.request
+        {
+            request.hidden();
+        }
+        if let Some(panel) = self.panel_mut() {
+            panel.seen(now);
+        }
     }
 
     /// The view on screen: the chat's message line can be open below another view.
@@ -285,16 +346,17 @@ impl App {
     }
 
     pub fn key_context(&self) -> KeyContext {
+        let focus = self.focus();
         let panel = self.panel();
-        let typing = self.view == View::Chat && panel.is_none() && !self.covered();
+        let typing = self.view == View::Chat && matches!(focus, Focus::View);
         KeyContext {
             view: self.view,
             panel: panel.is_some(),
             panel_ready: panel.is_none_or(Panel::ready),
             panel_types: panel.is_some_and(|p| p.approval.is_some()),
             request: self.request.is_some(),
-            overlay: self.overlay.is_some(),
-            sheet: self.sheet.is_some(),
+            overlay: matches!(focus, Focus::Overlay),
+            sheet: matches!(focus, Focus::Sheet),
             sheet_filter: self.sheet.as_ref().is_some_and(|s| s.query.is_some()),
             running: self.status.running,
             menu: self.menu_open(),
@@ -302,7 +364,7 @@ impl App {
             start: typing && self.on_start() && !self.recents().is_empty(),
             search: self.search.is_some(),
             mention: typing && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
-            secret: self.secret.is_some(),
+            secret: matches!(focus, Focus::Secret),
         }
     }
 
@@ -320,8 +382,7 @@ impl App {
             return false;
         };
         self.view == View::Chat
-            && self.panel().is_none()
-            && !self.covered()
+            && matches!(self.focus(), Focus::View)
             && !self.popup.closed
             && self.search.is_none()
             && !query.starts_with('/')
@@ -565,7 +626,101 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use connor_backend::agent::Approval;
+
     use super::*;
+    use crate::tui::external::{EditRequest, EditTarget};
+    use crate::tui::panel::{PanelOption, RequestInput};
+
+    fn request() -> Panel {
+        Panel::request(RequestInput {
+            approval: Approval::Command {
+                argv: vec!["ls".into()],
+            },
+            scope: "a",
+            diff: None,
+            focused: true,
+        })
+    }
+
+    fn editor() -> EmbeddedEditor {
+        let request = EditRequest {
+            target: EditTarget::Spec { folder: "a".into() },
+            text: "# A\n".into(),
+        };
+        EmbeddedEditor::new(request, None)
+    }
+
+    #[test]
+    fn the_request_guard_starts_when_the_request_first_gets_the_keys() {
+        let guard = Duration::from_millis(500);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let ready = |app: &App, ms| {
+            let request = app.request.as_ref();
+            request.is_some_and(|r| r.ready_at(at(ms), guard))
+        };
+        type Cover = fn(&mut App);
+        let covers: [(Cover, Cover); 3] = [
+            (|a| a.embedded = Some(editor()), |a| a.embedded = None),
+            (
+                |a| a.overlay = Some(Overlay::new("Status", Vec::new())),
+                |a| a.overlay = None,
+            ),
+            (|a| a.view = View::Changes, |a| a.view = View::Chat),
+        ];
+        for (cover, uncover) in covers {
+            let mut app = App {
+                request: Some(request()),
+                ..App::default()
+            };
+            cover(&mut app);
+            app.drawn(at(0));
+            assert!(app.panel().is_none());
+            assert!(!ready(&app, 60_000), "it was never on screen");
+            uncover(&mut app);
+            assert!(!ready(&app, 60_000), "it is not drawn yet");
+            app.drawn(at(60_000));
+            assert!(!ready(&app, 60_100));
+            app.drawn(at(60_400));
+            assert!(ready(&app, 60_500), "a later draw does not start it over");
+        }
+    }
+
+    #[test]
+    fn what_is_drawn_has_the_keys() {
+        // A panel, a window and a request are all there; the key prompt is in front.
+        let panel = Panel::menu(
+            "Write it?",
+            Vec::new(),
+            vec![PanelOption::new("Yes", PanelAct::Close)],
+        );
+        let mut app = App {
+            request: Some(request()),
+            choice: Some(panel),
+            overlay: Some(Overlay::new("Init", Vec::new())),
+            secret: Some(SecretPrompt {
+                provider: "openai".into(),
+                len: 0,
+            }),
+            ..App::default()
+        };
+        let keys = app.key_context();
+        assert!(keys.secret && !keys.panel && !keys.overlay);
+        assert!(app.panel().is_none(), "the prompt is drawn, not the panel");
+        app.secret = None;
+        let keys = app.key_context();
+        assert!(keys.panel && !keys.overlay);
+        app.choice = None;
+        assert!(app.key_context().overlay);
+        app.overlay = None;
+        assert!(matches!(app.focus(), Focus::Request(_)));
+        app.embedded = Some(editor());
+        assert!(matches!(app.focus(), Focus::Editor));
+        assert!(app.panel().is_none());
+    }
 
     fn row(id: &str, group: ThreadGroup) -> TreeRow {
         TreeRow {

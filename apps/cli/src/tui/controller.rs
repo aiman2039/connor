@@ -302,10 +302,7 @@ impl Controller {
         let esc_armed = std::mem::take(&mut self.esc_armed);
         let before = self.app.transcript.entries.len();
         let result = self.apply(action, esc_armed);
-        let covered = self.app.view != View::Chat
-            || self.app.overlay.is_some()
-            || self.app.sheet.is_some()
-            || self.app.choice.is_some();
+        let covered = self.app.chat_covered();
         match result {
             Err(reason) if covered => self.app.flash = Some(reason),
             Err(reason) => self.app.transcript.notice(reason),
@@ -635,7 +632,7 @@ impl Controller {
         if text.trim().is_empty() {
             return Ok(());
         }
-        if self.app.telling {
+        if self.app.telling() {
             return self.tell(&text);
         }
         if self.app.status.running || self.app.request.is_some() {
@@ -665,17 +662,13 @@ impl Controller {
         let request = self.app.request.take();
         if let Some(reply) = self.live_ask.take() {
             // The CLI agent goes on inside the run that asked.
-            self.app.telling = false;
             let _ = reply.send(decision);
             self.refresh_threads();
             return Ok(());
         }
         let started = self.start(Job::Resume(decision));
         match started {
-            Ok(()) => {
-                self.app.telling = false;
-                self.refresh_threads();
-            }
+            Ok(()) => self.refresh_threads(),
             // Nothing was answered, so the request stays on the screen.
             Err(_) => self.app.request = request,
         }

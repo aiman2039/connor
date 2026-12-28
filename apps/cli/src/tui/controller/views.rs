@@ -170,7 +170,6 @@ impl Controller {
             ..Transcript::default()
         };
         self.app.request = None;
-        self.app.telling = false;
         self.app.todos.clear();
         self.app.changes = Changes::default();
         self.app.recent_cursor = None;

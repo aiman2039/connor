@@ -4,7 +4,7 @@ use connor_backend::agent::{Approval, Decision, QuestionAnswer, ToolHelpers};
 use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 
 use super::Controller;
-use crate::tui::panel::{Panel, PanelAct, RequestInput};
+use crate::tui::panel::{Attention, Panel, PanelAct, RequestInput};
 use crate::tui::state::Overlay;
 use crate::tui::transcript::{Entry, ToolStatus};
 
@@ -12,7 +12,6 @@ impl Controller {
     /// Shows what the open thread waits for, or clears it. A draft in the input keeps the
     /// keys, so typing never answers a request.
     pub(super) fn set_request(&mut self, approval: Option<Approval>) {
-        self.app.telling = false;
         self.app.request = approval.map(|approval| {
             let diff = self.pending_edit(&approval);
             Panel::request(RequestInput {
@@ -89,8 +88,9 @@ impl Controller {
             PanelAct::Decide(decision) => self.decide(decision),
             PanelAct::Answer(choice) => self.answer(choice),
             PanelAct::Tell => {
-                self.app.telling = true;
-                self.panel_close();
+                if let Some(request) = &mut self.app.request {
+                    request.attention = Attention::Telling;
+                }
                 Ok(())
             }
             PanelAct::ShowEdit => {
@@ -139,15 +139,14 @@ impl Controller {
             return;
         }
         if let Some(request) = &mut self.app.request {
-            request.focused = false;
+            request.attention = Attention::Later;
         }
     }
 
     /// Esc while a request waits: back to it.
     pub(super) fn panel_open(&mut self) {
-        self.app.telling = false;
         if let Some(request) = &mut self.app.request {
-            request.focused = true;
+            request.focus();
         }
     }
 

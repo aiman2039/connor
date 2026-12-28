@@ -19,7 +19,7 @@ use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
 use crate::tui::queue::QueueLines;
 use crate::tui::sheet::{SheetHelpers, SheetKind, SheetLines};
-use crate::tui::state::{App, Overlay, PickKind, Status};
+use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
 
 /// The top bar and a blank row.
 const TOP: usize = 2;
@@ -53,7 +53,7 @@ pub struct Render;
 impl Render {
     pub fn draw(frame: &mut Frame<'_>, app: &App) {
         if let Some(editor) = &app.embedded {
-            super::editor_view::draw(frame, editor);
+            super::editor_view::draw(frame, editor, app.request.is_some());
             return;
         }
         let area = frame.area();
@@ -349,42 +349,49 @@ impl Render {
     // ----- the bottom -----
 
     fn dock(app: &App, width: usize, height: usize) -> Dock {
-        let mut dock = if let Some(panel) = app.panel() {
-            let room = height.saturating_sub(TOP + MIN_BODY + 2);
-            Dock {
-                lines: PanelView::lines(panel, width, room),
-                cursor: None,
+        let mut dock = match app.focus() {
+            Focus::Choice(panel) | Focus::Request(panel) => {
+                let room = height.saturating_sub(TOP + MIN_BODY + 2);
+                Dock {
+                    lines: PanelView::lines(panel, width, room),
+                    cursor: None,
+                }
             }
-        } else if let Some(prompt) = &app.secret {
-            let room = width.saturating_sub(5);
-            let shown = prompt.len.min(room);
-            Dock {
-                lines: vec![
-                    Self::rule(width, &[], WAITS),
-                    Line::styled(format!(" API key for {} (hidden)", prompt.provider), BOLD),
-                    Line::styled(
-                        LineHelpers::cut(
-                            " Kept in memory until Connor stops, never saved or logged",
-                            width,
-                        ),
-                        DIM,
-                    ),
-                    Line::from(vec![
-                        Span::styled(" › ", ACCENT),
-                        Span::raw("•".repeat(shown)),
-                    ]),
-                ],
-                cursor: Some((3 + shown, 3)),
-            }
-        } else if app.view == View::Chat && app.overlay.is_none() && app.sheet.is_none() {
-            Self::composer(app, width, height)
-        } else {
-            Dock::default()
+            Focus::Secret => Self::secret(app, width),
+            Focus::View if app.view == View::Chat => Self::composer(app, width, height),
+            Focus::Editor | Focus::Overlay | Focus::Sheet | Focus::View => Dock::default(),
         };
         if height >= ROOMY {
             dock.lines.push(Line::raw(""));
         }
         dock
+    }
+
+    /// The `/login` key prompt.
+    fn secret(app: &App, width: usize) -> Dock {
+        let Some(prompt) = &app.secret else {
+            return Dock::default();
+        };
+        let room = width.saturating_sub(5);
+        let shown = prompt.len.min(room);
+        Dock {
+            lines: vec![
+                Self::rule(width, &[], WAITS),
+                Line::styled(format!(" API key for {} (hidden)", prompt.provider), BOLD),
+                Line::styled(
+                    LineHelpers::cut(
+                        " Kept in memory until Connor stops, never saved or logged",
+                        width,
+                    ),
+                    DIM,
+                ),
+                Line::from(vec![
+                    Span::styled(" › ", ACCENT),
+                    Span::raw("•".repeat(shown)),
+                ]),
+            ],
+            cursor: Some((3 + shown, 3)),
+        }
     }
 
     /// What goes on, the open list, a rule, and the message being written.
@@ -414,7 +421,7 @@ impl Render {
             DIM
         };
         lines.push(Self::rule(width, &marks, style));
-        let empty = if app.telling {
+        let empty = if app.telling() {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
             "Connor waits for your answer: Esc shows it"
@@ -705,7 +712,7 @@ impl Render {
             View::Chat if app.key_context().mention => {
                 hints(&["↑↓ choose", "Enter attach", "Esc close"])
             }
-            View::Chat if app.telling => hints(&["Enter refuse and send", "Esc back"]),
+            View::Chat if app.telling() => hints(&["Enter refuse and send", "Esc back"]),
             View::Chat if app.request.is_some() => hints(&["Esc answer", "Enter queue", "/ menu"]),
             View::Chat => {
                 if let Some(usage) = Self::usage(app) {
@@ -916,6 +923,29 @@ mod tests {
             &["# A", "body text", "NORMAL", "a/.connor.md", ":w save"],
         );
 
+        // A request behind the editor shows in its status line, also when it is narrow.
+        app.request = Some(crate::tui::panel::Panel::request(
+            crate::tui::panel::RequestInput {
+                approval: connor_backend::agent::Approval::Command {
+                    argv: vec!["ls".into()],
+                },
+                scope: "a",
+                diff: None,
+                focused: true,
+            },
+        ));
+        for (width, want) in [
+            (48, "  Connor waits"),
+            (60, "  Connor waits for your answer"),
+            (96, "  Connor waits for your answer"),
+        ] {
+            let rows = sized(&app, width, 8);
+            assert!(rows[6].starts_with(" NORMAL  a/.connor.md"), "{rows:#?}");
+            assert!(rows[6].trim_end().ends_with(want), "{rows:#?}");
+            assert!(rows[7].contains(":w save"), "{rows:#?}");
+        }
+        app.request = None;
+
         let mut ed = app.embedded.take().unwrap();
         ed.press(editor::vim::Key::Char(':'));
         app.embedded = Some(ed);
@@ -980,7 +1010,7 @@ mod tests {
 
     #[test]
     fn a_request_is_docked_and_waits_while_the_user_types() {
-        use crate::tui::panel::{Panel, RequestInput};
+        use crate::tui::panel::{Attention, Panel, RequestInput};
         let mut app = app();
         app.request = Some(Panel::request(RequestInput {
             approval: connor_backend::agent::Approval::Write {
@@ -1004,11 +1034,11 @@ mod tests {
                 ],
             );
         }
-        app.request.as_mut().unwrap().focused = false;
+        app.request.as_mut().unwrap().attention = Attention::Later;
         let text = screen(&app);
         assert!(text.contains("Connor waits for your answer"), "{text}");
         assert!(!text.contains("Allow this edit"), "{text}");
-        app.telling = true;
+        app.request.as_mut().unwrap().attention = Attention::Telling;
         assert!(screen(&app).contains("Tell Connor what to do instead"));
     }
 

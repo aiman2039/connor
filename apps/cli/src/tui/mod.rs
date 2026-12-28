@@ -153,6 +153,7 @@ impl TuiCommand {
                 .terminal
                 .draw(|frame| Render::draw(frame, &controller.app))
                 .map_err(io)?;
+            controller.app.drawn(std::time::Instant::now());
             controller.drain();
             if !event::poll(TICK).map_err(io)? {
                 continue;

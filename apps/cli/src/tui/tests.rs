@@ -81,10 +81,10 @@ async fn a_draft_keeps_the_keys_when_a_request_appears() {
     // "Tell Connor what to do instead" refuses the edit and queues the message.
     press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Char('4'));
-    assert!(c.app.telling && c.app.request.is_some());
+    assert!(c.app.telling() && c.app.request.is_some());
     type_text(&mut c, "use a/y.txt");
     press(&mut c, KeyCode::Enter);
-    assert!(!c.app.telling && c.app.request.is_none());
+    assert!(!c.app.telling() && c.app.request.is_none());
     settle(&mut c).await;
     assert!(!root.join("b/x.txt").exists());
 }
