@@ -312,8 +312,11 @@ fn a_second_ctrl_q_does_not_wait_for_an_agent_that_does_not_stop() {
     tui.type_keys("\x11");
     until("the quit waits", || tui.shows("Ctrl+Q again"));
     assert!(tui.child.try_wait().unwrap().is_none(), "it still waits");
+    let again = std::time::Instant::now();
     tui.type_keys("\x11");
     assert_eq!(tui.exit_code(), 0);
+    // Without the second one the quit ends after 10 s.
+    assert!(again.elapsed() < std::time::Duration::from_secs(8));
     assert!(tui.shows("\x1b[?1049l"), "the terminal is restored");
     tui.assert_no_agent_left();
 }

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
-use connor_backend::llm::{ModelClient, ModelSettings, OneShotClient, OneShotFn, Provider};
+use connor_backend::llm::{ModelClient, ModelSettings, OneShotClient, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
@@ -93,12 +93,14 @@ async fn a_panic_in_a_run_gives_the_thread_back() {
     type_line(&mut c, "second");
     settle(&mut c).await;
     // `/compact` asks this client, whose task panics.
-    let none: Option<u8> = None;
-    let ask: Arc<OneShotFn> = Arc::new(move |_| {
-        none.unwrap();
-        Box::pin(async { Ok(String::new()) })
-    });
-    let client = ModelClient::OneShot(OneShotClient::new("broken", ask));
+    let client = OneShotClient::new(
+        "broken",
+        Arc::new(|_| {
+            "no number".parse::<u8>().unwrap();
+            Box::pin(async { Ok(String::new()) })
+        }),
+    );
+    let client = ModelClient::OneShot(client);
     let open = c.open.as_mut().unwrap();
     let good = std::mem::replace(&mut open.client, Ok(Arc::new(client)));
     type_line(&mut c, "/compact now");

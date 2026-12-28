@@ -135,8 +135,8 @@ mod tests {
         let kept = unsaved.clone().keep().unwrap().unwrap();
         assert!(unsaved.keep().is_none(), "written once");
         assert_eq!(std::fs::read_to_string(&kept.path).unwrap(), draft.text);
-        assert_eq!(unsaved.list(), [kept.clone()]);
         assert_eq!(kept.title, draft.title);
+        assert_eq!(unsaved.list(), std::slice::from_ref(&kept));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
