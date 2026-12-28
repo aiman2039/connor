@@ -82,6 +82,9 @@ pub struct AgentThread {
     /// Tokens of every model call of this thread, summed (compaction included).
     #[serde(default)]
     pub usage: Usage,
+    /// The agent's timed model calls (compaction not included).
+    #[serde(default)]
+    pub speed: crate::llm::ModelSpeed,
     /// Plan mode (`/plan`): the agent may read and propose; writes and commands that are
     /// not read-only are refused without asking.
     #[serde(default)]
@@ -179,6 +182,7 @@ impl AgentThread {
             compacted_messages: 0,
             rewritten_messages: BTreeMap::new(),
             usage: Usage::default(),
+            speed: crate::llm::ModelSpeed::default(),
             plan: false,
             plan_locked: false,
             todos: Vec::new(),
@@ -1021,6 +1025,9 @@ pub enum AgentEvent {
     },
     Usage {
         usage: Usage,
+        /// How long the model call took.
+        #[serde(default)]
+        millis: u64,
     },
     Done {
         stop: StopReason,

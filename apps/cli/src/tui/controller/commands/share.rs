@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use connor_backend::agent::{AgentThread, ThreadExport, ThreadHeader};
 
 use super::Controller;
-use crate::tui::clipboard::ClipboardHelpers;
+use crate::tui::system::clipboard::ClipboardHelpers;
 
 impl Controller {
     /// `/copy [N]`: the Nth-latest finished reply (default 1) to the clipboard.
@@ -115,9 +115,9 @@ mod tests {
     use connor_backend::llm::{ModelSettings, Provider};
     use serde_json::json;
 
-    use crate::tui::clipboard::tests::FakeClipboard;
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
     use crate::tui::keys::Action;
+    use crate::tui::system::clipboard::tests::FakeClipboard;
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 

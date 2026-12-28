@@ -1,0 +1,6 @@
+// system component metadata (JSONC), written by `connor init`
+{
+  "title": "system",
+  "oneLiner": "The TUI's side of the terminal and other programs, and the unsaved text it keeps.",
+  "status": "draft"
+}

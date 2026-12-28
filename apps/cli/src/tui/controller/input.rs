@@ -16,7 +16,7 @@ impl Controller {
     }
 
     /// The open thread's id, for its queue in the thread store (#781).
-    fn queue_thread(&self) -> Result<String, String> {
+    pub(super) fn queue_thread(&self) -> Result<String, String> {
         self.open
             .as_ref()
             .map(|o| o.header.id.clone())
@@ -34,8 +34,8 @@ impl Controller {
 
     /// Enter during a run: the message waits in the thread's queue. A run of an API thread
     /// takes it after its step; an agent CLI cannot, so there it waits for the run to end.
-    pub(super) fn queue_message(&mut self, text: &str) -> Result<(), String> {
-        self.push_queued(NewQueued::new(text, QueuedFrom::User))?;
+    pub(super) fn queue_message(&mut self, text: &str) -> Result<u64, String> {
+        let queued = self.push_queued(NewQueued::new(text, QueuedFrom::User))?;
         let count = self.app.queue.len();
         self.app.flash = Some(if !self.app.run_reads_messages() {
             format!("Queued ({count}). It starts when this run ends; /queue shows or drops it")
@@ -44,7 +44,19 @@ impl Controller {
         } else {
             "Connor reads it after this step; /queue shows or drops it".to_string()
         });
-        Ok(())
+        Ok(queued)
+    }
+
+    /// Takes the message `item` off the queue again.
+    pub(super) fn unqueue(&mut self, item: u64) {
+        let store = ThreadStore::new(&self.root);
+        if let Ok(id) = self.queue_thread()
+            && let Err(err) = ThreadQueue::open(&store).remove(&id, item)
+        {
+            self.app.transcript.notice(err.to_string());
+        }
+        self.app.flash = None;
+        self.reload_queue();
     }
 
     /// `/queue add <text>`: the message starts the next run, after this one.
@@ -60,13 +72,13 @@ impl Controller {
         Ok(())
     }
 
-    fn push_queued(&mut self, new: NewQueued) -> Result<(), String> {
+    fn push_queued(&mut self, new: NewQueued) -> Result<u64, String> {
         let id = self.queue_thread()?;
-        ThreadQueue::open(&ThreadStore::new(&self.root))
+        let item = ThreadQueue::open(&ThreadStore::new(&self.root))
             .push(&id, new)
             .map_err(|err| err.to_string())?;
         self.reload_queue();
-        Ok(())
+        Ok(item.id)
     }
 
     /// After a run: a run that ended done starts the first queued message; a pause, a

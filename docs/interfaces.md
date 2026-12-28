@@ -60,9 +60,11 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
 
 The top bar names the thread, the views and how many threads wait for you. The bottom line
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
-too, `↓` received), the model, the size of the last call and the estimated cost. A narrow
-terminal drops them in that order, so the cost stays longest. A CLI instance reports no
-tokens, so it shows none and no cost.
+too, `↓` received), the model, the average output speed (`tok/s`), the size of the last
+call and the estimated cost. A narrow terminal drops them in that order, so the cost stays
+longest. A CLI instance reports no tokens, so it shows no tokens, speed or cost. The speed
+is the output tokens divided by the time of the model calls (the wait for the first token
+and retries count; tools and questions to you do not). It is saved with the thread.
 
 The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.
@@ -83,7 +85,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | Shift+Tab | everywhere | plan mode on / off |
 | Ctrl+O | everywhere | show the full output of every step, or one line each |
 | Ctrl+C | everywhere | during a run: stop it. Idle: press twice to quit |
-| Ctrl+Q | everywhere | quit (during a run: stop, then quit). Closing the terminal and SIGTERM do the same, for at most about 10 s |
+| Ctrl+Q | everywhere | quit (during a run: stop, then quit). A second Ctrl+Q, or 10 s, ends without waiting for the runs; no run starts after the first one. Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |
@@ -100,7 +102,14 @@ Requests: when the agent needs you, a panel opens under the transcript with the 
 the command and its options. "Allow every edit in `<folder>` from now on" names the folder
 the thread may then write in. "Don't allow it, and tell Connor what to do instead" refuses
 the request and sends your next message. A request that appears while you have a draft
-does not take the keys; Esc opens it.
+does not take the keys; Esc opens it. While the in-app editor is open, its status line shows
+"Connor waits for your answer" and the request opens when you close the editor. If a refusal
+or its message cannot be sent, the message stays in the input.
+
+Unsaved editor text: when Connor ends while the in-app editor has unsaved text, it writes the
+text to a private file in `~/.connor/repos/<repo>/unsaved/`. It never writes over the edited
+file. The first line of the private file names the edited file; your text follows. The next start and the next edit of that file show the path. Delete the file when you do
+not need it.
 
 Queue (#781; docs/agent.md "Message queue"): each message sent during a run waits in the
 thread's queue, which the thread store keeps (so the TUI, a lead and the queue file see the
@@ -165,8 +174,8 @@ in progress".
 | `/terminal-setup` | find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
 | `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
-| `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). A window grouped by file, most severe first; Enter shows the code, "Send these findings to Connor" (or `/review send`) adds the findings as a `[context]` note for the next message. Not during a run |
-| `/bisect [request]` | this thread's One-by-One review queue. When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). A window with each item's status, options and staged answer; Enter on an item asks for its answer or splits it (the model, else Part A / Part B in place), the last rows submit the batch (the submit first shows the `unverified "<item>: <answer>" reason "proposed by model"` lines it would add to the scope's `.connor.md`; `/bisect submit accept` / `/bisect submit reject`; nothing is written before that. The answers are added to the thread as a `[context]` note; a staged answer whose target file is outside the scope pauses the submit: `/bisect submit allow`); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`, `/bisect reopen <n>` makes a submitted (locked) item editable again. The queue is `~/.connor/repos/<repo>/queues/<thread id>.json`. Not during a run |
+| `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). A window grouped by file, most severe first; Enter shows the code, "Send these findings to Connor" (or `/review send`) adds the findings as a `[context]` note for the next message. The findings belong to the thread that `/review` ran in. Not during a run |
+| `/bisect [request]` | this thread's One-by-One review queue. When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). A window with each item's status, options and staged answer; Enter on an item asks for its answer or splits it (the model, else Part A / Part B in place), the last rows submit the batch (a changed answer starts the submit over; the submit first shows the `unverified "<item>: <answer>" reason "proposed by model"` lines it would add to the scope's `.connor.md`; `/bisect submit accept` / `/bisect submit reject`; nothing is written before that. The answers are added to the thread as a `[context]` note; a staged answer whose target file is outside the scope pauses the submit: `/bisect submit allow`); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`, `/bisect reopen <n>` makes a submitted (locked) item editable again. The queue is `~/.connor/repos/<repo>/queues/<thread id>.json`. Not during a run |
 
 ### Custom commands
 

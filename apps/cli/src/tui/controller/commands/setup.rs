@@ -18,7 +18,7 @@ use connor_backend::scip::ScipIndex;
 
 use super::Controller;
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
-use crate::tui::state::Overlay;
+use crate::tui::state::{Focus, Overlay};
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
 
@@ -31,9 +31,15 @@ pub enum InitDone {
     Proposal(SpecProposal),
 }
 
-/// A running `/init`: where its result arrives.
-pub struct InitJob {
-    rx: Receiver<Result<InitDone, String>>,
+/// Where `/init` is.
+#[derive(Default)]
+pub enum InitState {
+    #[default]
+    Idle,
+    /// Its task runs; the result arrives here.
+    Asking(Receiver<Result<InitDone, String>>),
+    /// The proposal waits for the user, in its window or until `/init` shows it.
+    Proposed(SpecProposal),
 }
 
 /// What the background task needs.
@@ -56,11 +62,19 @@ impl Controller {
     // ----- /init -----
 
     fn start_init(&mut self, component: Option<&str>) -> Result<(), String> {
-        if self.init.is_some() {
+        if matches!(self.init, InitState::Asking(_)) {
             return Err("an /init is already running".to_string());
         }
         let target = SpecInitHelpers::target(&self.root, &self.scope(), component)
             .map_err(|err| err.to_string())?;
+        if let InitState::Proposed(proposal) = &self.init
+            && proposal.file == target.file
+        {
+            let (view, ask) = Self::proposal_window(proposal);
+            self.app.overlay = Some(view);
+            self.app.choice = Some(ask);
+            return Ok(());
+        }
         let model = match &target.existing {
             None => None,
             Some(_) => Some(self.init_model(&target.file)?),
@@ -86,8 +100,7 @@ impl Controller {
         self.bridge.handle().spawn(async move {
             let _ = tx.send(Self::init_work(work).await);
         });
-        self.init = Some(InitJob { rx });
-        self.init_proposal = None;
+        self.init = InitState::Asking(rx);
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
             vec![
@@ -154,17 +167,19 @@ impl Controller {
             .map_err(|err| err.to_string())
     }
 
-    /// Shows a finished `/init`. Called on every tick.
+    /// Shows a finished `/init`: in its window while that is still open, else as a notice,
+    /// so it never takes the keys from what the user does now. Called on every tick.
     pub(in crate::tui::controller) fn poll_init(&mut self) {
-        let Some(job) = &self.init else {
+        let InitState::Asking(rx) = &self.init else {
             return;
         };
-        let result = match job.rx.try_recv() {
+        let result = match rx.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
         };
-        self.init = None;
+        self.init = InitState::Idle;
+        let waiting = matches!(self.app.focus(), Focus::Overlay) && self.overlay_is(INIT_TITLE);
         match result {
             Ok(InitDone::Created { file, content }) => {
                 self.app
@@ -172,38 +187,54 @@ impl Controller {
                     .notice(format!("/init wrote `{file}` (`connor init` draft)"));
                 let mut lines = vec![format!("Wrote `{file}`:"), String::new()];
                 lines.extend(content.lines().map(str::to_string));
-                self.app.overlay = Some(Overlay::new(INIT_TITLE, lines));
+                if waiting {
+                    self.app.overlay = Some(Overlay::new(INIT_TITLE, lines));
+                }
             }
             Ok(InitDone::Proposal(proposal)) if proposal.diff.is_empty() => {
-                self.app.overlay = None;
+                if waiting {
+                    self.app.overlay = None;
+                }
                 self.app.transcript.notice(format!(
                     "/init: the model proposes no change to `{}`",
                     proposal.file
                 ));
             }
             Ok(InitDone::Proposal(proposal)) => {
-                self.app.overlay = Some(Self::proposal_view(&proposal));
-                self.app.sheet = None;
-                self.app.choice = Some(
-                    Panel::menu(
-                        format!("Write this to {}?", proposal.file),
-                        Vec::new(),
-                        vec![
-                            PanelOption::new("Write it", PanelAct::WriteProposal),
-                            PanelOption::new("Drop it", PanelAct::Close),
-                        ],
-                    )
-                    .of_window(),
-                );
-                self.init_proposal = Some(proposal);
+                if waiting {
+                    let (view, ask) = Self::proposal_window(&proposal);
+                    self.app.overlay = Some(view);
+                    self.app.choice = Some(ask.unasked());
+                } else {
+                    self.app.transcript.notice(format!(
+                        "/init has a proposal for `{}`. Nothing is written yet: the same /init shows it",
+                        proposal.file
+                    ));
+                }
+                self.init = InitState::Proposed(proposal);
             }
             Err(reason) => {
-                self.app.overlay = None;
+                if waiting {
+                    self.app.overlay = None;
+                }
                 self.app
                     .transcript
                     .notice(format!("/init failed: {reason}"));
             }
         }
+    }
+
+    /// The proposal's diff, and the question under it.
+    fn proposal_window(proposal: &SpecProposal) -> (Overlay, Panel) {
+        let ask = Panel::menu(
+            format!("Write this to {}?", proposal.file),
+            Vec::new(),
+            vec![
+                PanelOption::new("Write it", PanelAct::WriteProposal),
+                PanelOption::new("Drop it", PanelAct::DropProposal),
+            ],
+        );
+        (Self::proposal_view(proposal), ask.of_window())
     }
 
     fn proposal_view(proposal: &SpecProposal) -> Overlay {
@@ -231,7 +262,7 @@ impl Controller {
 
     /// "Write it" under the `/init` proposal.
     pub(in crate::tui::controller) fn write_proposal(&mut self) -> Result<(), String> {
-        let Some(proposal) = self.init_proposal.take() else {
+        let InitState::Proposed(proposal) = std::mem::take(&mut self.init) else {
             return Ok(());
         };
         let SpecProposal {
@@ -251,6 +282,13 @@ impl Controller {
         .map_err(|err| format!("/init did not write: {err}"))?;
         self.app.transcript.notice(format!("/init wrote `{file}`"));
         Ok(())
+    }
+
+    /// "Drop it", or Esc, under the `/init` proposal.
+    pub(in crate::tui::controller) fn drop_proposal(&mut self) {
+        if matches!(self.init, InitState::Proposed(_)) {
+            self.init = InitState::Idle;
+        }
     }
 
     // ----- custom commands -----

@@ -8,7 +8,7 @@ use connor_backend::llm::{ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::INIT_TITLE;
+use super::{INIT_TITLE, InitState};
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
 use crate::tui::transcript::Entry;
@@ -134,12 +134,15 @@ async fn settle(c: &mut Controller) {
 async fn wait_init(c: &mut Controller) {
     for _ in 0..500 {
         c.drain();
-        if c.init.is_none() {
+        if !matches!(c.init, InitState::Asking(_)) {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(c.init.is_none(), "/init did not finish");
+    assert!(
+        !matches!(c.init, InitState::Asking(_)),
+        "/init did not finish"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -293,4 +296,53 @@ async fn init_refresh_shows_a_diff_and_writes_only_when_told() {
             .iter()
             .any(|n| n == "/init wrote `a/.connor.md`")
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_init_proposal_takes_no_keys_and_waits_for_the_next_init() {
+    let root = repo();
+    let answer = json!({ "overview": "A does a things.", "invariants": [], "sideEffects": "None.", "notes": "- Keep it small." })
+        .to_string();
+    let mut c = controller(&root, json!([reply(&answer), reply("hello back")]));
+    type_line(&mut c, "/new spec work");
+    type_line(&mut c, "/init");
+    // The user closes the window and writes a message; the proposal arrives meanwhile.
+    press(&mut c, KeyCode::Esc);
+    type_text(&mut c, "hel");
+    wait_init(&mut c).await;
+    assert!(c.app.choice.is_none() && c.app.overlay.is_none());
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|n| n.contains("/init has a proposal")),
+        "{:?}",
+        notices(&c)
+    );
+    type_text(&mut c, "lo");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    assert_eq!(users(&c), ["hello"]);
+    let spec = || std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
+    assert_eq!(spec(), A_SPEC);
+
+    // The same `/init` shows it without another ask of the model.
+    type_line(&mut c, "/init");
+    let view = c.app.overlay.as_ref().unwrap().lines.join("\n");
+    assert!(view.contains("+A does a things."), "{view}");
+    c.choose("Write it").unwrap();
+    assert!(spec().contains("A does a things."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_init_that_ends_leaves_another_window_open() {
+    let root = repo();
+    let mut c = controller(&root, json!([reply("not json")]));
+    type_line(&mut c, "/new spec work");
+    type_line(&mut c, "/init");
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/help");
+    wait_init(&mut c).await;
+    assert!(c.app.choice.is_none());
+    let title = c.app.overlay.as_ref().map(|o| o.title.clone());
+    assert!(title.is_some_and(|t| t != INIT_TITLE), "help stays open");
 }

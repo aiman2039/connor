@@ -443,7 +443,9 @@ holds the thread's scope, or the named component folder, in the main tree:
   model: Connor keeps it as it is and only adds real dependencies that `uses` does not list
   (never one under `never`). The proposal shows as a diff in an overlay (`y` writes,
   `n` / `q` drops). Nothing is written before you confirm, and Apply refuses when the
-  file changed since the proposal or the block changed other than in `uses`.
+  file changed since the proposal or the block changed other than in `uses`. If you opened
+  another window meanwhile, the proposal waits: a notice names it, and the same `/init` shows
+  it without a new model call.
 
 The first run can take a while (it builds the code index).
 

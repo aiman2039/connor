@@ -20,7 +20,14 @@ const SELECTION: Style = Style::new().add_modifier(Modifier::REVERSED);
 const HINTS: &str = ":w save   :q quit   :wq save and quit";
 const INSERT_HINTS: &str = "Esc, then :w save   :q quit   :wq save and quit";
 
-pub fn draw(frame: &mut Frame<'_>, editor: &EmbeddedEditor) {
+/// In the status line while a request of the agent waits behind the editor.
+const WAITS: &str = "Connor waits for your answer";
+const WAITS_SHORT: &str = "Connor waits";
+/// Below this width the short text shows.
+const NARROW: usize = 60;
+
+/// `waits`: the agent waits for the user, who cannot see its request here.
+pub fn draw(frame: &mut Frame<'_>, editor: &EmbeddedEditor, waits: bool) {
     let area = frame.area();
     let (width, height) = (usize::from(area.width), usize::from(area.height));
     if width == 0 || height == 0 {
@@ -70,10 +77,7 @@ pub fn draw(frame: &mut Frame<'_>, editor: &EmbeddedEditor) {
         cursor.line.saturating_add(1),
         cursor.col.saturating_add(1),
     );
-    lines.push(Line::styled(
-        format!(" {}", LineHelpers::cut(&status, width.saturating_sub(2))),
-        mode_style(mode),
-    ));
+    lines.push(status_line(&status, mode, width, waits));
     let (bottom, bottom_style, prompt_x) = match mode {
         Mode::Command => {
             let prompt = command_prompt(editor);
@@ -122,6 +126,24 @@ pub fn draw(frame: &mut Frame<'_>, editor: &EmbeddedEditor) {
     let x = cx.min(width.saturating_sub(1)) as u16;
     let y = cy.min(height.saturating_sub(1)) as u16;
     frame.set_cursor_position((area.x + x, area.y + y));
+}
+
+/// The mode, the file and the position; at the right, that the agent waits.
+fn status_line(status: &str, mode: Mode, width: usize, waits: bool) -> Line<'static> {
+    let note = match waits {
+        false => "",
+        true if width < NARROW => WAITS_SHORT,
+        true => WAITS,
+    };
+    let taken = if note.is_empty() { 2 } else { note.len() + 4 };
+    let left = LineHelpers::cut(status, width.saturating_sub(taken));
+    let gap = width.saturating_sub(left.chars().count() + note.len() + 2);
+    let mut spans = vec![Span::styled(format!(" {left}"), mode_style(mode))];
+    if waits {
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(note, Style::new().fg(Color::Yellow)));
+    }
+    Line::from(spans)
 }
 
 /// The end of `text` that fits in `max` cells.

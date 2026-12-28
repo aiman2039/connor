@@ -298,7 +298,8 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
   `wait_threads` waits for Resume. It goes on only when the user acts: Send now
   (`/queue send`), a new message (it goes first; its run reads your kept messages after its
   first step, and the rest follows when the run ends done), or dropping items.
-- A queued message carries text only (no images; `@` mentions are not attached).
+- A queued message is text. The files it names with `@path` (images too) are attached when
+  the run takes it.
 
 ### Stalled runs
 
@@ -616,7 +617,8 @@ A lead thread starts other threads and follows them.
   for example its `wait_threads`, are not touched); `s` on a lead asks to confirm, and a
   second `s` stops its children that run in this terminal ("Stop children"); `r` on a
   lead with an interrupted wait resumes it. Quitting stops the children (each saves
-  when it stops) and waits for them before the terminal ends. Closing the terminal
+  when it stops) and waits for them before the terminal ends, for at most 10 s; a second
+  Ctrl+Q does not wait. No run starts after the first one. Closing the terminal
   (SIGHUP) and SIGTERM do the same within a time limit: 5 s for the runs to stop and
   save, 3 s for the `session_end` hooks. A run that takes longer, and every run after
   SIGKILL, stays as a restart leaves it (see Restart).
@@ -1040,7 +1042,7 @@ In `connor tui`:
 | --- | --- |
 | `/compact` | Compact now. |
 | `/summary` | Print the summary. |
-| `/handoff` | Start a new thread with the same scope and goal, seeded with the summary, and switch to it. |
+| `/handoff` | Start a new thread with the same scope and goal, seeded with the summary, and switch to it. Your queued messages go along. A handoff that you cancel, or that fails, makes no thread. |
 
 Attached images go to the summarizer as `[image: name, W×H]` only (no bytes).
 

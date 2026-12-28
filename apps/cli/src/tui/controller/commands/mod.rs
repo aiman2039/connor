@@ -22,7 +22,7 @@ pub(super) use account::SecretInput;
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
 pub(super) use review::ReviewJobs;
-pub(super) use setup::InitJob;
+pub(super) use setup::InitState;
 
 use super::Controller;
 use crate::tui::help::HelpView;

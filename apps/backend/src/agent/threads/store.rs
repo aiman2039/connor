@@ -440,6 +440,9 @@ struct ThreadState {
     rewritten_messages: Vec<(usize, Vec<ContentBlock>)>,
     #[serde(default)]
     usage: Usage,
+    /// Older logs have none.
+    #[serde(default)]
+    speed: crate::llm::ModelSpeed,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     plan: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -775,6 +778,7 @@ impl ThreadStore {
             compacted_messages,
             rewritten_messages,
             usage,
+            speed,
             plan,
             plan_locked,
             transitions: _,
@@ -825,6 +829,7 @@ impl ThreadStore {
         thread.context_use = context_use;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
+        thread.speed = speed;
         thread.plan = plan || plan_locked;
         thread.plan_locked = plan_locked;
         thread.todos = todos;
@@ -1154,6 +1159,7 @@ impl ThreadStore {
                 .map(|(index, content)| (*index, content.clone()))
                 .collect(),
             usage: thread.usage,
+            speed: thread.speed,
             plan: thread.plan,
             plan_locked: thread.plan_locked,
             transitions: thread.run.unsaved().to_vec(),
@@ -2027,7 +2033,9 @@ mod tests {
         // Usage is in the state record, not a notice line.
         thread.note(&AgentEvent::Usage {
             usage: Usage::default(),
+            millis: 0,
         });
+        thread.speed.add(80, 2_000);
         thread.messages.push(text(Role::Assistant, "ok"));
         thread.note(&AgentEvent::StepLimit { steps: 3 });
         let saved = store.save(&mut thread, 0).unwrap();
@@ -2047,6 +2055,7 @@ mod tests {
             ]
         );
         assert_eq!(loaded.notices_saved, 3);
+        assert_eq!(loaded.speed.per_second(), Some(40.0));
 
         // Notices of messages that compaction removed are dropped on load.
         let mut compacted = loaded;
@@ -2072,6 +2081,7 @@ mod tests {
             (thread.context_tokens, thread.usage.output_tokens),
             (257, 57)
         );
+        assert_eq!(thread.speed.per_second(), None, "an old log has no times");
     }
 
     #[test]

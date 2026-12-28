@@ -3243,6 +3243,30 @@ mod steering {
     }
 
     #[tokio::test]
+    async fn the_files_a_message_names_are_attached_when_the_run_takes_it() {
+        let (mut f, store) = saved(vec![read("c1"), text("done")]);
+        std::fs::write(f.root.join("a/notes.txt"), "use tabs\n").unwrap();
+        send(&mut f, "go", |event| {
+            if is_call(event, "c1") {
+                push(&store, QueuedFrom::User, "follow @a/notes.txt");
+            }
+        })
+        .await;
+        let requests = f.requests();
+        let last = &requests[1].messages;
+        assert_valid_history(last);
+        let seen = texts(&last[2]);
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(
+            seen[0].starts_with("[context] [file a/notes.txt]") && seen[0].contains("use tabs")
+        );
+        assert!(seen[1].starts_with("follow "), "{seen:?}");
+        assert!(f.events.iter().any(|e| matches!(
+            e, AgentEvent::Notice { text } if text.contains("attached: 1 file")
+        )));
+    }
+
+    #[tokio::test]
     async fn a_run_that_makes_no_step_leaves_the_queue_for_the_next_run() {
         let (mut f, store) = saved(vec![text("done")]);
         push(&store, QueuedFrom::User, "kept");

@@ -17,6 +17,7 @@ use connor_backend::llm::{ModelClient, StopReason, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, oneshot};
+use tokio::task::JoinHandle;
 
 use super::host::TuiThreads;
 
@@ -26,6 +27,8 @@ pub enum BridgeMsg {
     Event(AgentEvent),
     /// The run ended; the thread (saved) comes back to the UI.
     Finished(Box<Finished>),
+    /// The run's task panicked with this message: the thread it held is gone.
+    Crashed(String),
     /// The CLI agent of a CLI thread waits for this decision inside the run; a dropped
     /// `reply` denies.
     Ask {
@@ -128,7 +131,7 @@ impl Bridge {
         let compact_at_tokens = self.shared.compact_at_tokens;
         let host = Arc::clone(&self.shared.threads);
         let held = host.hold_open(run.thread.cancel.clone().unwrap_or_default());
-        self.shared.handle.spawn(async move {
+        let task = self.shared.handle.spawn(async move {
             let RunInput {
                 client,
                 mut thread,
@@ -185,6 +188,23 @@ impl Bridge {
                 result,
             })));
         });
+        self.watch(task);
+    }
+
+    /// Reports a panic of the run's task, which else would leave the run going on for ever.
+    fn watch(&self, task: JoinHandle<()>) {
+        let tx = self.tx.clone();
+        self.shared.handle.spawn(async move {
+            let panic = task.await.err().and_then(|err| err.try_into_panic().ok());
+            if let Some(panic) = panic {
+                let text = panic
+                    .downcast_ref::<&str>()
+                    .map(ToString::to_string)
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "a panic without a message".to_string());
+                let _ = tx.send(BridgeMsg::Crashed(text));
+            }
+        });
     }
 
     /// Starts one message of a CLI thread on the runtime; returns at once.
@@ -193,7 +213,7 @@ impl Bridge {
         let root = self.shared.root.clone();
         let host = self.shared.threads.host();
         let held = self.shared.threads.hold_open(run.cancel.clone());
-        self.shared.handle.spawn(async move {
+        let task = self.shared.handle.spawn(async move {
             let CliRunInput {
                 mut thread,
                 saved,
@@ -310,6 +330,7 @@ impl Bridge {
                 result,
             })));
         });
+        self.watch(task);
     }
 
     pub fn try_recv(&mut self) -> Option<BridgeMsg> {

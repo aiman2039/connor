@@ -92,7 +92,7 @@ impl Controller {
         let Some(id) = self.open.as_ref().map(|o| o.header.id.clone()) else {
             return;
         };
-        if self.app.status.running || !self.threads.wake_due(&id) {
+        if self.quit.asked() || self.app.status.running || !self.threads.wake_due(&id) {
             return;
         }
         self.threads.woke(&id);
@@ -100,7 +100,7 @@ impl Controller {
     }
 
     fn wake_lead(&mut self, id: &str) {
-        if self.app.status.running || self.app.request.is_some() {
+        if self.quit.asked() || self.app.status.running || self.app.request.is_some() {
             return;
         }
         let Ok(mut rows) = self.store.summaries() else {
