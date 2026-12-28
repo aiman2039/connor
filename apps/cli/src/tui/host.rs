@@ -20,8 +20,8 @@ use connor_backend::agent::cli_delegate::{
 use connor_backend::agent::{
     AgentEvent, AgentRunner, Approval, ChildEnd, CliStates, DecideInput, Decision, HostFuture,
     LeadWake, ModelFallback, NewQueued, NewWorktree, ProposalHelpers, QueueOutcome, QueuedFrom,
-    RunCancel, RunEnd, RunHeartbeat, RunLimits, SpawnedThread, ThreadHeader, ThreadHost,
-    ThreadLock, ThreadOrigin, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
+    RunCancel, RunEnd, RunLimits, SpawnedThread, ThreadHeader, ThreadHost, ThreadLock,
+    ThreadOrigin, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
     ThreadSummary, TodoItem, WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
@@ -29,6 +29,8 @@ use connor_backend::llm::{ApiAccount, ModelPool, ProviderInstances, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+
+use super::swarm::activity::{Doing, WorkerBeat};
 
 /// What a child's run does.
 enum ChildJob {
@@ -41,7 +43,7 @@ struct ChildRun {
     /// The lead that started it.
     lead: String,
     cancel: RunCancel,
-    beat: Arc<Mutex<RunHeartbeat>>,
+    beat: Arc<Mutex<WorkerBeat>>,
 }
 
 /// What [`TuiThreads`] needs to run children.
@@ -179,6 +181,39 @@ impl TuiThreads {
         }
     }
 
+    /// What each child that runs here does now.
+    pub fn doing(&self) -> HashMap<String, Doing> {
+        let runs = self.runs.lock();
+        runs.iter()
+            .filter_map(|(id, run)| Some((id.clone(), run.beat.lock().ok()?.doing())))
+            .collect()
+    }
+
+    /// The user's message to the child `id`, which is not open here. A run that goes on, or
+    /// a request that waits, keeps it in the child's queue; else a run starts with it.
+    pub fn message(&self, id: &str, text: &str) -> Result<QueueOutcome, String> {
+        let store = self.store();
+        let header = store.header(id).map_err(|err| err.to_string())?;
+        // Held until the message is in: a run that ends now takes it or is off the list.
+        let queue = ThreadQueue::open(&store);
+        let mut lock = None;
+        if !self.is_running(id) {
+            let free = store.lock(id).map_err(|err| err.to_string())?;
+            let (_, thread, _) = store.load(id).map_err(|err| err.to_string())?;
+            lock = thread.pending.is_none().then_some(free);
+        }
+        let Some(lock) = lock else {
+            queue
+                .push(id, NewQueued::new(text, QueuedFrom::User))
+                .map_err(|err| err.to_string())?;
+            let position = queue.items(id).map_err(|err| err.to_string())?.len();
+            return Ok(QueueOutcome::Queued { position });
+        };
+        drop(queue);
+        self.launch(lock, header, ChildJob::Send(text.to_string()))?;
+        Ok(QueueOutcome::Started)
+    }
+
     /// The live CLI request of a background child, if it waits for the user.
     pub fn approval(&self, id: &str) -> Option<Approval> {
         self.runs.approval(id)
@@ -280,7 +315,7 @@ impl TuiThreads {
             .map_err(|err| err.to_string())?;
         let cancel = RunCancel::new();
         thread.cancel = Some(cancel.clone());
-        let beat = Arc::new(Mutex::new(RunHeartbeat::new(Instant::now())));
+        let beat = Arc::new(Mutex::new(WorkerBeat::new(Instant::now())));
         self.runs.lock().insert(
             header.id.clone(),
             ChildRun {
@@ -377,7 +412,7 @@ impl TuiThreads {
             .map_err(|err| err.to_string())?;
         let cancel = RunCancel::new();
         thread.cancel = Some(cancel.clone());
-        let beat = Arc::new(Mutex::new(RunHeartbeat::new(Instant::now())));
+        let beat = Arc::new(Mutex::new(WorkerBeat::new(Instant::now())));
         self.runs.lock().insert(
             header.id.clone(),
             ChildRun {
@@ -434,6 +469,9 @@ impl TuiThreads {
                         None
                     }
                 };
+                if let Ok(mut beat) = beat.lock() {
+                    beat.next_turn(Instant::now());
+                }
                 let (events_tx, mut events_rx) = mpsc::unbounded_channel();
                 let notices: Arc<Mutex<Vec<AgentEvent>>> = Arc::default();
                 let turn = CliThreadTurn {
@@ -452,6 +490,7 @@ impl TuiThreads {
                     let id = id.clone();
                     let beat = Arc::clone(&beat);
                     let notices = Arc::clone(&notices);
+                    let listed = Arc::clone(&listed);
                     async move {
                         while let Some(event) = events_rx.recv().await {
                             match event {
@@ -463,6 +502,10 @@ impl TuiThreads {
                                     }
                                     if let Ok(mut beat) = beat.lock() {
                                         beat.note(&event, Instant::now());
+                                        // The `todo` tool of Connor's MCP server.
+                                        if let Ok(Some(items)) = listed.lock().as_deref() {
+                                            beat.list(items);
+                                        }
                                     }
                                 }
                                 CliEvent::Ask { ask, reply } => {
@@ -535,7 +578,7 @@ impl TuiThreads {
 
     /// Ends the run of child `id` when its task panics; else the child would show as
     /// working for ever. `beat` tells this run from a later one of the same child.
-    fn watch(&self, id: String, beat: Arc<Mutex<RunHeartbeat>>, task: JoinHandle<()>) {
+    fn watch(&self, id: String, beat: Arc<Mutex<WorkerBeat>>, task: JoinHandle<()>) {
         let runs = Arc::clone(&self.runs);
         let root = self.input.root.clone();
         self.input.handle.spawn(async move {
@@ -561,7 +604,7 @@ impl TuiThreads {
     fn close_crashed(
         root: &std::path::Path,
         id: &str,
-        beat: &Arc<Mutex<RunHeartbeat>>,
+        beat: &Arc<Mutex<WorkerBeat>>,
         reason: &str,
         runs: &HostRuns,
     ) -> bool {
@@ -923,6 +966,8 @@ mod tests {
             status: ThreadRunStatus::Working,
             usage: Default::default(),
             cost: Default::default(),
+            speed: Default::default(),
+            ended: None,
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,
@@ -938,7 +983,7 @@ mod tests {
             ChildRun {
                 lead: "lead".to_string(),
                 cancel: RunCancel::new(),
-                beat: Arc::new(Mutex::new(RunHeartbeat::new(Instant::now()))),
+                beat: Arc::new(Mutex::new(WorkerBeat::new(Instant::now()))),
             },
         );
         let (reply, mut answer) = oneshot::channel();

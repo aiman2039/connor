@@ -267,6 +267,8 @@ mod tests {
             status,
             usage: Default::default(),
             cost: Default::default(),
+            speed: Default::default(),
+            ended: None,
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,

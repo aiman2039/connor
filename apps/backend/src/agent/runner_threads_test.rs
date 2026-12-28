@@ -603,6 +603,32 @@ async fn a_lead_reads_how_a_child_ended_whether_or_not_the_user_saw_it() {
     states(lead.results());
 }
 
+#[test]
+fn a_thread_row_keeps_how_the_run_ended_and_its_speed_after_the_user_saw_it() {
+    let lead = Lead::new(Vec::new());
+    lead.child("new", "a", None);
+    ended_child(&lead, "off", "b", RunEvent::Cancel);
+    let store = ThreadStore::new(&lead.root);
+    let (_, mut thread, saved) = store.load("off").unwrap();
+    thread.speed.add(300, 10_000);
+    store.save(&mut thread, saved).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    store.mark_seen("off");
+    let rows = store.summaries().unwrap();
+    let row = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap();
+    assert_eq!(row("off").status, ThreadRunStatus::Idle);
+    assert_eq!(row("off").ended, Some(RunOutcome::Cancelled));
+    assert_eq!(row("off").speed.per_second(), Some(30.0));
+    assert_eq!(row("new").ended, None);
+    // The caps count what the lead's threads used.
+    crate::agent::CliStates::new(&lead.root)
+        .take_cli_run("lead", 10)
+        .unwrap();
+    let budget = AgentRunner::lead_budget(&lead.root, &rows, "lead");
+    assert_eq!((budget.cli_runs, budget.cli_cap), (1, 10));
+    assert_eq!(budget.cost_cap, Some(10_000_000));
+}
+
 /// A child whose run ended writes nothing more: its component is free, also before the
 /// user looks at the child.
 #[tokio::test]

@@ -129,6 +129,8 @@ mod tests {
             status: ThreadRunStatus::Idle,
             usage,
             cost: PriceTable::builtin().estimate(provider, model, usage),
+            speed: Default::default(),
+            ended: None,
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,

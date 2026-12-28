@@ -51,7 +51,7 @@ use delegates::DelegateBatch;
 use hook_runs::HookedCall;
 use reads::ReadBatch;
 use thread_tools::ThreadTools;
-pub use thread_tools::{LeadCall, NOTHING_TO_WAIT};
+pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {

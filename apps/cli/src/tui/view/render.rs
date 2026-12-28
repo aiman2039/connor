@@ -693,6 +693,12 @@ impl Render {
             return (list, style);
         }
         match app.view {
+            View::Threads if app.on_worker() => hints(&[
+                "↑↓ choose",
+                "/ answer, message, stop",
+                "Enter open",
+                "Tab chat",
+            ]),
             View::Threads => hints(&[
                 "↑↓ choose",
                 "Enter open",
@@ -821,12 +827,7 @@ impl Render {
 
     /// `42 tok/s`: the average output speed of the thread's model calls.
     fn speed(app: &App) -> Option<String> {
-        let speed = app.transcript.tokens.speed.per_second()?;
-        Some(if speed < 10.0 {
-            format!("{speed:.1} tok/s")
-        } else {
-            format!("{speed:.0} tok/s")
-        })
+        LineHelpers::speed(app.transcript.tokens.speed)
     }
 
     /// `13k of 150k`: the last call's tokens, and where older turns are shortened.
@@ -895,6 +896,7 @@ mod tests {
             reason: String::new(),
             age: "3h ago".into(),
             place: "src".into(),
+            swarm: None,
         };
         app.set_threads(
             vec![

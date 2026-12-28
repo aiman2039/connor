@@ -175,8 +175,9 @@ pub struct RunTransition {
 
 /// How the newest run of a thread ended, read from its newest transition. The user looking
 /// at the thread does not change it, as it does the state of a list row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::agent) enum RunOutcome {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
     Done,
     StepLimit,
     /// A `user_prompt_submit` hook blocked the message.

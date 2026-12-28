@@ -2,10 +2,11 @@
 //! the thread list, the start screen, and the command line that takes the place of a draft.
 
 use std::collections::HashMap;
+use std::sync::mpsc::TryRecvError;
 
 use connor_backend::agent::{
-    PermissionStore, PermissionsView, ThreadRunStatus, ThreadSummary, ThreadWorktree,
-    TurnGateHelpers, WorktreeHelpers,
+    AgentRunner, PermissionStore, PermissionsView, ThreadHeader, ThreadRunStatus, ThreadSummary,
+    ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::llm::ApiAccount;
 
@@ -147,7 +148,7 @@ impl Controller {
         }
         if self.threads.is_running(id) {
             return Err(
-                "This thread works in the background for its lead. Open it when it stops, or press / on its lead to stop it"
+                "This thread works in the background for its lead. Press / on it to message or stop it; open it when it stops"
                     .to_string(),
             );
         }
@@ -189,15 +190,29 @@ impl Controller {
         let current = self.open.as_ref().map(|o| o.header.id.clone());
         self.notify_background(&threads, current.as_deref());
         self.mark_running(&mut threads);
+        // The caps count archived threads too.
+        let every = threads.clone();
         // Archived threads are hidden unless `/archive show`; the open one stays listed.
         threads.retain(|t| {
             self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()
         });
         let waits = self.wait_texts(&threads);
+        let budgets = threads
+            .iter()
+            .filter(|t| t.header.orchestrate)
+            .map(|lead| {
+                let id = &lead.header.id;
+                let budget = AgentRunner::lead_budget(&self.root, &every, id);
+                (id.clone(), budget)
+            })
+            .collect();
+        self.app.doing = self.threads.doing();
+        self.count_workers(&threads);
         let rows = TreeHelpers::rows(&TreeInput {
             threads: &threads,
             now_ms: Self::now_ms(),
             waits: &waits,
+            budgets: &budgets,
         });
         let selected = self.app.selected_thread();
         self.app.set_threads(rows, selected.as_deref());
@@ -266,6 +281,62 @@ impl Controller {
                 .filter_map(|job| job.join().ok().flatten())
                 .collect()
         });
+    }
+
+    /// While the list shows: counts the changed files of the workers that run or saved
+    /// since the last count, off this thread. [`Self::poll_workers`] takes the result.
+    fn count_workers(&mut self, threads: &[ThreadSummary]) {
+        if self.app.view != View::Threads || self.counting.is_some() {
+            return;
+        }
+        let mut worktrees = Vec::new();
+        for thread in threads {
+            let ThreadHeader { id, worktree, .. } = &thread.header;
+            let known = self.counted.get(id) == Some(&thread.last_ms);
+            if worktrees.len() == COUNTED
+                || !thread.header.origin.is_spawned()
+                || (known && thread.status != ThreadRunStatus::Working)
+            {
+                continue;
+            }
+            if let Some(worktree) = worktree {
+                self.counted.insert(id.clone(), thread.last_ms);
+                worktrees.push((id.clone(), worktree.clone()));
+            }
+        }
+        if worktrees.is_empty() {
+            return;
+        }
+        let root = self.root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.bridge.handle().spawn_blocking(move || {
+            let counts: HashMap<String, usize> = worktrees
+                .into_iter()
+                .filter_map(|(id, worktree)| {
+                    let diff = WorktreeHelpers::diff(&root, &worktree).ok()?;
+                    Some((id, diff.files.len()))
+                })
+                .collect();
+            let _ = tx.send(counts);
+        });
+        self.counting = Some(rx);
+    }
+
+    /// Each tick: what the workers do now, and a finished count.
+    pub(super) fn poll_workers(&mut self) {
+        if let Some(counting) = &self.counting {
+            match counting.try_recv() {
+                Ok(counts) => {
+                    self.app.changed.extend(counts);
+                    self.counting = None;
+                }
+                Err(TryRecvError::Disconnected) => self.counting = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if self.app.shown() == View::Threads {
+            self.app.doing = self.threads.doing();
+        }
     }
 
     // ----- the open thread's status and changes -----

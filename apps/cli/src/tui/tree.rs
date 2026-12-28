@@ -3,8 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use connor_backend::agent::{ThreadRunStatus, ThreadSummary};
+use connor_backend::agent::{LeadBudget, ThreadRunStatus, ThreadSummary};
 use connor_backend::llm::RateLimit;
+
+use super::swarm::worker::{LeadTotal, SwarmRow, Worker, WorkerState};
 
 /// Where a thread is listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,6 +43,8 @@ pub struct TreeRow {
     pub age: String,
     /// Shown dimmed: the scope, when it is not the whole repo.
     pub place: String,
+    /// A lead with workers, or one of its workers.
+    pub swarm: Option<SwarmRow>,
 }
 
 /// Input for [`TreeHelpers::rows`].
@@ -49,6 +53,8 @@ pub struct TreeInput<'a> {
     pub now_ms: u64,
     /// What a blocked thread waits for, by thread id ("Wants to edit b/x.txt").
     pub waits: &'a HashMap<String, String>,
+    /// What the threads of a lead used, by lead; a lead without an entry shows no total.
+    pub budgets: &'a HashMap<String, LeadBudget>,
 }
 
 pub struct TreeHelpers;
@@ -56,7 +62,8 @@ pub struct TreeHelpers;
 impl TreeHelpers {
     /// Rows in display order: each root, then its children depth-first. Roots come by
     /// group (needs the user, works, the rest), then newest first; siblings too. A thread
-    /// whose parent is not in the list is a root.
+    /// whose parent is not in the list is a root. The workers of a lead come before its other
+    /// children and keep their places (see [`Worker::place`]).
     pub fn rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         let threads = input.threads;
         let ids: HashSet<&str> = threads.iter().map(|t| t.header.id.as_str()).collect();
@@ -96,7 +103,14 @@ impl TreeHelpers {
         };
         roots.sort_by(newest);
         for list in children.values_mut() {
-            list.sort_by(newest);
+            list.sort_by(|a, b| {
+                let workers = (a.header.origin.is_spawned(), b.header.origin.is_spawned());
+                match workers {
+                    (true, true) => Worker::place(a).cmp(&Worker::place(b)),
+                    (false, false) => newest(a, b),
+                    _ => workers.1.cmp(&workers.0),
+                }
+            });
         }
         // A parent cycle leaves threads unreachable from a root: they come last, as roots.
         let mut rest: Vec<&ThreadSummary> = threads.iter().rev().collect();
@@ -114,13 +128,17 @@ impl TreeHelpers {
                 root_group = group(thread);
             }
             let waits = Self::group(thread) == ThreadGroup::Needs;
+            let reason = Self::reason(thread, input);
+            let kids = children.get(thread.header.id.as_str());
+            let swarm = Self::swarm(thread, &reason, depth, kids, input);
             rows.push(TreeRow {
                 id: thread.header.id.clone(),
                 depth,
                 label: Self::label(thread),
                 group: root_group,
                 waits,
-                reason: Self::reason(thread, input),
+                reason,
+                swarm,
                 age: Self::ago(input.now_ms, thread.last_ms),
                 place: thread
                     .scope
@@ -128,11 +146,44 @@ impl TreeHelpers {
                     .filter(|s| s != ".")
                     .unwrap_or_default(),
             });
-            if let Some(kids) = children.get(thread.header.id.as_str()) {
+            if let Some(kids) = kids {
                 stack.extend(kids.iter().rev().map(|k| (*k, depth + 1)));
             }
         }
+        Self::same_columns(&mut rows);
         rows
+    }
+
+    /// The workers of one lead get one width for their component names.
+    fn same_columns(rows: &mut [TreeRow]) {
+        for group in rows.chunk_by_mut(|_, next| next.depth > 0) {
+            let workers = group.iter().filter_map(|row| row.swarm.as_ref()?.worker());
+            let names = workers.map(|w| w.names).max().unwrap_or(0);
+            for row in group {
+                if let Some(SwarmRow::Worker(worker)) = &mut row.swarm {
+                    worker.names = names;
+                }
+            }
+        }
+    }
+
+    fn swarm(
+        thread: &ThreadSummary,
+        reason: &str,
+        depth: usize,
+        kids: Option<&Vec<&ThreadSummary>>,
+        input: &TreeInput<'_>,
+    ) -> Option<SwarmRow> {
+        if thread.header.origin.is_spawned() && depth > 0 {
+            return Some(SwarmRow::Worker(Worker::of(thread, reason)));
+        }
+        let states: Vec<_> = kids?
+            .iter()
+            .filter(|kid| kid.header.origin.is_spawned())
+            .map(|kid| WorkerState::of(kid))
+            .collect();
+        let budget = input.budgets.get(&thread.header.id).cloned()?;
+        (!states.is_empty()).then_some(SwarmRow::Lead(LeadTotal { states, budget }))
     }
 
     fn group(thread: &ThreadSummary) -> ThreadGroup {
@@ -258,6 +309,8 @@ mod tests {
             scope: Some(".".into()),
             usage: Default::default(),
             cost: Default::default(),
+            speed: Default::default(),
+            ended: None,
         }
     }
 
@@ -266,6 +319,7 @@ mod tests {
             threads,
             now_ms,
             waits: &HashMap::new(),
+            budgets: &HashMap::new(),
         })
     }
 
@@ -337,6 +391,7 @@ mod tests {
             threads: &threads,
             now_ms: 10 * HOUR,
             waits: &waits,
+            budgets: &HashMap::new(),
         });
         let got: Vec<(&str, ThreadGroup, &str)> = rows
             .iter()

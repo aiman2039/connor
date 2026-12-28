@@ -5,6 +5,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::swarm::worker::SwarmRow;
 use super::view::lines::{ACCENT, DIM, LineHelpers};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub struct SheetItem {
     pub on: Option<bool>,
     /// The setting at the bottom of the sheet does not work with this item.
     pub no_choice: bool,
+    /// A lead with its total below it, or one of its workers on a line of its own form.
+    pub swarm: Option<Box<SwarmRow>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,6 +308,9 @@ impl SheetHelpers {
 
     fn item_lines(item: &SheetItem, selected: bool, columns: &Columns) -> Vec<Line<'static>> {
         let Columns { width, hints, most } = *columns;
+        if let Some(SwarmRow::Worker(worker)) = item.swarm.as_deref() {
+            return vec![worker.line(selected, item.indent, width)];
+        }
         let most = width * most / 100;
         let indent = "  ".repeat(item.indent.min(4));
         let right = if item.value.is_empty() {
@@ -337,6 +343,9 @@ impl SheetHelpers {
                 right,
                 columns,
             ));
+        }
+        if let Some(SwarmRow::Lead(total)) = item.swarm.as_deref() {
+            lines.push(total.line(item.indent, width));
         }
         lines
     }
