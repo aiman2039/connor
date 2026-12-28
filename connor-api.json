@@ -1497,6 +1497,12 @@
       {
         "path": "connor_backend::agent::run_phase",
         "kind": "Enum",
+        "name": "RunOutcome",
+        "signature": "pub enum RunOutcome"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Enum",
         "name": "RunPhase",
         "signature": "pub enum RunPhase"
       },
@@ -1733,6 +1739,42 @@
         "kind": "StaticMethod",
         "name": "replay",
         "signature": "pub fn replay(log: &[RunTransition]) -> Result<usize, ReplayError>"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Cancelled",
+        "signature": "Cancelled"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "HookBlocked",
+        "signature": "HookBlocked"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Interrupted",
+        "signature": "Interrupted"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunOutcome",
+        "kind": "EnumMember",
+        "name": "StepLimit",
+        "signature": "StepLimit"
       },
       {
         "path": "connor_backend::agent::run_phase::RunPhase",
@@ -2049,6 +2091,12 @@
       {
         "path": "connor_backend::agent::runner::thread_tools",
         "kind": "Struct",
+        "name": "LeadBudget",
+        "signature": "pub struct LeadBudget"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools",
+        "kind": "Struct",
         "name": "LeadCall",
         "signature": "pub struct LeadCall<'a>"
       },
@@ -2063,6 +2111,36 @@
         "kind": "StaticMethod",
         "name": "cost_cap_reached",
         "signature": "pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
+        "kind": "StaticMethod",
+        "name": "lead_budget",
+        "signature": "pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
+        "kind": "Field",
+        "name": "cli_cap",
+        "signature": "pub cli_cap: u32"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
+        "kind": "Field",
+        "name": "cli_runs",
+        "signature": "pub cli_runs: u32"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
+        "kind": "Field",
+        "name": "cost_cap",
+        "signature": "pub cost_cap: Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
+        "kind": "Field",
+        "name": "spent",
+        "signature": "pub spent: u64"
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::LeadCall",
@@ -6691,6 +6769,12 @@
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",
         "kind": "Field",
+        "name": "ended",
+        "signature": "pub ended: Option<RunOutcome>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
         "name": "header",
         "signature": "pub header: ThreadHeader"
       },
@@ -6729,6 +6813,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "speed",
+        "signature": "pub speed: ModelSpeed"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",

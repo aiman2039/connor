@@ -12,6 +12,7 @@
 //!   reducers. Three views share the screen: Chat, Changes (`diff`) and Threads (`tree`).
 //! - `panel`: the choice panel (permission requests, questions, confirmations). `sheet`:
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
+//! - `swarm`: a lead and its workers in the thread list.
 //! - `keys`: key → action. `view`, `help`: drawing.
 //! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
 //! - `mention`: the `@` file picker.
@@ -33,6 +34,7 @@ mod panel;
 mod queue;
 mod sheet;
 mod state;
+mod swarm;
 mod system;
 mod transcript;
 mod tree;

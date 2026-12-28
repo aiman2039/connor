@@ -93,6 +93,18 @@ struct OptionsInput<'a> {
     plan: bool,
 }
 
+/// What the threads of one lead used of the user's caps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeadBudget {
+    /// Estimated, in millionths of a US dollar; a thread without a price counts 0.
+    pub spent: u64,
+    /// `None` = no cap.
+    pub cost_cap: Option<u64>,
+    /// Runs of threads on CLI instances, which report no tokens.
+    pub cli_runs: u32,
+    pub cli_cap: u32,
+}
+
 pub(super) struct ThreadTools;
 
 impl ThreadTools {
@@ -1254,6 +1266,17 @@ impl AgentRunner<'_> {
     /// ([`LeadCall`]) read the same value.
     pub fn cost_cap() -> Option<u64> {
         ThreadTools::cost_cap_now()
+    }
+
+    /// What the threads of `lead` (in the thread list `rows` of the repo `root`) used, and
+    /// the user's caps.
+    pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget {
+        LeadBudget {
+            spent: ThreadTools::spent(&ThreadTools::children(rows, lead)),
+            cost_cap: Self::cost_cap(),
+            cli_runs: CliStates::new(root).cli_runs(lead),
+            cli_cap: ThreadTools::cli_runs_cap(),
+        }
     }
 
     /// True once the children of `lead` (in the thread list `rows`) spent the user's cost

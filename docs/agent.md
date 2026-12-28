@@ -612,11 +612,12 @@ A lead thread starts other threads and follows them.
   holding its thread's writer lock while it runs (no other process runs it meanwhile, and
   the terminal cannot open it until it stops). The thread list, `/fleet` and
   `list_threads` show them `working` (with their stall time). New worktrees follow
-  `--no-worktree`. `/fleet` lists a lead's children with their requests: `a` / `d` on a
-  child answers its request in the background (the open thread and the lead's run,
-  for example its `wait_threads`, are not touched); `s` on a lead asks to confirm, and a
-  second `s` stops its children that run in this terminal ("Stop children"); `r` on a
-  lead with an interrupted wait resumes it. Quitting stops the children (each saves
+  `--no-worktree`. `/fleet` lists a lead's children with their state, what they do now, speed, cost and
+  changed files (see [interfaces.md](interfaces.md#a-lead-and-its-workers)). The menu of a
+  child (`/`) answers its request in the background (the open thread and the lead's run,
+  for example its `wait_threads`, are not touched), sends it a message, or stops it after a
+  question. The menu of a lead stops its children that run in this terminal, and resumes an
+  interrupted wait. Quitting stops the children (each saves
   when it stops) and waits for them before the terminal ends, for at most 10 s; a second
   Ctrl+Q does not wait. No run starts after the first one. Closing the terminal
   (SIGHUP) and SIGTERM do the same within a time limit: 5 s for the runs to stop and
