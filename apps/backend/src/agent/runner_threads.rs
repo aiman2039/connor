@@ -171,34 +171,16 @@ impl ThreadTools {
             .map(|note| note.lines().next().unwrap_or(STOP_NOTE).to_string())
     }
 
-    fn status(status: ThreadRunStatus) -> &'static str {
-        match status {
-            ThreadRunStatus::Working => "working",
-            ThreadRunStatus::Blocked => "blocked",
-            ThreadRunStatus::Idle => "idle",
-            ThreadRunStatus::Done => "done",
-            ThreadRunStatus::Error => "error",
-        }
-    }
-
     /// What a lead reads for a child: `working` or `blocked` from its row, else how its last
     /// run ended, whether or not the user looked at the thread.
     fn state(row: &ThreadSummary, thread: &AgentThread) -> &'static str {
-        if Self::runs(row) {
-            return Self::status(row.status);
+        if row.runs() {
+            return row.status.name();
         }
         thread
             .run
             .outcome()
-            .map_or_else(|| Self::status(row.status), RunOutcome::label)
-    }
-
-    fn runs(row: &ThreadSummary) -> bool {
-        !row.header.archived
-            && matches!(
-                row.status,
-                ThreadRunStatus::Working | ThreadRunStatus::Blocked
-            )
+            .map_or_else(|| row.status.name(), RunOutcome::label)
     }
 
     fn overlap(a: &str, b: &str) -> bool {
@@ -240,7 +222,7 @@ impl ThreadTools {
     fn working_budget(children: &[&ThreadSummary], except: Option<&str>) -> Result<(), String> {
         let running = children
             .iter()
-            .filter(|r| Some(r.header.id.as_str()) != except && Self::runs(r))
+            .filter(|r| Some(r.header.id.as_str()) != except && r.runs())
             .count();
         if running >= SPAWN_MAX_WORKING {
             return Err(format!(
@@ -259,7 +241,7 @@ impl ThreadTools {
         if let Some(other) = children.iter().find(|r| {
             Some(r.header.id.as_str()) != except
                 && !readers.contains(&r.header.id)
-                && Self::runs(r)
+                && r.runs()
                 && r.scope
                     .as_deref()
                     .is_some_and(|scope| Self::overlap(scope, component))
@@ -268,7 +250,7 @@ impl ThreadTools {
                 "`{component}` overlaps thread `{}` on `{}` ({}); wait for it, or pick a component that does not contain it and is not inside it",
                 other.header.id,
                 other.scope.as_deref().unwrap_or("?"),
-                Self::status(other.status)
+                other.status.name()
             ));
         }
         Ok(())
@@ -381,7 +363,7 @@ impl ThreadTools {
     fn readers(store: &ThreadStore, children: &[&ThreadSummary]) -> Vec<String> {
         children
             .iter()
-            .filter(|r| Self::runs(r))
+            .filter(|r| r.runs())
             .filter(|r| {
                 store
                     .load(&r.header.id)
@@ -399,10 +381,10 @@ impl ThreadTools {
                 "`from`: `{from}` is not a thread you started; see `list_threads`"
             ));
         };
-        if Self::runs(source) {
+        if source.runs() {
             return Err(format!(
                 "`from`: thread `{from}` is {}, so its branch may still move; call `wait_threads` and start this thread when it stops",
-                Self::status(source.status)
+                source.status.name()
             ));
         }
         source
@@ -505,7 +487,7 @@ impl ThreadTools {
         }
         lines.push("refused:".to_string());
         lines.extend(refused);
-        let running = input.children.iter().filter(|r| Self::runs(r)).count();
+        let running = input.children.iter().filter(|r| r.runs()).count();
         lines.push(format!(
             "working threads: {running} of {SPAWN_MAX_WORKING} ({} more may start)",
             SPAWN_MAX_WORKING.saturating_sub(running)
@@ -634,7 +616,7 @@ impl ThreadTools {
         let child = store.load(&row.header.id).ok().map(|(_, thread, _)| thread);
         let state = child
             .as_ref()
-            .map_or_else(|| Self::status(row.status), |t| Self::state(row, t));
+            .map_or_else(|| row.status.name(), |t| Self::state(row, t));
         let mut line = format!("- `{}` {state}", row.header.id);
         if let Some(secs) = row.stalled_secs {
             line.push_str(&format!(" (stalled {secs} s)"));
@@ -1006,10 +988,9 @@ impl LeadCall<'_> {
                 ));
             }
             status => {
-                let state = store.load(&id).map_or_else(
-                    |_| ThreadTools::status(status),
-                    |(_, t, _)| ThreadTools::state(child, &t),
-                );
+                let state = store
+                    .load(&id)
+                    .map_or_else(|_| status.name(), |(_, t, _)| ThreadTools::state(child, &t));
                 return Ok(format!(
                     "thread `{id}` is {state}, not working; nothing to stop"
                 ));
@@ -1035,7 +1016,7 @@ impl LeadCall<'_> {
             let state = child
                 .run
                 .outcome()
-                .map_or_else(|| ThreadTools::status(status), RunOutcome::label);
+                .map_or_else(|| status.name(), RunOutcome::label);
             child.close_interrupted();
             child.add_context(&note);
             store.save(&mut child, saved).ok().map(|_| state)
@@ -1047,7 +1028,7 @@ impl LeadCall<'_> {
         };
         Ok(format!(
             "stopped thread `{id}`: its run ended as the user's Stop ends a run (now {}).{kept} Call `prompt_thread` to give it new work.",
-            noted.unwrap_or_else(|| ThreadTools::status(status))
+            noted.unwrap_or_else(|| status.name())
         ))
     }
 

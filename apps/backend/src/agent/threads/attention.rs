@@ -16,6 +16,30 @@ pub const STALL_AFTER: Duration = Duration::from_mins(2);
 /// The same while tools, hooks or checks run (a build or a test can be quiet for minutes).
 pub const STALL_AFTER_TOOL: Duration = Duration::from_mins(15);
 
+impl ThreadRunStatus {
+    /// The state's name, for a lead.
+    pub(in crate::agent) fn name(self) -> &'static str {
+        match self {
+            Self::Working => "working",
+            Self::Blocked => "blocked",
+            Self::Idle => "idle",
+            Self::Done => "done",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl ThreadSummary {
+    /// A run is in progress or waits for the user.
+    pub(in crate::agent) fn runs(&self) -> bool {
+        !self.header.archived
+            && matches!(
+                self.status,
+                ThreadRunStatus::Working | ThreadRunStatus::Blocked
+            )
+    }
+}
+
 /// When a run last showed progress, to tell a stalled run (a hung HTTP stream or CLI
 /// subprocess) from a working one. It only warns: nothing stops the run.
 #[derive(Clone, Copy, Debug)]

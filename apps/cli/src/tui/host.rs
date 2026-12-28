@@ -981,21 +981,21 @@ mod tests {
     async fn a_panic_in_a_childs_run_ends_it_with_an_error_for_the_lead() {
         use connor_backend::agent::AgentThread;
         use connor_backend::llm::{
-            ContentBlock, Message, ModelClient, OneShotClient, OneShotFn, Provider, Role,
+            ContentBlock, Message, ModelClient, OneShotClient, Provider, Role,
         };
 
         let mut host = host();
         let models = ModelPool::offline();
         // The run compacts first, which asks this client.
         let none: Option<u8> = None;
-        let ask: Arc<OneShotFn> = Arc::new(move |_| {
-            none.unwrap();
-            Box::pin(async { Ok(String::new()) })
-        });
-        models.insert(
-            Provider::Anthropic,
-            Arc::new(ModelClient::OneShot(OneShotClient::new("broken", ask))),
+        let ask = OneShotClient::new(
+            "broken",
+            Arc::new(move |_| {
+                none.unwrap();
+                Box::pin(async { Ok(String::new()) })
+            }),
         );
+        models.insert(Provider::Anthropic, Arc::new(ModelClient::OneShot(ask)));
         let input = Arc::get_mut(&mut host.input).unwrap();
         input.models = Arc::new(models);
         input.compact_at_tokens = 1;

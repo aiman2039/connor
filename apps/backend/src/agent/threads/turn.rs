@@ -36,30 +36,6 @@ pub(in crate::agent) struct Turn {
 }
 
 impl AgentThread {
-    /// Starts a turn: call it before the user's prompt is added.
-    pub(crate) fn begin_turn(&mut self) {
-        let unchecked = self.turn.as_ref().is_some_and(|turn| turn.unchecked);
-        let files = if unchecked {
-            self.turn_files()
-        } else {
-            BTreeSet::new()
-        };
-        self.turn_gate =
-            self.turn_gate
-                .take()
-                .filter(|_| unchecked)
-                .map(|gate| crate::agent::TurnGateState {
-                    sent_back: 0,
-                    ..gate
-                });
-        let joins = self.messages.last().is_some_and(|m| m.role == Role::User);
-        self.turn = Some(Turn {
-            start: self.compacted_messages + self.messages.len() - usize::from(joins),
-            files,
-            ..Turn::default()
-        });
-    }
-
     /// The index in `messages` where the current turn starts. For a log from before
     /// [`Turn`] was saved, the newest message that looks like a prompt.
     pub(in crate::agent) fn turn_start(&self) -> usize {

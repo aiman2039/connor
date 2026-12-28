@@ -1611,6 +1611,12 @@
       {
         "path": "connor_backend::agent::run_phase::RunEvent",
         "kind": "EnumMember",
+        "name": "Finish",
+        "signature": "Finish"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
         "name": "GateOverride",
         "signature": "GateOverride"
       },
@@ -1739,6 +1745,12 @@
         "kind": "EnumMember",
         "name": "Ended",
         "signature": "Ended"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "Finishing",
+        "signature": "Finishing"
       },
       {
         "path": "connor_backend::agent::run_phase::RunPhase",
@@ -3167,6 +3179,12 @@
         "kind": "Method",
         "name": "carry_context_from",
         "signature": "pub fn carry_context_from(&mut self, source: &Self)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "close_crashed",
+        "signature": "pub fn close_crashed(&mut self, reason: &str) -> Result<(), IllegalTransition>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -5307,12 +5325,6 @@
         "kind": "StaticMethod",
         "name": "report",
         "signature": "pub fn report(rows: &[ThreadSummary]) -> AttentionReport"
-      },
-      {
-        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
-        "kind": "StaticMethod",
-        "name": "roll_up",
-        "signature": "pub fn roll_up(rows: &mut [ThreadSummary])"
       },
       {
         "path": "connor_backend::agent::threads::attention::AttentionReport",

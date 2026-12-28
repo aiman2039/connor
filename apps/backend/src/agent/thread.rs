@@ -203,6 +203,30 @@ impl AgentThread {
         }
     }
 
+    /// Starts a turn: call it before the user's prompt is added.
+    pub(crate) fn begin_turn(&mut self) {
+        let unchecked = self.turn.as_ref().is_some_and(|turn| turn.unchecked);
+        let files = if unchecked {
+            self.turn_files()
+        } else {
+            BTreeSet::new()
+        };
+        self.turn_gate = self
+            .turn_gate
+            .take()
+            .filter(|_| unchecked)
+            .map(|gate| TurnGateState {
+                sent_back: 0,
+                ..gate
+            });
+        let joins = self.messages.last().is_some_and(|m| m.role == Role::User);
+        self.turn = Some(Turn {
+            start: self.compacted_messages + self.messages.len() - usize::from(joins),
+            files,
+            ..Turn::default()
+        });
+    }
+
     /// Answers the tool calls of the last message when no result was saved for them: a
     /// run that was interrupted mid-step (a restart, a crash). Without this the
     /// next model request is invalid. A paused call keeps waiting for its decision.
