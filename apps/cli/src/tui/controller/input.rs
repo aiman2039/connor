@@ -32,18 +32,40 @@ impl Controller {
         };
     }
 
-    /// Enter during a run: the message waits in the thread's queue for the run to end.
+    /// Enter during a run: the message waits in the thread's queue. A run of an API thread
+    /// takes it after its step; an agent CLI cannot, so there it waits for the run to end.
     pub(super) fn queue_message(&mut self, text: &str) -> Result<(), String> {
-        let id = self.queue_thread()?;
-        let store = ThreadStore::new(&self.root);
-        ThreadQueue::open(&store)
-            .push(&id, NewQueued::new(text, QueuedFrom::User))
-            .map_err(|err| err.to_string())?;
-        self.reload_queue();
+        self.push_queued(NewQueued::new(text, QueuedFrom::User))?;
+        let count = self.app.queue.len();
+        self.app.flash = Some(if !self.app.run_reads_messages() {
+            format!("Queued ({count}). It starts when this run ends; /queue shows or drops it")
+        } else if self.app.request.is_some() {
+            format!("Queued ({count}). Connor reads it after you answer the request")
+        } else {
+            "Connor reads it after this step; /queue shows or drops it".to_string()
+        });
+        Ok(())
+    }
+
+    /// `/queue add <text>`: the message starts the next run, after this one.
+    fn queue_for_later(&mut self, text: &str) -> Result<(), String> {
+        if !self.app.status.running && self.app.request.is_none() {
+            return Err("no run is going on: send the message".to_string());
+        }
+        self.push_queued(NewQueued::new(text, QueuedFrom::Later))?;
         self.app.flash = Some(format!(
-            "Queued ({}). It starts when this run ends; /queue shows or drops it",
+            "Queued ({}). It starts when this run ends",
             self.app.queue.len()
         ));
+        Ok(())
+    }
+
+    fn push_queued(&mut self, new: NewQueued) -> Result<(), String> {
+        let id = self.queue_thread()?;
+        ThreadQueue::open(&ThreadStore::new(&self.root))
+            .push(&id, new)
+            .map_err(|err| err.to_string())?;
+        self.reload_queue();
         Ok(())
     }
 
@@ -117,17 +139,26 @@ impl Controller {
         Ok(())
     }
 
-    /// `/queue`: list the queue; `/queue send`: start the first message now;
+    /// `/queue`: list the queue; `/queue add <text>`: a message for after the run;
+    /// `/queue send`: start the first message now;
     /// `/queue drop <n>`: drop message n; `/queue clear`: drop all.
     pub(super) fn queue_command(&mut self, arg: Option<&str>) -> Result<(), String> {
         self.reload_queue();
-        let usage = "usage: /queue [send | drop <n> | clear]";
-        let mut words = arg.unwrap_or("").split_whitespace();
+        let usage = "usage: /queue [add <text> | send | drop <n> | clear]";
+        let arg = arg.unwrap_or("").trim();
+        if let Some(text) = arg
+            .strip_prefix("add")
+            .filter(|t| t.starts_with(char::is_whitespace))
+        {
+            return self.queue_for_later(text.trim());
+        }
+        let mut words = arg.split_whitespace();
         match (words.next(), words.next()) {
             (None, _) => {
-                self.app
-                    .transcript
-                    .notice(QueueLines::list(&self.app.queue));
+                self.app.transcript.notice(QueueLines::list(
+                    &self.app.queue,
+                    self.app.run_reads_messages(),
+                ));
                 Ok(())
             }
             (Some("send"), None) => {

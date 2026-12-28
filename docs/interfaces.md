@@ -88,7 +88,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |
 | ? | empty message | help: every key and command |
-| Enter | message, during a run | queue the message on the thread; it starts when the run ends done |
+| Enter | message, during a run | send the message: Connor reads it after its current step. On a CLI instance: queue it; it starts when the run ends done |
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |
 | Ctrl+G | message | write in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the message |
 | Ctrl+S | message | put the draft aside; on an empty message, bring it back |
@@ -104,9 +104,12 @@ does not take the keys; Esc opens it.
 
 Queue (#781; docs/agent.md "Message queue"): each message sent during a run waits in the
 thread's queue, which the thread store keeps (so the TUI, a lead and the queue file see the
-same list, and it survives a restart).
-When a run ends done, the first queued message starts the next run. A pause for a
-permission keeps the queue until the run ends after your decision; a cancel, a hook
+same list, and it survives a restart). Connor reads your messages after its current step,
+and they show in the conversation at that place. A thread on a CLI instance (Claude, Codex)
+cannot read a message inside a turn, so there it waits for the end of the run.
+`/queue add <text>` always waits for the end of the run.
+When a run ends done, the first message that still waits starts the next run. A request
+for your permission holds the queue until you answer; a cancel, a hook
 block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
 labelled; a lead's wake notes show as `wake: N threads ended`, #780, see `/wake` and
 docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,

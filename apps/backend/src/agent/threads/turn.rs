@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::prune::MID_TURN_NOTE;
+use super::prune::{MID_TURN_NOTE, PruneHelpers};
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Message, Role};
@@ -29,13 +29,69 @@ pub(in crate::agent) struct Turn {
     /// Files written in those steps, and in an unchecked turn that this one continues.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub files: BTreeSet<String>,
+    /// What the user added while the turn ran. The turn stays one turn: its limits, its
+    /// checks and its gate do not start again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<Added>,
     /// The step limit stopped the turn before its gate and its checks: the next turn
     /// checks this one's files too, against the same baseline.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unchecked: bool,
 }
 
+/// A message that the user sent inside a turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::agent) struct Added {
+    /// The thread-log index of the message that has it.
+    pub at: usize,
+    pub text: String,
+}
+
 impl AgentThread {
+    /// Adds the user's message `text` to the current turn, as `blocks` (with hook context).
+    pub(in crate::agent) fn steer(&mut self, text: &str, blocks: Vec<ContentBlock>) {
+        let start = self.compacted_messages + self.turn_start();
+        self.push_user_blocks(blocks);
+        let at = self.compacted_messages + self.messages.len() - 1;
+        let turn = self.turn.get_or_insert_with(|| Turn {
+            start,
+            ..Turn::default()
+        });
+        turn.added.push(Added {
+            at,
+            text: text.to_string(),
+        });
+    }
+
+    /// The user's request of the current turn up to the message at `at`, verbatim: the
+    /// prompt, then what the user added.
+    pub(in crate::agent) fn turn_request(&self, at: usize) -> String {
+        let start = self.turn_start();
+        let mut request = PruneHelpers::turn_prompt(&self.messages, start);
+        let log = |index: usize| self.compacted_messages + index;
+        for added in self.turn.iter().flat_map(|turn| &turn.added) {
+            if added.at > log(start) && added.at <= log(at) {
+                request.push_str("\n\nThe user added later:\n");
+                request.push_str(&added.text);
+            }
+        }
+        request
+    }
+
+    /// Where turns start in the first `end` messages. Nothing after the start of the
+    /// current turn starts one.
+    pub(in crate::agent) fn turn_starts(&self, end: usize) -> Vec<usize> {
+        let mut starts = TurnHelpers::starts(&self.messages[..end]);
+        if self.turn.is_some() {
+            let start = self.turn_start();
+            starts.retain(|&i| i < start);
+            if start < end {
+                starts.push(start);
+            }
+        }
+        starts
+    }
+
     /// The index in `messages` where the current turn starts. For a log from before
     /// [`Turn`] was saved, the newest message that looks like a prompt.
     pub(in crate::agent) fn turn_start(&self) -> usize {
@@ -80,6 +136,7 @@ impl AgentThread {
         }
         turn.files.extend(files);
         turn.start = self.compacted_messages + at;
+        turn.added.retain(|added| added.at > turn.start);
         self.turn = Some(turn);
     }
 
@@ -167,8 +224,10 @@ impl TurnHelpers {
             .collect()
     }
 
-    fn is_note(text: &str) -> bool {
+    /// A note that Connor added to a user message, not the user's own text.
+    pub fn is_note(text: &str) -> bool {
         NOTE_PREFIXES.iter().any(|p| text.starts_with(p))
+            || text.starts_with("[command] ")
             || (text.starts_with("[Connor]") && !text.starts_with(MID_TURN_NOTE))
     }
 

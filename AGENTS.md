@@ -561,6 +561,10 @@
   A run that ends done or at the step limit hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel, a hook block or an error keep the queue.
   `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
+- Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`).
+  `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run; so does every message of a CLI-instance thread.
+  The thread is saved with the item's id (`AgentThread::steered`) before the queue file loses the item; `ThreadQueue` hides ids that the log has.
+  A user message ends an open `wait_threads` (`agent/runner_wait.rs`); the threads go on.
 
 ## CLI and Terminator
 

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use connor_backend::agent::{QueuedMessage, TodoItem};
+use connor_backend::agent::{CliStates, QueuedMessage, TodoItem};
 use connor_backend::commands::CustomCommandSet;
 
 use super::diff::Changes;
@@ -254,6 +254,15 @@ pub struct App {
 }
 
 impl App {
+    /// A run of the open thread reads the messages that the user sends during it: not on a
+    /// CLI instance, whose agent takes no message inside its turn.
+    pub fn run_reads_messages(&self) -> bool {
+        self.status
+            .priced
+            .as_ref()
+            .is_some_and(|(provider, _)| CliStates::instance_of(provider).is_none())
+    }
+
     /// The panel that gets the keys: what the user opened, else a request in the chat.
     pub fn panel(&self) -> Option<&Panel> {
         self.choice.as_ref().or_else(|| {

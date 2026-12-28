@@ -301,7 +301,7 @@ impl TuiThreads {
             ..RunLimits::default()
         };
         let task = self.input.handle.spawn(async move {
-            let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
+            let saver = ThreadSaver::new(ThreadStore::new(&root), saved).steered();
             // A child is never a lead (depth 1): it gets no host.
             let runner = AgentRunner {
                 client: &client,

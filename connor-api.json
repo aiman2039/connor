@@ -2054,12 +2054,6 @@
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
-        "kind": "Method",
-        "name": "resume_wait",
-        "signature": "pub async fn resume_wait(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
         "kind": "StaticMethod",
         "name": "cost_cap",
         "signature": "pub fn cost_cap() -> Option<u64>"
@@ -2069,12 +2063,6 @@
         "kind": "StaticMethod",
         "name": "cost_cap_reached",
         "signature": "pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
-        "kind": "StaticMethod",
-        "name": "parked_wait_of",
-        "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::LeadCall",
@@ -2161,7 +2149,19 @@
         "signature": "pub fn specs() -> Vec<ToolSpec>"
       },
       {
-        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
+        "path": "connor_backend::agent::runner::thread_tools::wait::AgentRunner<'_>",
+        "kind": "Method",
+        "name": "resume_wait",
+        "signature": "pub async fn resume_wait(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::wait::AgentRunner<'_>",
+        "kind": "StaticMethod",
+        "name": "parked_wait_of",
+        "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::wait::LeadCall<'_>",
         "kind": "StaticMethod",
         "name": "wait_on",
         "signature": "pub async fn wait_on( host: &dyn ThreadHost, thread_root: &Path, wait: &ParkedWait, cancel: Option<&RunCancel>, on_waiting: &mut dyn FnMut(usize) + Send ) -> Result<String, String>"
@@ -2696,6 +2696,12 @@
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
+        "name": "UserMessage",
+        "signature": "UserMessage"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
         "kind": "Method",
         "name": "is_notice",
         "signature": "pub fn is_notice(&self) -> bool"
@@ -2957,6 +2963,12 @@
         "kind": "Field",
         "name": "usage",
         "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::UserMessage",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -6067,6 +6079,12 @@
       {
         "path": "connor_backend::agent::threads::queue::QueuedFrom",
         "kind": "EnumMember",
+        "name": "Later",
+        "signature": "Later"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::QueuedFrom",
+        "kind": "EnumMember",
         "name": "Lead",
         "signature": "Lead"
       },
@@ -6549,6 +6567,12 @@
         "kind": "Method",
         "name": "saved",
         "signature": "pub fn saved(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSaver",
+        "kind": "Method",
+        "name": "steered",
+        "signature": "pub fn steered(self) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSaver",

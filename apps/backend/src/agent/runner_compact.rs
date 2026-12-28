@@ -183,7 +183,7 @@ impl AgentRunner<'_> {
             start => {
                 PruneHelpers::mid_turn_cut(&thread.messages, start).map(|at| CompactCut::MidTurn {
                     at,
-                    prompt: PruneHelpers::turn_prompt(&thread.messages, start),
+                    prompt: thread.turn_request(at),
                 })
             }
         }

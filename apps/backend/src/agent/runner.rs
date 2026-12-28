@@ -645,6 +645,14 @@ impl AgentRunner<'_> {
             if thread.cancel_requested() {
                 return Self::end_cancelled(thread, on_event);
             }
+            // Not before the first answer to a message: that one goes first.
+            let after_step = step > 0
+                || thread.messages.last().is_some_and(|m| {
+                    matches!(m.content.first(), Some(ContentBlock::ToolResult { .. }))
+                });
+            if after_step && !self.take_messages(thread, &hooks, on_event).await {
+                return Self::end_cancelled(thread, on_event);
+            }
             self.checkpoint(thread);
             if self.limits.compact_at_tokens > 0
                 && thread.context_tokens > self.limits.compact_at_tokens

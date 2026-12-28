@@ -200,10 +200,10 @@ async fn a_compaction_hook_adds_to_the_focus_and_cannot_stop_it() {
 // --- a cancel while a hook or a check runs ---
 
 /// A script that says it started, then waits for longer than any test.
-const SLOW: &str = "touch started; sleep 60";
+pub(super) const SLOW: &str = "touch started; sleep 60";
 
 /// Gives the thread a cancel flag that is set once [`SLOW`] runs.
-fn cancel_when_started(f: &mut Fixture) {
+pub(super) fn cancel_when_started(f: &mut Fixture) {
     let cancel = RunCancel::new();
     f.thread.cancel = Some(cancel.clone());
     let started = f.root.join("started");

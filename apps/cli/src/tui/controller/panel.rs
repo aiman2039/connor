@@ -191,7 +191,7 @@ impl Controller {
     }
 
     /// "Tell Connor what to do instead": the message is queued, then the request is denied,
-    /// so it is the next thing the agent reads after this turn.
+    /// so it is the next thing the agent reads (a CLI agent: after its turn).
     pub(super) fn tell(&mut self, text: &str) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());

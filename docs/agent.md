@@ -266,22 +266,38 @@ sets. This covers Connor's own git calls and agent commands that start with `git
 
 A message sent while a thread runs waits in the thread's queue:
 `~/.connor/repos/<repo>/threads/<id>.queue.json` beside the thread log (`ThreadQueue`, at most 20
-messages). Each message has an id, its text, who queued it (`user`, `cli`, or `lead` with
-the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
+messages). Each message has an id, its text, who queued it (`user`; `later` for
+`/queue add`; `cli`; `wake`; or `lead` with the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
 queue, and the thread view lists it (`queued`), so it survives a restart.
 
+- Steering: a run of an API thread in `connor tui` reads your messages (`user`) between two
+  steps: after the tool results, before the next model call. It takes all that wait, in
+  order. The other messages keep their order and wait for the next run.
+  - A command or a model call that runs is not interrupted; Esc stops it. Nothing is read
+    while the thread waits for your approval, or before the first step of a new message.
+  - The `user_prompt_submit` hooks run on each message. A block drops only that message,
+    with a notice. A cancel in a hook keeps it in the queue.
+  - Your message ends an open `wait_threads` at once. The threads go on, and the result
+    says how each one stands.
+  - The turn stays one turn: its limits, checks and gate do not start again. Compaction
+    keeps your message with the first request.
+  - The thread is saved with the message and its queue id before the queue loses it, so a
+    crash does not lose a message or send it twice.
+  - `/queue add <text>` keeps a message for after the run.
+  - A thread on a CLI instance cannot read a message inside a turn: it waits for the next
+    run. `connor chat` and `connor acp` do not read the queue.
 - When a run ends done or at the step limit, the process that ran it (`connor tui`) starts
   the first queued message as the next run. The run hands its run lock to the next run, so
   no other message or client gets in between.
 - A pause for an approval does not drain the queue: the queue waits until the user
-  decides and that run ends done. A cancel, a hook block or an error keeps the queue for
+  decides. Then the run reads the user's messages after that step. A cancel, a hook block or an error keeps the queue for
   the user (the TUI says so); nothing is put back in the input. A cancel that comes as
   the run ends keeps the queue too.
 - No model call after a restart without the user: nothing drains at start-up. After
   opening a thread in `connor tui` a kept queue waits, the same way an interrupted
   `wait_threads` waits for Resume. It goes on only when the user acts: Send now
-  (`/queue send`), a new message (it runs first and the queue follows it when that run
-  ends done), or dropping items.
+  (`/queue send`), a new message (it goes first; its run reads your kept messages after its
+  first step, and the rest follows when the run ends done), or dropping items.
 - A queued message carries text only (no images; `@` mentions are not attached).
 
 ### Stalled runs

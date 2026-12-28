@@ -369,7 +369,16 @@ impl Controller {
         }
         match msg {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
-            BridgeMsg::Event(event) => self.app.transcript.apply(&event),
+            BridgeMsg::Event(event) => {
+                self.app.transcript.apply(&event);
+                // The run took a queued message, or a hook dropped it.
+                if matches!(
+                    event,
+                    AgentEvent::UserMessage { .. } | AgentEvent::Hook { .. }
+                ) {
+                    self.reload_queue();
+                }
+            }
             BridgeMsg::Finished(finished) => self.finish(*finished),
             BridgeMsg::PackRead => self.pack_read(),
             BridgeMsg::Ask { approval, reply } => {
@@ -630,7 +639,8 @@ impl Controller {
         }
     }
 
-    /// Sends `text`, or queues it during a run (the caller records history).
+    /// Sends `text`; during a run it goes to the queue, where the run takes it after its
+    /// step (the caller records history).
     fn send(&mut self, text: String) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());

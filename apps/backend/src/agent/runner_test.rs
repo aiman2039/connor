@@ -3129,3 +3129,293 @@ async fn ask_user_pauses_until_the_user_picks_and_the_pick_is_the_result() {
             .starts_with("The user chose not to answer")
     );
 }
+
+/// Messages that the user sends while a run goes on.
+mod steering {
+    use super::hook_runs::{SLOW, cancel_when_started};
+    use super::*;
+    use crate::agent::{NewQueued, QueuedFrom, ThreadQueue};
+
+    fn read(id: &str) -> ModelResponse {
+        call(id, "read_file", json!({ "path": "a/f.txt" }))
+    }
+
+    fn saved(responses: Vec<ModelResponse>) -> (Fixture, ThreadStore) {
+        let f = Fixture::new(responses);
+        let store = ThreadStore::new(&f.root);
+        store
+            .create(&saved_header("t1", None, None), &f.thread)
+            .unwrap();
+        (f, store)
+    }
+
+    fn push(store: &ThreadStore, from: QueuedFrom, text: &str) {
+        ThreadQueue::open(store)
+            .push("t1", NewQueued::new(text, from))
+            .unwrap();
+    }
+
+    fn waiting(store: &ThreadStore) -> Vec<String> {
+        let items = ThreadQueue::open(store).items("t1").unwrap();
+        items.into_iter().map(|q| q.text).collect()
+    }
+
+    /// Sends `text` as `connor tui` does; `during` sees each event as it comes.
+    async fn send(
+        f: &mut Fixture,
+        text: &str,
+        during: impl Fn(&AgentEvent) + Send + Sync,
+    ) -> RunEnd {
+        let saver = ThreadSaver::new(ThreadStore::new(&f.root), f.saved()).steered();
+        let runner = AgentRunner {
+            saver: Some(&saver),
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        let events = &mut f.events;
+        let end = runner
+            .send(&mut f.thread, text, &mut |event| {
+                during(&event);
+                events.push(event);
+            })
+            .await
+            .unwrap();
+        saver.save(&mut f.thread).unwrap();
+        end
+    }
+
+    impl Fixture {
+        /// The `saved` count of the thread as the log has it.
+        fn saved(&self) -> usize {
+            ThreadStore::new(&self.root).load("t1").unwrap().2
+        }
+    }
+
+    fn texts(message: &Message) -> Vec<&str> {
+        let texts = message.content.iter().filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    fn is_call(event: &AgentEvent, wanted: &str) -> bool {
+        matches!(event, AgentEvent::ToolCall { id, .. } if id == wanted)
+    }
+
+    #[tokio::test]
+    async fn a_run_reads_the_users_messages_between_two_steps() {
+        let (mut f, store) = saved(vec![read("c1"), text("done")]);
+        let end = send(&mut f, "go", |event| {
+            if is_call(event, "c1") {
+                push(&store, QueuedFrom::Lead, "from the lead");
+                push(&store, QueuedFrom::User, "use tabs");
+                push(&store, QueuedFrom::Later, "then lint");
+                push(&store, QueuedFrom::User, "and test");
+            }
+        })
+        .await;
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        let requests = f.requests();
+        let last = &requests[1].messages;
+        assert_valid_history(last);
+        assert!(matches!(
+            last[2].content[0],
+            ContentBlock::ToolResult { .. }
+        ));
+        assert_eq!(texts(&last[2]), ["use tabs", "and test"]);
+        // The others keep their order for the next runs.
+        assert_eq!(waiting(&store), ["from the lead", "then lint"]);
+        // The frontend shows them after the step, and so does a thread that is opened again.
+        let at = |wanted: &dyn Fn(&AgentEvent) -> bool| f.events.iter().position(wanted).unwrap();
+        let shown = at(&|e| {
+            *e == AgentEvent::UserMessage {
+                text: "use tabs".into(),
+            }
+        });
+        assert!(at(&|e| matches!(e, AgentEvent::ToolResult { .. })) < shown);
+        assert!(shown < at(&|e| matches!(e, AgentEvent::Message { .. })));
+        let (_, loaded, _) = store.load("t1").unwrap();
+        assert_eq!(loaded.messages, f.thread.messages);
+        // One turn: its limits go on.
+        assert_eq!(loaded.turn_start(), 0);
+        assert_eq!(loaded.turn_calls(&["read_file"], "none"), 1);
+        assert_eq!(loaded.turn_starts(4), [0]);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_makes_no_step_leaves_the_queue_for_the_next_run() {
+        let (mut f, store) = saved(vec![text("done")]);
+        push(&store, QueuedFrom::User, "kept");
+        send(&mut f, "go", |_| {}).await;
+        assert_eq!(waiting(&store), ["kept"]);
+    }
+
+    /// `connor chat` and `connor acp` save their runs too, but do not read the queue.
+    #[tokio::test]
+    async fn only_a_steered_run_reads_the_queue() {
+        let (mut f, store) = saved(vec![read("c1"), text("done")]);
+        push(&store, QueuedFrom::User, "kept");
+        let saver = ThreadSaver::new(ThreadStore::new(&f.root), 0);
+        let runner = AgentRunner {
+            saver: Some(&saver),
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        runner.send(&mut f.thread, "go", &mut |_| {}).await.unwrap();
+        assert_eq!(waiting(&store), ["kept"]);
+    }
+
+    #[tokio::test]
+    async fn a_message_waits_while_the_thread_waits_for_an_approval() {
+        let write = json!({ "path": "b/new.txt", "content": "x" });
+        let (mut f, store) = saved(vec![call("c1", "write_file", write), text("done")]);
+        assert!(matches!(
+            send(&mut f, "go", |_| {}).await,
+            RunEnd::Paused(_)
+        ));
+        push(&store, QueuedFrom::User, "in b only");
+        let saver = ThreadSaver::new(ThreadStore::new(&f.root), f.saved()).steered();
+        let runner = AgentRunner {
+            saver: Some(&saver),
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        assert_eq!(waiting(&store), ["in b only"]);
+        runner
+            .resume(&mut f.thread, Decision::AllowOnce, &mut |_| {})
+            .await
+            .unwrap();
+        let last = &f.requests()[1].messages;
+        assert_valid_history(last);
+        assert_eq!(texts(&last[2]), ["in b only"]);
+        assert!(waiting(&store).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_hook_that_blocks_a_message_drops_only_that_one() {
+        let (mut f, store) = saved(vec![read("c1"), text("done")]);
+        let hook = "if grep -q secret; then echo no secrets >&2; exit 2; fi";
+        add_hook(&f.root, "user_prompt_submit", &[], hook);
+        let end = send(&mut f, "go", |event| {
+            if is_call(event, "c1") {
+                push(&store, QueuedFrom::User, "the secret is x");
+                push(&store, QueuedFrom::User, "use tabs");
+            }
+        })
+        .await;
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(texts(&f.requests()[1].messages[2]), ["use tabs"]);
+        assert!(waiting(&store).is_empty());
+        let said = format!("{:?}", f.thread.notices);
+        assert!(
+            said.contains("your message was not sent") && said.contains("no secrets"),
+            "{said}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_during_the_hooks_of_a_message_keeps_it_queued() {
+        let (mut f, store) = saved(vec![read("c1"), text("never reached")]);
+        let hook = format!("if grep -q later; then {SLOW}; fi");
+        add_hook(&f.root, "user_prompt_submit", &[], &hook);
+        cancel_when_started(&mut f);
+        let end = send(&mut f, "go", |event| {
+            if is_call(event, "c1") {
+                push(&store, QueuedFrom::User, "later");
+            }
+        })
+        .await;
+        assert_eq!(end, RunEnd::Cancelled);
+        assert_eq!(waiting(&store), ["later"]);
+        assert_eq!(f.requests().len(), 1);
+    }
+
+    /// The process stops after the thread was saved and before the queue file was written.
+    #[tokio::test]
+    async fn a_message_saved_before_a_crash_is_not_sent_again() {
+        let (mut f, store) = saved(vec![read("c1"), text("done")]);
+        push(&store, QueuedFrom::User, "once");
+        let item = ThreadQueue::open(&store).items("t1").unwrap().remove(0);
+        f.thread.begin_turn();
+        f.thread.push_user_blocks(vec![ContentBlock::Text {
+            text: "go".to_string(),
+        }]);
+        f.thread.steered.insert(item.id);
+        f.thread.steer(
+            &item.text,
+            vec![ContentBlock::Text {
+                text: item.text.clone(),
+            }],
+        );
+        store.save(&mut f.thread, 0).unwrap();
+        // A new process: the file still has the message.
+        f.thread = store.load("t1").unwrap().1;
+        assert!(waiting(&store).is_empty());
+        assert_eq!(ThreadQueue::open(&store).take_first("t1").unwrap(), None);
+        send(&mut f, "go on", |_| {}).await;
+        let sent = format!("{:?}", f.requests()[1].messages);
+        assert_eq!(sent.matches("once").count(), 1, "{sent}");
+    }
+
+    #[tokio::test]
+    async fn compaction_keeps_what_the_user_added_with_the_request() {
+        let mut f = long_turn(7, 9_000, vec![text("SUMMARY"), text("done")]);
+        let store = ThreadStore::new(&f.root);
+        store
+            .create(&saved_header("t1", None, None), &f.thread)
+            .unwrap();
+        let saver = ThreadSaver::new(ThreadStore::new(&f.root), 0).steered();
+        let mut runner = AgentRunner {
+            saver: Some(&saver),
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        runner.limits.max_steps = 10;
+        runner.limits.compact_at_tokens = 3_000;
+        runner
+            .send(&mut f.thread, "do the task", &mut |event| {
+                for (id, text) in [("c1", "use tabs"), ("c5", "and test")] {
+                    if is_call(&event, id) {
+                        push(&store, QueuedFrom::User, text);
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        let last = f.requests().last().unwrap().messages.clone();
+        assert_valid_history(&last);
+        // The cut took the first message away; the second one is still in the history.
+        let request = texts(&last[0])[0];
+        assert!(
+            request.ends_with("do the task\n\nThe user added later:\nuse tabs"),
+            "{request}"
+        );
+        let sent = format!("{last:?}");
+        assert_eq!(sent.matches("and test").count(), 1);
+        saver.save(&mut f.thread).unwrap();
+        assert_eq!(store.load("t1").unwrap().1.turn, f.thread.turn);
+    }
+
+    #[test]
+    fn the_prompt_wrap_goes_around_a_message_after_tool_results_but_not_around_notes() {
+        let block = |text: &str| ContentBlock::Text { text: text.into() };
+        let message = Message {
+            role: Role::User,
+            content: vec![
+                ContentBlock::ToolResult {
+                    tool_use_id: "c1".into(),
+                    content: "r".into(),
+                    is_error: false,
+                },
+                block("[hook] note"),
+                block("use tabs"),
+            ],
+            raw: None,
+        };
+        let wrap = PromptWrap {
+            user_suffix: "Run the tests.".to_string(),
+            ..PromptWrap::default()
+        };
+        let sent = AgentRunner::wrap_user_prompts(&[message], &wrap);
+        let sent = texts(&sent[0]);
+        assert_eq!(sent[0], "[hook] note");
+        assert!(sent[1].starts_with("use tabs") && sent[1].ends_with("Run the tests."));
+    }
+}
