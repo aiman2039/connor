@@ -266,6 +266,29 @@ impl Usage {
     }
 }
 
+/// How fast the model answers: the output tokens of the timed calls and the time those
+/// calls took, from the request to the full answer (the wait for the first token and
+/// retries included).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSpeed {
+    pub output_tokens: u64,
+    pub millis: u64,
+}
+
+impl ModelSpeed {
+    /// Adds one call.
+    pub fn add(&mut self, output_tokens: u64, millis: u64) {
+        self.output_tokens += output_tokens;
+        self.millis += millis;
+    }
+
+    /// The average output tokens per second; `None` before a timed call.
+    pub fn per_second(self) -> Option<f64> {
+        (self.output_tokens > 0 && self.millis > 0)
+            .then_some(self.output_tokens as f64 * 1_000.0 / self.millis as f64)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelResponse {
     /// The assistant turn, ready to append to the history (carries its [`RawTurn`]).

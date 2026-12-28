@@ -628,6 +628,7 @@ impl AgentRunner<'_> {
             };
             // The pieces go to the frontend only; the thread gets the full response. A
             // cancel drops the call, which closes the stream.
+            let started = std::time::Instant::now();
             let response = {
                 let mut on_delta = |delta: ModelDelta| {
                     if let Some(event) = Self::stream_event(delta) {
@@ -647,10 +648,10 @@ impl AgentRunner<'_> {
             for text in &response.notices {
                 Self::emit(thread, on_event, AgentEvent::Notice { text: text.clone() });
             }
-            on_event(AgentEvent::Usage {
-                usage: response.usage,
-            });
             let u = response.usage;
+            let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            on_event(AgentEvent::Usage { usage: u, millis });
+            thread.speed.add(u.output_tokens, millis);
             let provider = response.message.raw.as_ref().map(|raw| raw.provider);
             thread.usage.add(u);
             thread.context_tokens = u.all_input(provider) + u.output_tokens;

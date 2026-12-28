@@ -574,6 +574,10 @@ impl StatusLines {
             } else {
                 "Tokens     n/a (the CLI instance reports none)".to_string()
             },
+            match s.speed.per_second() {
+                Some(speed) => format!("Speed      {speed:.1} output tokens per second on average"),
+                None => "Speed      n/a (no timed model call yet)".to_string(),
+            },
             format!("Cost       {}", s.cost.detail(&s.model)),
             String::new(),
             format!("Sandbox    {}", s.sandbox),

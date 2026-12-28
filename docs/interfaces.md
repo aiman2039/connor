@@ -60,9 +60,11 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
 
 The top bar names the thread, the views and how many threads wait for you. The bottom line
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
-too, `↓` received), the model, the size of the last call and the estimated cost. A narrow
-terminal drops them in that order, so the cost stays longest. A CLI instance reports no
-tokens, so it shows none and no cost.
+too, `↓` received), the model, the average output speed (`tok/s`), the size of the last
+call and the estimated cost. A narrow terminal drops them in that order, so the cost stays
+longest. A CLI instance reports no tokens, so it shows no tokens, speed or cost. The speed
+is the output tokens divided by the time of the model calls (the wait for the first token
+and retries count; tools and questions to you do not). It is saved with the thread.
 
 The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.
