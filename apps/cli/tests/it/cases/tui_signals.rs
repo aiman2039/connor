@@ -338,5 +338,6 @@ fn a_closed_terminal_keeps_the_unsaved_text_of_the_editor() {
     assert_eq!(kept.len(), 1);
     let text = std::fs::read_to_string(kept[0].path()).unwrap();
     // `close_terminal` types one more letter.
+    let (_, text) = text.split_once('\n').unwrap();
     assert!(text.starts_with('Z') && text.ends_with("# B\n"), "{text}");
 }

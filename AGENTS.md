@@ -434,7 +434,7 @@
   a second Ctrl+Q or 10 s (`controller/run_state.rs`, `Quit`) ends through the same path without waiting, and no run starts while a quit waits.
 - TUI focus (`tui/state.rs`, `App::focus`): one function says which window has the keys; drawing and the key map both read it, and a new window goes there.
   The guard time of a request starts when it is first drawn with the keys.
-- Unsaved text of the in-app editor (`tui/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; the next start and the next edit of that file say where it is.
+- Unsaved text of the in-app editor (`tui/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; its first line names the edited file; the next start and the next edit of that file say where it is.
 - A run task of the TUI that panics (`Bridge::watch`) ends its run with an error, and the thread comes back from its log.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it (`/wake on|off` in `connor tui`), never a tool.
   A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first, cost cap not reached), else a running lead takes it when its run ends done or it waits for the user.
