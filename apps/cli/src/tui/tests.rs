@@ -605,3 +605,24 @@ async fn esc_in_the_menu_drops_a_search_and_keeps_a_whole_command() {
     press(&mut c, KeyCode::Esc);
     assert_eq!(c.app.input.text(), "/new");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_line_left_with_tab_gives_the_draft_back() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([reply("one")]));
+    type_text(&mut c, "first");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    type_text(&mut c, "my draft");
+    press(&mut c, KeyCode::Tab);
+    press(&mut c, KeyCode::Char('/'));
+    type_text(&mut c, "rename x");
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.input.text(), "my draft", "no command line is left");
+    // The next command line starts from this view and from the same draft.
+    let view = c.app.view;
+    c.dispatch(Action::OpenMenu);
+    assert_eq!(c.app.shown(), view);
+    press(&mut c, KeyCode::Esc);
+    assert_eq!((c.app.view, c.app.input.text()), (view, "my draft"));
+}

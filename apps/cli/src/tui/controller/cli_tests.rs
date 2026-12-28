@@ -584,7 +584,7 @@ async fn structured_inner() {
 
     type_line(&mut c, "/init");
     until(&mut c, "/init proposes a text", |c| {
-        c.init_proposal.is_some()
+        matches!(c.init, super::commands::InitState::Proposed(_))
     })
     .await;
     c.choose("Drop it").unwrap();

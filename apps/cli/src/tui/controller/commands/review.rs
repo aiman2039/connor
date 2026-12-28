@@ -768,7 +768,7 @@ impl Controller {
         })
     }
 
-    fn overlay_is(&self, title: &str) -> bool {
+    pub(super) fn overlay_is(&self, title: &str) -> bool {
         self.app.overlay.as_ref().is_some_and(|v| v.title == title)
     }
 

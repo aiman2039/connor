@@ -1,7 +1,9 @@
 //! History group (#267): compact, summary, handoff. `/context` runs in `context.rs`,
 //! `/copy` and `/export` in `share.rs`.
 
-use connor_backend::agent::{AgentThread, ThreadHeader};
+use connor_backend::agent::{
+    AgentThread, NewQueued, QueuedFrom, ThreadHeader, ThreadQueue, ThreadStore,
+};
 use connor_backend::commands::ParsedCommand;
 
 use super::Controller;
@@ -9,6 +11,7 @@ use crate::tui::bridge::Job;
 use crate::tui::controller::AfterRun;
 use crate::tui::controller::ShowThread;
 use crate::tui::external::{EditRequest, EditTarget};
+use crate::tui::queue::RunOutcome;
 use crate::tui::state::Overlay;
 
 impl Controller {
@@ -52,8 +55,9 @@ impl Controller {
     }
 
     /// Called by `finish` when a run ends; runs what `/compact` or `/handoff` left.
-    pub(in crate::tui::controller) fn after_history_job(&mut self, ok: bool) {
-        let Some(next) = self.after_run.take().filter(|_| ok) else {
+    pub(in crate::tui::controller) fn after_history_job(&mut self, outcome: RunOutcome) {
+        let next = self.after_run.take();
+        let Some(next) = next.filter(|_| outcome == RunOutcome::Ended) else {
             return;
         };
         let result = match next {
@@ -164,6 +168,33 @@ impl Controller {
             saved: 0,
         })?;
         self.app.transcript.notice(line);
+        self.move_queue(&source.id)
+    }
+
+    /// The user's queued messages of `from` go on in the open thread; what a lead or its
+    /// threads queued stays.
+    fn move_queue(&mut self, from: &str) -> Result<(), String> {
+        let to = self.queue_thread()?;
+        let store = ThreadStore::new(&self.root);
+        let moved = {
+            let queue = ThreadQueue::open(&store);
+            let items = queue.items(from).map_err(|err| err.to_string())?;
+            let mut moved = 0;
+            for item in items.into_iter().filter(|i| i.from == QueuedFrom::User) {
+                queue
+                    .push(&to, NewQueued::new(item.text, QueuedFrom::User))
+                    .and_then(|_| queue.remove(from, item.id))
+                    .map_err(|err| err.to_string())?;
+                moved += 1;
+            }
+            moved
+        };
+        self.reload_queue();
+        if moved > 0 {
+            self.app
+                .transcript
+                .notice(format!("{moved} queued message(s) came along"));
+        }
         Ok(())
     }
 
@@ -230,7 +261,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use connor_backend::agent::ThreadStore;
+    use connor_backend::agent::{ThreadQueue, ThreadStore};
     use connor_backend::llm::{ModelClient, ModelSettings, Provider};
     use serde_json::json;
 
@@ -375,6 +406,56 @@ mod tests {
         assert_ne!(new, old);
         let (_, fresh, _) = ThreadStore::new(&root).load(&new).unwrap();
         assert_eq!(fresh.summary.as_deref(), Some("SUMMARY"));
+    }
+
+    /// A thread with two turns, so there is history to compact.
+    async fn two_turns(root: &Path) -> Controller {
+        let (mut c, _) = controller(root, &["one", "two", "SUMMARY", "x", "y"]);
+        enter(&mut c, "first");
+        settle(&mut c).await;
+        enter(&mut c, "second");
+        settle(&mut c).await;
+        c
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_compaction_makes_no_handoff() {
+        let root = repo();
+        let mut c = two_turns(&root).await;
+        let old = open_id(&c);
+        enter(&mut c, "/handoff");
+        c.dispatch(crate::tui::keys::Action::Cancel);
+        settle(&mut c).await;
+        assert_eq!(open_id(&c), old, "{}", notices(&c));
+        assert_eq!(ThreadStore::new(&root).summaries().unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_queued_during_a_handoff_goes_to_the_new_thread() {
+        let root = repo();
+        let mut c = two_turns(&root).await;
+        let old = open_id(&c);
+        enter(&mut c, "/handoff");
+        enter(&mut c, "go on with the tests");
+        settle(&mut c).await;
+        assert_ne!(open_id(&c), old);
+        assert!(notices(&c).contains("1 queued message(s) came along"));
+        let sent = Entry::User("go on with the tests".into());
+        assert!(c.app.transcript.entries.contains(&sent));
+        let store = ThreadStore::new(&root);
+        assert!(ThreadQueue::open(&store).items(&old).unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_queued_run_keeps_the_open_window() {
+        let root = repo();
+        let mut c = two_turns(&root).await;
+        enter(&mut c, "/compact");
+        enter(&mut c, "go on");
+        settle(&mut c).await;
+        assert!(c.app.queue.is_empty(), "the queued message ran");
+        let title = c.app.overlay.as_ref().map(|o| o.title.as_str());
+        assert_eq!(title, Some("Summary"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

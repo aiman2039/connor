@@ -35,6 +35,10 @@ impl Controller {
     }
 
     pub(super) fn show_view(&mut self, view: View) {
+        // A command line belongs to the view it was started in: its draft comes back.
+        if let Some((_, draft)) = self.take_held() {
+            self.app.input.restore(draft);
+        }
         match view {
             View::Chat => {}
             View::Changes => self.refresh_changes(),
@@ -47,7 +51,6 @@ impl Controller {
             }
         }
         self.app.view = view;
-        self.app.over = None;
     }
 
     /// Esc in Changes or Threads.

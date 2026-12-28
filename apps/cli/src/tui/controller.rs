@@ -80,7 +80,8 @@ pub struct ControllerInput {
     pub compact_at_tokens: u64,
 }
 
-/// What to do when the current run ends well (set by `/compact` and `/handoff`).
+/// What to do when the current run ends well, not cancelled (set by `/compact` and
+/// `/handoff`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterRun {
     ShowSummary,
@@ -142,10 +143,7 @@ pub struct Controller {
     scip: Arc<ScipIndex>,
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
-    /// `/init` running on the runtime.
-    init: Option<commands::InitJob>,
-    /// The `/init` proposal the overlay shows; `y` writes it.
-    init_proposal: Option<connor_backend::init::SpecProposal>,
+    init: commands::InitState,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
@@ -253,8 +251,7 @@ impl Controller {
             check: None,
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
-            init: None,
-            init_proposal: None,
+            init: commands::InitState::default(),
             review: commands::ReviewJobs::default(),
             after_run: None,
             edit: None,
@@ -588,6 +585,9 @@ impl Controller {
                 let sent = self.send(text);
                 if sent.is_ok() {
                     self.remember(&typed);
+                } else {
+                    // Nothing was sent or queued: the message is not lost.
+                    self.app.input.restore(typed);
                 }
                 sent
             }
@@ -645,9 +645,7 @@ impl Controller {
             && !Self::is_cli(&open.header)
             && let Err(reason) = &open.client
         {
-            let reason = format!("cannot call the model: {reason}");
-            self.app.input.restore(text);
-            return Err(reason);
+            return Err(format!("cannot call the model: {reason}"));
         }
         let text = self.attach_mentions(text)?;
         self.app.transcript.push(Entry::User(text.clone()));
@@ -675,7 +673,8 @@ impl Controller {
         started
     }
 
-    /// Moves the open thread into a background run.
+    /// Moves the open thread into a background run. A queued message or a wake can start
+    /// it while the user reads a window, so what is open stays open.
     fn start(&mut self, job: Job) -> Result<(), String> {
         if self.app.request.is_some() {
             return Err("answer the waiting request first (Esc shows it)".to_string());
@@ -691,8 +690,6 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
-        self.app.overlay = None;
-        self.app.sheet = None;
         let saved = open.saved;
         let thread_root = open.thread_root.clone();
         let model = open.header.model.clone();
@@ -728,7 +725,6 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
-        self.app.overlay = None;
         let run = CliRunInput {
             thread,
             saved: open.saved,
@@ -782,7 +778,7 @@ impl Controller {
         self.refresh_threads();
         self.refresh_changes();
         self.notify_user(&result);
-        self.after_history_job(result.is_ok());
+        self.after_history_job(outcome);
         self.after_run(outcome);
     }
 

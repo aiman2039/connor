@@ -39,6 +39,7 @@ pub enum PanelAct {
     Draft(String),
     /// Writes the `/init` proposal in the window above.
     WriteProposal,
+    DropProposal,
     /// Something done with a thread of the list.
     Thread(String, ThreadAct),
     /// Asks before it undoes a file's changes.
