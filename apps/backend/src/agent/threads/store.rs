@@ -291,6 +291,12 @@ pub struct ThreadSummary {
     pub usage: Usage,
     /// The estimated cost of `usage` at the thread's current model.
     pub cost: CostEstimate,
+    /// How fast the model answered over the thread (zero for a CLI instance).
+    pub speed: crate::llm::ModelSpeed,
+    /// How the newest run ended, also after the user has seen the thread; `None` = no run
+    /// yet, or one that goes on or waits for the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<RunOutcome>,
     /// The rate limit the last run stopped on, while it still holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
@@ -374,6 +380,8 @@ struct StateBrief {
     transitions: Vec<RunTransition>,
     #[serde(default)]
     usage: Usage,
+    #[serde(default)]
+    speed: crate::llm::ModelSpeed,
     rate_limit: Option<RateLimit>,
     #[serde(default)]
     parked_wait: Option<serde_json::Value>,
@@ -992,7 +1000,14 @@ impl ThreadStore {
                     })
                     .find_map(|message| ThreadSummary::reply_of(&message))
             });
-        let last_run = Self::last_run(text).filter(|run| run.saved_ms > seen_ms);
+        let last_run = Self::last_run(text);
+        let ended = last_run
+            .as_ref()
+            .filter(|_| state.as_ref().is_some_and(|s| s.pending.is_none()))
+            .and_then(|run| run.transitions.last().copied())
+            .filter(|last| last.to == RunPhase::Ended || !held())
+            .and_then(RunOutcome::of);
+        let last_run = last_run.filter(|run| run.saved_ms > seen_ms);
         let status = Self::status_of(state.as_ref(), last_run.as_ref(), held);
         let saved_ms = state.as_ref().map_or(0, |s| s.saved_ms);
         let last_ms = if saved_ms > 0 {
@@ -1001,6 +1016,7 @@ impl ThreadStore {
             modified_ms.unwrap_or(0)
         };
         let usage = state.as_ref().map_or_else(Usage::default, |s| s.usage);
+        let speed = state.as_ref().map_or_default(|s| s.speed);
         let cost = PriceTable::current().estimate(&header.provider, &header.model, usage);
         let rate_limit = state
             .as_ref()
@@ -1017,6 +1033,8 @@ impl ThreadStore {
             status,
             usage,
             cost,
+            speed,
+            ended,
             rate_limit,
             stalled_secs: None,
             interrupted_wait,

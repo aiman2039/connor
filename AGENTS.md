@@ -146,6 +146,11 @@
   (a root takes the best state of the threads under it), newest first;
   the TUI reads the list again every 5 s.
   Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
+- Workers of a lead in the Threads view (`tui/swarm`, docs/interfaces.md "A lead and its workers"): a total line for the lead and one row per spawned thread.
+  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
+  Changed files are counted off the UI thread, only while the view shows.
+  Workers that need the user are first, the others keep their places (`Worker::place`).
+  `TuiThreads::message` sends the user's message to a worker: into its queue while it runs or waits, else it starts a run.
 - TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
   The menu is a list of fixed height docked above the message; the view stays visible above it.

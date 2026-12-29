@@ -80,10 +80,11 @@ pub use rules::{
 };
 pub use run_phase::{
     IllegalTransition, RUN_PHASE_ENUM, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine,
-    RunPhase, RunPhaseView, RunTransition,
+    RunOutcome, RunPhase, RunPhaseView, RunTransition,
 };
 pub use runner::{
-    AgentError, AgentRunner, LeadCall, NOTHING_TO_WAIT, PromptPreview, ToolView, WrapSource,
+    AgentError, AgentRunner, LeadBudget, LeadCall, NOTHING_TO_WAIT, PromptPreview, ToolView,
+    WrapSource,
 };
 pub use sandbox::Sandbox;
 pub use scope_pack::{PackBudget, ScopePack};

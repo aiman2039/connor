@@ -5,4 +5,4 @@ mod editor_view;
 pub mod lines;
 mod panel_view;
 pub mod render;
-mod steps;
+pub mod steps;

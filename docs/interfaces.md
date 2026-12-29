@@ -56,7 +56,8 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
   reviews or applies them, or undoes one file.
 - **Threads**: every thread, first the ones that need you with what they wait for, then the
   working ones, then the rest (forks and delegated threads under their parent). Type to
-  filter, Enter opens, `/` shows what else can be done with it.
+  filter, Enter opens, `/` shows what else can be done with it. A lead shows its
+  [workers](#a-lead-and-its-workers) under it.
 
 The top bar names the thread, the views and how many threads wait for you. The bottom line
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
@@ -125,6 +126,38 @@ docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/que
 `/queue clear` drops all. History: in memory and in `~/.connor/repos/<repo>/tui-history.jsonl`
 (git-ignored, last 500 entries, no repeats in a row).
 
+### A lead and its workers
+
+In the Threads view (`/fleet`), a lead (`/orchestrate`) has a total line and one row for each
+thread that it started:
+
+```text
+ › Split the work                                    3m ago
+   1 needs you, 2 working, 1 done                ~$0.48/$10
+     needs you  apps/web         Wants to run gi…    ~$0.12
+     working    apps/backend     Editing par… 2/5    ~$0.12
+     working    …tui/controller  Thinking          cost n/a
+     done       docs             Added the page …    ~$0.12
+```
+
+- **Total:** the workers by state, the estimated cost and `threads.costCap`, and the CLI runs
+  used of `threads.cliRuns`. The text is red when the cost cap is reached.
+- **Row:** the state (`needs you`, `error`, `stalled`, `working`, `stopped`, `done`, `idle`),
+  the component, what the worker does now with the count of its to-do list, the speed, the
+  cost, and the changed files. A worker that stopped shows its last reply.
+- **Width:** a narrow terminal drops the speed, then the changed files, then the cost. `/`
+  shows all values.
+- **Updates:** what a worker does now changes at once. The other values change when a run
+  starts or ends, and every 5 s.
+- **Order:** the workers that need you are first, then those with an error. The others stay in
+  the order in which they started. The choice stays on its thread.
+- **CLI workers** report no tokens: speed and cost are `n/a`.
+- **`/` on a worker:** send it a message, answer its request, stop it (after a question), or
+  see its changes. Enter opens a worker that does not run. For one that runs, Enter shows this
+  menu.
+- **Message:** a worker that runs reads it after its step. A CLI worker reads it when its turn
+  ends. A worker that waits for you reads it after your answer. Another worker starts a run.
+
 ### Slash commands
 
 One command catalog (`apps/backend/src/commands`). A command is recognized only at the
@@ -149,7 +182,7 @@ in progress".
 | `/worktree apply [ff\|merge\|cherry-pick]` | preview the apply to the main checkout; `/worktree apply confirm [--remove]` applies it |
 | `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); Enter on one asks: start a thread for it (scoped to the component, opened) or dismiss it |
-| `/fleet` | the Threads view, like `/threads`. `/` on a thread: allow or deny its request once, see its changes, go on with an interrupted wait, stop the threads a lead started (or the lead too), rename, hide, delete |
+| `/fleet`, `/fleet send <thread or component> <message>` | the Threads view, like `/threads`; the choice starts on the first [worker](#a-lead-and-its-workers) of the open lead. `send` sends a message to a worker that is not open here. `/` on a thread: allow or deny its request once, see its changes, go on with an interrupted wait, stop the threads a lead started (or the lead too), rename, hide, delete |
 | `/wake [on\|off]` | show or set wake on child done for the open lead thread (off by default; only the user sets it) |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one, in the thread's checkout (its worktree): code, file:line, message, help. Enter opens the file at the line in the TUI |
 | `/rewind` | pick a finished reply (newest first, with its first line) and continue from it in a new thread (a fork); the old thread stays as it is (Connor never rewrites a thread). Overlay, also Esc Esc on an empty input |
