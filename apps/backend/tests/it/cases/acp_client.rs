@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use connor_backend::acp::client::{CliError, CliEvent, CliOneShot, CliScope, CliTurn, CliTurnEnd};
 use connor_backend::agent::{
-    AgentEvent, AgentThread, CliRunState, CliStateReport, CliStates, Decision, ThreadHeader,
-    ThreadOrigin, ThreadRunStatus, ThreadStore,
+    AgentEvent, AgentThread, CliRunState, CliStateReport, CliStates, Decision, RunCancel,
+    ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadStore,
 };
 use connor_backend::llm::{
     CliLaunch, CliQuotas, InstanceDriver, JsonAskInput, StopReason as LlmStop, StructuredHelpers,
@@ -215,6 +215,76 @@ async fn a_deny_or_no_answer_rejects_the_write() {
     let out = turn(&repo.root, "full", None, Answer::Drop).await;
     out.end.unwrap();
     assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+}
+
+/// Runs the `parallel-asks` agent. Returns the first ask and what the caller does with it.
+async fn parallel_asks(root: &Path, cancel: &RunCancel, first: Decision) -> (Vec<String>, String) {
+    let scope = CliScope::new(root, "a").unwrap();
+    let launch = launch("parallel-asks");
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let run = CliTurn {
+        launch: &launch,
+        scope: &scope,
+        resume: None,
+        prompt: "go",
+        cancel: Some(cancel),
+        quota_root: None,
+        mcp: None,
+    }
+    .run(tx);
+    let collect = async {
+        let mut asked = Vec::new();
+        let mut said = String::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                CliEvent::Ask { ask, reply } => {
+                    asked.push(ask.tool_call_id);
+                    if asked.len() == 1 {
+                        // The other request is on its way: it must not come before the answer.
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        while let Ok(event) = rx.try_recv() {
+                            assert!(!matches!(event, CliEvent::Ask { .. }), "asked over an ask");
+                        }
+                        if first == Decision::Deny {
+                            cancel.cancel();
+                        }
+                    }
+                    let _ = reply.send(first);
+                }
+                CliEvent::Agent(AgentEvent::Message { text }) => said = text,
+                CliEvent::Agent(_) | CliEvent::State(_) => {}
+            }
+        }
+        (asked, said)
+    };
+    let (end, out) = tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        tokio::join!(run, collect)
+    })
+    .await
+    .expect("the turn finishes");
+    end.unwrap();
+    out
+}
+
+#[tokio::test]
+async fn parallel_asks_reach_the_user_one_at_a_time() {
+    let repo = repo("parallel");
+    let (mut asked, said) = parallel_asks(&repo.root, &RunCancel::new(), Decision::AllowOnce).await;
+    asked.sort();
+    assert_eq!(asked, ["p1", "p2"]);
+    assert_eq!(said, "p1=allow p2=allow");
+}
+
+#[tokio::test]
+async fn a_cancel_denies_the_ask_that_waits_behind_another() {
+    let repo = repo("parallel-cancel");
+    let (asked, said) = parallel_asks(&repo.root, &RunCancel::new(), Decision::Deny).await;
+    assert_eq!(
+        asked.len(),
+        1,
+        "the waiting request is not asked: {asked:?}"
+    );
+    assert_eq!(said, "p1=reject p2=reject");
 }
 
 /// A repo's `permission_request` hook answers before the user is asked; it can only deny.

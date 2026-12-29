@@ -28,6 +28,7 @@ use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{ApiAccount, ModelPool, ProviderInstances, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 
 /// What a child's run does.
 enum ChildJob {
@@ -284,12 +285,14 @@ impl TuiThreads {
             header.id.clone(),
             ChildRun {
                 lead,
-                cancel,
+                cancel: cancel.clone(),
                 beat: Arc::clone(&beat),
             },
         );
         self.runs.bump();
         let runs = Arc::clone(&self.runs);
+        let task_id = header.id.clone();
+        let task_beat = Arc::clone(&beat);
         let root = self.input.root.clone();
         let config = Arc::clone(&self.input.config);
         let limits = RunLimits {
@@ -297,7 +300,7 @@ impl TuiThreads {
             compact_at_tokens: self.input.compact_at_tokens,
             ..RunLimits::default()
         };
-        self.input.handle.spawn(async move {
+        let task = self.input.handle.spawn(async move {
             let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
             // A child is never a lead (depth 1): it gets no host.
             let runner = AgentRunner {
@@ -333,7 +336,7 @@ impl TuiThreads {
                     }
                 };
                 let _ = saver.save(&mut thread);
-                let drains = matches!(&end, Ok(end) if ThreadQueue::drains_after(end));
+                let drains = Self::drains(&end, &cancel);
                 ended = ChildEnd::of(&end);
                 match Self::next_queued(&root, &header.id, drains, lock, &runs) {
                     Some((next, text)) => {
@@ -346,6 +349,7 @@ impl TuiThreads {
             Self::child_ended(&root, &header.id, ended, &runs).await;
             runs.bump();
         });
+        self.watch(task_id, task_beat, task);
         Ok(())
     }
 
@@ -383,10 +387,12 @@ impl TuiThreads {
             },
         );
         self.runs.bump();
+        let task_id = header.id.clone();
+        let task_beat = Arc::clone(&beat);
         let host = self.host();
         let runs = Arc::clone(&self.runs);
         let root = self.input.root.clone();
-        self.input.handle.spawn(async move {
+        let task = self.input.handle.spawn(async move {
             let id = header.id.clone();
             let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
             let mut ended: Option<ChildEnd>;
@@ -510,7 +516,7 @@ impl TuiThreads {
                     }
                 };
                 let _ = saver.save(&mut thread);
-                let drains = matches!(&result, Ok(end) if ThreadQueue::drains_after(end));
+                let drains = Self::drains(&result, &cancel);
                 ended = ChildEnd::of(&result);
                 match Self::next_queued(&root, &id, drains, lock, &runs) {
                     Some((next, next_text)) => {
@@ -523,7 +529,73 @@ impl TuiThreads {
             Self::child_ended(&root, &id, ended, &runs).await;
             runs.bump();
         });
+        self.watch(task_id, task_beat, task);
         Ok(())
+    }
+
+    /// Ends the run of child `id` when its task panics; else the child would show as
+    /// working for ever. `beat` tells this run from a later one of the same child.
+    fn watch(&self, id: String, beat: Arc<Mutex<RunHeartbeat>>, task: JoinHandle<()>) {
+        let runs = Arc::clone(&self.runs);
+        let root = self.input.root.clone();
+        self.input.handle.spawn(async move {
+            let Some(panic) = task.await.err().and_then(|err| err.try_into_panic().ok()) else {
+                return;
+            };
+            let text = panic
+                .downcast_ref::<&str>()
+                .map(ToString::to_string)
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic without a message".to_string());
+            let reason = format!("the run stopped because of a fault in Connor: {text}");
+            if Self::close_crashed(&root, &id, &beat, &reason, &runs) {
+                Self::child_ended(&root, &id, Some(ChildEnd::Error(reason)), &runs).await;
+                runs.bump();
+            }
+        });
+    }
+
+    /// Saves the crashed run's end and takes the run off the list. `false` when it is off
+    /// the list already. The panic freed the run's lock, so a new run may have started: it
+    /// keeps its entry.
+    fn close_crashed(
+        root: &std::path::Path,
+        id: &str,
+        beat: &Arc<Mutex<RunHeartbeat>>,
+        reason: &str,
+        runs: &HostRuns,
+    ) -> bool {
+        let store = ThreadStore::new(root);
+        // Held until the run is off the list: no new run starts in between.
+        let lock = store.lock(id);
+        let ours = |map: &HashMap<String, ChildRun>| {
+            map.get(id).is_some_and(|run| Arc::ptr_eq(&run.beat, beat))
+        };
+        if !ours(&runs.lock()) {
+            return false;
+        }
+        // When this fails, the list still shows an error: the log has a run without an end.
+        if lock.is_ok()
+            && let Ok((_, mut thread, saved)) = store.load(id)
+            && thread.close_crashed(reason).is_ok()
+        {
+            let _ = store.save(&mut thread, saved);
+        }
+        let mut map = runs.lock();
+        if !ours(&map) {
+            return false;
+        }
+        map.remove(id);
+        drop(map);
+        runs.drop_ask(id);
+        true
+    }
+
+    /// True when the next queued message may start after a run that ended so. Not once the
+    /// user stopped the child: a stop that comes as the run ends would else cancel the
+    /// next message.
+    fn drains<E>(end: &Result<RunEnd, E>, cancel: &RunCancel) -> bool {
+        !cancel.is_cancelled() && matches!(end, Ok(end) if ThreadQueue::drains_after(end))
     }
 
     /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
@@ -893,6 +965,82 @@ mod tests {
         assert!(host.approval("kid").is_none());
         // A second answer finds no live request and no saved pending request.
         assert!(host.decide("kid", Decision::Deny).is_err());
+    }
+
+    #[test]
+    fn a_stopped_child_keeps_its_queue_also_when_the_stop_came_as_the_run_ended() {
+        let cancel = RunCancel::new();
+        let done: Result<RunEnd, String> =
+            Ok(RunEnd::Done(connor_backend::llm::StopReason::EndTurn));
+        assert!(TuiThreads::drains(&done, &cancel));
+        cancel.cancel();
+        assert!(!TuiThreads::drains(&done, &cancel));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_panic_in_a_childs_run_ends_it_with_an_error_for_the_lead() {
+        use connor_backend::agent::AgentThread;
+        use connor_backend::llm::{
+            ContentBlock, Message, ModelClient, OneShotClient, Provider, Role,
+        };
+
+        let mut host = host();
+        let models = ModelPool::offline();
+        // The run compacts first, which asks this client.
+        let ask = OneShotClient::new(
+            "broken",
+            Arc::new(|prompt: String| {
+                assert!(prompt.is_empty(), "this client is broken");
+                Box::pin(async { Ok(String::new()) })
+            }),
+        );
+        models.insert(Provider::Anthropic, Arc::new(ModelClient::OneShot(ask)));
+        let input = Arc::get_mut(&mut host.input).unwrap();
+        input.models = Arc::new(models);
+        input.compact_at_tokens = 1;
+        let store = host.store();
+        let mut lead = row("lead", ThreadOrigin::Root).header;
+        lead.orchestrate = true;
+        lead.wake_on_child_done = true;
+        let new = |id: &str| AgentThread::new(id.to_string(), ".".to_string(), "g".to_string());
+        store.create(&lead, &new("lead")).unwrap();
+        let origin = ThreadOrigin::Spawned {
+            parent: "lead".to_string(),
+            call: "s1".to_string(),
+        };
+        let mut kid = row("kid", origin).header;
+        kid.provider = "anthropic".to_string();
+        let mut thread = new("kid");
+        for (role, text) in [(Role::User, "first"), (Role::Assistant, "done")] {
+            thread.messages.push(Message {
+                role,
+                content: vec![ContentBlock::Text { text: text.into() }],
+                raw: None,
+            });
+        }
+        thread.context_tokens = 100_000;
+        store.create(&kid, &new("kid")).unwrap();
+        store.save(&mut thread, 0).unwrap();
+        let lock = store.lock("kid").unwrap();
+        host.launch(lock, kid, ChildJob::Send("next".to_string()))
+            .unwrap();
+        assert!(host.is_running("kid"));
+        for _ in 0..200 {
+            if host.idle() && !ThreadQueue::open(&store).items("lead").unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!host.is_running("kid"));
+        assert!(store.lock("kid").is_ok(), "the lock is free");
+        let rows = host.rows().unwrap();
+        let kid = rows.iter().find(|r| r.header.id == "kid").unwrap();
+        assert_eq!(kid.status, ThreadRunStatus::Error);
+        let notes = ThreadQueue::open(&store).items("lead").unwrap();
+        assert!(notes[0].text.contains("a fault in Connor"), "{notes:?}");
+        let (_, thread, _) = store.load("kid").unwrap();
+        let said = format!("{:?}", thread.notices);
+        assert!(said.contains("a fault in Connor"), "{said}");
     }
 
     #[tokio::test]

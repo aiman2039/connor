@@ -524,6 +524,15 @@ impl FakeAgent {
             say(&format!("account={account} w1={answer}"))?;
             return Ok(StopReason::EndTurn);
         }
+        if self.scenario == "parallel-asks" {
+            // Two tool calls at once: the second asks before the first has its answer.
+            let (one, two) = tokio::join!(
+                self.ask(session, cx, "p1", ToolKind::Edit, "../b/one.txt"),
+                self.ask(session, cx, "p2", ToolKind::Edit, "../b/two.txt"),
+            );
+            say(&format!("p1={} p2={}", one?, two?))?;
+            return Ok(StopReason::EndTurn);
+        }
         if self.scenario == "json" {
             // A one-shot ask (#671): tries a write, a command and a read, then answers
             // with one object that fits every structured ask, the outcomes and its folder.

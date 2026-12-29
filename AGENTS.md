@@ -137,8 +137,8 @@
 
 - Thread status (attention state): thread lists (`connor tui`) show
   working (a run in progress here),
-  blocked (saved `pending`; a blocked delegated child also marks its parents blocked),
-  error (the last run ended on a failed model call),
+  blocked (saved `pending`; a blocked delegated child also marks the parents that wait for it blocked),
+  error (the last run ended on a failed model call, or stopped with its process),
   done (the last run ended otherwise)
   or idle.
   Error and done last until the user sees the thread (opening it), then the thread is idle.
@@ -150,7 +150,7 @@
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
   The menu is a list of fixed height docked above the message; the view stays visible above it.
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
-  (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
+  (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call or the turn-end work runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
   gets `stalled_secs` on its row:
   a flag on `working`, not a state, so the sort order is unchanged;
   `AttentionReport.stalled` counts them.
@@ -400,7 +400,7 @@
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
   Limits (constants, `agent/runner_threads.rs`): 5 children working or blocked at once, 10 `spawn_thread` + `prompt_thread` calls per user turn,
-  depth 1, no overlap with an active child.
+  depth 1, no overlap with a child that works or is blocked.
   Plan mode refuses `spawn_thread` (unless `plan: true`) and `prompt_thread`.
 - Lead spawn options (#782): `spawn_thread { from: <child id> }` branches the new worktree from that child's tip (refused while it works or is blocked, or if not this lead's child);
   `spawn_thread { plan: true }` makes a read-only child (`AgentThread::plan_locked`: plan mode for every run, `/plan off` refused; exempt from no-overlap), the only kind a plan-mode lead may start;
@@ -456,6 +456,9 @@
   allow overrides and ends the turn, deny sends the model back.
   A check that could not verify the current sources (an index error, or sources that changed during the check) never passes; it pauses the same way.
   Spec writes in the approval say what `Tightens:` and `Weakens:`.
+- User turn (`agent/threads/turn.rs`): the thread saves where its turn starts, plus the calls and files of steps that compaction removed.
+  Use `AgentThread::turn_start`, `turn_calls` and `turn_files`; never guess the turn from the message shape.
+  After the step limit the next turn keeps the gate's baseline and also checks the files of the stopped turn.
 - Gate off: `CONNOR_TURN_GATE=off` turns the turn-end gate off; untrusted repos and repos with no components skip it.
   `TurnGateHelpers::state` gives the reason (`GateState`);
   the thread status shows `turnGate: { on, reason }`,
