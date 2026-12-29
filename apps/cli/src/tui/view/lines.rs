@@ -1,9 +1,10 @@
 //! Transcript entries as wrapped, styled lines for a given width.
 
 use connor_backend::llm::ModelSpeed;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::palette::{ACCENT, BAD, CODE, DIM, GOOD, HEADING, THOUGHT, USER_ROW, WAITS};
 use super::steps::Steps;
 use super::table::Table;
 use crate::tui::transcript::{Entry, ToolEntry, Transcript};
@@ -12,13 +13,6 @@ use crate::tui::transcript::{Entry, ToolEntry, Transcript};
 const COLUMN: usize = 20;
 /// The live reasoning shows at most this many lines (its end).
 const LIVE_REASONING_LINES: usize = 6;
-/// The user's messages: a tinted row that reads on light and dark terminals.
-const USER_ROW: Style = Style::new().fg(Color::Indexed(255)).bg(Color::Indexed(238));
-
-/// Side text: hints, group titles, ages.
-pub const DIM: Style = Style::new().fg(Color::DarkGray);
-/// The selected row and the active view.
-pub const ACCENT: Style = Style::new().fg(Color::Cyan);
 
 /// What the last laid block was: steps and notices follow their own kind without a gap.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,20 +112,17 @@ impl LineHelpers {
             lines.extend(
                 Self::wrap(child, width.saturating_sub(2))
                     .into_iter()
-                    .map(|l| Line::styled(format!(" {l}"), Style::new().fg(Color::Cyan))),
+                    .map(|l| Line::styled(format!(" {l}"), ACCENT)),
             );
         }
         if !live.reasoning.trim().is_empty() {
-            let thought = Style::new()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::ITALIC);
             let wrapped = Self::wrap(live.reasoning.trim(), width.saturating_sub(2));
             let skip = wrapped.len().saturating_sub(LIVE_REASONING_LINES);
             lines.extend(
                 wrapped
                     .into_iter()
                     .skip(skip)
-                    .map(|l| Line::styled(format!(" {l}"), thought)),
+                    .map(|l| Line::styled(format!(" {l}"), THOUGHT)),
             );
         }
         if !live.text.trim().is_empty() {
@@ -150,26 +141,29 @@ impl LineHelpers {
             .collect()
     }
 
-    /// Yellow when something went wrong, else dim.
+    /// Red for an error, yellow when something else needs a look, green for a check that
+    /// passed, else dim.
     fn notice(text: &str, width: usize) -> Vec<Line<'static>> {
-        const TROUBLE: [&str; 5] = ["error:", "stopped", "declined:", "cannot ", "check `"];
-        let trouble = TROUBLE.iter().any(|t| text.starts_with(t)) && !text.ends_with(" passed");
-        let style = Style::new().fg(if trouble {
-            Color::Yellow
+        const TROUBLE: [&str; 4] = ["stopped", "declined:", "cannot ", "check `"];
+        let style = if text.starts_with("error:") {
+            BAD
+        } else if text.starts_with("check `") && text.ends_with(" passed") {
+            GOOD
+        } else if TROUBLE.iter().any(|t| text.starts_with(t)) && !text.ends_with(" passed") {
+            WAITS
         } else {
-            Color::DarkGray
-        });
+            DIM
+        };
         Self::wrap(text, width.saturating_sub(2))
             .into_iter()
             .map(|l| Line::styled(format!(" {l}"), style))
             .collect()
     }
 
-    /// A reply: `code` in color, **bold**, headings bold, tables in columns, fenced
+    /// A reply: `code` in color, **bold**, headings underlined, tables in columns, fenced
     /// blocks as they are.
     pub fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
         let room = width.saturating_sub(2);
-        let code = Style::new().fg(Color::Cyan);
         let mut out = Vec::new();
         let mut fenced = false;
         let lines: Vec<&str> = text.trim_end().lines().collect();
@@ -189,18 +183,18 @@ impl LineHelpers {
                 out.extend(
                     Self::wrap(raw, room.saturating_sub(2))
                         .into_iter()
-                        .map(|l| Line::styled(format!("   {l}"), code)),
+                        .map(|l| Line::styled(format!("   {l}"), CODE)),
                 );
                 continue;
             }
             let title = raw.trim_start_matches('#');
             let heading = title.len() < raw.len() && title.starts_with(' ');
             let (line, base) = if heading {
-                (title.trim(), Style::new().add_modifier(Modifier::BOLD))
+                (title.trim(), HEADING)
             } else {
                 (raw, Style::new())
             };
-            for row in Self::wrap_styled(&Self::inline(line, base, code), room) {
+            for row in Self::wrap_styled(&Self::inline(line, base), room) {
                 let mut spans = vec![Span::raw(" ")];
                 spans.extend(row);
                 out.push(Line::from(spans));
@@ -211,7 +205,7 @@ impl LineHelpers {
 
     /// The characters of a line with the style of its `code` and **bold** parts. A mark
     /// without its closing mark stays as it is.
-    pub(super) fn inline(line: &str, base: Style, code: Style) -> Vec<(char, Style)> {
+    pub(super) fn inline(line: &str, base: Style) -> Vec<(char, Style)> {
         let mut out = Vec::new();
         let mut rest = line;
         while !rest.is_empty() {
@@ -222,7 +216,7 @@ impl LineHelpers {
             });
             if let Some((mark, inner, after)) = part {
                 let style = if mark == "`" {
-                    code
+                    CODE
                 } else {
                     base.add_modifier(Modifier::BOLD)
                 };
@@ -263,8 +257,8 @@ impl LineHelpers {
     /// `+2 −1`, green and red.
     pub fn counts(added: usize, removed: usize) -> Vec<Span<'static>> {
         vec![
-            Span::styled(format!("+{added}"), Style::new().fg(Color::Green)),
-            Span::styled(format!(" −{removed}"), Style::new().fg(Color::Red)),
+            Span::styled(format!("+{added}"), GOOD),
+            Span::styled(format!(" −{removed}"), BAD),
         ]
     }
 
@@ -459,10 +453,7 @@ mod tests {
             [" Title", " Use cargo test", " and do it", "   let x;"]
         );
         let code = &lines[1].spans[2];
-        assert_eq!(
-            (code.content.as_ref(), code.style.fg),
-            ("cargo test", Some(Color::Cyan))
-        );
+        assert_eq!((code.content.as_ref(), code.style), ("cargo test", CODE));
         assert!(
             lines[2].spans[2]
                 .style

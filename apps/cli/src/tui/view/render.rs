@@ -8,11 +8,14 @@ use connor_backend::agent::{CliThreadRecord, TodoStatus};
 use connor_backend::llm::{CostEstimate, PriceTable, RateLimit};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::lines::{ACCENT, DIM, LineHelpers};
+use super::lines::LineHelpers;
+use super::palette::{
+    ACCENT, BAD, BOLD, CHOSEN, CODE, DIM, GOOD, OPEN_LABEL, Palette, WAITS, WAITS_LABEL,
+};
 use super::panel_view::PanelView;
 use crate::tui::diff::DiffHelpers;
 use crate::tui::keys::View;
@@ -43,9 +46,6 @@ const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"
 const SPIN_MS: u128 = 120;
 /// Between two hints or two values of the bottom line.
 const GAP: &str = "   ";
-
-const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
-const WAITS: Style = Style::new().fg(Color::Yellow);
 
 /// What sits at the bottom above the keys, and where the cursor is in it.
 #[derive(Default)]
@@ -151,16 +151,27 @@ impl Render {
             format!(" {:<room$}", LineHelpers::cut(title, room)),
             BOLD,
         )];
+        // A filled label takes one blank of the gap at each side, so nothing moves.
+        let mut blanks = gap.len();
         for (view, text) in tabs {
-            spans.push(Span::raw(gap));
-            let style = if view == app.shown() {
-                ACCENT.add_modifier(Modifier::BOLD)
+            let label = if view == app.shown() {
+                Some(OPEN_LABEL)
             } else if view == View::Threads && waiting > 0 {
-                WAITS
+                Some(WAITS_LABEL)
             } else {
-                DIM
+                None
             };
-            spans.push(Span::styled(text, style));
+            if let Some(label) = label {
+                // Two labels side by side keep one blank between them.
+                let pad = usize::from(blanks > 1);
+                spans.push(Span::raw(" ".repeat(blanks - pad)));
+                spans.push(Span::styled(format!("{:pad$}{text} ", ""), label));
+                blanks = gap.len() - 1;
+            } else {
+                spans.push(Span::raw(" ".repeat(blanks)));
+                spans.push(Span::styled(text, DIM));
+                blanks = gap.len();
+            }
         }
         Line::from(spans)
     }
@@ -296,7 +307,7 @@ impl Render {
                 rows.push(Line::styled(format!(" {line}"), Self::diff_style(&line)));
             } else {
                 let style = if Some(at) == picked {
-                    ACCENT.add_modifier(Modifier::BOLD)
+                    CHOSEN
                 } else {
                     Style::new()
                 };
@@ -345,9 +356,9 @@ impl Render {
         if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") {
             DIM
         } else if line.starts_with('+') {
-            Style::new().fg(Color::Green)
+            GOOD
         } else if line.starts_with('-') {
-            Style::new().fg(Color::Red)
+            BAD
         } else {
             Style::new()
         }
@@ -421,11 +432,9 @@ impl Render {
         if let Some(approval) = app.request.as_ref().and_then(|r| r.approval.as_ref())
             && !app.telling()
         {
-            let text = format!(" {}", Panel::one_line(approval, &app.status.scope));
-            lines.push(Line::styled(
-                LineHelpers::cut(&text.replace('\n', " "), width),
-                WAITS,
-            ));
+            let text = Panel::one_line(approval, &app.status.scope).replace('\n', " ");
+            let text = LineHelpers::cut(&text, width.saturating_sub(2));
+            lines.push(Line::from(Span::styled(format!(" {text} "), WAITS_LABEL)));
         }
         let mut marks = Vec::new();
         if app.status.plan {
@@ -434,8 +443,10 @@ impl Render {
         if app.transcript.scroll > 0 {
             marks.push(format!("{} more below", app.transcript.scroll));
         }
-        let style = if app.request.is_some() || app.status.plan {
+        let style = if app.request.is_some() {
             WAITS
+        } else if app.status.plan {
+            ACCENT
         } else {
             DIM
         };
@@ -584,7 +595,18 @@ impl Render {
             return Self::rule(width, marks, style);
         }
         let rest = Self::rule(width.saturating_sub(count(&text) + 3), marks, style);
-        let mut spans = vec![Span::styled("─ ", style), Span::raw(text), Span::raw(" ")];
+        let mut spans = vec![Span::styled("─ ", style)];
+        // The whole name: a cut one keeps its color.
+        let provider = Palette::provider(runs_on.first().map_or("", String::as_str));
+        for (at, part) in text.split(ARROW).enumerate() {
+            if at == 0 {
+                spans.push(Span::styled(part.to_string(), provider));
+            } else {
+                spans.push(Span::styled(ARROW, DIM));
+                spans.push(Span::raw(part.to_string()));
+            }
+        }
+        spans.push(Span::raw(" "));
         spans.extend(rest.spans.into_iter().map(|s| s.style(style)));
         Line::from(spans)
     }
@@ -692,7 +714,7 @@ impl Render {
             .take(MENTION_ROWS)
         {
             let (mark, style) = if at == selected {
-                ("›", ACCENT.add_modifier(Modifier::BOLD))
+                ("›", CHOSEN)
             } else {
                 (" ", Style::new())
             };
@@ -720,14 +742,40 @@ impl Render {
         while hints.len() > 1 && length(&hints, GAP.len()) + 2 > width {
             hints.pop();
         }
-        let left = LineHelpers::cut(&hints.join(GAP), width.saturating_sub(2));
+        // More than one hint fits; a single one can be too long.
+        if let [only] = hints.as_mut_slice() {
+            *only = LineHelpers::cut(only, width.saturating_sub(2));
+        }
         let right = right.join("  ");
-        let gap = width.saturating_sub(left.chars().count() + right.chars().count() + 2);
-        Line::from(vec![
-            Span::styled(format!(" {left}"), style),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(right, DIM),
-        ])
+        let used = length(&hints, GAP.len()) + right.chars().count() + 2;
+        let mut spans = vec![Span::raw(" ")];
+        for (at, hint) in hints.iter().enumerate() {
+            if at > 0 {
+                spans.push(Span::raw(GAP));
+            }
+            let (key, what) = hint.split_at(if style == DIM { Self::keys(hint) } else { 0 });
+            spans.push(Span::raw(key.to_string()));
+            spans.push(Span::styled(what.to_string(), style));
+        }
+        spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
+        spans.push(Span::styled(right, DIM));
+        Line::from(spans)
+    }
+
+    /// The length of the keys a hint starts with: `PgUp PgDn` of `PgUp PgDn scroll`.
+    fn keys(hint: &str) -> usize {
+        const NAMED: [&str; 6] = ["Enter", "Esc", "Tab", "Space", "PgUp", "PgDn"];
+        let is_key = |word: &&str| {
+            NAMED.contains(word)
+                || word.starts_with("Ctrl+")
+                || word.starts_with("Shift+")
+                || (!word.is_empty() && word.chars().all(|c| "↑↓←→/?".contains(c)))
+        };
+        let words = hint.split(' ').take_while(is_key);
+        words
+            .map(|word| word.len() + 1)
+            .sum::<usize>()
+            .min(hint.len())
     }
 
     fn hints(app: &App) -> (Vec<String>, Style) {
@@ -834,7 +882,7 @@ impl Render {
             }
             View::Chat => {
                 if let Some(usage) = Self::usage(app) {
-                    return (vec![usage], DIM);
+                    return (vec![usage], CODE);
                 }
                 let next = if app.on_start() {
                     "Tab threads"

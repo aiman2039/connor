@@ -1,10 +1,11 @@
 //! Markdown tables in a reply: columns with a rule under the header. Cells wrap in their
 //! column; on a screen too narrow for the columns each row is a list of `header: value`.
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::lines::{DIM, LineHelpers};
+use super::lines::LineHelpers;
+use super::palette::{BOLD, DIM};
 
 /// Between two columns.
 const GAP: usize = 3;
@@ -32,10 +33,9 @@ impl Table {
         }
         let rows: Vec<Vec<String>> = lines[2..].iter().map_while(|l| Self::split(l)).collect();
         let count = rows.len() + 2;
-        let bold = Style::new().add_modifier(Modifier::BOLD);
         let columns = head.len();
         let table = Self {
-            head: head.iter().map(|cell| Self::cell(cell, bold)).collect(),
+            head: head.iter().map(|cell| Self::cell(cell, BOLD)).collect(),
             rows: rows
                 .into_iter()
                 .map(|mut row| {
@@ -50,7 +50,7 @@ impl Table {
     }
 
     fn cell(text: &str, base: Style) -> Cell {
-        LineHelpers::inline(text, base, Style::new().fg(Color::Cyan))
+        LineHelpers::inline(text, base)
     }
 
     /// The cells of a `| a | b |` line. A `|` in `code` or after `\` is text.

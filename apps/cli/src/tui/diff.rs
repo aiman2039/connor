@@ -2,10 +2,11 @@
 //! without git headers. Drawn as the Changes view: files on the left, one file's changes
 //! on the right; one column on a narrow screen.
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::view::lines::{ACCENT, DIM, LineHelpers};
+use super::view::lines::LineHelpers;
+use super::view::palette::{BAD, BOLD, CHOSEN, DIM, GOOD};
 
 /// Width of the file list.
 const FILES_WIDTH: usize = 30;
@@ -55,8 +56,8 @@ impl DiffLine {
 
     pub fn style(&self) -> Style {
         match self.kind {
-            DiffKind::Add => Style::new().fg(Color::Green),
-            DiffKind::Del => Style::new().fg(Color::Red),
+            DiffKind::Add => GOOD,
+            DiffKind::Del => BAD,
             DiffKind::Context => Style::new(),
             DiffKind::Gap | DiffKind::Note => DIM,
         }
@@ -313,11 +314,7 @@ impl DiffHelpers {
             let room = FILES_WIDTH.saturating_sub(counts.chars().count() + 5);
             let name = LineHelpers::cut(name, room);
             let mark = if selected { "›" } else { " " };
-            let style = if selected {
-                ACCENT.add_modifier(Modifier::BOLD)
-            } else {
-                Style::new()
-            };
+            let style = if selected { CHOSEN } else { Style::new() };
             let mut spans = vec![Span::styled(format!(" {mark} {name:<room$} "), style)];
             spans.extend(LineHelpers::counts(f.added, f.removed));
             list.push(Line::from(spans));
@@ -331,10 +328,7 @@ impl DiffHelpers {
         let from = (changes.selected * 2 + 2).saturating_sub(room);
         let text_width = width.saturating_sub(FILES_WIDTH + 3);
         let mut right = vec![
-            Line::styled(
-                LineHelpers::cut(&file.path, text_width),
-                Style::new().add_modifier(Modifier::BOLD),
-            ),
+            Line::styled(LineHelpers::cut(&file.path, text_width), BOLD),
             Line::raw(""),
         ];
         right.extend(Self::body(changes, file, text_width));
@@ -372,10 +366,7 @@ impl DiffHelpers {
         let path_room = width.saturating_sub(at.len() + used + 4);
         let mut head = vec![
             Span::styled(format!(" {at}"), DIM),
-            Span::styled(
-                LineHelpers::cut(&file.path, path_room),
-                Style::new().add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(LineHelpers::cut(&file.path, path_room), BOLD),
             Span::raw("  "),
         ];
         head.extend(counts);

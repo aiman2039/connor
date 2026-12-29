@@ -153,6 +153,7 @@
   `TuiThreads::message` sends the user's message to a worker: into its queue while it runs or waits, else it starts a run.
 - TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
+  Every color comes from `tui/view/palette.rs`, where each has one meaning; a mark or the words say the same, so nothing is told by color only.
   The menu is a list of fixed height docked above the message; the view stays visible above it.
   The rule above the message shows provider → model → effort (`Status::runs_on`) at every width; for a CLI instance they come from the session's selectors (`CliModel` in `<id>.cli.json`).
   During a run, a line above it says the current action, its time and the run's time (`WorkerBeat::activity`, the same source as the worker rows).

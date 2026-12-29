@@ -549,6 +549,7 @@ impl App {
             hint,
             detail,
             words: format!("{reason} {place} {id}{state}"),
+            waits: row.waits,
             indent: *depth,
             swarm: swarm.map(Box::new),
             ..SheetItem::default()
