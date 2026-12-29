@@ -4,6 +4,47 @@
 use super::*;
 
 impl AgentRunner<'_> {
+    /// The work at the end of a turn (phase `Finishing`): the `turn_end` hooks, the
+    /// turn-end gate, then the component checks. A cancel in any of them cancels the run.
+    pub(super) async fn finish_turn(
+        &self,
+        thread: &mut AgentThread,
+        hooks: &[HookEntry],
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<GateStep, AgentError> {
+        let last = Self::last_text(thread);
+        let verdict = self
+            .fire(
+                thread,
+                hooks,
+                HookEvent::TurnEnd,
+                None,
+                json!({ "lastMessage": last }),
+                on_event,
+            )
+            .await;
+        match verdict.stop {
+            Some(HookStop::Blocked(reason)) => {
+                thread.push_user_blocks(vec![ContentBlock::Text {
+                    text: format!("[hook] {reason}"),
+                }]);
+                return Ok(GateStep::Back);
+            }
+            Some(HookStop::Cancelled) => return Ok(GateStep::Cancelled),
+            None => {}
+        }
+        let gate = self.turn_gate(thread, on_event).await?;
+        if !matches!(gate, GateStep::Pass) {
+            return Ok(gate);
+        }
+        self.run_checks(thread, on_event).await;
+        Ok(if thread.cancel_requested() {
+            GateStep::Cancelled
+        } else {
+            GateStep::Pass
+        })
+    }
+
     /// Runs the `checks` of every component this turn wrote into. Failures are queued as
     /// a `[check]` note at the start of the next user turn; the run still ends.
     pub(super) async fn run_checks(
@@ -172,8 +213,10 @@ impl AgentRunner<'_> {
                 text: "turn-end gate overridden by the user".to_string(),
             },
         );
-        Self::step(thread, RunEvent::GateOverride, on_event)?;
         self.run_checks(thread, on_event).await;
+        if thread.cancel_requested() {
+            return Self::end_cancelled(thread, on_event);
+        }
         Self::emit(
             thread,
             on_event,
@@ -181,6 +224,7 @@ impl AgentRunner<'_> {
                 stop: StopReason::EndTurn,
             },
         );
+        Self::step(thread, RunEvent::GateOverride, on_event)?;
         Ok(RunEnd::Done(StopReason::EndTurn))
     }
 }

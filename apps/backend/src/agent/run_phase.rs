@@ -24,6 +24,9 @@ pub enum RunPhase {
     CallingModel,
     RunningTools,
     Paused,
+    /// The model stopped: the `turn_end` hooks, the turn-end gate and the component
+    /// checks run.
+    Finishing,
     Ended,
 }
 
@@ -39,9 +42,12 @@ pub enum RunEvent {
     HookBlock,
     /// The model replied with tool calls.
     ToolUse,
-    /// The model stopped without tool calls (end turn, max tokens, refusal).
+    /// The model ended its turn without tool calls: the work at the turn end starts.
+    Finish,
+    /// The turn is over: its end work is done, or the model stopped early (max tokens,
+    /// refusal).
     EndTurn,
-    /// A `turn_end` hook blocked the end of the turn: the model goes on.
+    /// A `turn_end` hook or the turn-end gate blocked the end of the turn: the model goes on.
     TurnEndBlock,
     /// The model call or its compaction failed.
     ModelError,
@@ -69,6 +75,7 @@ pub enum RunEvent {
 pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
     (RunPhase::Idle, RunEvent::Send, RunPhase::CallingModel),
     (RunPhase::Idle, RunEvent::HookBlock, RunPhase::Ended),
+    (RunPhase::Idle, RunEvent::Cancel, RunPhase::Ended),
     (RunPhase::Idle, RunEvent::Command, RunPhase::RunningTools),
     (RunPhase::Idle, RunEvent::ResumeWait, RunPhase::RunningTools),
     (
@@ -76,7 +83,26 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunEvent::ToolUse,
         RunPhase::RunningTools,
     ),
+    (
+        RunPhase::CallingModel,
+        RunEvent::Finish,
+        RunPhase::Finishing,
+    ),
     (RunPhase::CallingModel, RunEvent::EndTurn, RunPhase::Ended),
+    (
+        RunPhase::Finishing,
+        RunEvent::TurnEndBlock,
+        RunPhase::CallingModel,
+    ),
+    (
+        RunPhase::Finishing,
+        RunEvent::NeedsApproval,
+        RunPhase::Paused,
+    ),
+    (RunPhase::Finishing, RunEvent::EndTurn, RunPhase::Ended),
+    (RunPhase::Finishing, RunEvent::Cancel, RunPhase::Ended),
+    (RunPhase::Finishing, RunEvent::Interrupted, RunPhase::Ended),
+    // Only in logs from before `Finishing`; the runner does not take it now.
     (
         RunPhase::CallingModel,
         RunEvent::TurnEndBlock,
@@ -110,6 +136,7 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunEvent::GateOverride,
         RunPhase::Ended,
     ),
+    // Only in logs from before `Finishing`, as above.
     (
         RunPhase::CallingModel,
         RunEvent::NeedsApproval,
@@ -126,6 +153,8 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunPhase::Ended,
     ),
     (RunPhase::Paused, RunEvent::Decision, RunPhase::RunningTools),
+    (RunPhase::Paused, RunEvent::Cancel, RunPhase::Ended),
+    (RunPhase::Paused, RunEvent::Interrupted, RunPhase::Ended),
 ];
 
 /// A transition the table does not allow.
@@ -142,6 +171,56 @@ pub struct RunTransition {
     pub from: RunPhase,
     pub event: RunEvent,
     pub to: RunPhase,
+}
+
+/// How the newest run of a thread ended, read from its newest transition. The user looking
+/// at the thread does not change it, as it does the state of a list row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    Done,
+    StepLimit,
+    /// A `user_prompt_submit` hook blocked the message.
+    HookBlocked,
+    Cancelled,
+    /// The model call failed.
+    Failed,
+    /// The process stopped during the run.
+    Interrupted,
+}
+
+impl RunOutcome {
+    /// `None` when the run waits for the user. A phase inside a run counts as interrupted:
+    /// ask only when no run is in progress.
+    pub(in crate::agent) fn of(last: RunTransition) -> Option<Self> {
+        match last.to {
+            RunPhase::Paused => None,
+            RunPhase::Ended => Some(match last.event {
+                RunEvent::StepLimit => Self::StepLimit,
+                RunEvent::HookBlock => Self::HookBlocked,
+                RunEvent::Cancel => Self::Cancelled,
+                RunEvent::ModelError => Self::Failed,
+                RunEvent::Interrupted => Self::Interrupted,
+                _ => Self::Done,
+            }),
+            RunPhase::Idle
+            | RunPhase::CallingModel
+            | RunPhase::RunningTools
+            | RunPhase::Finishing => Some(Self::Interrupted),
+        }
+    }
+
+    /// What a lead or a delegating agent reads.
+    pub(in crate::agent) fn label(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::StepLimit => "stopped at the step limit",
+            Self::HookBlocked => "not started: a hook blocked the message",
+            Self::Cancelled => "stopped",
+            Self::Failed => "error: the model call failed",
+            Self::Interrupted => "interrupted: Connor stopped during the run",
+        }
+    }
 }
 
 /// The phase of a thread's run for the frontends: the thread status and the run stream.
@@ -192,6 +271,12 @@ impl RunMachine {
 
     pub fn phase(&self) -> RunPhase {
         self.phase
+    }
+
+    /// How the newest run ended; `None` before the first run and while one waits for the
+    /// user. For a thread with no run in progress (see [`RunOutcome::of`]).
+    pub(in crate::agent) fn outcome(&self) -> Option<RunOutcome> {
+        RunOutcome::of(self.last?)
     }
 
     /// The phase and the transition that led to it, for the frontends.
@@ -295,13 +380,29 @@ mod tests {
             RunEvent::NeedsApproval,
             RunEvent::Decision,
             RunEvent::Results,
+            RunEvent::Finish,
             RunEvent::EndTurn,
         ] {
             machine.apply(event).unwrap();
         }
         assert_eq!(machine.phase(), RunPhase::Ended);
-        assert_eq!(machine.unsaved().len(), 6);
-        assert_eq!(RunMachine::replay(machine.unsaved()), Ok(6));
+        assert_eq!(machine.unsaved().len(), 7);
+        assert_eq!(RunMachine::replay(machine.unsaved()), Ok(7));
+    }
+
+    #[test]
+    fn a_log_from_before_the_finishing_phase_still_replays() {
+        let log: Vec<RunTransition> = serde_json::from_value(serde_json::json!([
+            { "from": "idle", "event": "send", "to": "calling_model" },
+            { "from": "calling_model", "event": "turn_end_block", "to": "calling_model" },
+            { "from": "calling_model", "event": "needs_approval", "to": "paused" },
+            { "from": "paused", "event": "decision", "to": "running_tools" },
+            { "from": "running_tools", "event": "gate_override", "to": "ended" },
+            { "from": "idle", "event": "send", "to": "calling_model" },
+            { "from": "calling_model", "event": "end_turn", "to": "ended" },
+        ]))
+        .unwrap();
+        assert_eq!(RunMachine::replay(&log), Ok(7));
     }
 
     #[test]

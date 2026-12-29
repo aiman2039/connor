@@ -148,6 +148,15 @@ impl CliStates {
         Self::lock_held(&store.lock_path(id)).then_some(status)
     }
 
+    /// The children that a live turn of thread `id` waits for (see
+    /// [`Self::waiting_children`]).
+    pub(super) fn delegating(store: &ThreadStore, id: &str) -> Vec<String> {
+        std::fs::read(store.side_file(id, "delegating.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
     /// The delegated children whose `delegate` MCP call (#670) waits, from
     /// `<id>.delegating.json`. Left over after a restart, they are the calls it cut short.
     pub fn waiting_children(&self, id: &str) -> Vec<String> {
@@ -233,7 +242,8 @@ impl CliStates {
         std::fs::rename(&tmp, &path)
     }
 
-    fn lock_held(path: &Path) -> bool {
+    /// True while a process holds the writer lock at `path`.
+    pub(super) fn lock_held(path: &Path) -> bool {
         let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) else {
             return false;
         };

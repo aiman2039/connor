@@ -10,8 +10,8 @@ use std::sync::Arc;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
     Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, HookHelpers, NewWorktree, QuestionAnswer,
-    QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
-    ThreadWorktree, WorktreeHelpers,
+    QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadSaver,
+    ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{
@@ -165,11 +165,10 @@ impl ChatCommand {
             },
             root: &root,
             thread_root,
-            store: &store,
+            saver: ThreadSaver::new(store, saved),
             _lock: lock,
             header: header.clone(),
             thread,
-            saved,
             usage: Usage::default(),
             shown: RequestStore::new(&root)
                 .list(None)
@@ -465,7 +464,7 @@ struct RunnerParts<'a> {
 }
 
 impl RunnerParts<'_> {
-    fn runner<'r>(&'r self, workspace_root: &'r Path) -> AgentRunner<'r> {
+    fn runner<'r>(&'r self, workspace_root: &'r Path, saver: &'r ThreadSaver) -> AgentRunner<'r> {
         AgentRunner {
             client: self.client,
             workspace_root,
@@ -476,7 +475,7 @@ impl RunnerParts<'_> {
                 compact_at_tokens: self.compact_at_tokens,
                 ..RunLimits::default()
             },
-            saver: None,
+            saver: Some(saver),
             threads: None,
         }
     }
@@ -488,12 +487,12 @@ struct Session<'a> {
     root: &'a Path,
     /// Where the agent works: the thread's worktree, or `root`.
     thread_root: PathBuf,
-    store: &'a ThreadStore,
+    /// Saves the thread: after each step of a run and at its end.
+    saver: ThreadSaver,
     /// Keeps other processes from writing this thread while the session is on it.
     _lock: ThreadLock,
     header: ThreadHeader,
     thread: AgentThread,
-    saved: usize,
     usage: Usage,
     /// Change requests already shown (or filed before this session).
     shown: std::collections::HashSet<String>,
@@ -515,7 +514,7 @@ impl Session<'_> {
         let mut live = LiveLine::default();
         let result = self
             .runner
-            .runner(&self.thread_root)
+            .runner(&self.thread_root, &self.saver)
             .send(&mut self.thread, text, &mut |event| {
                 Render::event(&event, &mut usage, &mut live);
             })
@@ -550,7 +549,7 @@ impl Session<'_> {
             };
             let result = self
                 .runner
-                .runner(&self.thread_root)
+                .runner(&self.thread_root, &self.saver)
                 .decide(input, &mut |event| {
                     Render::event(&event, &mut usage, &mut live);
                 })
@@ -614,11 +613,9 @@ impl Session<'_> {
     }
 
     fn save(&mut self) -> Result<(), String> {
-        self.saved = self
-            .store
-            .save(&mut self.thread, self.saved)
-            .map_err(|err| err.to_string())?;
-        Ok(())
+        self.saver
+            .save(&mut self.thread)
+            .map_err(|err| err.to_string())
     }
 }
 
@@ -821,6 +818,7 @@ impl Render {
             // The pieces are written by `LiveLine`; the phase and a child's progress (the
             // TUI shows it as one status line) are not shown.
             AgentEvent::DelegateProgress { .. }
+            | AgentEvent::UserMessage { .. }
             | AgentEvent::ThreadsWaiting { .. }
             | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }

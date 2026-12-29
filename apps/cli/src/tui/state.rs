@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use connor_backend::agent::{QueuedMessage, TodoItem};
+use connor_backend::agent::{CliStates, QueuedMessage, TodoItem};
 use connor_backend::commands::CustomCommandSet;
 
 use super::diff::Changes;
@@ -15,6 +15,8 @@ use super::mention::MentionPicker;
 use super::menu::{MenuHelpers, MenuInput};
 use super::panel::{Attention, Panel, PanelAct};
 use super::sheet::{Sheet, SheetHelpers, SheetItem, SheetRow};
+use super::swarm::activity::Doing;
+use super::swarm::worker::{SwarmRow, WorkerState};
 use super::transcript::Transcript;
 use super::tree::{ThreadGroup, TreeRow};
 use super::view::lines::LineHelpers;
@@ -213,6 +215,8 @@ pub struct App {
     /// The choice in the thread list (among the items shown).
     pub thread_cursor: usize,
     pub thread_query: String,
+    /// What the workers that run here do now, by thread id.
+    pub doing: HashMap<String, Doing>,
     /// The choice on the start screen.
     pub recent_cursor: Option<usize>,
     /// The user started something else: the start screen offers no recent threads any more.
@@ -271,6 +275,15 @@ pub enum Focus<'a> {
 }
 
 impl App {
+    /// A run of the open thread reads the messages that the user sends during it: not on a
+    /// CLI instance, whose agent takes no message inside its turn.
+    pub fn run_reads_messages(&self) -> bool {
+        self.status
+            .priced
+            .as_ref()
+            .is_some_and(|(provider, _)| CliStates::instance_of(provider).is_none())
+    }
+
     /// What is open first in this order gets the keys.
     pub fn focus(&self) -> Focus<'_> {
         if self.embedded.is_some() {
@@ -499,6 +512,11 @@ impl App {
             ..
         } = row;
         let open = self.status.thread_id.as_ref() == Some(id);
+        let swarm = self.swarm_row(row);
+        let state = swarm
+            .as_ref()
+            .and_then(SwarmRow::worker)
+            .map_or_default(|w| format!(" {}", w.state.name()));
         let changed = match self.changed.get(id) {
             None | Some(0) => String::new(),
             Some(1) => "1 file changed".to_string(),
@@ -522,19 +540,48 @@ impl App {
             value: if open { "open here" } else { "" }.to_string(),
             hint,
             detail,
-            words: format!("{reason} {place} {id}"),
+            words: format!("{reason} {place} {id}{state}"),
             indent: *depth,
+            swarm: swarm.map(Box::new),
             ..SheetItem::default()
         }
     }
 
-    /// Replaces the thread list and keeps the choice on `current` when it is listed.
+    /// The row's total, or its worker with what it does now and the files it changed.
+    pub fn swarm_row(&self, row: &TreeRow) -> Option<SwarmRow> {
+        let mut swarm = row.swarm.clone();
+        if let Some(SwarmRow::Worker(worker)) = &mut swarm {
+            worker.files = self.changed.get(&row.id).copied();
+            if let Some(doing) = self.doing.get(&row.id).filter(|_| worker.state.runs()) {
+                worker.doing.todo = doing.todo;
+                if worker.state == WorkerState::Working {
+                    worker.doing.text.clone_from(&doing.text);
+                }
+            }
+        }
+        swarm
+    }
+
+    /// Replaces the thread list and keeps the choice on `current` when it is listed, or on
+    /// "+ New thread" when it was there.
     pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>) {
+        let on_new = self.thread_cursor > 0 && self.selected_thread().is_none();
         self.threads = rows;
         let shown = self.thread_rows();
+        if on_new && current.is_none() {
+            self.thread_cursor = SheetHelpers::items(&shown).count().saturating_sub(1);
+            return;
+        }
         self.thread_cursor = current
             .and_then(|id| SheetHelpers::position(&shown, id))
             .unwrap_or_else(|| SheetHelpers::step(&shown, self.thread_cursor, 0));
+    }
+
+    /// Puts the choice on `id`, when it is shown.
+    pub fn select_thread(&mut self, id: &str) {
+        if let Some(at) = SheetHelpers::position(&self.thread_rows(), id) {
+            self.thread_cursor = at;
+        }
     }
 
     /// The thread under the choice; `None` on "+ New thread".
@@ -542,6 +589,12 @@ impl App {
         SheetHelpers::item(&self.thread_rows(), self.thread_cursor)
             .map(|item| item.id.clone())
             .filter(|id| !id.is_empty())
+    }
+
+    /// The choice is on a worker of a lead.
+    pub fn on_worker(&self) -> bool {
+        SheetHelpers::item(&self.thread_rows(), self.thread_cursor)
+            .is_some_and(|item| matches!(item.swarm.as_deref(), Some(SwarmRow::Worker(_))))
     }
 
     /// Threads that wait for the user.
@@ -732,6 +785,7 @@ mod tests {
             reason: String::new(),
             age: "3h ago".into(),
             place: "src".into(),
+            swarm: None,
         }
     }
 

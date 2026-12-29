@@ -180,9 +180,10 @@ impl Controller {
             let queue = ThreadQueue::open(&store);
             let items = queue.items(from).map_err(|err| err.to_string())?;
             let mut moved = 0;
-            for item in items.into_iter().filter(|i| i.from == QueuedFrom::User) {
+            let of_user = |from| matches!(from, QueuedFrom::User | QueuedFrom::Later);
+            for item in items.into_iter().filter(|i| of_user(i.from)) {
                 queue
-                    .push(&to, NewQueued::new(item.text, QueuedFrom::User))
+                    .push(&to, NewQueued::new(item.text, item.from))
                     .and_then(|_| queue.remove(from, item.id))
                     .map_err(|err| err.to_string())?;
                 moved += 1;
@@ -437,9 +438,10 @@ mod tests {
         let old = open_id(&c);
         enter(&mut c, "/handoff");
         enter(&mut c, "go on with the tests");
+        enter(&mut c, "/queue add then lint");
         settle(&mut c).await;
         assert_ne!(open_id(&c), old);
-        assert!(notices(&c).contains("1 queued message(s) came along"));
+        assert!(notices(&c).contains("2 queued message(s) came along"));
         let sent = Entry::User("go on with the tests".into());
         assert!(c.app.transcript.entries.contains(&sent));
         let store = ThreadStore::new(&root);

@@ -693,6 +693,12 @@ impl Render {
             return (list, style);
         }
         match app.view {
+            View::Threads if app.on_worker() => hints(&[
+                "↑↓ choose",
+                "/ answer, message, stop",
+                "Enter open",
+                "Tab chat",
+            ]),
             View::Threads => hints(&[
                 "↑↓ choose",
                 "Enter open",
@@ -727,7 +733,14 @@ impl Render {
                     "Tab changes"
                 };
                 match (app.status.running, empty) {
-                    (true, _) => hints(&["Esc stop", "Enter queue", "/ menu", next]),
+                    (true, _) => {
+                        let enter = if app.run_reads_messages() {
+                            "Enter send"
+                        } else {
+                            "Enter queue"
+                        };
+                        hints(&["Esc stop", enter, "/ menu", next])
+                    }
                     (false, false) => hints(&["Enter send", "Shift+Enter new line", next]),
                     (false, true) if app.key_context().start => {
                         if app.recent_cursor.is_some() {
@@ -814,12 +827,7 @@ impl Render {
 
     /// `42 tok/s`: the average output speed of the thread's model calls.
     fn speed(app: &App) -> Option<String> {
-        let speed = app.transcript.tokens.speed.per_second()?;
-        Some(if speed < 10.0 {
-            format!("{speed:.1} tok/s")
-        } else {
-            format!("{speed:.0} tok/s")
-        })
+        LineHelpers::speed(app.transcript.tokens.speed)
     }
 
     /// `13k of 150k`: the last call's tokens, and where older turns are shortened.
@@ -888,6 +896,7 @@ mod tests {
             reason: String::new(),
             age: "3h ago".into(),
             place: "src".into(),
+            swarm: None,
         };
         app.set_threads(
             vec![
@@ -1169,8 +1178,14 @@ mod tests {
                 "Working   Step 2 of 3  add the flag",
                 "Next (+1): then run the tests",
                 "Esc stop",
+                "Enter queue",
             ],
         );
+        // A run of an API thread reads the message; an agent CLI cannot.
+        app.status.priced = Some(("cli:claude".into(), "default".into()));
+        shows(&screen(&app), &["Enter queue"]);
+        app.status.priced = Some(("anthropic".into(), "m".into()));
+        shows(&screen(&app), &["Enter send"]);
         app.todos[1].status = TodoStatus::Done;
         app.todos[2].status = TodoStatus::Done;
         app.status.cancelling = true;

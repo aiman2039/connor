@@ -3,18 +3,22 @@
 //!
 //! The process that runs the thread (`connor tui`) starts the first queued
 //! message as the next run when a run ends done or at the step limit
-//! ([`ThreadQueue::drains_after`]). A pause for an approval, a cancel, a hook block or an
+//! ([`ThreadQueue::drains_after`]). The user's own messages go earlier: a run of an API
+//! thread takes them between two steps ([`ThreadSaver::deliver`]). A pause for an approval, a cancel, a hook block or an
 //! error keeps the queue: the user decides. Nothing drains at start-up: after a restart a
 //! queue waits until the user acts (sends a message, sends the queue, or drops items), as
 //! an interrupted wait waits for Resume.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use super::store::{StoreError, ThreadStore};
-use crate::agent::thread::RunEnd;
+use tokio::sync::watch;
+
+use super::store::{StoreError, ThreadSaver, ThreadStore};
+use crate::agent::thread::{AgentThread, RunEnd};
+use crate::llm::ContentBlock;
 use crate::scope::AtomicFile;
 
 /// Messages kept on one thread at most; a longer queue refuses the next one.
@@ -22,13 +26,17 @@ pub const MAX_QUEUED: usize = 20;
 
 /// One read-modify-write of a queue file at a time in this process.
 static QUEUE_LOCK: Mutex<()> = Mutex::new(());
+/// Changes when a message is queued in this process, so an open `wait_threads` hears it.
+static QUEUED: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
 
 /// Who queued a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QueuedFrom {
-    /// The TUI composer.
+    /// The TUI composer: the run that is going on reads it after its step.
     User,
+    /// The user's `/queue add`: it waits for the end of the run.
+    Later,
     /// a lead's `prompt_thread`.
     Cli,
     /// A lead's `prompt_thread` call (`lead` names it).
@@ -133,6 +141,7 @@ impl<'s> ThreadQueue<'s> {
         file.next += 1;
         file.items.push(item.clone());
         self.write(id, &file)?;
+        QUEUED.send_modify(|v| *v += 1);
         Ok(item)
     }
 
@@ -193,7 +202,19 @@ impl<'s> ThreadQueue<'s> {
         Ok(dropped)
     }
 
+    /// The stored queue without the messages that the thread log already has: a crash can
+    /// come between the save of the thread and the write of the queue. The next write
+    /// removes them from the file.
     fn read(&self, id: &str) -> Result<QueueFile, StoreError> {
+        let mut file = self.read_file(id)?;
+        if !file.items.is_empty() {
+            let steered = self.store.steered(id)?;
+            file.items.retain(|q| !steered.contains(&q.id));
+        }
+        Ok(file)
+    }
+
+    fn read_file(&self, id: &str) -> Result<QueueFile, StoreError> {
         let path = self.path(id)?;
         match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|err| StoreError::Corrupt {
@@ -240,10 +261,71 @@ impl<'s> ThreadQueue<'s> {
     }
 }
 
+/// The user's messages for a run that is going on ([`ThreadSaver::steered`]).
+impl ThreadSaver {
+    /// The oldest message of the user that the run has not taken yet.
+    pub(in crate::agent) fn next_message(&self, thread: &AgentThread) -> Option<QueuedMessage> {
+        let items = ThreadQueue::open(self.steers()?).items(&thread.id);
+        items
+            .unwrap_or_default()
+            .into_iter()
+            .find(|q| q.from == QueuedFrom::User && !thread.steered.contains(&q.id))
+    }
+
+    /// Returns once a message of the user waits for `thread`.
+    pub(in crate::agent) async fn message_waits(&self, thread: &AgentThread) {
+        let mut queued = QUEUED.subscribe();
+        loop {
+            queued.borrow_and_update();
+            if self.next_message(thread).is_some() {
+                return;
+            }
+            if queued.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// Puts the queued message `item` into the current turn as `blocks` (none: a hook
+    /// blocked it). The thread is saved with the item's id before the queue loses it, so a
+    /// crash in between neither loses the message nor sends it twice. `false`: the user
+    /// dropped it meanwhile.
+    pub(in crate::agent) fn deliver(
+        &self,
+        thread: &mut AgentThread,
+        item: &QueuedMessage,
+        blocks: Vec<ContentBlock>,
+    ) -> bool {
+        let Some(store) = self.steers() else {
+            return false;
+        };
+        let queue = ThreadQueue::open(store);
+        if !queue
+            .items(&thread.id)
+            .is_ok_and(|items| items.iter().any(|q| q.id == item.id))
+        {
+            return false;
+        }
+        thread.steered.insert(item.id);
+        if !blocks.is_empty() {
+            thread.steer(&item.text, blocks);
+        }
+        let removed = self
+            .save(thread)
+            .and_then(|()| queue.read(&thread.id))
+            .and_then(|file| queue.write(&thread.id, &file));
+        match removed {
+            Ok(()) => thread.steered.clear(),
+            // The next save has the id; until then the queue keeps the message.
+            Err(err) => tracing::warn!("cannot save a message of thread {}: {err}", thread.id),
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentThread;
     use crate::agent::store::{ThreadHeader, ThreadOrigin};
     use crate::llm::StopReason;
 

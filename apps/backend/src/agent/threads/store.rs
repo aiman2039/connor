@@ -11,21 +11,22 @@
 //! `notice` records with the number of message records before them; logs written before
 //! these records load without notices.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::attention::AttentionHelpers;
-use crate::agent::ContextUse;
+use super::cli_state::CliStates;
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::prompt_parts::PromptParts;
 use crate::agent::proposal::PlanProposal;
-use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
+use crate::agent::run_phase::{RunEvent, RunOutcome, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
+use crate::agent::{AgentEvent, ContextUse};
 use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, RateLimit, Role, Usage};
 use crate::scope::{AtomicFile, UserState};
 
@@ -188,6 +189,7 @@ impl From<OriginFields> for ThreadOrigin {
 pub struct ThreadSaver {
     store: ThreadStore,
     saved: std::sync::atomic::AtomicUsize,
+    steered: bool,
 }
 
 impl ThreadSaver {
@@ -195,7 +197,22 @@ impl ThreadSaver {
         Self {
             store,
             saved: std::sync::atomic::AtomicUsize::new(saved),
+            steered: false,
         }
+    }
+
+    /// The run takes the messages the user queues on the thread between its steps.
+    #[must_use]
+    pub fn steered(self) -> Self {
+        Self {
+            steered: true,
+            ..self
+        }
+    }
+
+    /// The store whose queue the run reads; `None` = the run takes no messages.
+    pub(super) fn steers(&self) -> Option<&ThreadStore> {
+        self.steered.then_some(&self.store)
     }
 
     /// Appends the changes since the last save.
@@ -274,6 +291,12 @@ pub struct ThreadSummary {
     pub usage: Usage,
     /// The estimated cost of `usage` at the thread's current model.
     pub cost: CostEstimate,
+    /// How fast the model answered over the thread (zero for a CLI instance).
+    pub speed: crate::llm::ModelSpeed,
+    /// How the newest run ended, also after the user has seen the thread; `None` = no run
+    /// yet, or one that goes on or waits for the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<RunOutcome>,
     /// The rate limit the last run stopped on, while it still holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
@@ -299,7 +322,8 @@ pub enum ThreadRunStatus {
     Idle,
     /// The last run finished and the user has not seen it yet.
     Done,
-    /// The last run stopped on a failed model call and the user has not seen it yet.
+    /// The last run stopped on a failed model call, or with its process, and the user has
+    /// not seen it yet.
     Error,
 }
 
@@ -356,9 +380,24 @@ struct StateBrief {
     transitions: Vec<RunTransition>,
     #[serde(default)]
     usage: Usage,
+    #[serde(default)]
+    speed: crate::llm::ModelSpeed,
     rate_limit: Option<RateLimit>,
     #[serde(default)]
     parked_wait: Option<serde_json::Value>,
+}
+
+/// What a thread list row is made of.
+struct SummaryInput<'a> {
+    header: ThreadHeader,
+    text: &'a str,
+    /// The file time: stands in for the save time of logs written before state records
+    /// had one.
+    modified_ms: Option<u64>,
+    /// When the user last saw the thread.
+    seen_ms: u64,
+    /// True while a process has the thread open (its writer lock).
+    held: &'a dyn Fn() -> bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -375,6 +414,8 @@ enum Record {
 struct ThreadState {
     scope: String,
     pending: Option<PendingRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    step_results: Vec<ContentBlock>,
     allowed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     unsandboxed_commands: BTreeSet<Vec<String>>,
@@ -423,6 +464,10 @@ struct ThreadState {
     proposal: Option<PlanProposal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_gate: Option<crate::agent::TurnGateState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn: Option<super::turn::Turn>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    steered: BTreeSet<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -726,6 +771,7 @@ impl ThreadStore {
         let ThreadState {
             scope,
             pending,
+            step_results,
             allowed_commands,
             unsandboxed_commands,
             allowed_mcp_tools,
@@ -747,6 +793,8 @@ impl ThreadStore {
             todos,
             proposal,
             turn_gate,
+            turn,
+            steered,
             handoff_seed,
             rate_limit,
             parked_wait,
@@ -768,8 +816,15 @@ impl ThreadStore {
         thread.compacted_messages = compacted_messages;
         thread.messages = messages;
         thread.messages.extend(tail);
-        // A record no code writes (no call, say) opens as a thread with nothing pending.
-        thread.pending = pending.and_then(|record| Pending::try_from(record).ok());
+        thread.step_results = step_results;
+        // A record no code writes (no call, say) opens as an interrupted run, below.
+        let refused = match pending.map(Pending::try_from).transpose() {
+            Ok(pending) => {
+                thread.pending = pending;
+                None
+            }
+            Err(reason) => Some(reason),
+        };
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.allowed_mcp_tools = allowed_mcp_tools;
@@ -788,6 +843,8 @@ impl ThreadStore {
         thread.todos = todos;
         thread.proposal = proposal;
         thread.turn_gate = turn_gate;
+        thread.turn = turn;
+        thread.steered = steered;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
         thread.parked_wait = parked_wait;
@@ -798,6 +855,18 @@ impl ThreadStore {
         // A saved phase mid-run (not `Ended` or `Paused`) means the run was interrupted.
         if let Some(transition) = last_transition {
             thread.run.restore(transition);
+        }
+        if let Some(reason) = refused {
+            thread.close_interrupted();
+            thread.run.start(true);
+            if let Err(err) = thread.run.apply(RunEvent::Interrupted) {
+                tracing::warn!("cannot close the run of thread {id}: {err}");
+            }
+            thread.note(&AgentEvent::Notice {
+                text: format!(
+                    "the saved request cannot be answered ({reason}): its run ended as interrupted"
+                ),
+            });
         }
         Ok((header, thread, saved))
     }
@@ -851,13 +920,14 @@ impl ThreadStore {
 
     /// Thread list rows for all saved threads, newest activity first. Each log is read
     /// once; only its newest header and state records and its first user message are
-    /// parsed. A blocked delegated child marks its parents blocked.
+    /// parsed. A blocked delegated child marks the parent whose run waits for it blocked.
     pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(Vec::new());
         };
         let seen = self.seen();
         let mut rows = Vec::new();
+        let mut waits = HashMap::new();
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "jsonl")
@@ -871,26 +941,35 @@ impl ThreadStore {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
                 let seen_ms = seen.get(&header.id).copied().unwrap_or(0);
-                let mut row = Self::summary(header, &text, modified_ms, seen_ms);
-                if let Some(live) = super::cli_state::CliStates::live_status(self, &row.header.id) {
+                let id = header.id.clone();
+                let mut row = Self::summary(SummaryInput {
+                    header,
+                    text: &text,
+                    modified_ms,
+                    seen_ms,
+                    held: &|| CliStates::lock_held(&self.lock_path(&id)),
+                });
+                if let Some(live) = CliStates::live_status(self, &id) {
                     row.status = live;
+                    waits.insert(id, CliStates::delegating(self, &row.header.id));
                 }
                 rows.push(row);
             }
         }
         rows.sort_by(|a, b| (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id)));
-        AttentionHelpers::roll_up(&mut rows);
+        AttentionHelpers::roll_up(&mut rows, &waits);
         Ok(rows)
     }
 
-    /// One list row from a log's text. `modified_ms` (the file time) stands in for the
-    /// save time of logs written before state records had one.
-    fn summary(
-        header: ThreadHeader,
-        text: &str,
-        modified_ms: Option<u64>,
-        seen_ms: u64,
-    ) -> ThreadSummary {
+    /// One list row from a log's text.
+    fn summary(input: SummaryInput<'_>) -> ThreadSummary {
+        let SummaryInput {
+            header,
+            text,
+            modified_ms,
+            seen_ms,
+            held,
+        } = input;
         let state = text
             .lines()
             .rev()
@@ -921,7 +1000,15 @@ impl ThreadStore {
                     })
                     .find_map(|message| ThreadSummary::reply_of(&message))
             });
-        let status = Self::status_of(state.as_ref(), seen_ms);
+        let last_run = Self::last_run(text);
+        let ended = last_run
+            .as_ref()
+            .filter(|_| state.as_ref().is_some_and(|s| s.pending.is_none()))
+            .and_then(|run| run.transitions.last().copied())
+            .filter(|last| last.to == RunPhase::Ended || !held())
+            .and_then(RunOutcome::of);
+        let last_run = last_run.filter(|run| run.saved_ms > seen_ms);
+        let status = Self::status_of(state.as_ref(), last_run.as_ref(), held);
         let saved_ms = state.as_ref().map_or(0, |s| s.saved_ms);
         let last_ms = if saved_ms > 0 {
             saved_ms
@@ -929,6 +1016,7 @@ impl ThreadStore {
             modified_ms.unwrap_or(0)
         };
         let usage = state.as_ref().map_or_else(Usage::default, |s| s.usage);
+        let speed = state.as_ref().map_or_default(|s| s.speed);
         let cost = PriceTable::current().estimate(&header.provider, &header.model, usage);
         let rate_limit = state
             .as_ref()
@@ -945,31 +1033,55 @@ impl ThreadStore {
             status,
             usage,
             cost,
+            speed,
+            ended,
             rate_limit,
             stalled_secs: None,
             interrupted_wait,
         }
     }
 
-    /// `blocked` from the saved pending request; `error` or `done` when the newest state
-    /// record ends a run (on a model error, or else) later than the user last saw the
-    /// thread.
-    fn status_of(state: Option<&StateBrief>, seen_ms: u64) -> ThreadRunStatus {
+    /// The newest state record with a run transition. A later record without one (a note
+    /// added to the thread) does not hide how the run ended.
+    fn last_run(text: &str) -> Option<StateBrief> {
+        text.lines()
+            .rev()
+            .filter(|line| line.starts_with(STATE_LINE))
+            .filter_map(|line| serde_json::from_str::<StateBrief>(line).ok())
+            .find(|state| !state.transitions.is_empty())
+    }
+
+    /// `blocked` from the saved pending request; `error` or `done` from `last_run`, the
+    /// record of the newest run when the user has not seen the thread since. A run that
+    /// the log shows in progress while no process holds the thread (`held`) stopped with
+    /// its process: an error, unless it waits for Resume.
+    fn status_of(
+        state: Option<&StateBrief>,
+        last_run: Option<&StateBrief>,
+        held: &dyn Fn() -> bool,
+    ) -> ThreadRunStatus {
         let Some(state) = state else {
             return ThreadRunStatus::Idle;
         };
         if state.pending.is_some() {
             return ThreadRunStatus::Blocked;
         }
-        match state.transitions.last() {
-            Some(last) if last.to == RunPhase::Ended && state.saved_ms > seen_ms => {
-                if last.event == RunEvent::ModelError {
-                    ThreadRunStatus::Error
-                } else {
-                    ThreadRunStatus::Done
-                }
+        let Some(last) = last_run.and_then(|run| run.transitions.last().copied()) else {
+            return ThreadRunStatus::Idle;
+        };
+        match RunOutcome::of(last) {
+            Some(RunOutcome::Failed) => ThreadRunStatus::Error,
+            Some(RunOutcome::Interrupted) if last.to == RunPhase::Ended => ThreadRunStatus::Error,
+            Some(RunOutcome::Interrupted) if state.parked_wait.is_none() && !held() => {
+                ThreadRunStatus::Error
             }
-            _ => ThreadRunStatus::Idle,
+            Some(RunOutcome::Interrupted) | None => ThreadRunStatus::Idle,
+            Some(
+                RunOutcome::Done
+                | RunOutcome::StepLimit
+                | RunOutcome::HookBlocked
+                | RunOutcome::Cancelled,
+            ) => ThreadRunStatus::Done,
         }
     }
 
@@ -1046,6 +1158,7 @@ impl ThreadStore {
         Self::line(&Record::State(Box::new(ThreadState {
             scope: thread.scope.clone(),
             pending: thread.pending.clone().map(PendingRecord::from),
+            step_results: thread.step_results.clone(),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
@@ -1071,6 +1184,8 @@ impl ThreadStore {
             todos: thread.todos.clone(),
             proposal: thread.proposal.clone(),
             turn_gate: thread.turn_gate.clone(),
+            turn: thread.turn.clone(),
+            steered: thread.steered.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),
             parked_wait: thread.parked_wait.clone(),
@@ -1162,6 +1277,24 @@ impl ThreadStore {
         self.locks.join(format!("{id}.lock"))
     }
 
+    /// The queued messages that thread `id` has saved already (see
+    /// [`AgentThread::steered`]).
+    pub(super) fn steered(&self, id: &str) -> Result<BTreeSet<u64>, StoreError> {
+        #[derive(Deserialize)]
+        struct Steered {
+            #[serde(default)]
+            steered: BTreeSet<u64>,
+        }
+        let path = self.path(id);
+        let text = Self::read_log(&path).map_err(|source| Self::io(&path, source))?;
+        Ok(text
+            .lines()
+            .rev()
+            .find(|line| line.starts_with(STATE_LINE))
+            .and_then(|line| serde_json::from_str::<Steered>(line).ok())
+            .map_or_default(|state| state.steered))
+    }
+
     /// The queued messages of a saved thread (#781, `threads/queue.rs`); `None` when no
     /// thread `id` is saved.
     pub(super) fn queue_path(&self, id: &str) -> Option<PathBuf> {
@@ -1181,8 +1314,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::Approval;
     use crate::agent::thread::{ChildRef, ToolCall, ToolStep};
-    use crate::agent::{AgentEvent, Approval};
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
     /// A store in a temp folder; the folder goes when this is dropped.
@@ -1582,6 +1715,80 @@ mod tests {
         // A log with no transition records replays to nothing and still opens.
         let (_, loaded, _) = store.load("t1").unwrap();
         assert!(loaded.run.unsaved().is_empty());
+    }
+
+    #[test]
+    fn a_log_from_before_the_turn_record_still_loads() {
+        let store = store();
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
+        store.create(&header("t1"), &thread).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        let log = std::fs::read_to_string(store.path("t1")).unwrap();
+        assert!(
+            !log.contains("\"turn\"") && !log.contains("step_results"),
+            "{log}"
+        );
+        assert_eq!(store.load("t1").unwrap().1.turn, None);
+        thread.begin_turn();
+        store.save(&mut thread, saved).unwrap();
+        let (_, loaded, _) = store.load("t1").unwrap();
+        assert!(loaded.turn.is_some());
+        assert_eq!(loaded.turn, thread.turn);
+    }
+
+    #[test]
+    fn a_refused_pending_record_opens_as_an_interrupted_run() {
+        use crate::agent::RunMachine;
+        let store = store();
+        let mut thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        store.create(&header("t1"), &thread).unwrap();
+        for event in [RunEvent::Send, RunEvent::ToolUse, RunEvent::NeedsApproval] {
+            thread.run.apply(event).unwrap();
+        }
+        let input = json!({ "argv": ["make"] });
+        thread.push_user_blocks(vec![ContentBlock::Text { text: "go".into() }]);
+        thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::ToolUse {
+                id: "c1".into(),
+                name: "run_command".into(),
+                input: input.clone(),
+            }],
+            raw: None,
+        });
+        thread.pending = Some(Pending::UserCommand {
+            call: ToolCall {
+                id: "c1".into(),
+                name: "run_command".into(),
+                input,
+            },
+            approval: Approval::Command {
+                argv: vec!["make".into()],
+            },
+        });
+        store.save(&mut thread, 0).unwrap();
+        // A record that no code writes: a wait without its call.
+        let path = store.path("t1");
+        let log = std::fs::read_to_string(&path).unwrap();
+        let (head, last) = log.trim_end().rsplit_once('\n').unwrap();
+        let mut state: serde_json::Value = serde_json::from_str(last).unwrap();
+        state["pending"]["calls"] = json!([]);
+        std::fs::write(&path, format!("{head}\n{state}\n")).unwrap();
+
+        let (_, mut loaded, saved) = store.load("t1").unwrap();
+        assert!(loaded.pending.is_none());
+        assert!(matches!(
+            &loaded.messages.last().unwrap().content[..],
+            [ContentBlock::ToolResult { tool_use_id, is_error: true, .. }] if tool_use_id == "c1"
+        ));
+        assert!(matches!(
+            &loaded.notices[..],
+            [ThreadNotice { event: AgentEvent::Notice { text }, .. }] if text.contains("no tool call")
+        ));
+        store.save(&mut loaded, saved).unwrap();
+        let log = store.transitions("t1").unwrap();
+        assert_eq!(log.last().map(|t| t.event), Some(RunEvent::Interrupted));
+        assert_eq!(RunMachine::replay(&log), Ok(4));
     }
 
     #[test]
@@ -2013,11 +2220,63 @@ mod tests {
     }
 
     #[test]
-    fn a_blocked_delegated_child_blocks_its_parents() {
+    fn a_note_does_not_hide_how_the_run_ended_and_a_seen_run_stays_seen() {
         let store = store();
-        let root = AgentThread::new("p".into(), ".".into(), String::new());
-        store.create(&header("p"), &root).unwrap();
-        let middle = AgentThread::new("m".into(), "apps".into(), String::new());
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        store.create(&header("t"), &thread).unwrap();
+        thread.run.apply(RunEvent::Send).unwrap();
+        thread.run.apply(RunEvent::ModelError).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        thread.add_context("stopped by lead");
+        let saved = store.save(&mut thread, saved).unwrap();
+        let status = |store: &ThreadStore| store.summaries().unwrap()[0].status;
+        assert_eq!(status(&store), ThreadRunStatus::Error);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.mark_seen("t");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread.add_context("another note");
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(status(&store), ThreadRunStatus::Idle);
+    }
+
+    /// The log ends inside a run: with its process gone, the run failed.
+    #[test]
+    fn a_run_that_stopped_with_its_process_is_an_error() {
+        let store = store();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        store.create(&header("t"), &thread).unwrap();
+        thread.run.apply(RunEvent::Send).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        let status = |store: &ThreadStore| store.summaries().unwrap()[0].status;
+        let lock = store.lock("t").unwrap();
+        assert_eq!(status(&store), ThreadRunStatus::Idle, "it runs elsewhere");
+        drop(lock);
+        assert_eq!(status(&store), ThreadRunStatus::Error);
+        thread.parked_wait = Some(ParkedWait {
+            call_id: "w".into(),
+            ids: vec!["k".into()],
+            all: false,
+            started_ms: 1,
+            deadline_ms: 2,
+            timeout_secs: 1,
+        });
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(status(&store), ThreadRunStatus::Idle, "it waits for Resume");
+    }
+
+    #[test]
+    fn a_blocked_child_blocks_only_the_parents_that_wait_for_it() {
+        use crate::agent::{CliRunState, CliStateReport};
+        let store = store();
+        let states = CliStates::new(&store.root);
+        let approval = Approval::Command {
+            argv: vec!["make".into()],
+        };
+        let call = || ToolCall {
+            id: "c".into(),
+            name: "run_command".into(),
+            input: serde_json::json!({}),
+        };
         let delegated = |id: &str, parent: &str| ThreadHeader {
             origin: ThreadOrigin::Delegated {
                 parent: parent.into(),
@@ -2025,41 +2284,73 @@ mod tests {
             },
             ..header(id)
         };
-        store.create(&delegated("m", "p"), &middle).unwrap();
-        let mut child = AgentThread::new("c".into(), "apps/x".into(), String::new());
-        store.create(&delegated("c", "m"), &child).unwrap();
-        let other = AgentThread::new("o".into(), ".".into(), String::new());
-        store.create(&header("o"), &other).unwrap();
-        let mut fork = AgentThread::new("f".into(), ".".into(), String::new());
         let forked = ThreadHeader {
             origin: ThreadOrigin::Forked { parent: "o".into() },
             ..header("f")
         };
-        store.create(&forked, &fork).unwrap();
-        for thread in [&mut child, &mut fork] {
-            thread.pending = Some(Pending::UserCommand {
-                call: ToolCall {
-                    id: "c".into(),
-                    name: "run_command".into(),
-                    input: serde_json::json!({}),
-                },
-                approval: Approval::Command {
-                    argv: vec!["make".into()],
-                },
-            });
-            store.save(thread, 0).unwrap();
+        // `p`, a live CLI turn, waits for `m`, which has the request of `c`. `old` started
+        // `c2` in a turn that is over; `o` was forked.
+        for (header, pending) in [
+            (header("p"), None),
+            (
+                delegated("m", "p"),
+                Some(Pending::Child {
+                    step: ToolStep {
+                        head: call(),
+                        rest: Vec::new(),
+                        results: Vec::new(),
+                        ahead: Vec::new(),
+                    },
+                    approval: approval.clone(),
+                    child: ChildRef {
+                        id: "c".into(),
+                        call_id: None,
+                    },
+                }),
+            ),
+            (
+                delegated("c", "m"),
+                Some(Pending::UserCommand {
+                    call: call(),
+                    approval: approval.clone(),
+                }),
+            ),
+            (header("old"), None),
+            (
+                delegated("c2", "old"),
+                Some(Pending::UserCommand {
+                    call: call(),
+                    approval: approval.clone(),
+                }),
+            ),
+            (header("o"), None),
+            (
+                forked,
+                Some(Pending::UserCommand {
+                    call: call(),
+                    approval: approval.clone(),
+                }),
+            ),
+        ] {
+            let mut thread = AgentThread::new(header.id.clone(), ".".into(), String::new());
+            store.create(&header, &thread).unwrap();
+            thread.pending = pending;
+            store.save(&mut thread, 0).unwrap();
         }
+        states
+            .apply("p", &CliStateReport::now(CliRunState::Working, None))
+            .unwrap();
+        states.set_waiting_children("p", &["m".into()]).unwrap();
+        // Left behind by a turn that is over.
+        states.set_waiting_children("old", &["c2".into()]).unwrap();
+        let _live = store.lock("p").unwrap();
         let rows = store.summaries().unwrap();
         let status = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap().status;
-        assert_eq!(status("c"), ThreadRunStatus::Blocked);
-        assert_eq!(status("m"), ThreadRunStatus::Blocked, "delegated parent");
-        assert_eq!(status("p"), ThreadRunStatus::Blocked, "its parent too");
-        assert_eq!(status("f"), ThreadRunStatus::Blocked);
-        assert_eq!(
-            status("o"),
-            ThreadRunStatus::Idle,
-            "a fork does not block its parent"
-        );
+        for id in ["c", "m", "p", "c2", "f"] {
+            assert_eq!(status(id), ThreadRunStatus::Blocked, "{id}");
+        }
+        assert_eq!(status("old"), ThreadRunStatus::Idle, "its turn is over");
+        assert_eq!(status("o"), ThreadRunStatus::Idle, "a fork is separate");
     }
 
     #[test]

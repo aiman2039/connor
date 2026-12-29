@@ -62,6 +62,11 @@ pub enum ThreadAct {
     StopTree,
     /// Goes on with an interrupted `wait_threads`.
     ResumeWait,
+    /// Asks before it stops one worker of a lead.
+    AskStop,
+    Stop,
+    /// Writes a message to a worker that is not open here.
+    Message,
     Open,
     Changes,
     Rename,

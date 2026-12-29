@@ -334,7 +334,7 @@ fn ctrl(c: &mut Controller, ch: char) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_end() {
+async fn messages_sent_during_a_run_wait_for_the_permission_and_then_join_the_run() {
     let root = repo();
     let mut c = scripted_controller(
         &root,
@@ -342,9 +342,8 @@ async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_en
             { "content": [{ "type": "tool_use", "id": "c1", "name": "write_file",
                             "input": { "path": "b/x.txt", "content": "hi" } }],
               "stop": "tool_use" },
-            reply("done"),
-            reply("tests pass"),
-            reply("lint clean"),
+            reply("written, tested and linted"),
+            reply("released"),
         ]),
     );
     type_text(&mut c, "write it");
@@ -354,6 +353,8 @@ async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_en
     // Enter during the run queues each message on the thread (the store keeps them).
     type_text(&mut c, "then test");
     press(&mut c, KeyCode::Enter);
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.contains("reads it after this step"), "{flash}");
     type_text(&mut c, "and lint");
     press(&mut c, KeyCode::Enter);
     let texts: Vec<_> = c.app.queue.iter().map(|q| q.text.as_str()).collect();
@@ -375,14 +376,54 @@ async fn queued_messages_wait_for_the_permission_and_run_one_by_one_when_runs_en
     assert!(c.app.request.is_some());
     assert_eq!(c.app.queue.len(), 2);
 
-    // Allow; the run ends; the queued messages go out as the next runs, one each.
+    // `/queue add` is for after the run.
+    type_text(&mut c, "/queue add release it");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.queue.len(), 3, "{:?}", c.app.flash);
+
+    // Allow (Esc shows the request): the run reads both messages after the step; the third
+    // one is the next run.
+    press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Char('1'));
     settle(&mut c).await;
     assert!(c.app.queue.is_empty());
     let entries = &c.app.transcript.entries;
-    assert!(entries.contains(&Entry::User("then test".into())));
-    assert!(entries.contains(&Entry::User("and lint".into())));
-    assert_eq!(entries.last(), Some(&Entry::Assistant("lint clean".into())));
+    let at = entries
+        .iter()
+        .position(|e| *e == Entry::User("then test".into()))
+        .unwrap();
+    assert_eq!(
+        entries[at..],
+        [
+            Entry::User("then test".into()),
+            Entry::User("and lint".into()),
+            Entry::Assistant("written, tested and linted".into()),
+            Entry::User("release it".into()),
+            Entry::Assistant("released".into()),
+        ]
+    );
+    // Opened again, the messages are at the same place.
+    let (_, thread, _) = store.load(&id).unwrap();
+    let said: Vec<_> = connor_backend::agent::DisplayHelpers::items(&thread)
+        .into_iter()
+        .filter_map(|item| match item {
+            connor_backend::agent::DisplayItem::Block {
+                block: connor_backend::llm::ContentBlock::Text { text },
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        said[1..],
+        [
+            "then test",
+            "and lint",
+            "written, tested and linted",
+            "release it",
+            "released"
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
