@@ -29,6 +29,8 @@ pub enum Action {
     Quit,
     /// Ctrl+C while idle: the second one in a row quits.
     QuitAsk,
+    /// Ctrl+C with text in the message: clears it.
+    ClearInput,
     /// Stop the run after the current step.
     Cancel,
     /// Tab: Chat, Changes, Threads.
@@ -151,6 +153,8 @@ pub struct KeyContext {
     /// The `/` menu is open.
     pub menu: bool,
     pub input_empty: bool,
+    /// Letters go to the message: nothing is open over the chat.
+    pub typing: bool,
     /// The start screen offers recent threads.
     pub start: bool,
     /// Ctrl+R reverse search is open.
@@ -175,9 +179,13 @@ impl KeyMap {
         if ctx.secret {
             return Self::secret(key);
         }
+        let copy =
+            key.code == KeyCode::Char('c') && (ctrl || key.modifiers.contains(KeyModifiers::SUPER));
         match key.code {
-            KeyCode::Char('c') if ctrl && ctx.running => return Some(Action::Cancel),
-            KeyCode::Char('c' | 'd') if ctrl => return Some(Action::QuitAsk),
+            _ if copy && ctx.typing && !ctx.input_empty => return Some(Action::ClearInput),
+            _ if copy && ctx.running => return Some(Action::Cancel),
+            _ if copy => return Some(Action::QuitAsk),
+            KeyCode::Char('d') if ctrl => return Some(Action::QuitAsk),
             KeyCode::Char('o') if ctrl => return Some(Action::ToggleOutput),
             _ => {}
         }
@@ -346,7 +354,9 @@ impl KeyMap {
     fn secret(key: KeyEvent) -> Option<Action> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('c') if ctrl => Some(Action::SecretCancel),
+            KeyCode::Char('c') if ctrl || key.modifiers.contains(KeyModifiers::SUPER) => {
+                Some(Action::SecretCancel)
+            }
             KeyCode::Char(_) if ctrl => None,
             KeyCode::Char(c) => Some(Action::SecretType(c)),
             KeyCode::Backspace => Some(Action::SecretBackspace),
@@ -517,6 +527,17 @@ mod tests {
         assert_eq!(esc(open(|c| c.view = View::Threads)), Some(Action::Back));
         let overlay = open(|c| c.overlay = true);
         assert_eq!(KeyMap::action(overlay, ctrl('c')), Some(Action::Cancel));
+        // Text in the message is cleared first; the run goes on.
+        let draft = open(|c| {
+            c.typing = true;
+            c.input_empty = false;
+        });
+        let empty = open(|c| {
+            c.typing = true;
+            c.input_empty = true;
+        });
+        assert_eq!(KeyMap::action(draft, ctrl('c')), Some(Action::ClearInput));
+        assert_eq!(KeyMap::action(empty, ctrl('c')), Some(Action::Cancel));
         assert_eq!(
             KeyMap::action(ctx(View::Threads), ctrl('c')),
             Some(Action::QuitAsk)

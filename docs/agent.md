@@ -1150,7 +1150,8 @@ first source that sets it, highest first:
 2. the `CONNOR_*` variable;
 3. repo-local `.connor/settings.local.jsonc` (git-ignored, this machine only);
 4. repo-shared `.connor.jsonc` at the repo root (committed);
-5. user `~/.connor/settings.jsonc`;
+5. user `~/.connor/settings.jsonc` (the first `connor tui` or `connor chat` makes it, with
+   examples as comments);
 6. the built-in default.
 
 | Key | Variable | Default | In `.connor.jsonc` |

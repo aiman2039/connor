@@ -149,13 +149,13 @@ impl UserState {
 
     /// Every repo with session data in the home folder, by name.
     pub fn saved_repos() -> Vec<SavedRepo> {
-        Self::home().map_or_else(Vec::new, |home| Self::saved_in(&home.join(REPOS_DIR)))
+        super::UserHome::dir().map_or_else(Vec::new, |home| Self::saved_in(&home.join(REPOS_DIR)))
     }
 
     /// Deletes the session data `name`. Refuses the data of a checkout that is still there
     /// unless `force`.
     pub fn remove_repo(name: &str, force: bool) -> Result<SavedRepo, String> {
-        let base = Self::home()
+        let base = super::UserHome::dir()
             .ok_or("cannot find the home folder (HOME is not set)")?
             .join(REPOS_DIR);
         let saved = Self::saved_in(&base)
@@ -200,17 +200,11 @@ impl UserState {
             .sum()
     }
 
-    fn home() -> Option<PathBuf> {
-        std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from)
-    }
-
     /// The repos folder for the checkout `main`. A [`TestRepo`] of this process has a home
     /// folder of its own, so a test never writes in the real one.
     fn base(main: &Path) -> Option<PathBuf> {
         TestRepo::home_of(main)
-            .or_else(Self::home)
+            .or_else(super::UserHome::dir)
             .map(|home| home.join(REPOS_DIR))
     }
 
@@ -297,7 +291,7 @@ impl UserState {
     }
 
     fn new_id() -> String {
-        uuid::Uuid::new_v4().simple().to_string()
+        super::NewId::next()
     }
 
     fn id(main: &Path) -> Option<String> {

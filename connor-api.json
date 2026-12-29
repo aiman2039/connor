@@ -12297,6 +12297,12 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "StaticMethod",
+        "name": "create_user_file",
+        "signature": "pub fn create_user_file(home: &Path) -> std::io::Result<bool>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
         "name": "global",
         "signature": "pub fn global() -> Option<&'static Self>"
       },
@@ -19629,6 +19635,30 @@
         "kind": "StaticMethod",
         "name": "trust",
         "signature": "pub fn trust(root: &Path) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::scope::user_home",
+        "kind": "Struct",
+        "name": "NewId",
+        "signature": "pub struct NewId"
+      },
+      {
+        "path": "connor_backend::scope::user_home",
+        "kind": "Struct",
+        "name": "UserHome",
+        "signature": "pub struct UserHome"
+      },
+      {
+        "path": "connor_backend::scope::user_home::NewId",
+        "kind": "StaticMethod",
+        "name": "next",
+        "signature": "pub fn next() -> String"
+      },
+      {
+        "path": "connor_backend::scope::user_home::UserHome",
+        "kind": "StaticMethod",
+        "name": "dir",
+        "signature": "pub fn dir() -> Option<PathBuf>"
       },
       {
         "path": "connor_backend::scope::user_state",

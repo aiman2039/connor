@@ -38,7 +38,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Shift+Tab", "Plan first, without editing. Again to edit"),
             ("Ctrl+O", "Show the full output of every step"),
             ("Esc Esc", "Go back to an earlier reply"),
-            ("Ctrl+C", "Stop the run. Twice when idle, quit"),
+            ("Ctrl+C", "Clear the message, stop the run, or twice: quit"),
             ("Ctrl+Q", "Quit"),
             ("Ctrl+L", "Draw the screen again"),
             ("Ctrl+Z", "Back to the shell; fg returns"),

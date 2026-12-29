@@ -35,6 +35,17 @@ use serde_json::Value;
 
 pub const MANAGED_FILE: &str = ".connor/settings.managed.jsonc";
 pub const USER_FILE: &str = ".connor/settings.jsonc";
+/// A new [`USER_FILE`]: the defaults of common keys, as comments.
+const USER_TEMPLATE: &str = r#"// Your Connor settings, for every repo. Remove `//` before a line to change it.
+// All keys: https://github.com/aiman2039/connor/blob/master/docs/agent.md#settings
+{
+  // "model": { "provider": "anthropic", "effort": "high" },
+  // "permissions": "auto", // "ask": stop before each call that needs approval
+  // "notify": true,
+  // "worktrees": true,
+  // "threads": { "costCap": 10, "cliRuns": 10 } // of one lead: USD, and CLI runs
+}
+"#;
 pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
 pub const SHARED_FILE: &str = ".connor.jsonc";
 
@@ -274,10 +285,25 @@ impl LayeredSettings {
         if GLOBAL.get().is_some() {
             return Ok(());
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = crate::scope::UserHome::dir();
         let settings = Self::load(home.as_deref(), root)?;
         let _ = GLOBAL.set(settings);
         Ok(())
+    }
+
+    /// Makes the user file on the first start, with every line a comment, so it sets
+    /// nothing. Never changes a file that exists. True when it was made.
+    pub fn create_user_file(home: &Path) -> std::io::Result<bool> {
+        use std::io::Write as _;
+        let path = home.join(USER_FILE);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => file.write_all(USER_TEMPLATE.as_bytes()).map(|()| true),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(err) => Err(err),
+        }
     }
 
     /// The settings of this process; `None` before [`Self::init_global`] (tests).

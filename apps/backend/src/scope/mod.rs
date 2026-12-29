@@ -15,6 +15,7 @@ pub mod trust;
 
 mod state_move;
 mod test_repo;
+mod user_home;
 mod user_state;
 pub use atomic::{AtomicFile, ConnorMetaLock};
 pub use child_env::{CONNOR_SECRETS, ChildEnv};
@@ -22,6 +23,7 @@ pub use git::GitHelpers;
 pub use state_move::StateMove;
 pub use test_repo::TestRepo;
 pub use trust::{RepoTrust, TRUST_ENV};
+pub use user_home::{NewId, UserHome};
 pub use user_state::{SavedRepo, UserState};
 
 /// File name of a component's JSONC metadata. A folder with this file is a component.

@@ -33,7 +33,7 @@ impl ConfigCommand {
     pub(crate) fn execute(command: &ConfigCommands) -> Result<ExitCode, String> {
         let ConfigCommands::Show { origin, root } = command;
         let root = RootHelpers::resolve(root.as_deref())?;
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = connor_backend::scope::UserHome::dir();
         let settings = LayeredSettings::load(home.as_deref(), &root)?;
         let report = settings.report(&|name| std::env::var(name).ok(), *origin);
         Out::line(report.trim_end());

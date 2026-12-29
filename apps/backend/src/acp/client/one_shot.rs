@@ -135,7 +135,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Result<Self, CliError> {
         let dir =
-            std::env::temp_dir().join(format!("connor-one-shot-{}", uuid::Uuid::new_v4().simple()));
+            std::env::temp_dir().join(format!("connor-one-shot-{}", crate::scope::NewId::next()));
         std::fs::create_dir_all(&dir).map_err(|err| CliError::Start {
             reason: format!("cannot create {}: {err}", dir.display()),
         })?;

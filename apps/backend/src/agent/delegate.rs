@@ -579,7 +579,7 @@ impl DelegateRules {
             other => other.to_string(),
         })?;
         AgentRunner::check_depth(store, &parent_header)?;
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = crate::scope::NewId::next();
         // The parent's model, effort and worktree, and nothing else: its title and archived
         // flag are about the parent.
         let header = ThreadHeader {

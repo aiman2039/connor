@@ -312,6 +312,8 @@ jobs:
           edition = "2021"
           '@
           Set-Content -Path (Join-Path $repo 'src/lib.rs') -Value 'pub fn add(a: u8, b: u8) -> u8 { a + b }'
+          # The pinned toolchain has rust-src, which Rust indexing needs.
+          Copy-Item 'rust-toolchain.toml' $repo
           Push-Location $repo
           try {
             git init -q

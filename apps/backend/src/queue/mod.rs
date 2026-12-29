@@ -9,7 +9,6 @@ mod flow;
 mod store;
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 pub use flow::{
     AskQueueItemsInput, AskQueueSubitemsInput, BlockedTarget, QueueFlow, QueuePlace, SubmitOutcome,
@@ -289,7 +288,7 @@ impl ReviewQueue {
         self.items.insert(
             pos + 1,
             ReviewItem {
-                id: Uuid::new_v4().to_string(),
+                id: crate::scope::NewId::next(),
                 title: format!("{} (Part B: Follow-up)", current.title),
                 prompt: format!("Bisected from '{}': {focus}", current.title),
                 options: vec![

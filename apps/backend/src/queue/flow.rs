@@ -6,7 +6,6 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::{ItemState, ProposedItems, ReviewItem, ReviewQueue};
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
@@ -415,7 +414,7 @@ impl QueueFlow {
             target_files,
         } = fields;
         ReviewItem {
-            id: Uuid::new_v4().to_string(),
+            id: crate::scope::NewId::next(),
             title,
             prompt,
             options,

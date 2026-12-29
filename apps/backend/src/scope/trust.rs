@@ -55,7 +55,7 @@ impl RepoTrust {
     }
 
     fn store_path() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(STORE_FILE))
+        super::UserHome::dir().map(|home| home.join(STORE_FILE))
     }
 
     fn read(store: &Path) -> TrustStore {

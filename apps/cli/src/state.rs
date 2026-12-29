@@ -6,7 +6,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use connor_backend::agent::AttachmentHelpers;
-use connor_backend::scope::{SavedRepo, UserState};
+use connor_backend::config::LayeredSettings;
+use connor_backend::scope::{SavedRepo, UserHome, UserState};
 
 use crate::chat::Out;
 
@@ -63,10 +64,19 @@ impl StateCommand {
 pub(crate) struct SessionData;
 
 impl SessionData {
-    /// Finds the session data of the repo, and moves what an older version kept in
+    /// Makes the user's settings file on the first start, finds the session data of the repo,
+    /// and moves what an older version kept in
     /// `.connor-state`. Prints what moved and what did not; the command goes on.
     pub(crate) fn prepare(root: &Path) {
         let mut err = std::io::stderr();
+        if let Some(home) = UserHome::dir()
+            && let Err(reason) = LayeredSettings::create_user_file(&home)
+        {
+            let _ = writeln!(
+                err,
+                "warning: cannot make ~/.connor/settings.jsonc: {reason}"
+            );
+        }
         match UserState::prepare(root) {
             Ok(done) => {
                 if done.moved > 0 {

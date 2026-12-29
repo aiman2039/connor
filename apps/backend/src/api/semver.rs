@@ -63,7 +63,7 @@ impl SemverHelpers {
     pub fn find_tool_from_env() -> Option<PathBuf> {
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));
+            .or_else(|| crate::scope::UserHome::dir().map(|h| h.join(".cargo")));
         Self::find_tool(std::env::var_os("PATH").as_deref(), cargo_home.as_deref())
     }
 

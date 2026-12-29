@@ -305,7 +305,7 @@ impl MutantsTool {
             std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect());
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));
+            .or_else(|| crate::scope::UserHome::dir().map(|h| h.join(".cargo")));
         dirs.extend(cargo_home.map(|home| home.join("bin")));
         dirs
     }

@@ -1,11 +1,24 @@
 # Tests that start a real indexer (`rust-analyzer scip`, `scip-typescript`, …), directly
-# or through `connor check` / `connor init`, share the `indexers` group: at most 3 run at
-# once, so a full run no longer starts one indexer per core. The list was measured with a
+# or through `connor check` / `connor init`, share the `indexers` group: at most 8 run at
+# once, so a full run no longer starts one indexer per core (3 made the group wait: 83 s for
+# the full run on 18 cores, 60 s with 8). The list was measured with a
 # logging `rust-analyzer` shim first on PATH (2026-11-10). AGENTS.md "Testing" says how to
 # add a new indexer test.
 
 [test-groups]
-indexers = { max-threads = 3 }
+indexers = { max-threads = 8 }
+
+# The longest tests start first, else one of them ends the run alone.
+[[profile.default.overrides]]
+filter = '''
+test(/per_package_index_/)
+| test(/real_index_bare_ambiguous/)
+| test(/^check::(drift|exposed)::tests::real_index_/)
+| test(/real_index_reach_steps_follow/)
+| test(/real_index_emits_binds_to/)
+| test(=cases::cli::api_snapshot_then_diff_json)
+'''
+priority = 100
 
 # connor-backend unit tests: whole modules where they hold indexer tests, and the
 # `real_index_` name in the large check::tests module.

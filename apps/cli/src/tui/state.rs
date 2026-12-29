@@ -374,6 +374,7 @@ impl App {
             running: self.status.running,
             menu: self.menu_open(),
             input_empty: self.input.text().is_empty(),
+            typing: typing && self.search.is_none(),
             start: typing && self.on_start() && !self.recents().is_empty(),
             search: self.search.is_some(),
             mention: typing && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),

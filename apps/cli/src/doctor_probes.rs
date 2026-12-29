@@ -180,7 +180,7 @@ impl Probes {
     }
 
     pub(crate) fn settings(root: &Path) -> SettingsFacts {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = connor_backend::scope::UserHome::dir();
         let settings = LayeredSettings::load(home.as_deref(), root);
         let broken_shared = settings.as_ref().ok().and_then(|settings| {
             settings

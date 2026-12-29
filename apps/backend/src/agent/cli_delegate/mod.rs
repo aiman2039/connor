@@ -147,7 +147,7 @@ impl TurnDelegates {
                 "plan mode is on: `delegate` does not run. Read and investigate, then call `propose_plan`",
             );
         }
-        let call_id = format!("mcp-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let call_id = format!("mcp-{}", crate::scope::NewId::next());
         let store = ThreadStore::for_thread_root(&self.thread_root);
         let input = DelegateInput {
             thread_root: &self.thread_root,

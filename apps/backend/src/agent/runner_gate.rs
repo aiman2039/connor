@@ -178,7 +178,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<Approval, AgentError> {
         let call = ToolCall {
-            id: format!("gate_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+            id: format!("gate_{}", crate::scope::NewId::next()),
             name: "turn_gate".to_string(),
             input: json!({}),
         };

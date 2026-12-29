@@ -44,7 +44,7 @@ message answers a pending approval. See [agent.md](agent.md).
 
 ## `connor tui`
 
-`connor tui [--scope DIR] [--thread ID] [--goal G]` opens a full-screen UI (ratatui) over
+`connor tui [--scope DIR] [--resume ID] [--goal G]` opens a full-screen UI (ratatui) over
 the same agent loop and thread store as `connor chat`. It has three views at full width;
 `Tab` goes to the next one:
 
@@ -69,8 +69,8 @@ and retries count; tools and questions to you do not). It is saved with the thre
 
 The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.
-Without `--thread`, the first message starts a
-new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
+Without `--resume`, the first message starts a
+new thread in `--scope`. When Connor ends, it prints the command that opens the thread again. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
 `--compact-at`, `--no-worktree`, `--root` as for `connor chat`.
 
 | Key | Where | Action |
@@ -85,7 +85,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |
 | Ctrl+O | everywhere | show the full output of every step, or one line each |
-| Ctrl+C | everywhere | during a run: stop it. Idle: press twice to quit |
+| Ctrl+C (Cmd+C where the terminal sends it) | everywhere | clear the message (↑ brings it back). With no message: stop the run; idle, press twice to quit |
 | Ctrl+Q | everywhere | quit (during a run: stop, then quit). A second Ctrl+Q, or 10 s, ends without waiting for the runs; no run starts after the first one. Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |

@@ -344,7 +344,7 @@ struct ToolsHome;
 
 impl ToolsHome {
     fn display(path: &Path) -> String {
-        std::env::var_os("HOME")
+        crate::scope::UserHome::dir()
             .and_then(|home| path.strip_prefix(home).ok())
             .map_or_else(
                 || path.display().to_string(),

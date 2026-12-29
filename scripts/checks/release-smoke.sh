@@ -57,6 +57,8 @@ pass "codex-acp: bundled, runs with the bundled Bun"
 
 repo="$work/repo"
 mkdir -p "$repo/src" "$repo/web/src" "$repo/web/node_modules" "$repo/svc"
+# The pinned toolchain has rust-src, which Rust indexing needs; the default one may not.
+cp "$root/rust-toolchain.toml" "$repo/"
 printf '[package]\nname = "smoke"\nversion = "0.1.0"\nedition = "2021"\n' > "$repo/Cargo.toml"
 printf 'pub fn add(a: u8, b: u8) -> u8 {\n    a + b\n}\n' > "$repo/src/lib.rs"
 printf '{"compilerOptions":{"strict":true},"include":["src"]}\n' > "$repo/web/tsconfig.json"

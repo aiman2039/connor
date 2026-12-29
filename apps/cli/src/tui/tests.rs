@@ -90,23 +90,33 @@ async fn a_draft_keeps_the_keys_when_a_request_appears() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn quitting_while_idle_takes_ctrl_c_twice() {
-    let mut c = controller(&repo());
-    type_text(&mut c, "draft");
-    let ctrl_c = |c: &mut Controller| {
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        c.dispatch(KeyMap::action(c.app.key_context(), key).unwrap());
-    };
-    ctrl_c(&mut c);
-    assert_eq!(c.ended(), None);
-    let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("not sent"), "{flash}");
-    // Another key starts over.
-    press(&mut c, KeyCode::Char('x'));
-    ctrl_c(&mut c);
-    assert_eq!(c.ended(), None);
-    ctrl_c(&mut c);
-    assert_eq!(c.ended(), Some(UiEnd::Idle));
+async fn ctrl_c_clears_the_message_and_quits_only_when_it_is_empty() {
+    for modifier in [KeyModifiers::CONTROL, KeyModifiers::SUPER] {
+        let mut c = controller(&repo());
+        let ctrl_c = |c: &mut Controller| {
+            let key = KeyEvent::new(KeyCode::Char('c'), modifier);
+            c.dispatch(KeyMap::action(c.app.key_context(), key).unwrap());
+        };
+        type_text(&mut c, "draft");
+        ctrl_c(&mut c);
+        assert_eq!(c.app.input.text(), "");
+        assert_eq!(c.ended(), None);
+        // The cleared message is in the history.
+        press(&mut c, KeyCode::Up);
+        assert_eq!(c.app.input.text(), "draft");
+        ctrl_c(&mut c);
+        ctrl_c(&mut c);
+        assert_eq!(c.ended(), None);
+        let flash = c.app.flash.clone().unwrap_or_default();
+        assert!(flash.contains("again to quit"), "{flash}");
+        // Another key starts over.
+        press(&mut c, KeyCode::Char('x'));
+        press(&mut c, KeyCode::Backspace);
+        ctrl_c(&mut c);
+        assert_eq!(c.ended(), None);
+        ctrl_c(&mut c);
+        assert_eq!(c.ended(), Some(UiEnd::Idle));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

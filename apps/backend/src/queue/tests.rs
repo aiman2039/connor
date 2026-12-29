@@ -2,7 +2,7 @@ use super::*;
 
 fn item(title: &str) -> ReviewItem {
     ReviewItem {
-        id: Uuid::new_v4().to_string(),
+        id: crate::scope::NewId::next(),
         title: title.to_string(),
         prompt: format!("Decide on {title}"),
         options: vec!["Approve".to_string()],
