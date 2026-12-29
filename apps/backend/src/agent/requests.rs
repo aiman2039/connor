@@ -79,7 +79,7 @@ impl ChangeRequest {
             details,
         } = input;
         Self {
-            id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
+            id: crate::scope::NewId::next(),
             created_ms: now_ms(),
             from_thread: from_thread.to_string(),
             from_scope: from_scope.to_string(),
@@ -227,7 +227,7 @@ impl RequestStore {
         } = input;
         let _lock = self.lock(request_id)?;
         let mut request = self.acceptable(request_id)?;
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = crate::scope::NewId::next();
         let worktree = self
             .new_worktree(&id, worktree)
             .map_err(|err| RequestError::Thread {
@@ -352,9 +352,9 @@ impl RequestStore {
         note
     }
 
-    /// Ids are ours (hex); anything else could leave the folder.
+    /// Ids are ours (letters, digits and `-`); anything else could leave the folder.
     fn path(&self, id: &str) -> Result<PathBuf, RequestError> {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Err(RequestError::NotFound { id: id.to_string() });
         }
         Ok(self.dir.join(format!("{id}.json")))

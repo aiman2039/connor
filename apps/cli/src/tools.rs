@@ -216,7 +216,7 @@ impl ToolsGate {
     /// user-level `tools.fetch` setting (`ask`, `on`, `off`). No `HOME`: no tools folder.
     pub fn configure(fetch_flag: bool, skip_flags: &[String]) {
         Self::configure_skip(skip_flags);
-        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        let Some(home) = connor_backend::scope::UserHome::dir() else {
             return;
         };
         let policy = if fetch_flag {

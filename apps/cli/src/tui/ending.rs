@@ -29,6 +29,9 @@ const FORCED_LIMIT: Duration = Duration::from_secs(1);
 const HOOKS_LIMIT: Duration = Duration::from_secs(3);
 /// How long the runtime may take to drop what is left (dropping a task kills its process).
 const RUNTIME_LIMIT: Duration = Duration::from_secs(2);
+/// How long to wait for the signal after the terminal failed: a closed terminal can end the
+/// UI loop with an error just before its SIGHUP arrives.
+const SIGNAL_LIMIT: Duration = Duration::from_millis(500);
 /// How often the runs are looked at.
 const TICK: Duration = Duration::from_millis(50);
 /// The main thread's usual stack size; a spawned thread gets less.
@@ -49,6 +52,7 @@ impl EndFlag {
 }
 
 /// How the UI ended.
+#[derive(Debug, PartialEq, Eq)]
 enum Ended {
     /// The loop returned: the user quit, or the terminal failed.
     Ui(Result<UiEnd, String>),
@@ -85,15 +89,7 @@ impl Ending {
                 let _ = tx.send(ui(&ui_flag));
             })
             .map_err(|err| format!("cannot start the terminal UI: {err}"))?;
-        let ended = runtime.block_on(async {
-            tokio::select! {
-                biased;
-                signal = signal => Ended::Signal(signal),
-                ran = &mut ui_end => Ended::Ui(
-                    ran.unwrap_or_else(|_| Err("the terminal UI panicked".to_string())),
-                ),
-            }
-        });
+        let ended = runtime.block_on(Self::first(signal, &mut ui_end));
         let threads = &*held.threads;
         match ended {
             Ended::Ui(Ok(UiEnd::Idle)) => {
@@ -118,7 +114,9 @@ impl Ending {
                 threads.stop_everything();
                 runtime.block_on(async {
                     // First the UI, so it starts nothing new.
-                    let _ = tokio::time::timeout(UI_LIMIT, ui_end).await;
+                    if !ui_end.is_terminated() {
+                        let _ = tokio::time::timeout(UI_LIMIT, ui_end).await;
+                    }
                     Self::keep_unsaved(&held.unsaved);
                     Self::stop_runs(threads, RUNS_LIMIT).await;
                 });
@@ -127,6 +125,27 @@ impl Ending {
                 Ok(ExitCode::from(128 + signal))
             }
         }
+    }
+
+    /// The first of the signal and the UI's end. A terminal that failed gives the signal
+    /// a moment to arrive.
+    async fn first(
+        signal: impl Future<Output = u8>,
+        ui_end: &mut oneshot::Receiver<Result<UiEnd, String>>,
+    ) -> Ended {
+        tokio::pin!(signal);
+        let ran = tokio::select! {
+            biased;
+            signal = &mut signal => return Ended::Signal(signal),
+            ran = ui_end => ran,
+        };
+        let ran = ran.unwrap_or_else(|_| Err("the terminal UI panicked".to_string()));
+        if ran.is_err()
+            && let Ok(signal) = tokio::time::timeout(SIGNAL_LIMIT, signal).await
+        {
+            return Ended::Signal(signal);
+        }
+        Ended::Ui(ran)
     }
 
     /// Writes the editor's unsaved text to the session data and says where it is.
@@ -180,5 +199,33 @@ impl Ending {
     )]
     fn signal() -> std::io::Result<impl Future<Output = u8>> {
         Ok(std::future::pending())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn first(ran: Result<UiEnd, String>, signal: impl Future<Output = u8>) -> Ended {
+        let (tx, mut ui_end) = oneshot::channel();
+        assert!(tx.send(ran).is_ok());
+        Ending::first(signal, &mut ui_end).await
+    }
+
+    #[tokio::test]
+    async fn a_terminal_error_just_before_its_signal_ends_as_the_signal() {
+        let signal = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            1
+        };
+        let ended = first(Err("terminal: gone".to_string()), signal).await;
+        assert_eq!(ended, Ended::Signal(1));
+    }
+
+    #[tokio::test]
+    async fn a_terminal_error_without_a_signal_stays_an_error() {
+        let error = || Err("terminal: gone".to_string());
+        let ended = first(error(), std::future::pending()).await;
+        assert_eq!(ended, Ended::Ui(error()));
     }
 }

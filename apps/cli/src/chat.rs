@@ -310,7 +310,7 @@ impl ChatCommand {
         };
         let account = account.unwrap_or_else(|| ApiAccount::of(settings.provider));
         Self::require_key(args, &account)?;
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = connor_backend::scope::NewId::next();
         let goal = match item {
             Some(item) if args.goal.trim().is_empty() => ForgeStart::goal(item),
             _ => args.goal.clone(),

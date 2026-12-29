@@ -63,7 +63,7 @@ impl TurnDelegates {
         input: &Value,
         stopped: impl Future<Output = ()>,
     ) -> DelegateReply {
-        let call_id = format!("mcp-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let call_id = format!("mcp-{}", crate::scope::NewId::next());
         let earlier_starts = {
             let mut calls = self.calls();
             let earlier = calls.lead_starts;

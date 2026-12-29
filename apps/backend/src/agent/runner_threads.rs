@@ -821,7 +821,7 @@ impl LeadCall<'_> {
             .and_then(|m| m.provider.clone())
             .unwrap_or_else(|| header.provider.clone());
         let counted = self.take_cli_run(&provider)?;
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = crate::scope::NewId::next();
         let child = ThreadHeader {
             id: id.clone(),
             goal: goal.clone(),

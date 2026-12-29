@@ -26,6 +26,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # The debug build and the kache store fill the runner's disk.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
       - name: Cache Rust toolchain
         uses: actions/cache@v4
         with:
@@ -64,7 +69,7 @@ jobs:
         with:
           tool: cargo-nextest,cargo-mutants
       # nextest reads .config/nextest.toml: indexer tests run at most 3 at once.
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace --no-fail-fast
       - run: cargo test --workspace --doc
       - uses: ./.github/actions/kache-save
         if: always()
@@ -108,7 +113,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-mutants
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace --no-fail-fast
       - run: cargo test --workspace --doc
       - uses: ./.github/actions/kache-save
         if: always()

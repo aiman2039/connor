@@ -45,7 +45,7 @@ mod tests;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use connor_backend::llm::{
@@ -73,9 +73,9 @@ pub struct TuiArgs {
     /// Scope folder for new threads, repo-relative.
     #[arg(long, default_value = ".")]
     scope: String,
-    /// Open this saved thread.
-    #[arg(long, value_name = "ID")]
-    thread: Option<String>,
+    /// Open this saved thread. Connor prints its id when it ends.
+    #[arg(long, value_name = "ID", alias = "thread")]
+    resume: Option<String>,
     /// One-line goal for new threads; re-sent every turn.
     #[arg(long, default_value = "")]
     goal: String,
@@ -106,6 +106,24 @@ struct ScriptedTurn {
     usage: Usage,
 }
 
+/// The open thread's id, for the line Connor prints when it ends.
+#[derive(Clone, Default)]
+struct OpenId(Arc<Mutex<Option<String>>>);
+
+impl OpenId {
+    fn set(&self, id: Option<&str>) {
+        if let Ok(mut open) = self.0.lock()
+            && open.as_deref() != id
+        {
+            *open = id.map(str::to_string);
+        }
+    }
+
+    fn get(&self) -> Option<String> {
+        self.0.lock().ok()?.clone()
+    }
+}
+
 pub struct TuiCommand;
 
 impl TuiCommand {
@@ -121,25 +139,49 @@ impl TuiCommand {
             .map_err(|err| format!("cannot start runtime: {err}"))?;
         let mut controller = Controller::new(ControllerInput {
             handle: runtime.handle().clone(),
-            root,
+            root: root.clone(),
             defaults,
             clients,
             max_steps: args.max_steps,
             compact_at_tokens: args.compact_at,
         });
-        if let Some(id) = &args.thread {
+        if let Some(id) = &args.resume {
             controller.open_thread(id)?;
         }
+        let store = connor_backend::agent::ThreadStore::new(&root);
+        let open = OpenId::default();
+        let ui_open = open.clone();
         controller.warm_context();
         controller.show_unsaved();
         let held = EndHeld {
             threads: controller.threads(),
             unsaved: controller.unsaved(),
         };
-        Ending::run(runtime, &held, move |end| {
+        let ended = Ending::run(runtime, &held, move |end| {
             let mut guard = TerminalGuard::enter()?;
-            Self::run(&mut guard, &mut controller, end)
-        })
+            Self::run(&mut guard, &mut controller, end, &ui_open)
+        });
+        if let Some(id) = open.get().filter(|id| store.header(id).is_ok()) {
+            use std::io::Write as _;
+            // The terminal may be gone.
+            let _ = writeln!(
+                std::io::stderr(),
+                "Continue this thread: {}",
+                Self::resume_command(&id, args.root.as_deref())
+            );
+        }
+        ended
+    }
+
+    /// The command that opens thread `id` again. `root` is the `--root` of this start.
+    fn resume_command(id: &str, root: Option<&std::path::Path>) -> String {
+        let root = root.map_or_else(String::new, |root| {
+            format!(
+                " --root '{}'",
+                root.display().to_string().replace('\'', r"'\''")
+            )
+        });
+        format!("connor tui{root} --resume {id}")
     }
 
     /// Draw, apply run events, read one key; until the user quits and no run is left (or
@@ -148,9 +190,11 @@ impl TuiCommand {
         guard: &mut TerminalGuard,
         controller: &mut Controller,
         end: &EndFlag,
+        open: &OpenId,
     ) -> Result<UiEnd, String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
         while !end.is_set() {
+            open.set(controller.app.status.thread_id.as_deref());
             if let Some(ended) = controller.ended() {
                 return Ok(ended);
             }

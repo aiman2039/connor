@@ -888,7 +888,7 @@ impl ToolHelpers {
             std::env::temp_dir(),
             PathBuf::from("/tmp"),
         ];
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        if let Some(home) = crate::scope::UserHome::dir() {
             // Both folders must exist: a missing writable path is skipped by the sandbox.
             for dir in CARGO_DOWNLOAD_DIRS {
                 let _ = std::fs::create_dir_all(home.join(dir));

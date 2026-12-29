@@ -11,7 +11,7 @@
 - Do not run tests or lints in the middle of implementation; run them once at the end.
 - Testing: run Rust tests with `cargo nextest run` (CI does too).
   Tests that start a real indexer (`rust-analyzer scip`, `scip-typescript`, …), also through `connor check`/`connor init`,
-  share the nextest group `indexers` in `.config/nextest.toml` (at most 3 at once).
+  share the nextest group `indexers` in `.config/nextest.toml` (at most 8 at once).
   A new indexer test must be in the group: put it in a module the overrides already list, or name it `real_index_…` in connor-backend, or add a filter for it.
   To find which tests start an indexer, put a `rust-analyzer` script first on `PATH` that logs `$NEXTEST_TEST_NAME` and runs the real program,
   then check the group with `cargo nextest show-config test-groups`.

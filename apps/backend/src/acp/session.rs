@@ -74,7 +74,7 @@ impl SessionHelpers {
         let (root, scope) = Self::locate(cwd)?;
         Self::require_trust(&root)?;
         Self::prepare(&root);
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = crate::scope::NewId::next();
         let worktree = WorktreeHelpers::create(NewWorktree {
             root: &root,
             thread_id: &id,

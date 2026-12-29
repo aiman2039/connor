@@ -539,7 +539,7 @@ impl AgentRunner<'_> {
         Self::begin(thread, RunEvent::Command)?;
         Self::step(thread, RunEvent::Command, on_event)?;
         let call = ToolCall {
-            id: format!("cmd_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+            id: format!("cmd_{}", crate::scope::NewId::next()),
             name: "run_command".to_string(),
             input: json!({ "argv": argv }),
         };

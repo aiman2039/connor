@@ -444,6 +444,7 @@ impl Controller {
         match action {
             Action::Quit => self.quit(),
             Action::QuitAsk => self.quit_ask(),
+            Action::ClearInput => self.clear_input(),
             Action::Cancel => self.cancel_run(CancelCause::User),
             Action::NextView => self.next_view(),
             Action::Back => self.back(),
@@ -1256,7 +1257,7 @@ impl Controller {
     }
 
     fn new_id() -> String {
-        uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+        connor_backend::scope::NewId::next()
     }
 
     fn now_ms() -> u64 {

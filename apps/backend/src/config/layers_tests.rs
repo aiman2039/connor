@@ -290,3 +290,26 @@ fn managed_mcp_pass_keys_lock_a_server() {
     assert!(pass.servers["docs"].0.is_empty());
     assert!(pass.ignored[0].reason.contains("locked by managed"));
 }
+
+#[test]
+fn the_first_start_makes_a_settings_file_that_sets_nothing() {
+    let home = crate::scope::TestRepo::new("settings-home");
+    let path = home.join(USER_FILE);
+    assert!(LayeredSettings::create_user_file(&home).unwrap());
+    let made = std::fs::read_to_string(&path).unwrap();
+    let settings = LayeredSettings::load(Some(&home), &home).unwrap();
+    let set = |settings: &LayeredSettings| {
+        let keys = SETTING_KEYS.iter();
+        keys.filter(|key| settings.resolve(key, &no_env).value.is_some())
+            .count()
+    };
+    assert_eq!(set(&settings), 0);
+    // Each example is a real setting.
+    std::fs::write(&path, made.replace("  // ", "  ")).unwrap();
+    let settings = LayeredSettings::load(Some(&home), &home).unwrap();
+    assert_eq!(set(&settings), 7);
+    // A file that exists stays.
+    std::fs::write(&path, "{}").unwrap();
+    assert!(!LayeredSettings::create_user_file(&home).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+}

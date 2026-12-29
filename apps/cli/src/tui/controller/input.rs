@@ -341,6 +341,21 @@ impl Controller {
         }
     }
 
+    /// Ctrl+C with text in the message: clears it. ↑ brings a message back; a command line
+    /// that covered a draft gives the draft back.
+    pub(super) fn clear_input(&mut self) {
+        let menu = self.app.menu_open();
+        let text = self.app.input.take();
+        if self.held.is_some() {
+            self.drop_line();
+        } else if !menu && !text.trim().is_empty() {
+            self.remember(&text);
+            self.app.flash = Some("Cleared. ↑ brings it back".to_string());
+        }
+        self.recall = None;
+        self.reopen_popup();
+    }
+
     /// Ctrl+S: stash the draft; on an empty input, put the last stash back.
     pub(super) fn stash_draft(&mut self) {
         if self.app.input.text().is_empty() {

@@ -271,8 +271,8 @@ impl LangIndexers {
 
     /// `~/go/bin/scip-go`: where `go install` puts it when `GOBIN` is unset.
     fn go_bin() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(PathBuf::from(home).join("go/bin/scip-go")).filter(|bin| bin.is_file())
+        let home = crate::scope::UserHome::dir()?;
+        Some(home.join("go/bin/scip-go")).filter(|bin| bin.is_file())
     }
 
     /// The indexer of `kind` is not installed.

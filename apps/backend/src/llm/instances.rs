@@ -316,7 +316,7 @@ impl InstanceHost for SystemHost {
     }
 
     fn home(&self) -> Option<PathBuf> {
-        std::env::var_os("HOME").map(PathBuf::from)
+        crate::scope::UserHome::dir()
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -423,7 +423,7 @@ impl ProviderInstances {
     pub fn file_path() -> Option<PathBuf> {
         match std::env::var_os(PROVIDERS_FILE_ENV).filter(|v| !v.is_empty()) {
             Some(path) => Some(PathBuf::from(path)),
-            None => std::env::var_os("HOME").map(|home| PathBuf::from(home).join(PROVIDERS_FILE)),
+            None => crate::scope::UserHome::dir().map(|home| home.join(PROVIDERS_FILE)),
         }
     }
 

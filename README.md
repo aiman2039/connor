@@ -23,8 +23,8 @@ rust-src`); a Go repo needs `go`.
 | macOS / Linux | `curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh \| sh` |
 | Windows x86_64 (PowerShell) | `irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 \| iex` |
 
-For a given release, use `sh -s -- v0.1.0` with `install.sh`, or set
-`$env:CONNOR_VERSION = 'v0.1.0'` before `install.ps1`. Both scripts pick the
+For a given release, use `sh -s -- v0.1.1` with `install.sh`, or set
+`$env:CONNOR_VERSION = 'v0.1.1'` before `install.ps1`. Both scripts pick the
 archive for your OS/CPU from GitHub Releases (newest release, pre-releases included,
 unless you pass a tag or set `CONNOR_VERSION`), check its sha256, unpack it under
 `CONNOR_HOME_DIR` (`~/.local/share/connor` on Unix, `%LOCALAPPDATA%\connor` on Windows)

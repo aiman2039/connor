@@ -929,9 +929,10 @@ mod tests {
     use super::*;
     use connor_backend::agent::{ThreadHeader, ThreadOrigin, ThreadSummary};
 
-    fn host() -> TuiThreads {
+    /// Keep the repo as long as the host: without it, saves go to the user's `~/.connor`.
+    fn host() -> (connor_backend::scope::TestRepo, TuiThreads) {
         let root = connor_backend::scope::TestRepo::new("tui-host").canonical();
-        TuiThreads::new(HostInput {
+        let host = TuiThreads::new(HostInput {
             handle: tokio::runtime::Handle::current(),
             root: root.to_path_buf(),
             config: Arc::new(HarnessConfig::default()),
@@ -939,7 +940,8 @@ mod tests {
             max_steps: 5,
             compact_at_tokens: 0,
             worktree: false,
-        })
+        });
+        (root, host)
     }
 
     fn row(id: &str, origin: ThreadOrigin) -> ThreadSummary {
@@ -976,7 +978,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_asks_mark_a_child_blocked_and_answer_once() {
-        let host = host();
+        let (_repo, host) = host();
         assert!(host.runs_cli());
         host.runs.lock().insert(
             "kid".to_string(),
@@ -1029,7 +1031,7 @@ mod tests {
             ContentBlock, Message, ModelClient, OneShotClient, Provider, Role,
         };
 
-        let mut host = host();
+        let (_repo, mut host) = host();
         let models = ModelPool::offline();
         // The run compacts first, which asks this client.
         let ask = OneShotClient::new(
@@ -1090,7 +1092,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_dropped_ask_reports_that_nothing_waits() {
-        let host = host();
+        let (_repo, host) = host();
         let (reply, answer) = oneshot::channel();
         drop(answer);
         host.runs.hold_ask(
@@ -1107,7 +1109,7 @@ mod tests {
 
     #[tokio::test]
     async fn inherited_unavailable_cli_instance_is_refused_at_spawn() {
-        let host = host();
+        let (_repo, host) = host();
         let mut spawn = ThreadSpawn {
             header: ThreadHeader {
                 id: "kid".to_string(),

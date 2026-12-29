@@ -183,7 +183,7 @@ impl InstanceCommand {
         if !input.root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let id = connor_backend::scope::NewId::next();
         let worktree = if input.no_worktree {
             None
         } else {
