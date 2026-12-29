@@ -725,9 +725,6 @@ the upload happens first, so the findings reach code scanning also when the job 
 - The cache key holds the commit, with a restore key per OS, architecture and Connor
   version. An older cache is safe: index files are named by a hash of their sources, so
   Connor reuses what still matches and rebuilds the rest.
-- While this repository is private, another repository cannot use the action or read
-  the releases with its job token: allow access to the action in this repository's
-  Actions settings and pass a `token` that can read its releases.
 
 `scripts/checks/action-steps.sh` tests the action's steps without GitHub (a fake `gh`
 with a local release, a fake `connor`); CI runs it in the job `action`.
