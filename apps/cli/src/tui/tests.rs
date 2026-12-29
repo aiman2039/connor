@@ -78,6 +78,11 @@ async fn a_draft_keeps_the_keys_when_a_request_appears() {
     assert!(c.app.request.is_some(), "the message waits in the queue");
     assert_eq!(c.app.queue.len(), 1);
     assert!(c.app.panel().is_some(), "nothing is typed: it has the keys");
+    // A letter puts the request off; without the letter it is back.
+    press(&mut c, KeyCode::Char('x'));
+    assert!(c.app.panel().is_none());
+    press(&mut c, KeyCode::Backspace);
+    assert!(c.app.panel().is_some());
 
     // "Tell Connor what to do instead" refuses the edit and queues the message.
     press(&mut c, KeyCode::Char('4'));

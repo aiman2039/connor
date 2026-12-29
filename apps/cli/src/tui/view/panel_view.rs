@@ -55,7 +55,8 @@ impl PanelView {
             // The last row says that more follow, unless the end shows.
             let more = picked.end < options.len();
             let rows = left.saturating_sub(usize::from(more)).max(1);
-            let start = picked.end.saturating_sub(rows);
+            // The label of the picked option goes before its detail.
+            let start = picked.end.saturating_sub(rows).min(picked.start);
             head.extend(options.into_iter().skip(start).take(rows));
             if more && left > 1 {
                 head.push(Line::styled("   ↓ more choices", DIM));

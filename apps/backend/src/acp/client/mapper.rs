@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::v1::{
     ContentBlock, SessionConfigOption, SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus,
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::gate::{CliScope, ToolInfo};
 use super::mode::ModeState;
-use crate::agent::{AgentEvent, CliModel};
+use crate::agent::{AgentEvent, CliModel, CliUse};
 use crate::llm::QuotaWindow;
 
 /// Tool result text sent on, at most this many characters.
@@ -37,6 +38,49 @@ pub(super) struct UpdateMapper {
     pub model: Option<CliModel>,
     /// Quota windows the adapter reported in `usage_update` `_meta` this turn (#669).
     pub quota: Vec<QuotaWindow>,
+    /// The session's size and cost, as the last `usage_update` told them.
+    pub usage: Option<CliUse>,
+    pub clock: ModelClock,
+}
+
+/// The time the agent's model works in a turn: no tool call runs or waits for an answer.
+#[derive(Debug, Default)]
+pub(super) struct ModelClock {
+    /// Since when the model works.
+    since: Option<Instant>,
+    /// The tool calls that did not end yet.
+    open: HashSet<String>,
+    spent: Duration,
+}
+
+impl ModelClock {
+    /// The prompt goes to the agent.
+    pub fn start(&mut self, now: Instant) {
+        self.since = Some(now);
+    }
+
+    fn tool_starts(&mut self, id: &str, now: Instant) {
+        self.open.insert(id.to_string());
+        self.pause(now);
+    }
+
+    fn tool_ends(&mut self, id: &str, now: Instant) {
+        if self.open.remove(id) && self.open.is_empty() {
+            self.since = Some(now);
+        }
+    }
+
+    fn pause(&mut self, now: Instant) {
+        if let Some(since) = self.since.take() {
+            self.spent += now.saturating_duration_since(since);
+        }
+    }
+
+    /// The turn ended: the time in milliseconds.
+    pub fn stop(&mut self, now: Instant) -> u64 {
+        self.pause(now);
+        u64::try_from(self.spent.as_millis()).unwrap_or(u64::MAX)
+    }
 }
 
 impl UpdateMapper {
@@ -75,13 +119,21 @@ impl UpdateMapper {
         if self.replaying {
             return Vec::new();
         }
-        if let SessionUpdate::UsageUpdate(usage) = &update
-            && let Some(window) = usage
+        if let SessionUpdate::UsageUpdate(usage) = &update {
+            let window = usage
                 .meta
                 .as_ref()
-                .and_then(|meta| QuotaWindow::from_meta(meta, Self::now_ms()))
-        {
-            self.quota.push(window);
+                .and_then(|meta| QuotaWindow::from_meta(meta, Self::now_ms()));
+            self.quota.extend(window);
+            self.usage = Some(CliUse {
+                context: usage.used,
+                window: usage.size,
+                micro_usd: usage
+                    .cost
+                    .as_ref()
+                    .filter(|cost| cost.currency == "USD")
+                    .map(|cost| (cost.amount * 1_000_000.0).round() as u64),
+            });
         }
         if let SessionUpdate::AgentMessageChunk(chunk) = &update {
             if let ContentBlock::Text(text) = &chunk.content {
@@ -167,6 +219,7 @@ impl UpdateMapper {
         if !self.held.remove(id) {
             return None;
         }
+        self.clock.tool_starts(id, Instant::now());
         let info = self.tools.get(id)?;
         let (name, input) = self.sentence(info);
         Some(AgentEvent::ToolCall {
@@ -262,6 +315,7 @@ impl UpdateMapper {
         if !self.finished.insert(id.to_string()) {
             return None;
         }
+        self.clock.tool_ends(id, Instant::now());
         let mut parts: Vec<String> = fields
             .content
             .iter()
@@ -346,6 +400,35 @@ mod tests {
             matches!(&events[..], [AgentEvent::ToolResult { content, is_error: true, .. }] if content == "Exit code 1\nboom"),
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn the_model_clock_leaves_out_tools_and_questions() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut clock = ModelClock::default();
+        clock.start(at(0));
+        clock.tool_starts("a", at(100));
+        clock.tool_starts("b", at(150));
+        clock.tool_ends("a", at(400));
+        clock.tool_ends("b", at(900));
+        clock.tool_ends("b", at(950));
+        assert_eq!(clock.stop(at(1_000)), 200);
+    }
+
+    #[test]
+    fn a_usage_update_gives_the_size_and_the_cost_of_the_session() {
+        use agent_client_protocol::schema::v1::{Cost, UsageUpdate};
+        let mut mapper = mapper();
+        mapper.update(SessionUpdate::UsageUpdate(UsageUpdate::new(
+            21_818, 1_000_000,
+        )));
+        let usage = mapper.usage.unwrap();
+        assert_eq!((usage.context, usage.window), (21_818, 1_000_000));
+        assert_eq!(usage.micro_usd, None);
+        let priced = UsageUpdate::new(1, 2).cost(Cost::new(0.114_137, "USD"));
+        mapper.update(SessionUpdate::UsageUpdate(priced));
+        assert_eq!(mapper.usage.unwrap().micro_usd, Some(114_137));
     }
 
     #[test]

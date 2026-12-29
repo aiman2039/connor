@@ -157,6 +157,11 @@
   The rule above the message shows provider → model → effort (`Status::runs_on`) at every width; for a CLI instance they come from the session's selectors (`CliModel` in `<id>.cli.json`).
   During a run, a line above it says the current action, its time and the run's time (`WorkerBeat::activity`, the same source as the worker rows).
   The terminal reports the mouse wheel (`TerminalGuard::wheel`), which scrolls and never changes the message; output of a run keeps the lines the user scrolled up to (`App::hold_line`).
+  A permission request that appears over a draft, or that the user types over, stays as one line above the message and gets the keys again when the message is empty (`Panel::come_back`).
+  Below `ROOMY` rows it gets the whole screen.
+  Replies are Markdown; tables are columns that wrap, or a list when the screen is too narrow (`view/table.rs`).
+  The bottom line of a CLI thread shows what its agent reports: tokens of each turn (`AgentEvent::Usage`), context and cost of the session (`CliUse` in `<id>.cli.json`; the cost is a running total, never summed over turns).
+  `ModelClock` leaves tools and questions out of its speed.
   The start screen lists the recent threads only after ↓ (`App::recent_cursor`); any other key closes them.
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
   (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call or the turn-end work runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)

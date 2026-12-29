@@ -330,7 +330,16 @@ impl Controller {
         }
         let esc_armed = std::mem::take(&mut self.esc_armed);
         let before = self.app.transcript.entries.len();
+        let typed = action == Action::Send || !self.app.input.text().is_empty();
         let result = self.apply(action, esc_armed);
+        // Nothing is typed any more (sent or deleted): what waits for the user comes back.
+        // Its guard time starts now, so a second Enter does not answer it.
+        if typed
+            && self.app.input.text().is_empty()
+            && let Some(request) = &mut self.app.request
+        {
+            request.come_back();
+        }
         let covered = self.app.chat_covered();
         match result {
             Err(reason) if covered => self.app.flash = Some(reason),
@@ -641,13 +650,6 @@ impl Controller {
             && let Some((_, draft)) = self.take_held()
         {
             self.app.input.restore(draft);
-        }
-        // Nothing is typed any more: what waits for the user comes back. Its guard time
-        // starts now, so a second Enter does not answer it.
-        if self.app.input.text().is_empty()
-            && let Some(request) = &mut self.app.request
-        {
-            request.come_back();
         }
         result
     }

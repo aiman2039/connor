@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use connor_backend::agent::{CliStates, QueuedMessage, TodoItem};
+use connor_backend::agent::{CliStates, CliThreadRecord, QueuedMessage, TodoItem};
 use connor_backend::commands::CustomCommandSet;
 
 use super::diff::Changes;
@@ -54,6 +54,8 @@ pub struct Status {
     pub gate_off: Option<String>,
     /// The open thread's `(provider, model)`, for its estimated cost; `None` = no thread.
     pub priced: Option<(String, String)>,
+    /// What the agent CLI of the open thread says about its session.
+    pub cli: Option<CliThreadRecord>,
     /// Tokens at which older turns are compacted; 0 = never.
     pub compact_at: u64,
     /// `auto` or `ask` (`/permissions`).

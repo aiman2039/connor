@@ -4,8 +4,8 @@
 //! it), what is docked at the bottom (the message, or a choice), and one line that shows
 //! the keys that work now.
 
-use connor_backend::agent::TodoStatus;
-use connor_backend::llm::{PriceTable, RateLimit};
+use connor_backend::agent::{CliThreadRecord, TodoStatus};
+use connor_backend::llm::{CostEstimate, PriceTable, RateLimit};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -883,7 +883,10 @@ impl Render {
     /// What the bottom line shows at the right; the first part goes first.
     fn use_parts(app: &App) -> Vec<String> {
         let Status {
-            gate_off, priced, ..
+            gate_off,
+            priced,
+            cli,
+            ..
         } = &app.status;
         let mut parts = Vec::new();
         if app.stashed > 0 {
@@ -901,7 +904,9 @@ impl Render {
         }
         parts.extend(Self::speed(app));
         parts.extend(Self::context_use(app));
-        if let Some((provider, model)) = priced {
+        if let Some(micro) = cli.as_ref().and_then(CliThreadRecord::micro_usd) {
+            parts.push(CostEstimate::dollars(micro));
+        } else if let Some((provider, model)) = priced {
             let cost = PriceTable::current().estimate(provider, model, app.transcript.tokens.usage);
             if cost.tokens_reported && app.transcript.tokens.context > 0 {
                 let label = cost.label();
@@ -929,10 +934,14 @@ impl Render {
         LineHelpers::speed(app.transcript.tokens.speed)
     }
 
-    /// `13k of 150k`: the last call's tokens, and where older turns are shortened.
+    /// `13k of 150k`: the last call's tokens, and where older turns are shortened. For an
+    /// agent CLI: its context now, and what it can hold.
     pub fn context_use(app: &App) -> Option<String> {
-        let used = app.transcript.tokens.context;
-        (used > 0).then(|| match app.status.compact_at {
+        let (used, limit) = match &app.status.cli {
+            Some(cli) => cli.usage.map(|u| (u.context, u.window))?,
+            None => (app.transcript.tokens.context, app.status.compact_at),
+        };
+        (used > 0).then(|| match limit {
             0 => Self::short_number(used),
             limit => format!(
                 "{} of {}",
@@ -1153,6 +1162,36 @@ mod tests {
             "{rows:#?}"
         );
         assert_eq!(rows[20].chars().count(), 60);
+    }
+
+    #[test]
+    fn a_cli_thread_shows_what_its_agent_reports() {
+        use connor_backend::agent::CliUse;
+        let mut app = app();
+        app.status.priced = Some(("cli:claude".into(), "default".into()));
+        app.transcript.tokens.usage.cache_read_tokens = 210_000;
+        app.transcript.tokens.usage.output_tokens = 8_000;
+        app.transcript.tokens.speed.add(8_000, 190_000);
+        // The sum of a turn's calls is not the size of the context.
+        app.transcript.tokens.context = 218_000;
+        let mut usage = CliUse {
+            context: 21_818,
+            window: 1_000_000,
+            micro_usd: Some(1_140_000),
+        };
+        let status = |usage| CliThreadRecord {
+            usage: Some(usage),
+            ..CliThreadRecord::default()
+        };
+        app.status.cli = Some(status(usage));
+        let text = screen(&app);
+        shows(&text, &["↑210k ↓8.0k  42 tok/s  21k of 1.0M  ~$1.14"]);
+        // Codex tells no cost.
+        usage.micro_usd = None;
+        app.status.cli = Some(status(usage));
+        let text = screen(&app);
+        shows(&text, &["42 tok/s  21k of 1.0M"]);
+        assert!(!text.contains('$'), "{text}");
     }
 
     #[test]

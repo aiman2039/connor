@@ -16,7 +16,7 @@ keywords = ["ai", "agent", "architecture", "cli", "tui"]
 categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
-agent-client-protocol = { version = "=3.5.0", features = ["stdio"] }
+agent-client-protocol = { version = "=3.5.0", features = ["stdio", "unstable_end_turn_token_usage"] }
 # `version` is for crates.io; keep it the same as `[workspace.package]`.
 connor-backend = { path = "apps/backend", version = "=0.1.1" }
 editor = { package = "editor-si", version = "=0.1.0" }
