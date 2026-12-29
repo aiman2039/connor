@@ -254,6 +254,20 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     press(&mut c, KeyCode::Char('2'));
     assert!(overlay_text(&c).contains("answer: rename"));
 
+    // An own answer is asked for in place; Esc goes back to the queue.
+    press(&mut c, KeyCode::Enter);
+    c.choose("Write another answer").unwrap();
+    assert!(c.app.sheet.is_some() && c.app.overlay.is_none());
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.sheet.is_none() && overlay_text(&c).contains("#1"));
+    press(&mut c, KeyCode::Enter);
+    c.choose("Write another answer").unwrap();
+    type_line(&mut c, "call it x");
+    assert!(c.app.sheet.is_none());
+    assert!(overlay_text(&c).contains("answer: call it x"));
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Char('2'));
+
     // A free answer by number (the overlay closes for typing).
     press(&mut c, KeyCode::Esc);
     type_line(&mut c, "/bisect answer 2 yes, unit only");

@@ -309,7 +309,14 @@ async fn a_worker_shows_what_it_does_and_reads_a_message_from_its_row() {
         ["Send it a message", "Stop it", "Hide it from the list"]
     );
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.input.text(), "/fleet send b ");
+    // It asks in place, over the list; Esc changes nothing.
+    let title = |c: &Controller| c.app.sheet.as_ref().map(|s| s.title.clone());
+    assert_eq!(title(&c).as_deref(), Some("Message to b"));
+    assert_eq!(c.app.input.text(), "");
+    press(&mut c, KeyCode::Esc);
+    assert_eq!(title(&c), None);
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Enter);
     type_line(&mut c, "note the size");
     let flash = c.app.flash.clone().unwrap_or_default();
     assert_eq!(flash, "Sent to b: it reads it after its step");

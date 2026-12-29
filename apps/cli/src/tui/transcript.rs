@@ -2,7 +2,7 @@
 //! live [`AgentEvent`]s.
 
 use connor_backend::agent::{
-    AgentEvent, AgentThread, AttachmentHelpers, CommandRun, DisplayHelpers, DisplayItem,
+    AgentEvent, AgentThread, AttachmentHelpers, CommandRun, Decision, DisplayHelpers, DisplayItem,
 };
 use connor_backend::llm::{ContentBlock, ImageRef, ModelSpeed, Provider, Role, StopReason, Usage};
 
@@ -341,6 +341,21 @@ impl Transcript {
         self.notice("view cleared; the history is kept (open the thread again to see it)".into());
     }
 
+    /// The user answered the request: an allowed call runs now. A denied one ends with its
+    /// result.
+    pub fn decided(&mut self, decision: Decision) {
+        if decision == Decision::Deny {
+            return;
+        }
+        for entry in &mut self.entries {
+            if let Entry::Tool(tool) = entry
+                && tool.status == ToolStatus::Waiting
+            {
+                tool.status = ToolStatus::Running;
+            }
+        }
+    }
+
     fn finish_tool(&mut self, id: &str, content: &str, is_error: bool) {
         match self.tool_mut(id) {
             Some(tool) => {
@@ -435,6 +450,10 @@ mod tests {
         });
         let tool = tool_at(&t, 1);
         assert_eq!(tool.status, ToolStatus::Waiting);
+        t.decided(Decision::Deny);
+        assert_eq!(t.tool_mut("c1").unwrap().status, ToolStatus::Waiting);
+        t.decided(Decision::AllowOnce);
+        assert_eq!(t.tool_mut("c1").unwrap().status, ToolStatus::Running);
         t.apply(&AgentEvent::ToolResult {
             id: "c1".into(),
             content: "denied".into(),

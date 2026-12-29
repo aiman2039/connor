@@ -833,6 +833,7 @@ impl Render {
                     hints(&["↑↓ choose", "Enter open", "Esc back", "type to filter"])
                 }
                 SheetKind::ContextNote => hints(&["Enter add", "Esc back"]),
+                SheetKind::Ask => hints(&["Enter do it", "Esc back"]),
                 SheetKind::ContextPin => {
                     hints(&["↑↓ choose", "Enter pin", "Esc back", "type to find"])
                 }

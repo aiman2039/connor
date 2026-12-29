@@ -22,6 +22,18 @@ const GUARD: Duration = if cfg!(test) {
 pub const BODY_ROWS: usize = 10;
 
 /// What picking an option does.
+/// What `Controller::ask` asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskInput {
+    /// The command line without its `/`; what the user writes goes after it.
+    pub line: String,
+    pub title: String,
+    /// Shown while nothing is written.
+    pub empty: String,
+    /// Dimmed text below; may be empty.
+    pub details: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelAct {
     Decide(Decision),
@@ -35,7 +47,9 @@ pub enum PanelAct {
     Delete(String, bool),
     /// A command line, as if the user typed it.
     Run(String),
-    /// A command line put in the input, for the user to finish.
+    /// A command that needs words of the user, asked for in place.
+    Ask(AskInput),
+    /// A message put in the input, for the user to finish.
     Draft(String),
     /// Writes the `/init` proposal in the window above.
     WriteProposal,

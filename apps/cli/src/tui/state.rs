@@ -63,7 +63,7 @@ pub struct Status {
 }
 
 /// A full-width window of text under the top bar (help, status, findings).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overlay {
     pub title: String,
     pub lines: Vec<String>,

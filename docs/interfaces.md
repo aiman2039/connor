@@ -101,7 +101,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Tab | everywhere | next view: Chat, Changes, Threads |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
 | PgUp / PgDn, mouse wheel | everywhere | scroll, also while the agent waits for an answer. In the chat the wheel never changes the message, and new output does not move what you scrolled up to. To select text with the mouse, hold Shift (Option in iTerm2, Fn in Terminal.app), or use `/copy` |
-| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes |
+| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes. A command that needs words (`/rename`, `/issue`, `/login`) asks for them in a list of its own, as "Send it a message" in Threads and "Write another answer" in `/bisect` do; the message you were writing stays |
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |

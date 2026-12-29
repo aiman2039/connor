@@ -92,6 +92,7 @@ impl Controller {
             query: None,
             selected: 0,
             choice: None,
+            ask: None,
         };
         sheet.select(&view.mode);
         self.app.overlay = None;

@@ -660,7 +660,7 @@ impl Controller {
     fn submit_line(&mut self) -> Result<(), String> {
         if let Some(pick) = self.app.popup_selection() {
             if pick.needs_args {
-                self.complete();
+                self.ask_for(&pick.line);
                 return Ok(());
             }
             self.app.input.restore(format!("/{}", pick.line));
@@ -754,13 +754,17 @@ impl Controller {
         let request = self.app.request.take();
         if let Some(reply) = self.live_ask.take() {
             // The CLI agent goes on inside the run that asked.
+            self.app.transcript.decided(decision);
             let _ = reply.send(decision);
             self.refresh_threads();
             return Ok(());
         }
         let started = self.start(Job::Resume(decision));
         match started {
-            Ok(()) => self.refresh_threads(),
+            Ok(()) => {
+                self.app.transcript.decided(decision);
+                self.refresh_threads();
+            }
             // Nothing was answered, so the request stays on the screen.
             Err(_) => self.app.request = request,
         }

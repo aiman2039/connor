@@ -178,6 +178,7 @@ impl Controller {
             // The newest message is the one people look for.
             selected: last.saturating_sub(1),
             choice: None,
+            ask: None,
         });
         Ok(())
     }

@@ -559,6 +559,9 @@ impl Controller {
         if sheet.kind == SheetKind::ContextNote {
             return self.save_note();
         }
+        if sheet.kind == SheetKind::Ask {
+            return self.run_ask();
+        }
         let Some(item) = sheet.picked() else {
             return Ok(());
         };
@@ -570,7 +573,7 @@ impl Controller {
             SheetKind::Context => self.context_pick(),
             SheetKind::ContextPin => self.pick_pin(&item.id),
             SheetKind::ContextHistory => self.pick_history(&item.id),
-            SheetKind::ContextNote => Ok(()),
+            SheetKind::ContextNote | SheetKind::Ask => Ok(()),
         }
     }
 }
