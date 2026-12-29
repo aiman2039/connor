@@ -9,7 +9,8 @@ use connor_backend::llm::{ModelClient, ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::{ContextAction, ContextLines};
+use super::ContextAction;
+use crate::tui::controller::context_rows::ContextLines;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetRow};

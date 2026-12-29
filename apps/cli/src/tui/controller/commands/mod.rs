@@ -23,6 +23,7 @@ mod worktree;
 pub(super) use account::SecretInput;
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
+pub(super) use model::StatusLines;
 pub(super) use review::ReviewJobs;
 pub(super) use setup::InitState;
 

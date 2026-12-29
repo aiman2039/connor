@@ -4,8 +4,8 @@
 //! The thread log is append-only: a changed message is kept in
 //! [`AgentThread::rewritten_messages`] and replaces the logged one on load.
 
-use super::runner::AgentRunner;
-use super::thread::AgentThread;
+use crate::agent::runner::AgentRunner;
+use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
 
 /// Stands for a text the user emptied: a message must have content, and a tool call must

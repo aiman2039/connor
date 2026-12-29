@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod cli_tests;
 mod commands;
+mod context_rows;
 mod embedded;
 mod input;
 mod mention;

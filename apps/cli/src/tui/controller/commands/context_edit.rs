@@ -5,25 +5,20 @@
 //! What Connor cannot change (a tool call, its own instructions, a conversation that an
 //! agent CLI keeps) opens as text to read.
 
-use std::path::Path;
-
 use connor_backend::agent::{
-    AgentThread, CliUse, HistoryPart, HistoryPlace, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
+    HistoryPart, HistoryPlace, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
 };
-use connor_backend::llm::{ContentBlock, Role};
+use connor_backend::llm::ContentBlock;
 
 use super::Controller;
-use super::context::ContextLines;
-use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
+use crate::tui::controller::context_rows::ContextText;
+use crate::tui::sheet::{Sheet, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 use crate::tui::system::external::{EditRequest, EditTarget};
 use crate::tui::view::lines::LineHelpers;
-use crate::tui::view::steps::Steps;
 
 const SPEC_FILE: &str = ".connor.md";
 const META_RULES: &str = ".connor.jsonc rules";
-/// The most of a message that its row shows.
-const ROW_CHARS: usize = 100;
 
 impl Controller {
     // ----- the parts Connor adds -----
@@ -257,139 +252,5 @@ impl Controller {
             }
             _ => Ok(()),
         }
-    }
-}
-
-/// Rows and texts of the conversation.
-pub(super) struct ContextText;
-
-impl ContextText {
-    /// The group of the context list: the size of the conversation, and its summary.
-    pub fn group(thread: &AgentThread, cli: Option<CliUse>) -> Vec<SheetRow> {
-        let parts = thread.history();
-        let summary = thread.summary.as_deref().filter(|s| !s.trim().is_empty());
-        let summary = summary.map(ContextLines::estimate);
-        let said: u64 = parts.iter().map(|p| p.tokens).sum();
-        let sum = match cli {
-            Some(CliUse {
-                context, window, ..
-            }) if window > 0 => format!(
-                "{} of {} tokens",
-                ContextLines::tokens(context),
-                ContextLines::tokens(window)
-            ),
-            Some(cli) => format!("{} tokens", ContextLines::tokens(cli.context)),
-            None => format!(
-                "{} tokens",
-                ContextLines::tokens(said + summary.unwrap_or_default())
-            ),
-        };
-        let mut rows = vec![SheetRow::Total("The conversation now".to_string(), sum)];
-        if let Some(tokens) = summary {
-            rows.push(SheetRow::Item(SheetItem {
-                id: "part:summary".to_string(),
-                label: "Summary of earlier messages".to_string(),
-                hint: ContextLines::tokens(tokens),
-                ..SheetItem::default()
-            }));
-        }
-        if parts.is_empty() {
-            rows.push(SheetRow::Text("No messages yet".to_string()));
-        } else {
-            let texts = parts
-                .iter()
-                .filter(|p| matches!(p.block, ContentBlock::Text { .. }))
-                .count();
-            let steps = parts.len() - texts;
-            let count =
-                |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-            rows.push(SheetRow::Item(SheetItem {
-                id: "history".to_string(),
-                label: if steps == 0 {
-                    count(texts, "message")
-                } else {
-                    format!("{}, {}", count(texts, "message"), count(steps, "tool step"))
-                },
-                hint: ContextLines::tokens(said),
-                ..SheetItem::default()
-            }));
-        }
-        rows
-    }
-
-    fn history_rows(thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = Vec::new();
-        if thread.compacted_messages > 0 {
-            rows.push(SheetRow::Text(
-                "Earlier messages are in the summary.".to_string(),
-            ));
-        }
-        let mut subject = String::new();
-        for part in thread.history() {
-            let (label, words) = Self::label(&part);
-            // A result is found by what its call was about.
-            match part.block {
-                ContentBlock::ToolUse { .. } => subject.clone_from(&words),
-                ContentBlock::ToolResult { .. } => {}
-                _ => subject.clear(),
-            }
-            rows.push(SheetRow::Item(SheetItem {
-                id: format!("{}:{}", part.place.message, part.place.at),
-                label,
-                hint: ContextLines::tokens(part.tokens),
-                words: subject.clone(),
-                dim: part.text().is_none(),
-                ..SheetItem::default()
-            }));
-        }
-        rows
-    }
-
-    fn place(id: &str) -> Option<HistoryPlace> {
-        let (message, at) = id.split_once(':')?;
-        Some(HistoryPlace {
-            message: message.parse().ok()?,
-            at: at.parse().ok()?,
-        })
-    }
-
-    /// What a row says, and what else finds it.
-    fn label(part: &HistoryPart<'_>) -> (String, String) {
-        let first = |text: &str| {
-            let line = text.lines().find(|l| !l.trim().is_empty());
-            LineHelpers::cut(line.unwrap_or("(empty)").trim(), ROW_CHARS)
-        };
-        match part.block {
-            ContentBlock::Text { text } if part.role == Role::Assistant => {
-                (format!("Reply: {}", first(text)), String::new())
-            }
-            // `[command]`, `[gate]`, `[context]`: a note, with its own name.
-            ContentBlock::Text { text } if text.starts_with('[') => (first(text), String::new()),
-            ContentBlock::Text { text } => (format!("You: {}", first(text)), String::new()),
-            ContentBlock::ToolUse { name, input, .. } => {
-                let says = Steps::now(name, input).unwrap_or_else(|| name.clone());
-                (says.clone(), format!("{name} {says}"))
-            }
-            ContentBlock::ToolResult { content, .. } => {
-                (format!("  Result: {}", first(content)), String::new())
-            }
-            ContentBlock::Image(image) => (
-                format!("Image: {}", image.name.as_deref().unwrap_or("no name")),
-                String::new(),
-            ),
-        }
-    }
-
-    fn in_folder(folder: &str, name: &str) -> String {
-        if folder == "." || folder.is_empty() {
-            name.to_string()
-        } else {
-            format!("{folder}/{name}")
-        }
-    }
-
-    fn read(root: &Path, path: &str) -> Result<String, String> {
-        std::fs::read_to_string(root.join(path))
-            .map_err(|err| format!("cannot read `{path}`: {err}"))
     }
 }

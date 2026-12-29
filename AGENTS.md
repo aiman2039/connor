@@ -294,7 +294,7 @@
   findings of the no-index stages (`CheckHelpers::findings_without_index`).
   It never reads `.env*` paths or a spec that points outside the repo.
   `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI's `/context` list, where the user turns parts and the message prefix and suffix off for the thread, pins files and edits the texts.
-  The same list shows the conversation (`AgentThread::history`) and edits it in the in-app editor (`agent/history_parts.rs`, `controller/commands/context_edit.rs`):
+  The same list shows the conversation (`AgentThread::history`) and edits it in the in-app editor (`agent/threads/history_parts.rs`, `controller/commands/context_edit.rs`):
   the log stays append-only, a change goes into `rewritten_messages`, and the changed reply loses its `raw` turn, which would be sent instead.
   Tool calls, and every conversation that an agent CLI keeps, are read only.
   `connor context <folder>` prints the same pack for a component folder so external agents and Terminator prompts can pull it.

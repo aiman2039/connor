@@ -9,7 +9,6 @@ pub use delegate::{DelegateInput, DelegateRules};
 mod display;
 mod forge;
 mod grants;
-mod history_parts;
 mod hooks;
 mod inputs;
 mod limits;
@@ -28,8 +27,8 @@ mod worktrees;
 
 use inputs::{attachments, files, mentions};
 use threads::{
-    attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
-    usage_report, wake,
+    attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
+    store, usage_report, wake,
 };
 use toolbox::{ask, evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;

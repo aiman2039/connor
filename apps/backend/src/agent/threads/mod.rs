@@ -8,6 +8,7 @@ pub(in crate::agent) mod export;
 pub(in crate::agent) mod fallback;
 pub(in crate::agent) mod fork;
 pub(in crate::agent) mod handoff;
+pub(in crate::agent) mod history_parts;
 pub(in crate::agent) mod lifecycle;
 pub(in crate::agent) mod migrate;
 pub(in crate::agent) mod prune;
