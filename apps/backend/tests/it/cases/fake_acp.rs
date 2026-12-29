@@ -397,7 +397,13 @@ impl FakeAgent {
         let spawn = |component: &'static str| serde_json::json!({ "component": component, "goal": "g", "prompt": "write out.txt" });
         let first = tool("spawn_thread", spawn("a/c")).await;
         let second = tool("spawn_thread", spawn("a/d")).await;
-        let wait = tool("wait_threads", serde_json::json!({ "timeout_secs": 60 })).await;
+        // By id: the child may already ask, and a wait without ids is for working threads.
+        let child = first.split('`').nth(1).unwrap_or_default();
+        let wait = tool(
+            "wait_threads",
+            serde_json::json!({ "ids": [child], "timeout_secs": 60 }),
+        )
+        .await;
         say(&format!(
             "tools={} || first={first} || second={second} || wait={wait}",
             names.join(",")
