@@ -55,6 +55,10 @@ On Windows x86_64, use `scripts/install.ps1` in PowerShell:
 
     irm https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.ps1 | iex
 
+While the repository is private, anonymous downloads fail: use
+`gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` (or `*.zip` on
+Windows) and unpack it.
+
 Or build it from crates.io with Rust 1.101 or newer (no bundled indexers, see
 [Requirements](#requirements)):
 
