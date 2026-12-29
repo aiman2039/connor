@@ -410,6 +410,12 @@ async fn the_instance_model_is_selected_or_refused() {
     let out = turn_on(&repo.root, &chosen, None, Answer::Drop, None).await;
     out.end.unwrap();
     assert!(messages(&out.events).contains(&"model=m2".to_string()));
+    // The reports say what the session runs on, after the change.
+    let runs_on = out.states[0].model.clone().unwrap();
+    assert_eq!(
+        (runs_on.model.as_deref(), runs_on.effort.as_deref()),
+        (Some("m2"), Some("high"))
+    );
     chosen.model = Some("zz".to_string());
     let out = turn_on(&repo.root, &chosen, None, Answer::Drop, None).await;
     let err = out.end.unwrap_err().to_string();

@@ -61,11 +61,24 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
 
 The top bar names the thread, the views and how many threads wait for you. The bottom line
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
-too, `↓` received), the model, the average output speed (`tok/s`), the size of the last
+too, `↓` received), the average output speed (`tok/s`), the size of the last
 call and the estimated cost. A narrow terminal drops them in that order, so the cost stays
 longest. A CLI instance reports no tokens, so it shows no tokens, speed or cost. The speed
 is the output tokens divided by the time of the model calls (the wait for the first token
 and retries count; tools and questions to you do not). It is saved with the thread.
+
+The line above the message says what runs the thread, at every width: the provider, the
+model and the effort (`Anthropic → claude-opus-5-5 → high`). A provider without an effort
+setting shows none (`OpenRouter → openai/gpt-5-nano`). A CLI instance shows its name, then the
+model and effort that its agent reports (`Claude (CLI) → opus → high`), from the first
+message on.
+
+During a run, the line above it says what Connor does now (`Editing src/x.rs`, `Running
+cargo test`, `Thinking`, `Writing a reply`, `Waiting for your answer`), how long that
+takes and, at the right, how long the run goes. The mark at its start turns while the run
+is alive; after a long silence the line says `nothing new for 3 min`.
+
+On the start screen, ↓ opens the recent threads; Esc or any other key closes them.
 
 The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.

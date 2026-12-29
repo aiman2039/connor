@@ -110,8 +110,10 @@ fn list(app: &mut App, threads: &[ThreadSummary]) {
 }
 
 fn app() -> App {
-    let mut app = App::default();
-    app.view = View::Threads;
+    let mut app = App {
+        view: View::Threads,
+        ..App::default()
+    };
     app.changed = HashMap::from([("w1".into(), 3), ("w3".into(), 1), ("w4".into(), 12)]);
     let doing = |text: &str, todo| Doing {
         text: text.into(),
@@ -215,8 +217,10 @@ fn a_thread_without_workers_looks_as_before() {
         "   Goal of other                                src, 3m ago"
     );
     // A lead that started nothing has no total.
-    let mut app = App::default();
-    app.view = View::Threads;
+    let mut app = App {
+        view: View::Threads,
+        ..App::default()
+    };
     list(&mut app, &threads()[..1]);
     let rows = screen(&app, 60);
     let lead = rows.iter().position(|r| r.contains("Goal of lead"));

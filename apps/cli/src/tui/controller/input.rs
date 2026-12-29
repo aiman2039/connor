@@ -381,7 +381,6 @@ impl Controller {
         if armed {
             return self.show_rewind();
         }
-        self.app.hide_recents();
         if self.open.is_some() {
             self.esc_armed = true;
             self.app.flash = Some("Press Esc again to go back to an earlier reply".to_string());

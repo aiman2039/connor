@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use connor_backend::agent::{AgentEvent, RunHeartbeat, RunPhase, TodoItem, TodoStatus};
 
-use crate::tui::view::steps::Steps;
+use crate::tui::view::steps::{Activity, Steps};
 
 /// What a worker does now, for its row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,6 +24,9 @@ pub struct WorkerBeat {
     /// The tool calls without a result yet: id and sentence.
     calls: Vec<(String, String)>,
     todo: Option<(usize, usize)>,
+    began: Instant,
+    /// Since when [`Self::doing`] says the same.
+    since: Instant,
 }
 
 impl WorkerBeat {
@@ -34,6 +37,8 @@ impl WorkerBeat {
             writes: false,
             calls: Vec::new(),
             todo: None,
+            began: now,
+            since: now,
         }
     }
 
@@ -43,6 +48,8 @@ impl WorkerBeat {
         self.phase = None;
         self.writes = false;
         self.calls.clear();
+        self.began = now;
+        self.since = now;
     }
 
     pub fn touch(&mut self, now: Instant) {
@@ -54,6 +61,24 @@ impl WorkerBeat {
     }
 
     pub fn note(&mut self, event: &AgentEvent, now: Instant) {
+        let before = self.text();
+        let newest = self.calls.last().map(|(id, _)| id.clone());
+        self.take(event, now);
+        // The same command again is a new action.
+        if self.text() != before || self.calls.last().map(|(id, _)| id) != newest.as_ref() {
+            self.since = now;
+        }
+    }
+
+    pub fn activity(&self, now: Instant) -> Activity {
+        Activity {
+            text: self.text(),
+            action: now.saturating_duration_since(self.since),
+            run: now.saturating_duration_since(self.began),
+        }
+    }
+
+    fn take(&mut self, event: &AgentEvent, now: Instant) {
         self.beat.note(event, now);
         match event {
             AgentEvent::MessageDelta { .. } => self.writes = true,
@@ -87,22 +112,27 @@ impl WorkerBeat {
     }
 
     pub fn doing(&self) -> Doing {
-        let text = match (self.calls.last(), self.phase) {
+        Doing {
+            text: self.text(),
+            todo: self.todo,
+        }
+    }
+
+    fn text(&self) -> String {
+        match (self.calls.last(), self.phase) {
             (Some((_, call)), _) => call.clone(),
             (None, _) if self.writes => "Writing a reply".to_string(),
             (None, Some(RunPhase::RunningTools)) => "Using its tools".to_string(),
             (None, Some(RunPhase::Finishing)) => "Running the last checks".to_string(),
             (None, _) => "Thinking".to_string(),
-        };
-        Doing {
-            text,
-            todo: self.todo,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use connor_backend::agent::{RunMachine, RunPhaseView};
     use serde_json::json;
 
@@ -122,6 +152,25 @@ mod tests {
             content: "ok".into(),
             is_error: false,
         }
+    }
+
+    #[test]
+    fn the_time_of_an_action_starts_over_and_the_time_of_the_run_goes_on() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut beat = WorkerBeat::new(start);
+        let seen = |beat: &WorkerBeat, secs| {
+            let now = beat.activity(at(secs));
+            (now.text, now.action.as_secs(), now.run.as_secs())
+        };
+        assert_eq!(seen(&beat, 4), ("Thinking".to_string(), 4, 4));
+        beat.note(&call("c1", "a.rs"), at(5));
+        assert_eq!(seen(&beat, 8), ("Editing a.rs".to_string(), 3, 8));
+        // An event that changes nothing keeps the time; the same call again does not.
+        beat.note(&AgentEvent::Todo { items: Vec::new() }, at(9));
+        assert_eq!(seen(&beat, 10).1, 5);
+        beat.note(&call("c2", "a.rs"), at(12));
+        assert_eq!(seen(&beat, 13), ("Editing a.rs".to_string(), 1, 13));
     }
 
     #[test]

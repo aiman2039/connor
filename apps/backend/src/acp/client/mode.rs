@@ -6,6 +6,8 @@ use agent_client_protocol::schema::v1::{
     SessionConfigSelectOptions, SessionModeState,
 };
 
+use crate::agent::CliModel;
+
 /// The mode selector of a session, as the adapter reported it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ModeState {
@@ -45,6 +47,20 @@ impl ModeState {
     /// The model selector (category `model`, or id `model`), in the same shape.
     pub fn model_from_options(options: &[SessionConfigOption]) -> Option<Self> {
         Self::selector(options, &SessionConfigOptionCategory::Model, "model")
+    }
+
+    /// The session's model and effort; `None` when it has neither selector.
+    pub fn runs_on(options: &[SessionConfigOption]) -> Option<CliModel> {
+        let effort = Self::selector(
+            options,
+            &SessionConfigOptionCategory::ThoughtLevel,
+            "effort",
+        );
+        let model = Self::model_from_options(options);
+        (model.is_some() || effort.is_some()).then(|| CliModel {
+            model: model.map(|m| m.current),
+            effort: effort.map(|e| e.current),
+        })
     }
 
     fn selector(
@@ -123,6 +139,28 @@ mod tests {
             (None, "default")
         );
         assert_eq!(ModeState::from_reply(None, None), None);
+    }
+
+    #[test]
+    fn the_model_and_the_effort_come_from_their_selectors() {
+        let both = options(json!([
+            { "id": "model", "name": "Model", "category": "model", "type": "select",
+              "currentValue": "opus", "options": [{ "value": "opus", "name": "Opus" }] },
+            { "id": "reasoning_effort", "name": "Effort", "category": "thought_level",
+              "type": "select", "currentValue": "high",
+              "options": [{ "value": "high", "name": "High" }] }
+        ]));
+        let found = ModeState::runs_on(&both).unwrap();
+        assert_eq!(
+            (found.model.as_deref(), found.effort.as_deref()),
+            (Some("opus"), Some("high"))
+        );
+        let found = ModeState::runs_on(&opencode()).unwrap();
+        assert_eq!(
+            (found.model.as_deref(), found.effort),
+            (Some("opencode/a"), None)
+        );
+        assert_eq!(ModeState::runs_on(&[]), None);
     }
 
     #[test]

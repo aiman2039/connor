@@ -31,6 +31,17 @@ pub enum CliRunState {
     Idle,
 }
 
+/// What the agent's session runs on, as its own selectors say.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliModel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// `None` = the agent offers no effort for this model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
 /// One state report from a CLI turn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +52,9 @@ pub struct CliStateReport {
     /// The agent's session id, once known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// The session's model and effort, once known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<CliModel>,
 }
 
 /// Held while a lead's CLI run count (#783) is read and written.
@@ -68,7 +82,13 @@ impl CliStateReport {
             seq,
             state,
             session_id,
+            model: None,
         }
+    }
+
+    /// The same report with what the session runs on.
+    pub fn with_model(self, model: Option<CliModel>) -> Self {
+        Self { model, ..self }
     }
 }
 
@@ -84,6 +104,9 @@ pub struct CliThreadRecord {
     pub seq: u64,
     #[serde(default)]
     pub state: CliRunState,
+    /// What the session ran on at the last report that said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<CliModel>,
 }
 
 /// The `<id>.cli.json` files of one thread store folder.
@@ -131,6 +154,9 @@ impl CliStates {
         record.state = report.state;
         if let Some(session) = &report.session_id {
             record.session_id = Some(session.clone());
+        }
+        if let Some(model) = &report.model {
+            record.model = Some(model.clone());
         }
         self.write(id, &record)?;
         Ok(true)
@@ -278,6 +304,7 @@ mod tests {
             seq,
             state,
             session_id: session.map(str::to_string),
+            model: None,
         }
     }
 

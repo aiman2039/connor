@@ -18,7 +18,7 @@ use crate::tui::diff::DiffHelpers;
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
 use crate::tui::queue::QueueLines;
-use crate::tui::sheet::{SheetHelpers, SheetKind, SheetLines};
+use crate::tui::sheet::{SheetHelpers, SheetItem, SheetKind, SheetLines, SheetRow};
 use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
 
 /// The top bar and a blank row.
@@ -35,6 +35,11 @@ const INPUT_ROWS: usize = 6;
 const ROOMY: usize = 20;
 /// Below this width the tabs get short.
 const NARROW: usize = 80;
+/// The recent threads of the start screen take at most this width.
+const RECENT_WIDTH: usize = 80;
+/// The mark of a run turns: one picture per `SPIN_MS` milliseconds.
+const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPIN_MS: u128 = 120;
 /// Between two hints or two values of the bottom line.
 const GAP: &str = "   ";
 
@@ -214,31 +219,32 @@ impl Render {
             lines.push(Line::raw(""));
             lines.extend(notes);
         }
+        // Only while the user moves in them: ↓ opens them, Esc closes them.
         let recents = app.recents();
-        if !recents.is_empty() {
-            lines.extend([Line::raw(""), Line::raw("")]);
-            lines.push(Line::styled(" Pick up where you left off", DIM));
-            // Nothing is chosen until ↓: the message has the keys.
-            let selected = app.recent_cursor;
+        if let Some(selected) = app.recent_cursor.filter(|_| !recents.is_empty()) {
+            lines.push(Line::raw(""));
+            lines.push(Line::styled(" Recent threads", DIM));
             let rows: Vec<_> = recents
                 .iter()
                 .map(|row| {
-                    crate::tui::sheet::SheetRow::Item(crate::tui::sheet::SheetItem {
+                    SheetRow::Item(SheetItem {
                         label: row.label.clone(),
-                        hint: if row.waits {
+                        hint: if row.waits && !row.reason.is_empty() {
                             format!("{}, {}", row.reason, row.age)
                         } else {
                             row.age.clone()
                         },
-                        ..Default::default()
+                        ..SheetItem::default()
                     })
                 })
                 .collect();
+            let room = height.saturating_sub(lines.len());
             lines.extend(SheetHelpers::lines(&SheetLines {
                 rows: &rows,
-                selected,
-                width,
-                height,
+                selected: Some(selected),
+                // On a wide terminal the age stays near its thread.
+                width: width.min(RECENT_WIDTH),
+                height: room,
                 cut_names: false,
             }));
         }
@@ -420,7 +426,12 @@ impl Render {
         } else {
             DIM
         };
-        lines.push(Self::rule(width, &marks, style));
+        lines.push(Self::message_rule(
+            &app.status.runs_on,
+            width,
+            &marks,
+            style,
+        ));
         let empty = if app.telling() {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
@@ -529,28 +540,51 @@ impl Render {
         Line::styled(format!("{line}{text}"), style)
     }
 
-    /// The run and the step it is at, then the first queued message.
+    /// `─ OpenRouter → openai/gpt-5 ──── plan mode ─`: what runs the thread, at every width.
+    /// Without room the model's name is cut, not the provider or the effort.
+    fn message_rule(
+        runs_on: &[String],
+        width: usize,
+        marks: &[String],
+        style: Style,
+    ) -> Line<'static> {
+        const ARROW: &str = " → ";
+        let count = |text: &str| text.chars().count();
+        let right: usize = match marks {
+            [] => 0,
+            marks => count(&marks.join(", ")) + 3,
+        };
+        // `─ ` before the text, ` ─` after it.
+        let room = width.saturating_sub(right + 4);
+        let mut parts = runs_on.to_vec();
+        let whole = count(&parts.join(ARROW));
+        if let Some(model) = parts.get_mut(1)
+            && whole > room
+        {
+            let rest = whole - count(model);
+            *model = LineHelpers::cut(model, room.saturating_sub(rest).max(1));
+        }
+        let text = LineHelpers::cut(&parts.join(ARROW), room);
+        if text.is_empty() {
+            return Self::rule(width, marks, style);
+        }
+        let rest = Self::rule(width.saturating_sub(count(&text) + 3), marks, style);
+        let mut spans = vec![Span::styled("─ ", style), Span::raw(text), Span::raw(" ")];
+        spans.extend(rest.spans.into_iter().map(|s| s.style(style)));
+        Line::from(spans)
+    }
+
+    /// What the run does now and for how long, the step it is at, then the first queued
+    /// message.
     fn progress(app: &App, width: usize) -> Vec<Line<'static>> {
-        let status = &app.status;
-        let mut spans = Vec::new();
-        if status.cancelling {
-            spans.push(Span::styled(" Stopping after this step", WAITS));
-        } else if let Some(secs) = status.stalled_secs {
-            let quiet = RateLimit::span(secs * 1000);
-            spans.push(Span::styled(format!(" Nothing new for {quiet}"), WAITS));
-        } else if status.running {
-            spans.push(Span::styled(" Working", ACCENT));
-        }
-        if let Some((step, text)) = Self::step(app) {
-            let gap = if spans.is_empty() { " " } else { GAP };
-            spans.push(Span::raw(format!("{gap}{step}  ")));
-            let used: usize = spans.iter().map(Span::width).sum();
-            let room = width.saturating_sub(used + 1);
-            spans.push(Span::styled(LineHelpers::cut(&text, room), DIM));
-        }
         let mut lines = Vec::new();
-        if !spans.is_empty() {
-            lines.push(Line::from(spans));
+        lines.extend(Self::activity(app, width));
+        if let Some((step, text)) = Self::step(app) {
+            let used = step.chars().count() + 3;
+            lines.push(Line::from(vec![
+                Span::raw(format!(" {step}  ")),
+                Span::styled(LineHelpers::cut(&text, width.saturating_sub(used + 1)), DIM),
+            ]));
         }
         if let Some(first) = app.queue.first() {
             let more = match app.queue.len() {
@@ -561,6 +595,59 @@ impl Render {
             lines.push(Line::styled(LineHelpers::cut(&text, width), DIM));
         }
         lines
+    }
+
+    /// `⠹ Running cargo test  12s             run 1m 40s`; `None` without a run. The mark
+    /// turns, so a long step does not look like a hang.
+    fn activity(app: &App, width: usize) -> Option<Line<'static>> {
+        let status = &app.status;
+        if !status.running {
+            return None;
+        }
+        let now = status.activity.clone().unwrap_or_default();
+        let (text, style) = if status.cancelling {
+            ("Stopping after this step".to_string(), WAITS)
+        } else if app.request.is_some() {
+            ("Waiting for your answer".to_string(), WAITS)
+        } else if now.text.is_empty() {
+            ("Working".to_string(), ACCENT)
+        } else {
+            (now.text.replace('\n', " "), ACCENT)
+        };
+        let (time, time_style) = match status.stalled_secs {
+            Some(secs) => (
+                format!("  nothing new for {}", RateLimit::span(secs * 1000)),
+                WAITS,
+            ),
+            None if style == ACCENT && now.action.as_secs() > 0 => {
+                (format!("  {}", Self::clock(now.action.as_secs())), DIM)
+            }
+            None => (String::new(), DIM),
+        };
+        let total = format!("run {}", Self::clock(now.run.as_secs()));
+        let count = |text: &str| text.chars().count();
+        // The mark, a gap before the total, and a free column at the end.
+        let room = width.saturating_sub(count(&time) + count(&total) + 6);
+        let text = LineHelpers::cut(&text, room);
+        let used = 3 + count(&text) + count(&time);
+        let gap = width.saturating_sub(used + count(&total) + 1);
+        let at = (now.run.as_millis() / SPIN_MS) as usize % SPIN.len();
+        Some(Line::from(vec![
+            Span::styled(format!(" {} ", SPIN[at]), style),
+            Span::styled(text, style),
+            Span::styled(time, time_style),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(total, DIM),
+        ]))
+    }
+
+    /// `8s`, `1m 05s`, `2h 03m`.
+    fn clock(secs: u64) -> String {
+        match secs {
+            0..60 => format!("{secs}s"),
+            60..3600 => format!("{}m {:02}s", secs / 60, secs % 60),
+            _ => format!("{}h {:02}m", secs / 3600, secs % 3600 / 60),
+        }
     }
 
     /// `Step 2 of 3` and its text; `None` without steps or when all are done.
@@ -600,7 +687,7 @@ impl Render {
         lines
     }
 
-    /// The keys that work now (or a message) at the left, the model and its use at the
+    /// The keys that work now (or a message) at the left, what the thread used at the
     /// right. The right side gives way first.
     fn bottom(app: &App, width: usize) -> Line<'static> {
         let (mut hints, style) = Self::hints(app);
@@ -744,7 +831,7 @@ impl Render {
                     (false, false) => hints(&["Enter send", "Shift+Enter new line", next]),
                     (false, true) if app.key_context().start => {
                         if app.recent_cursor.is_some() {
-                            hints(&["Enter open", "↑↓ recent", "/ menu", "? keys"])
+                            hints(&["Enter open", "↑↓ choose", "Esc close"])
                         } else {
                             hints(&["Enter send", "↓ recent threads", "/ menu", "? keys"])
                         }
@@ -780,10 +867,7 @@ impl Render {
     /// What the bottom line shows at the right; the first part goes first.
     fn use_parts(app: &App) -> Vec<String> {
         let Status {
-            model,
-            gate_off,
-            priced,
-            ..
+            gate_off, priced, ..
         } = &app.status;
         let mut parts = Vec::new();
         if app.stashed > 0 {
@@ -799,7 +883,6 @@ impl Render {
         if gate_off.is_some() {
             parts.push("checks off".to_string());
         }
-        parts.push(model.clone());
         parts.extend(Self::speed(app));
         parts.extend(Self::context_use(app));
         if let Some((provider, model)) = priced {
@@ -931,14 +1014,16 @@ mod tests {
     fn the_embedded_editor_draws_lines_gutter_status_and_command_line() {
         use crate::tui::embedded::EmbeddedEditor;
         use crate::tui::system::external::{EditRequest, EditTarget};
-        let mut app = App::default();
-        app.embedded = Some(EmbeddedEditor::new(
-            EditRequest {
-                target: EditTarget::Spec { folder: "a".into() },
-                text: "# A\n\nbody text\n".into(),
-            },
-            None,
-        ));
+        let mut app = App {
+            embedded: Some(EmbeddedEditor::new(
+                EditRequest {
+                    target: EditTarget::Spec { folder: "a".into() },
+                    text: "# A\n\nbody text\n".into(),
+                },
+                None,
+            )),
+            ..App::default()
+        };
         let rows = sized(&app, 48, 8);
         let text = rows.join("\n");
         shows(
@@ -993,7 +1078,7 @@ mod tests {
         app.transcript.tokens.speed.add(8_000, 190_000);
         let rows = sized(&app, 110, 28);
         assert!(
-            rows[27].ends_with("↑210k ↓8.0k  claude-opus-5-5  42 tok/s  13k of 150k  ~$0.20"),
+            rows[27].ends_with("↑210k ↓8.0k  42 tok/s  13k of 150k  ~$0.20"),
             "{rows:#?}"
         );
         let rows = sized(&app, 96, 28);
@@ -1011,7 +1096,7 @@ mod tests {
             "{rows:#?}"
         );
         assert!(
-            rows[27].ends_with("claude-opus-5-5  42 tok/s  13k of 150k  ~$0.20"),
+            rows[27].ends_with("↑210k ↓8.0k  42 tok/s  13k of 150k  ~$0.20"),
             "{rows:#?}"
         );
         let rows = sized(&app, 80, 24);
@@ -1027,13 +1112,41 @@ mod tests {
     }
 
     #[test]
+    fn the_rule_above_the_message_says_what_runs_the_thread_at_every_width() {
+        let mut app = app();
+        let set = |app: &mut App, parts: &[&str]| {
+            app.status.runs_on = parts.iter().map(ToString::to_string).collect();
+        };
+        set(&mut app, &["Claude (CLI)", "opus", "high"]);
+        for width in [40, 60, 96] {
+            let rows = sized(&app, width, 24);
+            assert!(
+                rows[20].starts_with("─ Claude (CLI) → opus → high ─"),
+                "{rows:#?}"
+            );
+            assert_eq!(rows[20].chars().count(), usize::from(width));
+        }
+        // Little room: the model gives way, and the marks stay.
+        app.status.plan = true;
+        set(&mut app, &["Anthropic", "claude-opus-5-5", "high"]);
+        let rows = sized(&app, 60, 24);
+        assert!(rows[20].starts_with("─ Anthropic → c"), "{rows:#?}");
+        assert!(rows[20].contains("… → high "), "{rows:#?}");
+        assert!(
+            rows[20].ends_with("plan mode, Shift+Tab ends it ─"),
+            "{rows:#?}"
+        );
+        assert_eq!(rows[20].chars().count(), 60);
+    }
+
+    #[test]
     fn a_cli_instance_shows_no_cost_and_checks_that_are_off_are_said() {
         let mut app = app();
         app.status.priced = Some(("cli:claude".into(), "default".into()));
         app.status.gate_off = Some("repo not trusted".into());
         app.transcript.tokens.context = 5;
         let text = screen(&app);
-        assert!(text.contains("checks off  claude-opus-5-5"), "{text}");
+        assert!(text.contains("checks off"), "{text}");
         assert!(!text.contains('$'), "{text}");
     }
 
@@ -1175,7 +1288,9 @@ mod tests {
             &screen(&app),
             &[
                 " plan mode, Shift+Tab ends it ─",
-                "Working   Step 2 of 3  add the flag",
+                "⠋ Working",
+                "run 0s",
+                " Step 2 of 3  add the flag",
                 "Next (+1): then run the tests",
                 "Esc stop",
                 "Enter queue",
@@ -1192,6 +1307,41 @@ mod tests {
         let text = screen(&app);
         assert!(text.contains("Stopping after this step"), "{text}");
         assert!(!text.contains("Step 3"), "{text}");
+    }
+
+    #[test]
+    fn a_run_says_what_it_does_and_for_how_long() {
+        use crate::tui::view::steps::Activity;
+        use std::time::Duration;
+        let mut app = app();
+        app.status.running = true;
+        app.status.activity = Some(Activity {
+            text: "Running cargo test --workspace".into(),
+            action: Duration::from_secs(12),
+            run: Duration::from_millis(100_240),
+        });
+        let line = |app: &App, width| {
+            let rows = sized(app, width, 24);
+            rows.into_iter().find(|r| r.contains("run 1m")).unwrap()
+        };
+        let row = line(&app, 96);
+        assert!(
+            row.contains(" Running cargo test --workspace  12s "),
+            "{row}"
+        );
+        assert!(row.ends_with("  run 1m 40s"), "{row}");
+        // Little room: the text is cut, the times stay.
+        let row = line(&app, 40);
+        assert!(row.contains("…  12s  run 1m 40s"), "{row}");
+        app.status.stalled_secs = Some(180);
+        let row = line(&app, 96);
+        assert!(row.contains("--workspace  nothing new for 3 min"), "{row}");
+        app.status.stalled_secs = None;
+        app.status.cancelling = true;
+        assert!(line(&app, 96).contains("Stopping after this step"));
+        app.status.running = false;
+        assert!(!screen(&app).contains("run 1m"));
+        assert_eq!(Render::clock(7_380), "2h 03m");
     }
 
     #[test]
@@ -1255,16 +1405,19 @@ mod tests {
             &[
                 "What should Connor work on?",
                 "It can edit files in src",
-                "Sign webhooks",
                 "Describe a change or ask a question",
                 "Enter send   ↓ recent threads",
             ],
         );
-        assert!(!rows.join("\n").contains("› Sign"), "nothing is chosen");
+        assert!(!rows.join("\n").contains("Recent threads"), "{rows:#?}");
         app.move_recent(1);
         shows(
             &sized(&app, 60, 24).join("\n"),
-            &["› Sign webhooks", "Enter open   ↑↓ recent"],
+            &[
+                "Recent threads",
+                "› Sign webhooks",
+                "Enter open   ↑↓ choose   Esc close",
+            ],
         );
         app.move_recent(-1);
         assert_eq!(app.recent_cursor, None);

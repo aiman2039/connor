@@ -35,6 +35,9 @@ pub enum BridgeMsg {
         approval: Approval,
         reply: oneshot::Sender<Decision>,
     },
+    /// The CLI agent of the open thread reported its state (saved): its model and effort
+    /// can be new.
+    AgentState,
     /// The scope pack [`Bridge::read_pack`] was asked for is in memory.
     PackRead,
 }
@@ -286,7 +289,7 @@ impl Bridge {
                             }));
                             BridgeMsg::Ask { approval, reply }
                         }
-                        CliEvent::State(_) => continue,
+                        CliEvent::State(_) => BridgeMsg::AgentState,
                     };
                     let _ = ui.send(msg);
                 }

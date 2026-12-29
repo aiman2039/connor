@@ -449,7 +449,22 @@ impl FakeAgent {
             ],
         )
         .category(SessionConfigOptionCategory::Model);
-        vec![model, mode]
+        // Each model has its own effort.
+        let level = match self.model.lock().unwrap().as_str() {
+            "m2" => "high",
+            _ => "low",
+        };
+        let effort = SessionConfigOption::select(
+            "effort",
+            "Effort",
+            level,
+            vec![
+                SessionConfigSelectOption::new("low", "Low"),
+                SessionConfigSelectOption::new("high", "High"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::ThoughtLevel);
+        vec![model, mode, effort]
     }
 
     /// Scenario `echo`: says the prompt's text back.
