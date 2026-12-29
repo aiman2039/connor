@@ -1096,16 +1096,32 @@ of its own, `message prefix` and `message suffix`. They are added when the threa
 sent and are not saved in it, so a switch counts for the whole conversation from the next
 message on.
 
-In `connor tui`, `/context` is the list of all of it, for the open thread or, before the
-first message, for the next one:
+In `connor tui`, `/context` lists what the model reads, for the open thread or, before the
+first message, for the next one: the conversation as it is now, then what Connor adds.
+
+Enter opens a text in Connor's own vim editor (`:w` saves, `:q` goes back to the list):
+
+- **The conversation**: the summary, and every message, reply and tool result. The model
+  reads the new text from the next message on. A tool call can only be read, because its result
+  answers exactly that call. An emptied text becomes `[removed by the user]`. The thread log
+  keeps the old text and adds the change (`rewritten_messages`); the chat on screen keeps
+  the old text until the thread is opened again. The next call costs more once, because the
+  prompt cache starts again at the changed place.
+- **What Connor adds**: rule files (`AGENTS.md`, …), the scope's `.connor.md`, pinned files (the pin
+  takes the new text), the text around messages and the notes that wait. A file is changed in the
+  thread's own checkout.
+- Connor's instructions, the tools and what it reads from the code index can only be read, and
+  so can everything while a run is in progress or a request waits.
+- **A Claude or Codex thread**: the agent keeps the conversation, so Connor shows it but cannot
+  change it. The notes can be changed.
 
 | Command | Does |
 | --- | --- |
-| `/context` | The list, with the tokens of each part. Space turns a part on or off (or unpins a file), Enter shows its text. |
+| `/context` | The list, with the tokens of each part. Enter opens the text, Space turns a part on or off (or unpins a file). |
 | `/context on <part>`, `/context off <part>` | The same by name, e.g. `/context off message prefix`. |
 | `/context pin <path>`, `/context unpin <path>` | Pin a file, or drop it. |
 | `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). It is saved only when Connor can read it. |
-| `/context add <text>`, `/context clear` | A note that goes with the next message only, or none. |
+| `/context add <text>`, `/context clear` | A note that goes with the next message only, or none. Without text, `add` opens the waiting notes in the editor. |
 
 ### Context across fork, compact and handoff (#728)
 

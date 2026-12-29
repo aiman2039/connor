@@ -1,19 +1,27 @@
-//! Text edited in `$VISUAL` / `$EDITOR` (fallback `vi`): Ctrl+G for the input, and
-//! `/summary edit` / `/context add` for commands. The caller leaves the
-//! full-screen terminal first and enters it again after. `/spec edit` and
-//! `/context edit` open the in-app vim editor instead (see `tui::embedded`).
+//! Text edited in `$VISUAL` / `$EDITOR` (fallback `vi`): Ctrl+G for the input. The caller
+//! leaves the full-screen terminal first and enters it again after. All other texts open in
+//! the in-app vim editor (see `tui::embedded`); [`EditTarget`] names them.
+
+use connor_backend::agent::HistoryPlace;
 
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What text edited from a command becomes (`/summary edit`, `/context add`,
-/// `/spec edit`, `/context edit`).
+/// What the text in the in-app editor becomes (`/context`, `/summary edit`, `/spec edit`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditTarget {
     /// The open thread's summary (empty removes it).
     Summary,
-    /// A `[context]` note for the next message (empty adds nothing).
+    /// The `[context]` notes for the next message, all of them (empty removes them).
     Context,
+    /// One text of the open thread's conversation.
+    History {
+        place: HistoryPlace,
+        /// A message or a reply; a tool result is plain text.
+        markdown: bool,
+    },
+    /// A rule file, `.connor.md` or pinned file, by its path in the thread's checkout.
+    File { path: String },
     /// The `.connor.md` of this component folder (in the main tree).
     Spec { folder: String },
     /// The `.connor.jsonc` of this folder of the thread's checkout: the text Connor puts

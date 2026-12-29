@@ -9,6 +9,7 @@ pub use delegate::{DelegateInput, DelegateRules};
 mod display;
 mod forge;
 mod grants;
+mod history_parts;
 mod hooks;
 mod inputs;
 mod limits;
@@ -59,6 +60,7 @@ pub use forge::{
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use handoff::HandoffHelpers;
+pub use history_parts::{HistoryPart, HistoryPlace};
 #[cfg(test)]
 pub(crate) use hooks::USER_HOOKS;
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView, PermissionAnswer, PermissionAsk};

@@ -318,24 +318,28 @@ impl Controller {
         }
         std::fs::write(&path, format!("{}\n", text.trim_end()))
             .map_err(|err| format!("cannot write `{file}`: {err}"))?;
-        let findings =
-            CheckHelpers::spec_findings(&self.root, folder).map_err(|err| err.to_string())?;
+        let problems = Self::spec_problems(&self.root, folder)?;
+        self.app
+            .transcript
+            .notice(format!("saved `{file}`{problems}"));
+        Ok(())
+    }
+
+    /// What is wrong with the connor block of a saved `.connor.md`, as the end of a notice.
+    pub(super) fn spec_problems(root: &std::path::Path, folder: &str) -> Result<String, String> {
+        let findings = CheckHelpers::spec_findings(root, folder).map_err(|err| err.to_string())?;
         if findings.is_empty() {
-            self.app
-                .transcript
-                .notice(format!("saved `{file}`; its connor block has no problems"));
-            return Ok(());
+            return Ok("; its connor block has no problems".to_string());
         }
         let problems: Vec<String> = findings
             .iter()
             .map(|d| format!("{} line {}: {}", d.code, d.line.unwrap_or(1), d.message))
             .collect();
-        self.app.transcript.notice(format!(
-            "saved `{file}` with {} problem(s); `/spec edit` fixes them:\n{}",
+        Ok(format!(
+            "; {} problem(s) in its connor block:\n{}",
             problems.len(),
             problems.join("\n")
-        ));
-        Ok(())
+        ))
     }
 
     /// The component folder and its `.connor.md` path: the named component, or the one

@@ -1,17 +1,19 @@
-//! `/context` (#267, #728): everything Connor sends besides the user's messages, and the
-//! switches for it: the text around each message, the parts of the system prompt, pinned
-//! files, and the notes that wait for the next message.
+//! `/context` (#267, #728): what the model reads. First the conversation as it is now, then
+//! everything Connor adds, with its switches: the text around each message, the parts of the
+//! system prompt, pinned files, and the notes that wait for the next message. Enter opens a
+//! text in the in-app editor (`context_edit`).
 //!
-//! A thread on a CLI instance gets only the waiting notes: its agent has its own system
-//! prompt.
+//! A thread on a CLI instance gets only the waiting notes, and its conversation is only
+//! shown: its agent has its own system prompt and keeps the conversation.
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, CliStates, ContextItem, PromptParts, PromptPreview, ScopePack,
-    ThreadStore,
+    AgentRunner, AgentThread, CliStates, CliUse, ContextItem, PromptParts, PromptPreview,
+    ScopePack, ThreadStore,
 };
 use connor_backend::scope::ScopeHelpers;
 
 use super::Controller;
+use super::context_edit::ContextText;
 use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 use crate::tui::system::external::{EditRequest, EditTarget};
@@ -23,7 +25,7 @@ const USAGE: &str = "use `/context`, `/context add <text>`, `/context clear`, `/
 #[derive(Debug, PartialEq, Eq)]
 enum ContextAction<'a> {
     View,
-    /// `None`: no text given; the terminal opens `$EDITOR`.
+    /// `None`: no text given; the in-app editor opens on the notes that wait.
     Add(Option<&'a str>),
     Clear,
     Pin(&'a str),
@@ -57,6 +59,8 @@ impl<'a> ContextAction<'a> {
 /// What a row of the context list is, from its id.
 #[derive(Debug, PartialEq, Eq)]
 enum ContextRow<'a> {
+    /// The conversation, as a list of its own.
+    History,
     /// A part of the system prompt, or the prefix or suffix, by its source.
     Part(&'a str),
     NewPin,
@@ -73,6 +77,7 @@ impl<'a> ContextRow<'a> {
             return Some(Self::Part(source));
         }
         Some(match id {
+            "history" => Self::History,
             "new-pin" => Self::NewPin,
             "notes" => Self::Notes,
             "new-note" => Self::NewNote,
@@ -94,11 +99,7 @@ impl Controller {
             ContextAction::Add(Some(text)) => self.add_context(text),
             ContextAction::Add(None) => {
                 self.not_running("add context")?;
-                self.edit = Some(EditRequest {
-                    target: EditTarget::Context,
-                    text: String::new(),
-                });
-                Ok(())
+                self.edit_notes()
             }
             ContextAction::Clear => {
                 self.change_thread("clear the context", |t| t.replace_context(""))?;
@@ -124,7 +125,11 @@ impl Controller {
             Some(o.header.model.clone())
         });
         let rows = match cli {
-            Some(tool) => ContextLines::cli(&tool, &thread),
+            Some(tool) => ContextLines::cli(
+                &tool,
+                &thread,
+                self.app.status.cli.as_ref().and_then(|c| c.usage),
+            ),
             None if self.pack_ready(&root, &mut thread) => {
                 ContextLines::rows(&AgentRunner::preview(&root, &thread, ""), &thread)
             }
@@ -138,7 +143,7 @@ impl Controller {
             .map_or(0, |s| s.selected);
         let mut sheet = Sheet {
             kind: SheetKind::Context,
-            title: "What Connor adds".to_string(),
+            title: "What the model reads".to_string(),
             subtitle: if self.open.is_some() {
                 "in this thread"
             } else {
@@ -227,7 +232,18 @@ impl Controller {
         sheet.picked().map(|item| item.id)
     }
 
-    /// Enter: the text of the row, or what the row does.
+    /// The notes that wait for the next message, in the in-app editor.
+    fn edit_notes(&mut self) -> Result<(), String> {
+        let (thread, _) = self.context_thread()?;
+        self.edit = Some(EditRequest {
+            target: EditTarget::Context,
+            text: thread.pending_context().unwrap_or_default(),
+        });
+        Ok(())
+    }
+
+    /// Enter: the text of the row in the editor (to read when it cannot change), or what the
+    /// row does.
     pub(in crate::tui::controller) fn context_pick(&mut self) -> Result<(), String> {
         let Some(id) = self.context_row() else {
             return Ok(());
@@ -235,7 +251,14 @@ impl Controller {
         let Some(row) = ContextRow::of(&id) else {
             return Ok(());
         };
+        if let ContextRow::Part(source) = row
+            && self.edit_part(source)?
+        {
+            return Ok(());
+        }
         let (title, text) = match row {
+            ContextRow::History => return self.open_history(),
+            ContextRow::Notes if self.context_busy().is_none() => return self.edit_notes(),
             ContextRow::NewPin => return self.open_pin(),
             ContextRow::NewNote => return self.open_note(),
             ContextRow::Edit => return self.edit_meta(),
@@ -265,6 +288,13 @@ impl Controller {
                 ("As the model gets it".to_string(), text)
             }
             ContextRow::Part(source) => {
+                if source == "summary" {
+                    // A CLI thread has no system prompt to find it in.
+                    let summary = self.context_thread()?.0.summary.unwrap_or_default();
+                    let lines = summary.lines().map(str::to_string).collect();
+                    self.app.overlay = Some(Overlay::new("Summary · read only", lines));
+                    return Ok(());
+                }
                 let preview = self.context_preview()?;
                 let found = preview
                     .message
@@ -272,7 +302,7 @@ impl Controller {
                     .chain(preview.items.into_iter().zip(preview.texts))
                     .find(|(item, _)| item.source == source);
                 let (item, text) = found.ok_or("this part is not there any more")?;
-                (ContextLines::label(&item), text)
+                (format!("{} · read only", ContextLines::label(&item)), text)
             }
         };
         let lines = text.lines().map(str::to_string).collect();
@@ -383,7 +413,10 @@ impl Controller {
     }
 
     /// Changes the open thread's parts, or those of the next new thread.
-    fn change_parts(&mut self, change: impl FnOnce(&mut PromptParts)) -> Result<(), String> {
+    pub(super) fn change_parts(
+        &mut self,
+        change: impl FnOnce(&mut PromptParts),
+    ) -> Result<(), String> {
         if self.open.is_some() {
             self.change_thread("change the context", |t| change(&mut t.prompt_parts))?;
         } else {
@@ -417,7 +450,7 @@ impl Controller {
 
     /// Opens the `.connor.jsonc` that sets the prefix and suffix here: the nearest one that
     /// has them, else the nearest one, else a new one at the root.
-    fn edit_meta(&mut self) -> Result<(), String> {
+    pub(super) fn edit_meta(&mut self) -> Result<(), String> {
         self.not_cli()?;
         self.not_running("edit the text around messages")?;
         let (thread, root) = self.context_thread()?;
@@ -433,7 +466,6 @@ impl Controller {
         } else {
             "{\n}\n".to_string()
         };
-        self.app.sheet = None;
         self.edit = Some(EditRequest {
             target: EditTarget::Meta { folder },
             text: ContextLines::with_prompt(&text),
@@ -487,11 +519,11 @@ impl Controller {
 }
 
 /// Rows and names of the context list.
-struct ContextLines;
+pub(super) struct ContextLines;
 
 impl ContextLines {
-    /// What goes with every message first (the biggest part of the cost), then what the
-    /// user can add.
+    /// The conversation, then what goes with every message (the biggest part of the cost),
+    /// then what the user can add.
     fn rows(preview: &PromptPreview, thread: &AgentThread) -> Vec<SheetRow> {
         let around: u64 = preview
             .message
@@ -499,12 +531,17 @@ impl ContextLines {
             .filter(|(item, _)| !item.off)
             .map(|(item, _)| item.tokens)
             .sum();
-        let mut rows = vec![
+        // The summary is sent there too, but it is a part of the conversation.
+        let summary = |item: &&ContextItem| item.source == "summary";
+        let summed: u64 = preview.items.iter().filter(summary).map(|i| i.tokens).sum();
+        let system = preview.total_tokens.saturating_sub(summed);
+        let mut rows = ContextText::group(thread, None);
+        rows.extend([
             SheetRow::Total(
-                "Sent with every message".to_string(),
+                "What Connor adds".to_string(),
                 format!(
                     "{} tokens",
-                    Self::tokens(preview.total_tokens + preview.tools_tokens + around)
+                    Self::tokens(system + preview.tools_tokens + around)
                 ),
             ),
             SheetRow::Item(SheetItem {
@@ -514,12 +551,10 @@ impl ContextLines {
                 ..SheetItem::default()
             }),
             Self::act("sent", "See it as the model gets it"),
-            SheetRow::Total(
-                "System prompt".to_string(),
-                Self::tokens(preview.total_tokens),
-            ),
-        ];
-        rows.extend(preview.items.iter().filter(|i| !i.pin).map(Self::part));
+            SheetRow::Total("System prompt".to_string(), Self::tokens(system)),
+        ]);
+        let parts = preview.items.iter().filter(|i| !i.pin && !summary(i));
+        rows.extend(parts.map(Self::part));
         rows.extend(preview.items.iter().filter(|i| i.pin).map(Self::part));
         rows.push(Self::act("new-pin", "+ Pin a file"));
         rows.push(SheetRow::Total(
@@ -550,15 +585,17 @@ impl ContextLines {
     }
 
     /// A thread whose agent is another command-line tool.
-    fn cli(tool: &str, thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Text(Self::cli_reason(tool))];
+    fn cli(tool: &str, thread: &AgentThread, used: Option<CliUse>) -> Vec<SheetRow> {
+        let mut rows = ContextText::group(thread, used);
+        rows.push(SheetRow::Head("What Connor adds".to_string()));
+        rows.push(SheetRow::Text(Self::cli_reason(tool)));
         rows.extend(Self::notes(thread));
         rows
     }
 
     fn cli_reason(tool: &str) -> String {
         format!(
-            "This thread runs in {tool}, which uses its own instructions. Connor sends it no system prompt and puts no text around your messages."
+            "This thread runs in {tool}, which uses its own instructions and keeps the conversation. Connor sends it no system prompt, puts no text around your messages, and can show the conversation but not change it."
         )
     }
 
@@ -602,8 +639,13 @@ impl ContextLines {
         })
     }
 
+    /// Tokens of `text`, as the backend estimates them.
+    pub fn estimate(text: &str) -> u64 {
+        (text.chars().count() as u64).div_ceil(4)
+    }
+
     /// `2561` → `2,561`: an estimate.
-    fn tokens(tokens: u64) -> String {
+    pub fn tokens(tokens: u64) -> String {
         super::model::StatusLines::tokens(tokens)
     }
 

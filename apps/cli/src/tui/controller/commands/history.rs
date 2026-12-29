@@ -41,7 +41,9 @@ impl Controller {
     ) -> Option<String> {
         let result = text.and_then(|text| match &request.target {
             EditTarget::Summary => self.save_summary(&text),
-            EditTarget::Context => self.add_context(&text),
+            EditTarget::Context => self.save_notes(&text),
+            EditTarget::History { place, .. } => self.save_history(*place, &text),
+            EditTarget::File { path } => self.save_context_file(path, &text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),
             EditTarget::Meta { folder } => self.save_meta(folder, &text),
         });
@@ -358,7 +360,7 @@ mod tests {
         assert_eq!(overlay.lines, ["SUMMARY: kept the API"]);
         assert!(notices(&c).contains("compacted: ~"), "{}", notices(&c));
 
-        // `/summary` shows it; `/summary edit` asks for $EDITOR and saves the result.
+        // `/summary` shows it; `/summary edit` opens the in-app editor and saves the result.
         enter(&mut c, "/summary");
         assert_eq!(
             c.app.overlay.take().unwrap().lines,
@@ -482,12 +484,18 @@ mod tests {
         let view = format!("{:?}", c.app.sheet.take().unwrap().rows);
         assert!(view.contains("the API is v2"), "{view}");
 
-        // `/context add` with no text opens $EDITOR; an empty result adds nothing.
+        // `/context add` with no text opens the notes; saving twice does not add twice.
         enter(&mut c, "/context add");
         let request = c.take_edit().unwrap();
         assert_eq!(request.target, EditTarget::Context);
+        assert_eq!(request.text, "the API is v2\n\nkeep it small");
+        for _ in 0..2 {
+            c.finish_edit(&request, Ok("the API is v3\n".into()));
+        }
+        let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+        assert_eq!(thread.pending_context().as_deref(), Some("the API is v3"));
         c.finish_edit(&request, Ok("  ".into()));
-        assert!(notices(&c).contains("no context added"));
+        assert!(notices(&c).contains("no note goes with your next message"));
 
         enter(&mut c, "/context clear");
         let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();

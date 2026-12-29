@@ -132,12 +132,15 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
     enter(&mut c, "/context");
     settle(&mut c).await;
     assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(true));
-    // Enter shows the text; Esc comes back to the list; Space switches it.
-    select(&mut c, "part:message prefix");
+    // Enter shows a text that cannot change; Esc comes back to the list.
+    select(&mut c, "part:instructions");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.overlay.as_ref().unwrap().lines, ["BE KIND"]);
+    let overlay = c.app.overlay.as_ref().unwrap();
+    assert_eq!(overlay.title, "Connor's instructions · read only");
     press(&mut c, KeyCode::Esc);
     assert!(c.app.overlay.is_none() && c.app.sheet.is_some());
+    // Space switches a part.
+    select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Char(' '));
     assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(false));
     press(&mut c, KeyCode::Esc);
@@ -236,9 +239,112 @@ async fn editing_the_text_around_messages_saves_only_a_valid_file() {
     let next = META.replace("BE KIND", "BE CALM");
     c.finish_edit(&request, Ok(next));
     settle(&mut c).await;
+    // Enter on the text opens the file that has it.
     select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.overlay.as_ref().unwrap().lines, ["BE CALM"]);
+    let request = c.take_edit().unwrap();
+    assert_eq!(request.target, EditTarget::Meta { folder: ".".into() });
+    assert!(request.text.contains("BE CALM"), "{}", request.text);
+}
+
+/// Opens what Enter asked for in the in-app editor, replaces its text, saves and closes.
+fn edit(c: &mut Controller, was: &str, text: &str) {
+    let request = c.take_edit().unwrap();
+    assert_eq!(request.text, was);
+    c.open_embedded(request);
+    let keys = |c: &mut Controller, keys: &str| {
+        for ch in keys.chars() {
+            c.embedded_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+        }
+    };
+    keys(c, "ggdGi");
+    keys(c, text);
+    c.embedded_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    keys(c, ":wq");
+    c.embedded_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let message = c.app.embedded.as_ref().map(|e| e.message.clone());
+    assert_eq!(message, None, "saved and closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_conversation_is_edited_from_the_list_and_the_model_reads_the_change() {
+    let root = repo();
+    let (mut c, client) = controller(&root, 2);
+    enter(&mut c, "use the old name");
+    settle(&mut c).await;
+    enter(&mut c, "/context");
+    settle(&mut c).await;
+    assert_eq!(row(&c, "history").unwrap().label, "2 messages");
+    assert!(row(&c, "part:summary").is_none());
+    select(&mut c, "history");
+    press(&mut c, KeyCode::Enter);
+    let rows = |c: &Controller| -> Vec<String> {
+        let sheet = c.app.sheet.as_ref().unwrap();
+        SheetHelpers::items(&sheet.rows)
+            .map(|i| i.label.clone())
+            .collect()
+    };
+    assert_eq!(rows(&c), ["You: use the old name", "Reply: ok"]);
+    // The newest is chosen; the first one is changed.
+    assert_eq!(c.app.sheet.as_ref().unwrap().selected, 1);
+    select(&mut c, "0:0");
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "use the old name", "use the NEW name");
+    assert_eq!(rows(&c), ["You: use the NEW name", "Reply: ok"]);
+
+    // It is saved with the thread, and Esc goes back to the row it came from.
+    let id = c.app.status.thread_id.clone().unwrap();
+    let (_, saved, _) = ThreadStore::new(&root).load(&id).unwrap();
+    assert_eq!(saved.history()[0].text(), Some("use the NEW name"));
+    press(&mut c, KeyCode::Esc);
+    settle(&mut c).await;
+    assert_eq!(
+        c.app.sheet.as_ref().unwrap().picked().unwrap().id,
+        "history"
+    );
+
+    enter(&mut c, "go on");
+    settle(&mut c).await;
+    let ModelClient::Scripted(scripted) = client.as_ref() else {
+        unreachable!()
+    };
+    let asked = format!("{:?}", scripted.requests()[1].messages);
+    assert!(
+        asked.contains("use the NEW name") && !asked.contains("old name"),
+        "{asked}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_connor_adds_is_edited_from_the_list() {
+    let root = repo();
+    std::fs::write(root.join("AGENTS.md"), "RULE ONE\n").unwrap();
+    let (mut c, client) = controller(&root, 1);
+    enter(&mut c, "/context pin a/f.txt");
+    settle(&mut c).await;
+    // A pin takes the new text of its file.
+    select(&mut c, "part:pin: a/f.txt");
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "PINNED TEXT\n", "PINNED AGAIN");
+    settle(&mut c).await;
+    select(&mut c, "part:AGENTS.md");
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "RULE ONE\n", "RULE TWO");
+    let rules = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert_eq!(rules.trim_end(), "RULE TWO");
+    settle(&mut c).await;
+
+    enter(&mut c, "go");
+    settle(&mut c).await;
+    let sent = sent(&client, 0);
+    assert!(
+        sent.contains("PINNED AGAIN") && sent.contains("RULE TWO"),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("PINNED TEXT") && !sent.contains("RULE ONE"),
+        "{sent}"
+    );
 }
 
 fn type_text(c: &mut Controller, text: &str) {
@@ -305,14 +411,32 @@ async fn a_cli_thread_says_that_connor_adds_nothing() {
     c.open.as_mut().unwrap().header.model = "claude".to_string();
     enter(&mut c, "/context");
     let sheet = c.app.sheet.as_ref().unwrap();
-    assert_eq!(
-        sheet.rows[0],
-        SheetRow::Text(ContextLines::cli_reason("claude"))
-    );
+    let reason = SheetRow::Text(ContextLines::cli_reason("claude"));
+    assert!(sheet.rows.contains(&reason), "{:?}", sheet.rows);
     assert!(row(&c, "part:message prefix").is_none());
     enter(&mut c, "/context off message prefix");
     let flash = c.app.flash.clone().unwrap_or_default();
     assert!(flash.contains("uses its own instructions"), "{flash}");
+
+    // Its conversation can be read, not changed; the notes can.
+    c.change_thread("test", |t| {
+        t.messages.push(connor_backend::llm::Message {
+            role: connor_backend::llm::Role::Assistant,
+            content: vec![connor_backend::llm::ContentBlock::Text {
+                text: "a reply".into(),
+            }],
+            raw: None,
+        });
+    })
+    .unwrap();
+    enter(&mut c, "/context");
+    select(&mut c, "history");
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Enter);
+    assert!(c.take_edit().is_none());
+    assert_eq!(c.app.overlay.take().unwrap().lines, ["a reply"]);
+    enter(&mut c, "/context add");
+    assert_eq!(c.take_edit().unwrap().target, EditTarget::Context);
 }
 
 #[test]

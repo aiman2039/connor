@@ -1,6 +1,6 @@
-//! The embedded editor's controller side: open it on a `/spec edit` or
-//! `/context edit` request, route keys to the vim engine, and apply its
-//! effects (save the file, close, messages).
+//! The embedded editor's controller side: open it on a `/context`, `/summary edit` or
+//! `/spec edit` request, route keys to the vim engine, and apply its effects (save the
+//! text, close, messages).
 
 use crossterm::event::KeyEvent;
 use editor::vim::Effect;
@@ -91,6 +91,8 @@ impl Controller {
         if keep {
             ed.after_key(screen);
             self.app.embedded = Some(ed);
+        } else if let Err(reason) = self.context_edited() {
+            self.app.flash = Some(reason);
         }
     }
 
@@ -102,14 +104,19 @@ impl Controller {
         }
     }
 
-    /// The editor's file as it is on disk now.
+    /// The editor's text as it is on disk or in the thread now.
     fn embedded_file(&self, request: &EditRequest) -> Result<String, String> {
         match &request.target {
             EditTarget::Spec { folder } => self.spec_file_text(folder),
             EditTarget::Meta { folder } => self.meta_file_text(folder),
-            EditTarget::Summary | EditTarget::Context => {
-                Err("this text has no file to reload".to_string())
-            }
+            EditTarget::File { path } => self.context_file_text(path),
+            EditTarget::History { place, .. } => self.conversation_text(*place),
+            EditTarget::Summary => Ok(self.context_thread()?.0.summary.unwrap_or_default()),
+            EditTarget::Context => Ok(self
+                .context_thread()?
+                .0
+                .pending_context()
+                .unwrap_or_default()),
         }
     }
 

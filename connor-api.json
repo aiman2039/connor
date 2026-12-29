@@ -973,6 +973,72 @@
         "signature": "pub writable: Vec<String, Global>"
       },
       {
+        "path": "connor_backend::agent::history_parts",
+        "kind": "Struct",
+        "name": "HistoryPart",
+        "signature": "pub struct HistoryPart<'a>"
+      },
+      {
+        "path": "connor_backend::agent::history_parts",
+        "kind": "Struct",
+        "name": "HistoryPlace",
+        "signature": "pub struct HistoryPlace"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::AgentThread",
+        "kind": "Method",
+        "name": "edit_history",
+        "signature": "pub fn edit_history(&mut self, place: HistoryPlace, text: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::AgentThread",
+        "kind": "Method",
+        "name": "history",
+        "signature": "pub fn history(&self) -> Vec<HistoryPart<'_>>"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPart",
+        "kind": "Field",
+        "name": "block",
+        "signature": "pub block: &'a ContentBlock"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPart",
+        "kind": "Field",
+        "name": "place",
+        "signature": "pub place: HistoryPlace"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPart",
+        "kind": "Field",
+        "name": "role",
+        "signature": "pub role: Role"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPart",
+        "kind": "Field",
+        "name": "tokens",
+        "signature": "pub tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPart<'_>",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPlace",
+        "kind": "Field",
+        "name": "at",
+        "signature": "pub at: usize"
+      },
+      {
+        "path": "connor_backend::agent::history_parts::HistoryPlace",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: usize"
+      },
+      {
         "path": "connor_backend::agent::limits",
         "kind": "Struct",
         "name": "RunLimits",

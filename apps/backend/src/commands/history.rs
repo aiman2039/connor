@@ -20,7 +20,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("edit", ArgKind::Text)])
     .details(
-        "The summary is sent with the system prompt. `/summary edit` opens it in $VISUAL or $EDITOR and saves it; empty text removes it. Editing waits for a run to end.",
+        "The summary is sent with the system prompt. `/summary edit` opens it in Connor's own vim editor (`:w` saves, `:q` quits); empty text removes it. Editing waits for a run to end.",
     )
     .needs_thread()
     .read_only(),
@@ -36,11 +36,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "context",
         CommandGroup::History,
-        "Show what Connor sends besides your messages; switch parts off, pin files",
+        "Show and edit what the model reads: the conversation, and what Connor adds",
     )
     .args(&[ArgSpec::optional("add <text> | clear | pin <path> | unpin <path> | on <part> | off <part> | edit", ArgKind::Text)])
     .details(
-        "`/context` lists what goes to the model besides your messages: the text around each message, the parts of the system prompt, pinned files, and notes that wait for your next message. Space turns a part off or on for this thread; Enter shows its text. `/context off <part>` and `/context on <part>` do the same by name. `/context pin <path>` adds a file to the system prompt (at most 8, 16 KB each), `/context unpin <path>` removes it. `/context edit` opens the `.connor.jsonc` that holds the prefixes and suffixes in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens $EDITOR. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
+        "`/context` lists what the model reads: the conversation now (its summary, and every message, reply, tool call and result), and what Connor adds to it: the text around each message, the parts of the system prompt, pinned files, and notes that wait for your next message. Enter opens a text in Connor's own vim editor (`:w` saves, `:q` goes back to the list), or shows it when it cannot change. Space turns a part off or on for this thread. `/context off <part>` and `/context on <part>` do the same by name. `/context pin <path>` adds a file to the system prompt (at most 8, 16 KB each), `/context unpin <path>` removes it. `/context edit` opens the `.connor.jsonc` that holds the prefixes and suffixes in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens the waiting notes in the editor. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
     )
     .read_only(),
     CommandSpec::new(

@@ -54,6 +54,8 @@ pub enum SheetKind {
     ContextNote,
     /// "+ Pin a file": the rows are the files that match, best first.
     ContextPin,
+    /// The conversation: one row for each message, reply, call and result.
+    ContextHistory,
     Permissions,
 }
 

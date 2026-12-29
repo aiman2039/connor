@@ -569,6 +569,7 @@ impl Controller {
             SheetKind::Permissions => self.set_permission_mode(&item.id),
             SheetKind::Context => self.context_pick(),
             SheetKind::ContextPin => self.pick_pin(&item.id),
+            SheetKind::ContextHistory => self.pick_history(&item.id),
             SheetKind::ContextNote => Ok(()),
         }
     }
