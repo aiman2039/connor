@@ -66,7 +66,7 @@ impl Controller {
         if !root.join(&path).is_file() {
             return Ok(false);
         }
-        let text = ContextText::read(&root, &path)?;
+        let text = Self::checkout_text(&root, &path)?;
         self.edit = Some(EditRequest {
             target: EditTarget::File { path },
             text,
@@ -93,12 +93,17 @@ impl Controller {
         pending.then_some("a request waits for your answer")
     }
 
+    fn checkout_text(root: &std::path::Path, path: &str) -> Result<String, String> {
+        std::fs::read_to_string(root.join(path))
+            .map_err(|err| format!("cannot read `{path}`: {err}"))
+    }
+
     /// A file of the thread's checkout as it is now, for the in-app editor.
     pub(in crate::tui::controller) fn context_file_text(
         &self,
         path: &str,
     ) -> Result<String, String> {
-        ContextText::read(&self.context_thread()?.1, path)
+        Self::checkout_text(&self.context_thread()?.1, path)
     }
 
     /// Saves a rule file, a `.connor.md` or a pinned file; a pin takes the new text.

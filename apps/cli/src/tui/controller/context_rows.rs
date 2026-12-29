@@ -1,7 +1,5 @@
 //! Rows, names and texts of the `/context` lists: what the model reads, and the conversation.
 
-use std::path::Path;
-
 use connor_backend::agent::{
     AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, PromptParts, PromptPreview,
 };
@@ -337,10 +335,5 @@ impl ContextText {
         } else {
             format!("{folder}/{name}")
         }
-    }
-
-    pub fn read(root: &Path, path: &str) -> Result<String, String> {
-        std::fs::read_to_string(root.join(path))
-            .map_err(|err| format!("cannot read `{path}`: {err}"))
     }
 }
