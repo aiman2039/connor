@@ -791,6 +791,7 @@ impl LeadCall<'_> {
                 workspace_root: self.thread_root,
                 scope: self.scope,
                 thread_id: self.lead_id,
+                jobs: None,
             },
             &raw,
         )?;

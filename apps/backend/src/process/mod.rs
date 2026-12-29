@@ -6,12 +6,17 @@
 //! written while the output is read, so neither side can block the other, and both are
 //! inside the time limit.
 
+mod jobs;
+
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
+
+pub use jobs::{JobEnd, JobRequest, JobView, ProcessJobs};
 
 /// Output kept per stream, from the end.
 pub const MAX_STREAM_BYTES: usize = 256 * 1024;
@@ -73,8 +78,8 @@ pub struct ProcessHelpers;
 struct Drive<'a> {
     child: &'a mut Child,
     stdin: Option<Vec<u8>>,
-    out: &'a mut Tail,
-    err: &'a mut Tail,
+    out: &'a Mutex<Tail>,
+    err: &'a Mutex<Tail>,
     group: &'a mut GroupKiller,
 }
 
@@ -90,18 +95,20 @@ impl ProcessHelpers {
         } = request;
         let mut child = Self::spawn(argv, cwd, env, stdin.is_some())?;
         let mut group = GroupKiller { pid: child.id() };
-        let mut out = Tail::new(max_stream_bytes);
-        let mut err = Tail::new(max_stream_bytes);
+        let out = Mutex::new(Tail::new(max_stream_bytes));
+        let err = Mutex::new(Tail::new(max_stream_bytes));
         let drive = Self::drive(Drive {
             child: &mut child,
             stdin,
-            out: &mut out,
-            err: &mut err,
+            out: &out,
+            err: &err,
             group: &mut group,
         });
         let status = tokio::time::timeout(timeout, drive)
             .await
             .map_err(|_| ProcessError::TimedOut)??;
+        let mut out = out.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let mut err = err.into_inner().unwrap_or_else(PoisonError::into_inner);
         let dropped = out.finish() + err.finish();
         Ok(ProcessOutput {
             status,
@@ -199,14 +206,14 @@ impl ProcessHelpers {
         Ok(status)
     }
 
-    async fn read_tail(stream: Option<impl AsyncRead + Unpin>, tail: &mut Tail) {
+    async fn read_tail(stream: Option<impl AsyncRead + Unpin>, tail: &Mutex<Tail>) {
         let Some(mut stream) = stream else { return };
         let mut chunk = vec![0u8; 8192];
         while let Ok(n) = stream.read(&mut chunk).await {
             if n == 0 {
                 break;
             }
-            tail.push(&chunk[..n]);
+            Tail::lock(tail).push(&chunk[..n]);
         }
     }
 
@@ -232,6 +239,17 @@ impl Tail {
             cap,
             dropped: 0,
         }
+    }
+
+    fn lock(tail: &Mutex<Self>) -> MutexGuard<'_, Self> {
+        tail.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The text so far.
+    fn text(tail: &Mutex<Self>) -> String {
+        let mut tail = Self::lock(tail);
+        tail.trim();
+        String::from_utf8_lossy(&tail.bytes).into_owned()
     }
 
     fn push(&mut self, chunk: &[u8]) {

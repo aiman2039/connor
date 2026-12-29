@@ -569,6 +569,7 @@ impl DelegateRules {
                 workspace_root: thread_root,
                 scope: parent_scope,
                 thread_id: parent_id,
+                jobs: None,
             },
             component,
         )?;

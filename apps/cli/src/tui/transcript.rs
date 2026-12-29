@@ -313,6 +313,8 @@ impl Transcript {
             | AgentEvent::ReasoningDelta { .. }
             | AgentEvent::DelegateProgress { .. }
             | AgentEvent::ThreadsWaiting { .. }
+            // The activity line says it.
+            | AgentEvent::Background { .. }
             | AgentEvent::StreamReset
             | AgentEvent::Phase(_) => {}
         }

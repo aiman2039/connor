@@ -66,6 +66,7 @@ impl AgentRunner<'_> {
                     workspace_root: &root,
                     scope: &scope,
                     thread_id: &thread_id,
+                    jobs: None,
                 };
                 let work = ToolHelpers::execute(&ctx, &name, &input, Gate::Check);
                 (index, runtime.block_on(work))

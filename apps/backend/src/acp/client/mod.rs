@@ -15,6 +15,7 @@
 //! No `fs/*` or `terminal/*` capability is offered, so the agent's own tools do the work
 //! and ask through `session/request_permission`.
 
+mod background;
 mod gate;
 mod mapper;
 mod mode;
@@ -30,16 +31,18 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ContentBlock, HttpHeader, Implementation, InitializeRequest,
-    LoadSessionRequest, McpServer, McpServerHttp, NewSessionRequest, PermissionOption,
-    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOption, SessionId,
-    SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest,
-    StopReason as AcpStop, TextContent, Usage as AcpUsage,
+    CancelNotification, ClientCapabilities, ContentBlock, HttpHeader, Implementation,
+    InitializeRequest, LoadSessionRequest, McpServer, McpServerHttp, NewSessionRequest,
+    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+    SessionConfigOption, SessionId, SessionNotification, SessionUpdate,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason as AcpStop, TextContent,
+    Usage as AcpUsage,
 };
-use agent_client_protocol::{Agent, Client, ConnectionTo};
-use tokio::sync::{mpsc, oneshot, watch};
+use agent_client_protocol::{Agent, Client, ConnectionTo, UntypedMessage};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
+use background::{BackgroundWork, LIST_WAIT};
 pub use gate::{CliAsk, CliScope};
 use gate::{ToolInfo, Verdict};
 use mapper::UpdateMapper;
@@ -110,6 +113,9 @@ pub struct CliTurn<'a> {
     pub mcp: Option<&'a CliMcp>,
     /// The user's queued messages, which the turn takes; `None` = it takes none.
     pub inbox: Option<&'a CliInbox>,
+    /// The turn stays open while the agent has work in the background ([`background`]);
+    /// `false`: the end of the turn stops that work.
+    pub background: bool,
 }
 
 /// How the turn ended.
@@ -139,6 +145,17 @@ struct Shared {
     in_tool: watch::Sender<bool>,
     /// What the agent says while it takes a message: it shows after that message.
     held: Mutex<Option<Vec<AgentEvent>>>,
+    /// `None`: the end of the turn stops what the agent left running.
+    work: Option<Mutex<BackgroundWork>>,
+    /// `work` has news.
+    work_news: Notify,
+}
+
+/// What follows a reply of the agent that ended its turn.
+enum AfterTurn {
+    End,
+    /// Connor's note about work that ended, and the messages of the user.
+    Prompt(Option<String>, Vec<QueuedMessage>),
 }
 
 impl Shared {
@@ -146,7 +163,23 @@ impl Shared {
         self.mapper.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn work(&self) -> Option<std::sync::MutexGuard<'_, BackgroundWork>> {
+        let work = self.work.as_ref()?;
+        Some(work.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The agent's text so far, as a message.
+    fn flush(&self) {
+        let said = self.mapper().flush();
+        if let Some(said) = said {
+            self.emit(said);
+        }
+    }
+
     fn emit(&self, event: AgentEvent) {
+        if let Some(mut work) = self.work() {
+            work.keep_output(&event);
+        }
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(held) = held.as_mut() {
             held.push(event);
@@ -236,6 +269,8 @@ impl CliTurn<'_> {
             steers: AtomicBool::new(false),
             in_tool: watch::Sender::new(false),
             held: Mutex::new(None),
+            work: self.background.then(Mutex::default),
+            work_news: Notify::new(),
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
@@ -244,8 +279,8 @@ impl CliTurn<'_> {
             .builder()
             .name("connor")
             .on_receive_notification(
-                async move |notification: SessionNotification, cx: ConnectionTo<Agent>| {
-                    Self::on_update(&on_update, notification, &cx)
+                async move |notification: UntypedMessage, cx: ConnectionTo<Agent>| {
+                    Self::on_notification(&on_update, notification, &cx)
                 },
                 agent_client_protocol::on_receive_notification!(),
             )
@@ -320,23 +355,82 @@ impl CliTurn<'_> {
         let mut inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
         let waiting = inbox.map_or_default(CliInbox::waiting);
         let texts = std::iter::once(self.prompt).chain(waiting.iter().map(|q| q.text.as_str()));
-        let prompt = PromptRequest::new(
-            session.clone(),
-            texts
-                .map(|text| ContentBlock::Text(TextContent::new(text)))
-                .collect::<Vec<_>>(),
-        );
+        let mut prompt = Self::prompt_of(&session, texts);
         if let Some(inbox) = inbox.filter(|_| !waiting.is_empty()) {
             inbox.taken(&waiting);
             shared.release(waiting);
         }
+        let mut cancel = self.cancel;
+        let (stop, cancelled) = loop {
+            let ended = self
+                .one_turn(shared, cx, (&session, prompt), (&mut inbox, &mut cancel))
+                .await?;
+            // A cancelled turn stops everything.
+            let next = if ended.1 || cancel.is_none() {
+                AfterTurn::End
+            } else {
+                self.after_turn(shared, cx, &session).await
+            };
+            let AfterTurn::Prompt(note, items) = next else {
+                self.check_mode(shared)?;
+                break ended;
+            };
+            inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
+            let texts = note.iter().map(String::as_str);
+            let texts = texts.chain(items.iter().map(|item| item.text.as_str()));
+            prompt = Self::prompt_of(&session, texts);
+            if let Some(inbox) = self.inbox.filter(|_| !items.is_empty()) {
+                inbox.taken(&items);
+                shared.release(items);
+            }
+        };
+        self.stop_work(shared, cx, &session).await;
+        shared.report(CliRunState::Idle, Some(session.0.to_string()));
+        shared.emit(AgentEvent::Done { stop: stop.clone() });
+        Ok(CliTurnEnd {
+            session_id: session.0.to_string(),
+            stop,
+            cancelled,
+        })
+    }
+
+    fn prompt_of<'t>(session: &SessionId, texts: impl Iterator<Item = &'t str>) -> PromptRequest {
+        let blocks = texts.map(|text| ContentBlock::Text(TextContent::new(text)));
+        PromptRequest::new(session.clone(), blocks.collect::<Vec<_>>())
+    }
+
+    /// The agent left the pinned mode: the turn was stopped.
+    fn check_mode(&self, shared: &Shared) -> Result<(), CliError> {
+        match shared.mapper().left_mode.clone() {
+            None => Ok(()),
+            Some(mode) => Err(CliError::Mode {
+                reason: format!(
+                    "the agent switched from the pinned mode `{}` to `{mode}`; the turn was stopped",
+                    self.launch.mode
+                ),
+            }),
+        }
+    }
+
+    /// Sends one prompt and waits for the end of the agent's turn: how it ended, and whether
+    /// it was cancelled.
+    async fn one_turn(
+        &self,
+        shared: &Shared,
+        cx: &ConnectionTo<Agent>,
+        (session, prompt): (&SessionId, PromptRequest),
+        (inbox, cancel): (&mut Option<&CliInbox>, &mut Option<&RunCancel>),
+    ) -> Result<(StopReason, bool), CliError> {
+        let goes_on = shared.work().and_then(|mut work| work.turn_ends(false));
+        if let Some(event) = goes_on {
+            shared.emit(event);
+        }
         shared.mapper().clock.start(Instant::now());
         let sent = cx.send_request(prompt).block_task();
         tokio::pin!(sent);
-        let mut cancel = self.cancel;
         let response = loop {
             let cancelled = async {
-                match cancel {
+                match *cancel {
                     Some(cancel) => cancel.cancelled().await,
                     None => std::future::pending().await,
                 }
@@ -347,12 +441,12 @@ impl CliTurn<'_> {
                 () = cancelled => {
                     cx.send_notification(CancelNotification::new(session.clone()))
                         .map_err(Self::protocol)?;
-                    (cancel, inbox) = (None, None);
+                    (*cancel, *inbox) = (None, None);
                 }
-                items = CliInbox::next(inbox, shared.in_tool.subscribe()) => {
+                items = CliInbox::next(*inbox, self.wait_for_tools(shared)) => {
                     shared.hold();
-                    let taken = match inbox {
-                        Some(to) => to.send(cx, &session, &items).await,
+                    let taken = match *inbox {
+                        Some(to) => to.send(cx, session, &items).await,
                         None => false,
                     };
                     if taken {
@@ -360,44 +454,147 @@ impl CliTurn<'_> {
                     } else {
                         // They start the next turn.
                         shared.release(Vec::new());
-                        inbox = None;
+                        *inbox = None;
                     }
                 }
             }
         }
         .map_err(Self::protocol)?;
-        let (message, left) = {
-            let mut mapper = shared.mapper();
-            (mapper.flush(), mapper.left_mode.clone())
-        };
-        if let Some(message) = message {
-            shared.emit(message);
-        }
+        shared.flush();
         if let Some(usage) = &response.usage {
             shared.emit_usage(usage);
         }
-        if let Some(mode) = left {
-            return Err(CliError::Mode {
-                reason: format!(
-                    "the agent switched from the pinned mode `{}` to `{mode}`; the turn was stopped",
-                    self.launch.mode
-                ),
-            });
-        }
-        let (stop, cancelled) = match response.stop_reason {
+        self.check_mode(shared)?;
+        Ok(match response.stop_reason {
             AcpStop::EndTurn => (StopReason::EndTurn, false),
             AcpStop::MaxTokens => (StopReason::MaxTokens, false),
             AcpStop::Refusal => (StopReason::Refusal(String::new()), false),
             AcpStop::MaxTurnRequests => (StopReason::EndTurn, false),
             _ => (StopReason::EndTurn, true),
-        };
-        shared.report(CliRunState::Idle, Some(session.0.to_string()));
-        shared.emit(AgentEvent::Done { stop: stop.clone() });
-        Ok(CliTurnEnd {
-            session_id: session.0.to_string(),
-            stop,
-            cancelled,
         })
+    }
+
+    /// Whether a message waits for the running tool call. Without background work it does:
+    /// `claude-agent-acp` moves a command that runs to the background when a message comes,
+    /// and the end of the turn would then stop that command. With it, that is how the agent
+    /// answers while the command goes on.
+    fn wait_for_tools(&self, shared: &Shared) -> watch::Receiver<bool> {
+        if self.background {
+            watch::Sender::new(false).subscribe()
+        } else {
+            shared.in_tool.subscribe()
+        }
+    }
+
+    /// The agent ended its turn: waits while it has work in the background, or works on its
+    /// own, for the next thing to tell it. A cancel ends the wait.
+    async fn after_turn(
+        &self,
+        shared: &Shared,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+    ) -> AfterTurn {
+        let goes_on = shared.work().and_then(|mut work| work.turn_ends(true));
+        let open = goes_on.is_some();
+        if let Some(event) = goes_on {
+            shared.emit(event);
+        }
+        // A call without a result: Codex lists what it left running after its turn.
+        if self.background && !open && shared.mapper().clock.in_tool() {
+            let listed = async {
+                while shared.work().is_some_and(|work| work.is_idle()) {
+                    shared.work_news.notified().await;
+                }
+            };
+            let _ = tokio::time::timeout(LIST_WAIT, listed).await;
+        }
+        if shared.work().is_none_or(|work| work.is_idle()) {
+            return AfterTurn::End;
+        }
+        let steers = shared.steers.load(Ordering::Relaxed);
+        loop {
+            let (settles, quiet_at, in_turn) = {
+                let Some(work) = shared.work() else {
+                    return AfterTurn::End;
+                };
+                (work.can_settle(), work.quiet_at(), work.in_turn())
+            };
+            if shared.mapper().left_mode.is_some() {
+                return AfterTurn::End;
+            }
+            let cancelled = async {
+                match self.cancel {
+                    Some(cancel) => cancel.cancelled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            // A question to the user is not quiet.
+            let quiet = async {
+                tokio::time::sleep_until(quiet_at).await;
+                drop(shared.asking.lock().await);
+            };
+            tokio::select! {
+                biased;
+                () = cancelled => {
+                    shared.flush();
+                    return AfterTurn::End;
+                }
+                items = CliInbox::next(self.inbox, self.wait_for_tools(shared)) => {
+                    // It works on its own: the message joins that turn.
+                    if in_turn && steers && let Some(to) = self.inbox {
+                        shared.hold();
+                        if to.send(cx, session, &items).await {
+                            shared.release(items);
+                            continue;
+                        }
+                        shared.release(Vec::new());
+                    }
+                    shared.flush();
+                    let note = shared.work().and_then(|mut work| work.take_note());
+                    return AfterTurn::Prompt(note, items);
+                }
+                () = shared.work_news.notified() => {}
+                () = quiet, if settles => {
+                    let news = shared.work().is_some_and(|work| work.quiet_at() > quiet_at);
+                    if news {
+                        continue;
+                    }
+                    shared.flush();
+                    let (settled, idle, note) = {
+                        let Some(mut work) = shared.work() else {
+                            return AfterTurn::End;
+                        };
+                        (work.settle(), work.is_idle(), work.take_note())
+                    };
+                    if let Some(event) = settled {
+                        shared.emit(event);
+                    }
+                    if let Some(note) = note {
+                        return AfterTurn::Prompt(Some(note), Vec::new());
+                    }
+                    if idle {
+                        return AfterTurn::End;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stops what still runs in the background.
+    async fn stop_work(&self, shared: &Shared, cx: &ConnectionTo<Agent>, session: &SessionId) {
+        let tasks = shared.work().map_or_default(|mut work| work.drain());
+        if tasks.is_empty() {
+            return;
+        }
+        BackgroundWork::stop(cx, session, &tasks).await;
+        shared.emit(AgentEvent::Background {
+            tasks: Vec::new(),
+            waits: false,
+        });
+        let names: Vec<_> = tasks.iter().map(|t| format!("`{}`", t.name)).collect();
+        shared.emit(AgentEvent::Notice {
+            text: format!("stopped in the background: {}", names.join(", ")),
+        });
     }
 
     /// `initialize`, then a new or loaded session in the pinned mode.
@@ -409,7 +606,12 @@ impl CliTurn<'_> {
         let init = cx
             .send_request(
                 InitializeRequest::new(ProtocolVersion::V1)
-                    .client_info(Implementation::new("connor", env!("CARGO_PKG_VERSION"))),
+                    .client_info(Implementation::new("connor", env!("CARGO_PKG_VERSION")))
+                    .client_capabilities(if self.background {
+                        BackgroundWork::capabilities()
+                    } else {
+                        ClientCapabilities::default()
+                    }),
             )
             .block_task()
             .await
@@ -579,6 +781,43 @@ impl CliTurn<'_> {
         .map_err(Self::protocol)
     }
 
+    /// `session/update`, also the kinds that ACP does not define. Any other notification, and
+    /// an update that nobody knows, says nothing to Connor.
+    fn on_notification(
+        shared: &Shared,
+        notification: UntypedMessage,
+        cx: &ConnectionTo<Agent>,
+    ) -> Result<(), agent_client_protocol::Error> {
+        if notification.method != "session/update" {
+            return Ok(());
+        }
+        let update = &notification.params["update"];
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        if kind.starts_with("async_task_") {
+            let noted = shared.work().and_then(|mut work| work.note(update));
+            if let Some((event, call)) = noted {
+                if let Some(call) = call {
+                    shared.mapper().clock.detach(&call, Instant::now());
+                    shared.note_tools();
+                }
+                shared.emit(event);
+            }
+            // The agent's own turn may have ended with it.
+            if kind == "async_task_state_update" {
+                shared.flush();
+            }
+            shared.work_news.notify_one();
+            return Ok(());
+        }
+        match serde_json::from_value::<SessionNotification>(notification.params) {
+            Ok(update) => Self::on_update(shared, update, cx),
+            Err(err) => {
+                tracing::debug!("an update of the agent is not known: {err}");
+                Ok(())
+            }
+        }
+    }
+
     fn on_update(
         shared: &Shared,
         notification: SessionNotification,
@@ -587,7 +826,14 @@ impl CliTurn<'_> {
         let (events, left, grown) = {
             let mut mapper = shared.mapper();
             let before = mapper.usage;
-            let events = mapper.update(notification.update);
+            let name = match &notification.update {
+                SessionUpdate::ToolCallUpdate(call) => mapper.title(&call.tool_call_id.0),
+                _ => String::new(),
+            };
+            let work = shared.work().filter(|_| !mapper.replaying);
+            let news = work.and_then(|mut work| work.hear(&notification.update, &name));
+            let mut events = mapper.update(notification.update);
+            events.extend(news);
             (events, mapper.left_mode.is_some(), mapper.usage != before)
         };
         if grown {
@@ -597,6 +843,7 @@ impl CliTurn<'_> {
             shared.emit(event);
         }
         shared.note_tools();
+        shared.work_news.notify_one();
         if left {
             cx.send_notification(CancelNotification::new(notification.session_id))?;
         }

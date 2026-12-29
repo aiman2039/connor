@@ -56,6 +56,7 @@ pub(super) struct ModelClock {
 impl ModelClock {
     /// The prompt goes to the agent.
     pub fn start(&mut self, now: Instant) {
+        self.spent = Duration::ZERO;
         self.since = Some(now);
     }
 
@@ -68,6 +69,11 @@ impl ModelClock {
         if self.open.remove(id) && self.open.is_empty() {
             self.since = Some(now);
         }
+    }
+
+    /// The work of a call goes on in the background: it holds up nothing any more.
+    pub fn detach(&mut self, id: &str, now: Instant) {
+        self.tool_ends(id, now);
     }
 
     fn pause(&mut self, now: Instant) {
@@ -174,6 +180,11 @@ impl UpdateMapper {
         (!text.trim().is_empty()).then_some(AgentEvent::Message { text })
     }
 
+    /// The title of a call; empty when it is not known.
+    pub fn title(&self, id: &str) -> String {
+        self.tools.get(id).map_or_default(|info| info.title.clone())
+    }
+
     /// What is known about a tool call, with the permission request's fields merged in.
     pub fn tool(&mut self, id: &str, fields: &ToolCallUpdateFields) -> ToolInfo {
         self.merge(id, fields);
@@ -192,14 +203,16 @@ impl UpdateMapper {
             .raw_output(call.raw_output);
         self.merge(&id, &fields);
         // `claude-agent-acp` announces a call when the model starts to write it, with an
-        // empty input and a stand-in title (`Terminal`); updates bring the rest.
-        let empty = self.tools[&id]
-            .raw_input
-            .as_ref()
-            .and_then(Value::as_object)
-            .is_some_and(serde_json::Map::is_empty);
+        // empty input and a stand-in title (`Terminal`); updates bring the rest. A client with
+        // background tasks (`asyncTasks`) gets no input at all at first, and OpenCode sends
+        // only the folder of a command.
+        let input = self.tools[&id].raw_input.as_ref();
+        let empty = input.is_none_or(|input| {
+            input.is_null() || input.as_object().is_some_and(serde_json::Map::is_empty)
+        });
         self.held.insert(id.clone());
-        let started = if empty && call.status == ToolCallStatus::Pending {
+        let started = if call.status == ToolCallStatus::Pending && (empty || !self.known(&id, None))
+        {
             None
         } else {
             self.announce(&id)
@@ -378,6 +391,25 @@ mod tests {
             AgentEvent::ToolCall { name, input, .. } => Some((name.as_str(), input)),
             _ => None,
         })
+    }
+
+    /// What `claude-agent-acp` sends to a client that takes background tasks, and OpenCode.
+    #[test]
+    fn a_command_without_input_waits_for_its_command_line() {
+        let mut mapper = mapper();
+        let folder = json!({ "cwd": "/repo" });
+        let first = mapper.update(call("o", "shell", ToolKind::Execute, folder));
+        assert!(first.is_empty(), "{first:?}");
+        let first = SessionUpdate::ToolCall(
+            ToolCall::new("t".to_string(), "Terminal").kind(ToolKind::Execute),
+        );
+        assert!(mapper.update(first).is_empty());
+        let titled = ToolCallUpdateFields::new().title("git status");
+        assert!(mapper.update(update("t", titled)).is_empty());
+        let command = json!({ "command": "git status" });
+        let fields = ToolCallUpdateFields::new().raw_input(command.clone());
+        let events = mapper.update(update("t", fields));
+        assert_eq!(started(&events), Some(("Bash", &command)));
     }
 
     /// What `claude-agent-acp` sends for a command that fails.

@@ -193,6 +193,12 @@
       {
         "path": "connor_backend::acp::client::CliTurn",
         "kind": "Field",
+        "name": "background",
+        "signature": "pub background: bool"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
         "name": "cancel",
         "signature": "pub cancel: Option<&'a RunCancel>"
       },
@@ -423,6 +429,12 @@
         "kind": "Struct",
         "name": "CliThreadTurn",
         "signature": "pub struct CliThreadTurn<'a>"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "background",
+        "signature": "pub background: bool"
       },
       {
         "path": "connor_backend::acp::client::thread::CliThreadTurn",
@@ -2101,6 +2113,12 @@
         "signature": "pub prompt: PromptWrap"
       },
       {
+        "path": "connor_backend::agent::runner::hook_runs::AgentRunner<'_>",
+        "kind": "StaticMethod",
+        "name": "stop_jobs",
+        "signature": "pub fn stop_jobs(thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send)"
+      },
+      {
         "path": "connor_backend::agent::runner::thread_tools",
         "kind": "Constant",
         "name": "NOTHING_TO_WAIT",
@@ -2589,6 +2607,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Enum",
+        "name": "BackgroundKind",
+        "signature": "pub enum BackgroundKind"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Enum",
         "name": "Decision",
         "signature": "pub enum Decision"
       },
@@ -2615,6 +2639,12 @@
         "kind": "Struct",
         "name": "AgentThread",
         "signature": "pub struct AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
+        "name": "BackgroundTask",
+        "signature": "pub struct BackgroundTask"
       },
       {
         "path": "connor_backend::agent::thread",
@@ -2657,6 +2687,12 @@
         "kind": "Struct",
         "name": "ToolStep",
         "signature": "pub struct ToolStep"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
+        "name": "Background",
+        "signature": "Background"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
@@ -2807,6 +2843,18 @@
         "kind": "Method",
         "name": "is_notice",
         "signature": "pub fn is_notice(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Background",
+        "kind": "Field",
+        "name": "tasks",
+        "signature": "pub tasks: Vec<BackgroundTask, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Background",
+        "kind": "Field",
+        "name": "waits",
+        "signature": "pub waits: bool"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent::Check",
@@ -3141,6 +3189,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "jobs",
+        "signature": "pub jobs: Option<Arc<ProcessJobs, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "messages",
         "signature": "pub messages: Vec<Message, Global>"
       },
@@ -3395,6 +3449,42 @@
         "kind": "Field",
         "name": "child_call",
         "signature": "pub child_call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundKind",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundKind",
+        "kind": "EnumMember",
+        "name": "Task",
+        "signature": "Task"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundTask",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundTask",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundTask",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: BackgroundKind"
+      },
+      {
+        "path": "connor_backend::agent::thread::BackgroundTask",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
       },
       {
         "path": "connor_backend::agent::thread::ChildProgress",
@@ -8243,6 +8333,12 @@
         "kind": "EnumMember",
         "name": "Unsandboxed",
         "signature": "Unsandboxed"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolContext",
+        "kind": "Field",
+        "name": "jobs",
+        "signature": "pub jobs: Option<&'a ProcessJobs>"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::ToolContext",
@@ -16715,6 +16811,138 @@
         "kind": "Field",
         "name": "timeout",
         "signature": "pub timeout: Duration"
+      },
+      {
+        "path": "connor_backend::process::jobs",
+        "kind": "Struct",
+        "name": "JobRequest",
+        "signature": "pub struct JobRequest"
+      },
+      {
+        "path": "connor_backend::process::jobs",
+        "kind": "Struct",
+        "name": "JobView",
+        "signature": "pub struct JobView"
+      },
+      {
+        "path": "connor_backend::process::jobs",
+        "kind": "Struct",
+        "name": "ProcessJobs",
+        "signature": "pub struct ProcessJobs"
+      },
+      {
+        "path": "connor_backend::process::jobs",
+        "kind": "TypeAlias",
+        "name": "JobEnd",
+        "signature": "pub type JobEnd = Box<dyn FnOnce(&str) -> String + Send>"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "argv",
+        "signature": "pub argv: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "at_end",
+        "signature": "pub at_end: Box<dyn FnOnce(&str) -> String + Send + 'static, Global>"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "cwd",
+        "signature": "pub cwd: PathBuf"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "env",
+        "signature": "pub env: Vec<(String, String), Global>"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "max_bytes",
+        "signature": "pub max_bytes: usize"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobRequest",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobView",
+        "kind": "Field",
+        "name": "ended",
+        "signature": "pub ended: Option<String>"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobView",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobView",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::process::jobs::JobView",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: String"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "has_ended",
+        "signature": "pub fn has_ended(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "look",
+        "signature": "pub fn look(&self, id: &str) -> Option<JobView>"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "news",
+        "signature": "pub async fn news(&self)"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "running",
+        "signature": "pub fn running(&self) -> Vec<JobView>"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "start",
+        "signature": "pub fn start(&self, request: JobRequest) -> Result<String, ProcessError>"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "stop",
+        "signature": "pub fn stop(&self, id: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "stop_all",
+        "signature": "pub fn stop_all(&self) -> Vec<JobView>"
+      },
+      {
+        "path": "connor_backend::process::jobs::ProcessJobs",
+        "kind": "Method",
+        "name": "take_ended",
+        "signature": "pub fn take_ended(&self) -> Vec<JobView>"
       }
     ],
     "apps/backend/src/queue": [

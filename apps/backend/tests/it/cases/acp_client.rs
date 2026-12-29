@@ -124,6 +124,7 @@ async fn turn_on(
         quota_root: Some(root),
         mcp: None,
         inbox: None,
+        background: false,
     }
     .run(tx);
     let collect = async {
@@ -232,6 +233,7 @@ async fn parallel_asks(root: &Path, cancel: &RunCancel, first: Decision) -> (Vec
         quota_root: None,
         mcp: None,
         inbox: None,
+        background: false,
     }
     .run(tx);
     let collect = async {
@@ -477,6 +479,7 @@ async fn a_missing_adapter_is_a_start_error() {
         quota_root: None,
         mcp: None,
         inbox: None,
+        background: false,
     }
     .run(tx)
     .await

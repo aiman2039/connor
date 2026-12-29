@@ -10,6 +10,7 @@ use super::checks::ChecksHelpers;
 use super::delegate::{DelegateEnd, ResumeChild};
 use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome, PermissionAnswer, PermissionAsk};
+use super::jobs::JobTools;
 use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
 use super::permissions::PermissionMode;
@@ -48,7 +49,7 @@ mod reads;
 mod thread_tools;
 
 use delegates::DelegateBatch;
-use hook_runs::HookedCall;
+use hook_runs::{HookedCall, JobWait};
 use reads::ReadBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
@@ -639,9 +640,16 @@ impl AgentRunner<'_> {
         let mut tools = ToolHelpers::specs();
         tools.extend(mcp.specs().iter().cloned());
         tools.extend(self.thread_specs(thread));
+        if thread.jobs.is_some() {
+            JobTools::offer(&mut tools);
+        }
         let hooks = self.hooks(thread, on_event);
         let cancel = thread.cancel.clone();
-        for step in 0..self.limits.max_steps {
+        let mut steps = 0;
+        let mut first = true;
+        while steps < self.limits.max_steps {
+            let step = usize::from(!std::mem::take(&mut first));
+            steps += 1;
             if thread.cancel_requested() {
                 return Self::end_cancelled(thread, on_event);
             }
@@ -713,6 +721,18 @@ impl AgentRunner<'_> {
             if response.stop != StopReason::ToolUse || calls.is_empty() {
                 Self::close_unanswered(thread, &calls, &response.stop);
                 if response.stop == StopReason::EndTurn && calls.is_empty() {
+                    if thread.jobs.is_some() {
+                        self.checkpoint(thread);
+                    }
+                    match self.wait_for_jobs(thread, &hooks, on_event).await {
+                        JobWait::Over => {}
+                        JobWait::Ended => continue,
+                        JobWait::Message => {
+                            // A new request of the user: the limit counts from here.
+                            steps = 0;
+                            continue;
+                        }
+                    }
                     Self::step(thread, RunEvent::Finish, on_event)?;
                     self.checkpoint(thread);
                     match self.finish_turn(thread, &hooks, on_event).await? {
@@ -979,6 +999,7 @@ impl AgentRunner<'_> {
                     workspace_root: self.workspace_root,
                     scope: &thread.scope,
                     thread_id: &thread.id,
+                    jobs: thread.jobs.as_deref(),
                 };
                 let work = async {
                     match mcp.execute(&call.name, &call.input, gate).await {
@@ -1021,6 +1042,7 @@ impl AgentRunner<'_> {
                 ToolOutcome::Done { content, is_error } => (content, is_error, false),
             }
         };
+        JobTools::report(thread, &call.name, on_event);
         if !blocked {
             self.after_call(thread, hooks, call, (&mut content, is_error), on_event)
                 .await;

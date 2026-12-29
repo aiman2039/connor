@@ -158,9 +158,13 @@ impl FakeAgent {
             .builder()
             .name("fake")
             .on_receive_request(
-                async move |_: InitializeRequest, responder, _cx| {
+                async move |request: InitializeRequest, responder, _cx| {
+                    if on_start.scenario == "background" {
+                        let offered = serde_json::to_string(&request).unwrap();
+                        assert!(offered.contains("asyncTasks"), "{offered}");
+                    }
                     let steers = serde_json::json!({
-                        "steering": { "supported": on_start.scenario == "steer" }
+                        "steering": { "supported": matches!(on_start.scenario.as_str(), "steer" | "background") }
                     });
                     responder.respond(
                         InitializeResponse::new(ProtocolVersion::V1)
@@ -251,6 +255,10 @@ impl FakeAgent {
                                 agent.steer(&request, &task_cx).await?,
                             ));
                         }
+                        if agent.scenario == "background" {
+                            return responder
+                                .respond(PromptResponse::new(Self::background(&request, &task_cx)?));
+                        }
                         let stop = agent.prompt(&request.session_id, &task_cx).await?;
                         responder.respond(PromptResponse::new(stop))
                     })
@@ -259,6 +267,11 @@ impl FakeAgent {
             )
             .on_receive_request(
                 async move |request: UntypedMessage, responder, _cx| {
+                    if request.method == "_session/async_task/stop" {
+                        let file = on_steer.cwd.lock().unwrap().join("stopped");
+                        std::fs::write(file, request.params["asyncTaskId"].as_str().unwrap()).unwrap();
+                        return responder.respond(serde_json::json!({}));
+                    }
                     assert_eq!(request.method, "_session/steering");
                     let texts = Self::texts(&request.params["prompt"]);
                     let _ = on_steer.steered.send(texts);
@@ -286,6 +299,40 @@ impl FakeAgent {
         texts.join(" + ")
     }
 
+    /// `go` leaves a command running, `finish` ends it after the turn. Every other prompt is
+    /// repeated.
+    fn background(
+        request: &PromptRequest,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let session = request.session_id.clone();
+        let update = move |update: serde_json::Value| {
+            UntypedMessage::new(
+                "session/update",
+                serde_json::json!({ "sessionId": session.0, "update": update }),
+            )
+        };
+        let prompt = Self::texts(&serde_json::to_value(&request.prompt).unwrap());
+        let text = serde_json::json!({ "type": "text", "text": format!("heard: {prompt}") });
+        cx.send_notification(update(serde_json::json!({
+            "sessionUpdate": "agent_message_chunk", "content": text }))?)?;
+        if prompt == "go" {
+            cx.send_notification(update(serde_json::json!({
+                "sessionUpdate": "async_task_spawned", "asyncTaskId": "t1", "name": "npm test",
+                "taskType": "shell", "canStop": true }))?)?;
+        }
+        if prompt == "finish" {
+            let to = cx.clone();
+            cx.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                to.send_notification(update(serde_json::json!({
+                    "sessionUpdate": "async_task_state_update", "asyncTaskId": "t1",
+                    "state": "completed" }))?)
+            })?;
+        }
+        Ok(StopReason::EndTurn)
+    }
+
     /// Says what the prompt was, then waits for a message inside the turn and says it.
     async fn steer(
         &self,
@@ -307,10 +354,10 @@ impl FakeAgent {
             request.session_id.clone(),
             SessionUpdate::ToolCall(ToolCall::new("s1", "Look").kind(ToolKind::Other)),
         ))?;
-        // No message comes while the step runs.
+        // A client with background work sends a message also while the step runs.
         let mut steers = self.steers.lock().await;
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-        let early = steers.try_recv().is_ok();
+        let early = steers.try_recv().ok();
         cx.send_notification(SessionNotification::new(
             request.session_id.clone(),
             SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
@@ -318,8 +365,10 @@ impl FakeAgent {
                 ToolCallUpdateFields::new().status(ToolCallStatus::Completed),
             )),
         ))?;
-        assert!(!early, "a message came during a step");
-        let heard = steers.recv().await.unwrap();
+        let heard = match early {
+            Some(text) => text,
+            None => steers.recv().await.unwrap(),
+        };
         say(format!("heard: {heard}"))?;
         Ok(StopReason::EndTurn)
     }

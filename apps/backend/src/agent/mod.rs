@@ -30,7 +30,7 @@ use threads::{
     attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
     store, usage_report, wake,
 };
-use toolbox::{ask, evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
+use toolbox::{ask, evidence, jobs, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;
 
 pub use ask::{ASK_TOOL, AskHelpers, QuestionAnswer, QuestionChoice};
@@ -97,8 +97,9 @@ pub use store::{
     ThreadSummary,
 };
 pub use thread::{
-    AgentEvent, AgentThread, Ahead, ChildProgress, ChildRef, ContextItem, Decision,
-    DelegationStatus, ParkedWait, Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
+    AgentEvent, AgentThread, Ahead, BackgroundKind, BackgroundTask, ChildProgress, ChildRef,
+    ContextItem, Decision, DelegationStatus, ParkedWait, Pending, RunEnd, ThreadNotice, ToolCall,
+    ToolStep,
 };
 pub use thread_host::{
     ChildModel, HostFuture, QueueOutcome, SpawnedThread, ThreadHost, ThreadSpawn,

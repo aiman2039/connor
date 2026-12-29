@@ -139,6 +139,9 @@ thread's queue, which the thread store keeps (so the TUI, a lead and the queue f
 same list, and it survives a restart). Connor reads your messages after its current step,
 and they show in the conversation at that place; so do Claude and Codex. After you stop a
 run, the messages that wait go along with your next one.
+When the agent has answered but a command or sub-agent of its still runs, the status line
+says "In the background: …": write as usual, the agent answers and the work goes on; Esc
+stops the work (docs/agent.md "Background work").
 `/queue add <text>` always waits for the end of the run.
 When a run ends done, the first message that still waits starts the next run. A request
 for your permission holds the queue until you answer; a cancel, a hook

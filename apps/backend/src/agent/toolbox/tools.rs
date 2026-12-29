@@ -32,7 +32,9 @@ use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
 use crate::api::BASELINE_FILE;
 use crate::check::CheckTarget;
 use crate::llm::ToolSpec;
-use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
+use crate::process::{
+    JobRequest, MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessJobs, ProcessRequest,
+};
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers, UserState};
 use crate::spec::SpecDiff;
 
@@ -95,6 +97,8 @@ const PLAN_TOOLS: &[&str] = &[
     "wait_threads",
     "thread_options",
     "stop_thread",
+    // It reads or stops what `run_command` was allowed to start.
+    super::jobs::OUTPUT_TOOL,
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
@@ -141,6 +145,8 @@ pub struct ToolContext<'a> {
     pub scope: &'a str,
     /// The thread the tools run for.
     pub thread_id: &'a str,
+    /// Where `run_command` starts a command in the background; `None` = it does not.
+    pub jobs: Option<&'a ProcessJobs>,
 }
 
 /// One write the gate checks: its repo path, where it goes, and the text it would leave.
@@ -365,6 +371,9 @@ impl ToolHelpers {
             "write_file" => Self::write_file(ctx, input, gate),
             "edit_file" => Self::edit_file(ctx, input, gate),
             "run_command" => Self::run_command(ctx, input, gate).await,
+            super::jobs::OUTPUT_TOOL => {
+                super::jobs::JobTools::output(ctx.jobs, input).map(ToolOutcome::ok)
+            }
             "request_change" => Self::request_change(ctx, input),
             CHECK_TOOL => Self::connor_check(ctx, input).await,
             GLOB_TOOL => SearchToolHelpers::glob(ctx.workspace_root, ctx.scope, input)
@@ -823,6 +832,32 @@ impl ToolHelpers {
             &policy,
         );
         let env = WorktreeScriptHelpers::env(ctx.workspace_root);
+        if input["background"] == true {
+            let jobs = ctx
+                .jobs
+                .ok_or("this thread runs no commands in the background; leave out `background`")?;
+            let id = jobs
+                .start(JobRequest {
+                    name: argv.join(" "),
+                    argv: wrapped,
+                    cwd: ctx.workspace_root.to_path_buf(),
+                    env,
+                    max_bytes: MAX_STREAM_BYTES,
+                    at_end: Box::new(move |text| {
+                        let new = specs_before.map_or_default(|old| policy.new_spec_files(&old));
+                        Self::after_job(sandbox, &new, text)
+                    }),
+                })
+                .map_err(|err| format!("cannot run `{program}`: {err}"))?;
+            let note = if gate != Gate::Unsandboxed && sandbox == Sandbox::None {
+                "(no OS sandbox available: it runs unsandboxed)\n"
+            } else {
+                ""
+            };
+            return Ok(ToolOutcome::ok(format!(
+                "{note}started in the background as {id}; you hear when it ends, and `command_output` shows its output"
+            )));
+        }
         let output = ProcessHelpers::run(ProcessRequest {
             argv: &wrapped,
             cwd: ctx.workspace_root,
@@ -869,6 +904,26 @@ impl ToolHelpers {
         } else {
             ToolOutcome::error(content)
         })
+    }
+
+    /// What a background command leaves for the model when it ends. New component files are
+    /// only named, not removed as after a command it waits for: the user or an approved write
+    /// may have made them meanwhile. The turn-end gate looks at them.
+    fn after_job(sandbox: Sandbox, new_specs: &[String], text: &str) -> String {
+        let mut notes = String::new();
+        if !new_specs.is_empty() {
+            let _ = writeln!(
+                notes,
+                "[new component files since it started: {}]",
+                new_specs.join(", ")
+            );
+        }
+        if sandbox.blocked_write(text) {
+            notes.push_str(
+                "[the sandbox stopped a write; to ask the user to run it without the sandbox, run it without `background`]\n",
+            );
+        }
+        notes
     }
 
     /// What a sandboxed command may write: the scope, build output in the repo, temp dirs,
@@ -1123,7 +1178,7 @@ impl ToolHelpers {
     }
 
     /// Keeps the end of command output, where errors usually are.
-    fn cap_tail(text: &str) -> String {
+    pub(in crate::agent) fn cap_tail(text: &str) -> String {
         if text.len() <= MAX_OUTPUT_BYTES {
             return text.to_string();
         }
@@ -1162,6 +1217,7 @@ pub(crate) mod tests {
             workspace_root: root,
             scope,
             thread_id: "t1",
+            jobs: None,
         };
         ToolHelpers::execute(&ctx, name, &input, Gate::Check).await
     }
@@ -1353,6 +1409,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         let approved = ToolHelpers::execute(
             &ctx,
@@ -1423,6 +1480,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: ".",
             thread_id: "t1",
+            jobs: None,
         };
         let out = ToolHelpers::execute(
             &ctx,
@@ -1600,6 +1658,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "b",
             thread_id: "t",
+            jobs: None,
         };
         let out = ToolHelpers::execute(&ctx, "edit_file", &input, Gate::Approved).await;
         assert_eq!(
@@ -1748,6 +1807,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         let run = |target: &str| json!({ "argv": ["touch", target] });
         let inside = ToolHelpers::execute(&ctx, "run_command", &run("a/ok"), Gate::Approved).await;
@@ -1782,6 +1842,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         let input = json!({ "argv": ["grep", "-r", "MARKER", "."] });
         let out = ToolHelpers::execute(&ctx, "run_command", &input, Gate::Approved).await;
@@ -1800,6 +1861,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         let writable = ToolHelpers::write_policy(&ctx).writable;
         assert!(writable.contains(&home.join(".cargo/registry")));
@@ -1821,6 +1883,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: ".",
             thread_id: "t1",
+            jobs: None,
         };
         let touch = |target: &str| json!({ "argv": ["touch", target] });
         for target in ["a/.connor.jsonc", "b/.connor.jsonc", "connor-api.json"] {
@@ -1928,6 +1991,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         let outcome = ToolHelpers::execute(
             &ctx,
@@ -1969,6 +2033,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: "a",
             thread_id: "t1",
+            jobs: None,
         };
         for (old, new) in [
             ("\"status\": \"draft\"", "\"status\": \"approved\""),
@@ -2117,6 +2182,7 @@ pub(crate) mod tests {
             workspace_root: &root,
             scope: ".",
             thread_id: "t1",
+            jobs: None,
         };
         for gate in [Gate::Approved, Gate::Unsandboxed] {
             let out = ToolHelpers::execute(&ctx, "run_command", &input, gate).await;

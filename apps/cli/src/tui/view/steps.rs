@@ -23,6 +23,8 @@ pub struct Activity {
     pub action: Duration,
     /// How long the run goes.
     pub run: Duration,
+    /// The agent ended its turn and only background work goes on: a message goes to it now.
+    pub waits: bool,
 }
 
 /// How a tool is named in each state: "Reading", "Read", "read".

@@ -1233,6 +1233,11 @@ impl Controller {
     }
 
     fn not_running(&self, what: &str) -> Result<(), String> {
+        if self.app.only_background() {
+            return Err(format!(
+                "cannot {what} while the background work goes on; wait, or press Esc to stop it"
+            ));
+        }
         if self.app.status.running {
             return Err(format!(
                 "cannot {what} during a run; wait, or press Esc to cancel it"

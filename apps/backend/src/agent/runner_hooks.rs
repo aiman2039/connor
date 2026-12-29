@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::agent::{MentionHelpers, MentionInput};
+use crate::llm::Role;
 
 /// A call that needs approval, before the user is asked.
 pub(super) struct HookedCall<'a> {
@@ -254,5 +255,93 @@ impl AgentRunner<'_> {
         thread.step_results.clear();
         thread.pending = Some(pending);
         Ok(approval)
+    }
+}
+
+/// Why the wait at the end of a turn ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JobWait {
+    /// No command goes on, or the user stopped the run: the turn ends.
+    Over,
+    /// The user wrote a message.
+    Message,
+    /// A command ended.
+    Ended,
+}
+
+impl AgentRunner<'_> {
+    /// The model ended its turn: waits while commands go on in the background, until there
+    /// is something to tell it.
+    pub(super) async fn wait_for_jobs(
+        &self,
+        thread: &mut AgentThread,
+        hooks: &[HookEntry],
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> JobWait {
+        let Some(jobs) = thread.jobs.clone() else {
+            return JobWait::Over;
+        };
+        let cancel = thread.cancel.clone();
+        loop {
+            let ended = jobs.take_ended();
+            if !ended.is_empty() {
+                let told: Vec<String> = ended.iter().map(JobTools::text).collect();
+                let names: Vec<String> = ended
+                    .iter()
+                    .map(|j| format!("`{}`: {}", j.name, j.ended.as_deref().unwrap_or_default()))
+                    .collect();
+                on_event(JobTools::event(&jobs, false));
+                let text = format!("ended in the background: {}", names.join(", "));
+                Self::emit(thread, on_event, AgentEvent::Notice { text });
+                thread.push_user_blocks(vec![ContentBlock::Text {
+                    text: format!("[background] A command ended:\n{}", told.join("\n\n")),
+                }]);
+                return JobWait::Ended;
+            }
+            if jobs.running().is_empty() {
+                return JobWait::Over;
+            }
+            on_event(JobTools::event(&jobs, true));
+            let message = async {
+                match self.saver {
+                    Some(saver) => saver.message_waits(thread).await,
+                    None => std::future::pending().await,
+                }
+            };
+            let news = async {
+                tokio::select! {
+                    () = message => true,
+                    () = jobs.news() => false,
+                }
+            };
+            let heard = RunCancel::race(cancel.as_ref(), news).await;
+            if heard == Some(false) {
+                continue;
+            }
+            if heard.is_none() || !self.take_messages(thread, hooks, on_event).await {
+                Self::stop_jobs(thread, on_event);
+                return JobWait::Over;
+            }
+            // A hook can drop the message: then there is nothing to tell.
+            if thread.messages.last().is_some_and(|m| m.role == Role::User) {
+                on_event(JobTools::event(&jobs, false));
+                return JobWait::Message;
+            }
+        }
+    }
+
+    /// Stops the commands that still run and says which.
+    pub fn stop_jobs(thread: &mut AgentThread, on_event: &mut (dyn FnMut(AgentEvent) + Send)) {
+        let Some(jobs) = thread.jobs.clone() else {
+            return;
+        };
+        let stopped = jobs.stop_all();
+        if stopped.is_empty() {
+            return;
+        }
+        on_event(JobTools::event(&jobs, false));
+        let names: Vec<String> = stopped.iter().map(|j| format!("`{}`", j.name)).collect();
+        let text = format!("stopped in the background: {}", names.join(", "));
+        Self::emit(thread, on_event, AgentEvent::Notice { text });
     }
 }

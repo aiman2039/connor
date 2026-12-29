@@ -281,13 +281,19 @@ pub enum Focus<'a> {
 }
 
 impl App {
+    /// The agent ended its turn, and the run goes on for its background work.
+    pub fn only_background(&self) -> bool {
+        self.status.activity.as_ref().is_some_and(|now| now.waits)
+    }
+
     /// A run of the open thread reads the messages that the user sends during it: on a CLI
     /// instance only when its agent takes messages inside a turn.
     pub fn run_reads_messages(&self) -> bool {
-        self.status.priced.as_ref().is_some_and(|(provider, _)| {
-            CliStates::instance_of(provider).is_none()
-                || self.status.cli.as_ref().is_some_and(|cli| cli.steers)
-        })
+        self.only_background()
+            || self.status.priced.as_ref().is_some_and(|(provider, _)| {
+                CliStates::instance_of(provider).is_none()
+                    || self.status.cli.as_ref().is_some_and(|cli| cli.steers)
+            })
     }
 
     /// What is open first in this order gets the keys.

@@ -147,6 +147,8 @@ impl EventMapper {
             | AgentEvent::UserMessage { .. }
             | AgentEvent::DelegateProgress { .. }
             | AgentEvent::ThreadsWaiting { .. }
+            // No ACP session has it: only `connor tui` keeps a run open for it.
+            | AgentEvent::Background { .. }
             | AgentEvent::Context { .. }
             | AgentEvent::Usage { .. } => None,
         }

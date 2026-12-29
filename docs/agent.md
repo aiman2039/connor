@@ -112,7 +112,8 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `read_file`, `list_dir` | Read anywhere in the repo. |
 | `glob`, `grep` | Find files by glob (`pattern`; without `/` it matches the file name at any depth) or lines by regex (`pattern`, Rust `regex` syntax; `glob` filter, `case_insensitive`), in-process, no subprocess. `path` = a repo folder or file, default the scope. They respect `.gitignore`, skip hidden entries and `target`, `node_modules`, `dist`, `__pycache__` below `path`, binary files and secret files (`.env*`), never follow symlinks, and refuse a path outside the repo, in `.git`/`.connor-state`/`.connor-cache`, or that names a secret file. Results are capped (`limit`, default 100, at most 500; lines cut at 240 characters; 50 000 files walked; 2 MB read per file). Code: `agent/toolbox/search.rs`. |
 | `write_file`, `edit_file` | Write; outside the scope needs approval. `edit_file` replaces one unique `old_string`, every occurrence with `replace_all: true`, or a list of hunks `edits: [{old_string, new_string}]` applied in order to one file, all or none (one write, one approval). |
-| `run_command` | Run an argv (no shell) from the repo root. |
+| `run_command` | Run an argv (no shell) from the repo root. `background: true` returns an id at once and the command goes on (see [Background work](#background-work)). |
+| `command_output` | `connor tui` threads: the state and last output of a background command (`id`); `stop: true` stops it. |
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
@@ -285,8 +286,9 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
     crash does not lose a message or send it twice.
   - `/queue add <text>` keeps a message for after the run.
   - A thread on a CLI instance: Claude and Codex take the messages through
-    `_session/steering`, also between two steps, because a message that comes while a command
-    runs would push that command to the background, where the end of the turn stops it. What
+    `_session/steering`. In `connor tui` they get it at once: Claude moves a command that
+    runs to the background and answers. A run without background work (`connor chat`) waits
+    for the command, because the end of the turn would stop it. What
     waits when a turn starts goes along with its prompt. A message leaves the queue only when
     the agent took it. An agent without `_session/steering` gets one message per run.
   - `connor acp`, and `connor chat` with an API thread, do not read the queue.
@@ -304,6 +306,27 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
   first step, and the rest follows when the run ends done), or dropping items.
 - A queued message is text. The files it names with `@path` (images too) are attached when
   the run takes it.
+
+### Background work
+
+In `connor tui` you can talk to the agent while a command or sub-agent of its goes on.
+When the agent has answered and work still runs, the run stays open: the status line shows
+"In the background: npm test", a message starts the agent's next answer at once, and Esc
+stops the work and ends the run. When the work ends, the agent hears it and can react.
+
+- API models start a command with `run_command` and `background: true`, and read or stop it
+  with `command_output`. The approval rules are those of `run_command`. At most 8 run at
+  the same time, without a time limit; each has its own process group, and all are killed
+  when the run ends. A message of yours starts the step limit again.
+- Claude: Connor offers `claude-agent-acp` the `asyncTasks` capability, so the adapter
+  reports its background tasks, and Esc stops them (`_session/async_task/stop`).
+- Codex and OpenCode: Connor reads the work that goes on from their own reports. When an
+  agent does not react to the end of its work within a few seconds, Connor tells it with a
+  `[background]` message.
+- The end-of-turn checks and the gate run once, when no work is left. Until then the
+  thread counts as running, so you cannot switch to another thread.
+- `connor chat`, one-shot asks and the threads that a lead starts do not wait for
+  background work: it stops with the turn.
 
 ### Stalled runs
 
@@ -355,7 +378,8 @@ ended by `interrupted`.
 
 `run_command`, hooks and checks run in their own process group. The group is killed when
 the command exits, when it times out, and when the turn is cancelled, so background
-children do not stay behind. Connor keeps the last 256 KB of each output stream of a
+children do not stay behind; only a command started with `background: true` goes on, until
+the run ends (see [Background work](#background-work)). Connor keeps the last 256 KB of each output stream of a
 command or check (1 MB for a hook) and says how many bytes it dropped.
 
 ## Sandbox

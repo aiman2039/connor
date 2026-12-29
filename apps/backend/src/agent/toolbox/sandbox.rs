@@ -249,6 +249,15 @@ impl WritePolicy {
             .collect()
     }
 
+    /// The spec files that are not in `before`, repo-relative.
+    pub fn new_spec_files(&self, before: &BTreeSet<PathBuf>) -> Vec<String> {
+        self.spec_files()
+            .difference(before)
+            .map(|path| path.strip_prefix(&self.root).unwrap_or(path))
+            .map(|rel| rel.display().to_string())
+            .collect()
+    }
+
     /// The protected paths that exist today, for read-only binds.
     fn read_only_paths(&self) -> Vec<String> {
         PROTECTED_DIRS
