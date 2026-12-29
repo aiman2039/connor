@@ -266,46 +266,28 @@ sets. This covers Connor's own git calls and agent commands that start with `git
 
 A message sent while a thread runs waits in the thread's queue:
 `~/.connor/repos/<repo>/threads/<id>.queue.json` beside the thread log (`ThreadQueue`, at most 20
-messages). Each message has an id, its text, who queued it (`user`; `later` for
-`/queue add`; `cli`; `wake`; or `lead` with the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
+messages). Each message has an id, its text, who queued it (`user`, `cli`, or `lead` with
+the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
 queue, and the thread view lists it (`queued`), so it survives a restart.
 
-- Steering: a run of an API thread in `connor tui` reads your messages (`user`) between two
-  steps: after the tool results, before the next model call. It takes all that wait, in
-  order. The other messages keep their order and wait for the next run.
-  - A command or a model call that runs is not interrupted; Esc stops it. Nothing is read
-    while the thread waits for your approval, or before the first step of a new message.
-  - The `user_prompt_submit` hooks run on each message. A block drops only that message,
-    with a notice. A cancel in a hook keeps it in the queue.
-  - Your message ends an open `wait_threads` at once. The threads go on, and the result
-    says how each one stands.
-  - The turn stays one turn: its limits, checks and gate do not start again. Compaction
-    keeps your message with the first request.
-  - The thread is saved with the message and its queue id before the queue loses it, so a
-    crash does not lose a message or send it twice.
-  - `/queue add <text>` keeps a message for after the run.
-  - A thread on a CLI instance cannot read a message inside a turn: it waits for the next
-    run. `connor chat` and `connor acp` do not read the queue.
 - When a run ends done or at the step limit, the process that ran it (`connor tui`) starts
   the first queued message as the next run. The run hands its run lock to the next run, so
   no other message or client gets in between.
 - A pause for an approval does not drain the queue: the queue waits until the user
-  decides. Then the run reads the user's messages after that step. A cancel, a hook block or an error keeps the queue for
-  the user (the TUI says so); nothing is put back in the input. A cancel that comes as
-  the run ends keeps the queue too.
+  decides and that run ends done. A cancel, a hook block or an error keeps the queue for
+  the user (the TUI says so); nothing is put back in the input.
 - No model call after a restart without the user: nothing drains at start-up. After
   opening a thread in `connor tui` a kept queue waits, the same way an interrupted
   `wait_threads` waits for Resume. It goes on only when the user acts: Send now
-  (`/queue send`), a new message (it goes first; its run reads your kept messages after its
-  first step, and the rest follows when the run ends done), or dropping items.
-- A queued message is text. The files it names with `@path` (images too) are attached when
-  the run takes it.
+  (`/queue send`), a new message (it runs first and the queue follows it when that run
+  ends done), or dropping items.
+- A queued message carries text only (no images; `@` mentions are not attached).
 
 ### Stalled runs
 
 A run that is `working` but has sent no event (a model piece, a message, a tool call or
 result, a phase change, a sub-agent's progress) for 2 min, or for 15 min while a tool
-call or the work at the turn end (hooks, gate, checks) runs, is stalled: a hung HTTP stream or CLI subprocess no longer looks healthy. The
+call runs, is stalled: a hung HTTP stream or CLI subprocess no longer looks healthy. The
 limits are constants (`STALL_AFTER`, `STALL_AFTER_TOOL` in `agent/threads/attention.rs`),
 so the warning cannot be turned off. Time a CLI run spends waiting for your answer to a
 permission request does not count.
@@ -339,12 +321,9 @@ is the same as without a stream. A cancel closes the stream at once.
 
 A replay (`CONNOR_REPLAY`) and CLI instances send no pieces.
 
-The thread is saved after each step (`connor tui`, `connor chat` and `connor acp`). A
-restart leaves the last saved step: the results of calls that ran are kept, calls with no
-result are answered "interrupted" the next time the thread runs (the transcript shows
-them), and the thread goes on. Until then the thread shows as an error. A saved request
-that cannot be answered any more (its calls do not match) ends its run the same way, with
-a notice. `connor spec replay` shows the run as
+The thread is saved after each step. A restart leaves the last saved step: tool
+calls with no result are answered "interrupted" the next time the thread runs (the
+transcript shows them), and the thread goes on. `connor spec replay` shows the run as
 ended by `interrupted`.
 
 ## Command limits
@@ -587,10 +566,7 @@ to a component folder strictly inside its own scope.
   later calls and the children still waiting are kept in its pending state (they survive a
   restart). After your answer the caller asks each waiting child's current request in
   turn (or takes its result when you answered in the child itself).
-- A cancel of the caller also ends its children that wait for an answer, and asks nothing
-  more.
 - Limits: depth 2, and 3 `delegate` calls per user turn (so at most 3 children at once).
-  A hook or gate note and compaction do not start a new count; your next message does.
   CLI threads get the same tool over MCP (see "CLI instances").
   The per-turn limit is fixed, not a setting: a repo's `.connor.jsonc` could otherwise
   raise how many children write in your worktree at once.
@@ -612,12 +588,11 @@ A lead thread starts other threads and follows them.
   holding its thread's writer lock while it runs (no other process runs it meanwhile, and
   the terminal cannot open it until it stops). The thread list, `/fleet` and
   `list_threads` show them `working` (with their stall time). New worktrees follow
-  `--no-worktree`. `/fleet` lists a lead's children with their state, what they do now, speed, cost and
-  changed files (see [interfaces.md](interfaces.md#a-lead-and-its-workers)). The menu of a
-  child (`/`) answers its request in the background (the open thread and the lead's run,
-  for example its `wait_threads`, are not touched), sends it a message, or stops it after a
-  question. The menu of a lead stops its children that run in this terminal, and resumes an
-  interrupted wait. Quitting stops the children (each saves
+  `--no-worktree`. `/fleet` lists a lead's children with their requests: `a` / `d` on a
+  child answers its request in the background (the open thread and the lead's run,
+  for example its `wait_threads`, are not touched); `s` on a lead asks to confirm, and a
+  second `s` stops its children that run in this terminal ("Stop children"); `r` on a
+  lead with an interrupted wait resumes it. Quitting stops the children (each saves
   when it stops) and waits for them before the terminal ends, for at most 10 s; a second
   Ctrl+Q does not wait. No run starts after the first one. Closing the terminal
   (SIGHUP) and SIGTERM do the same within a time limit: 5 s for the runs to stop and
@@ -656,8 +631,7 @@ A lead thread starts other threads and follows them.
     children left of 5, the spend against `threads.costCap` (or "cost cap reached") and
     the CLI runs used of `threads.cliRuns`. Keys come from the host's model pool
     (`ThreadHost::pool`). Read-only; runs in plan mode.
-  - `list_threads {}`: the lead's children: status, how the last run ended (`done`,
-    `stopped`, `stopped at the step limit`, `interrupted`, …), stall time, scope, branch, label,
+  - `list_threads {}`: the lead's children: status, stall time, scope, branch, label,
     tokens, cost estimate, model calls, files written, and what a blocked child waits for.
   - `read_thread { id, last? }`: the child's last `last` replies (default 1, at most 5; up
     to 8 KB), its `checks` results and the turn-end gate, and the files it wrote. Never
@@ -698,7 +672,7 @@ A lead thread starts other threads and follows them.
   per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
   `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
   keeps `delegate` with its own limits). A new child must not overlap an active child
-  (one that works or waits for your approval): neither may be the other or inside it (`.` holds all). A
+  (not idle or archived): neither may be the other or inside it (`.` holds all). A
   prompted child must not overlap another active child either.
 - Cost cap: the children of one lead may spend `threads.costCap` USD together (default
   10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
@@ -747,8 +721,6 @@ A lead thread starts other threads and follows them.
   it spawned (blocked children keep their requests).
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
-- Fault: when the task of a child's run panics, the child's run ends with an error line,
-  its lock is free, and its lead hears of an error.
 - Restart: children are saved threads; their runs end with the `connor tui` that ran
   them, and nothing resumes by itself: no model call is made until the user acts. A lead
   whose run stopped inside `wait_threads` (its saved wait still has no result) shows an
@@ -841,8 +813,6 @@ Default timeout: 30 s (`session_end`: 5 s).
   `{"context":"…"}`, or plain text (added as context).
 - Exit 2: block, with stderr as the reason.
 - Any other failure is reported and does not block.
-- A cancel while a hook runs never counts as an answer: the call does not run, and the run
-  ends `cancelled`. A message whose hooks did not finish is not sent and not kept.
 - Exit 2 from `notification`, `session_start`, `session_end` or `pre_compact` is reported
   as a failure: these cannot block.
 
@@ -1002,24 +972,16 @@ Connor makes the context smaller before the next call, in two steps:
    (X → Y chars)".
 2. **Compact**, only if the estimate is still over `--compact-at`. Connor puts older
    history into a summary (in the system prompt, editable). The cut is at your latest
-   prompt, also when that prompt joined tool results (after a cancel or the step limit);
-   those results then go into the summary. If the current turn is the whole history (one prompt, many tool calls), the
+   prompt. If the current turn is the whole history (one prompt, many tool calls), the
    cut is at a finished tool step inside the turn: the last 4 steps stay, and the
    history then starts with a note "[Connor] Earlier steps of this turn were
    summarized; continue the task." that repeats your prompt verbatim.
-
-The thread saves where the turn starts, and which tools it called and files it wrote in
-the steps that a cut removed (`agent/threads/turn.rs`), so limits and checks still count
-them. Older logs have no such record: Connor then looks for your latest message.
 
 `/compact` uses the same cut: at the latest prompt, else inside the turn. Pruned results
 and the cut are saved: the thread log is append-only, so the state record keeps the
 changed messages and Connor applies them on load.
 
 ## Reopening a thread
-
-`connor acp` refuses `session/load` for a session while its prompt runs. When a load fails,
-the open session stays as it was.
 
 A thread opened again (TUI, `connor acp` `session/load`) shows what the live run
 showed:
@@ -1449,8 +1411,7 @@ Each one is one account with its own config folder:
   through Connor's scope check: reads inside the repo and edits inside the scope pass;
   other edits, commands, fetches and unknown tools ask you; a mode switch is refused. No
   answer denies, and "always" is sent to the agent as "once", so no standing rule in the
-  CLI can skip the check. When the agent asks several things at once, you see one request
-  at a time; a cancel denies those that wait.
+  CLI can skip the check.
 - `connor tui`: `/model cli:<id>` moves the open thread to the instance (a new agent
   session, seeded with the history handoff), or starts a new thread on it; `/model` lists
   the instances. A request of the CLI agent shows the usual permission prompt during the

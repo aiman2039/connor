@@ -125,19 +125,6 @@ impl Steps {
         }
     }
 
-    /// A call that runs now, as text: "Editing src/x.rs". `None` for the to-do list.
-    pub fn now(name: &str, input: &Value) -> Option<String> {
-        let call = ToolEntry {
-            id: String::new(),
-            name: name.to_string(),
-            input: input.to_string(),
-            status: ToolStatus::Running,
-            result: None,
-        };
-        let text = format!("{} {}", Self::verb(&call).now, Self::subject(&call));
-        (!Self::hidden(&call)).then(|| text.trim_end().to_string())
-    }
-
     /// The call's output: all of it (`Ctrl+O`), or the last rows for the user's own command.
     pub fn output(tool: &ToolEntry, width: usize, all: bool) -> Vec<Line<'static>> {
         let Some(result) = tool.result.as_deref() else {

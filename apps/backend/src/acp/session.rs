@@ -15,7 +15,7 @@ use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, DecideInput,
     Decision, DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, RunLimits,
-    StoreError, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+    StoreError, ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::{RepoTrust, ScopeHelpers, UserState};
@@ -30,14 +30,13 @@ pub(super) struct SessionSlot {
 pub(super) struct SessionState {
     /// Where the agent works: the thread's worktree, or `root`.
     pub thread_root: PathBuf,
-    /// The repo root: its thread store holds the thread.
-    pub root: PathBuf,
-    /// Saves the thread: after each step of a run and at its end.
-    pub saver: ThreadSaver,
+    pub store: ThreadStore,
     /// Keeps other processes from writing this thread while the session lives.
     pub _lock: ThreadLock,
     pub header: ThreadHeader,
     pub thread: AgentThread,
+    /// Messages already written to the thread log.
+    pub saved: usize,
     /// The worktree note was sent.
     pub announced: bool,
 }
@@ -50,13 +49,6 @@ impl SessionSlot {
             cancel,
             state: tokio::sync::Mutex::new(state),
         }
-    }
-
-    /// Puts `state` (the same thread, loaded again) in place of `live`. The slot stays, so a
-    /// prompt that already has it cannot work on the old state.
-    pub(super) fn reload(&self, live: &mut SessionState, mut state: SessionState) {
-        state.thread.cancel = Some(self.cancel.clone());
-        *live = state;
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -106,24 +98,17 @@ impl SessionHelpers {
             .map_err(Self::internal)?;
         Ok(SessionState {
             thread_root,
-            root,
-            saver: ThreadSaver::new(store, 0),
+            store,
             _lock,
             header,
             thread,
+            saved: 0,
             announced: false,
         })
     }
 
-    /// The saved thread `id` of the repo that holds `cwd`. `live`: the state of this
-    /// session when it is already open here; its lock on the thread is shared, so the
-    /// session keeps it also when the load fails.
-    pub(super) fn load(
-        shared: &Shared,
-        cwd: &Path,
-        id: &str,
-        live: Option<&SessionState>,
-    ) -> Result<SessionState, Error> {
+    /// The saved thread `id` of the repo that holds `cwd`.
+    pub(super) fn load(shared: &Shared, cwd: &Path, id: &str) -> Result<SessionState, Error> {
         let (root, _) = Self::locate(cwd)?;
         Self::require_trust(&root)?;
         Self::prepare(&root);
@@ -131,13 +116,10 @@ impl SessionHelpers {
         let not_found = |err: StoreError| {
             Error::resource_not_found(None).data(json!(format!("thread `{id}`: {err}")))
         };
-        let _lock = match live.filter(|live| live.root == root) {
-            Some(live) => live._lock.share().map_err(Self::internal)?,
-            None => store.lock(id).map_err(|err| match err {
-                StoreError::Locked { .. } => Self::invalid(err.to_string()),
-                other => not_found(other),
-            })?,
-        };
+        let _lock = store.lock(id).map_err(|err| match err {
+            StoreError::Locked { .. } => Self::invalid(err.to_string()),
+            other => not_found(other),
+        })?;
         let (header, thread, saved) = store.load(id).map_err(not_found)?;
         if header.provider != shared.settings.provider.as_str() {
             return Err(Self::invalid(format!(
@@ -150,11 +132,11 @@ impl SessionHelpers {
             .map_err(Self::internal)?;
         Ok(SessionState {
             thread_root,
-            root,
-            saver: ThreadSaver::new(store, saved),
+            store,
             _lock,
             header,
             thread,
+            saved,
             announced: false,
         })
     }
@@ -381,12 +363,7 @@ impl PromptRun<'_> {
         Ok(PromptResponse::new(self.stop_reason(&end, &mut stream)))
     }
 
-    fn runner<'r>(
-        &'r self,
-        thread_root: &'r Path,
-        model: &'r str,
-        saver: &'r ThreadSaver,
-    ) -> AgentRunner<'r> {
+    fn runner<'r>(&'r self, thread_root: &'r Path, model: &'r str) -> AgentRunner<'r> {
         AgentRunner {
             client: self.client,
             workspace_root: thread_root,
@@ -397,7 +374,7 @@ impl PromptRun<'_> {
                 compact_at_tokens: self.shared.compact_at_tokens,
                 ..RunLimits::default()
             },
-            saver: Some(saver),
+            saver: None,
             threads: None,
         }
     }
@@ -450,12 +427,11 @@ impl PromptRun<'_> {
     ) -> Result<RunEnd, AgentError> {
         let SessionState {
             thread_root,
-            saver,
             header,
             thread,
             ..
         } = state;
-        let runner = self.runner(thread_root, &header.model, saver);
+        let runner = self.runner(thread_root, &header.model);
         runner.send(thread, text, &mut |e| stream.event(e)).await
     }
 
@@ -490,12 +466,11 @@ impl PromptRun<'_> {
             let decision = self.ask(state, &approval, stream).await;
             let SessionState {
                 thread_root,
-                saver,
                 header,
                 thread,
                 ..
             } = &mut *state;
-            let runner = self.runner(thread_root, &header.model, saver);
+            let runner = self.runner(thread_root, &header.model);
             let input = DecideInput {
                 header,
                 thread,
@@ -539,10 +514,11 @@ impl PromptRun<'_> {
     }
 
     fn save(state: &mut SessionState) -> Result<(), Error> {
-        state
-            .saver
-            .save(&mut state.thread)
-            .map_err(SessionHelpers::internal)
+        state.saved = state
+            .store
+            .save(&mut state.thread, state.saved)
+            .map_err(SessionHelpers::internal)?;
+        Ok(())
     }
 
     fn stop_reason(&self, end: &RunEnd, stream: &mut UpdateStream) -> AcpStop {
@@ -606,11 +582,11 @@ mod tests {
         store.create(&header, &thread).unwrap();
         let state = SessionState {
             thread_root: root.to_path_buf(),
-            root: root.to_path_buf(),
             _lock: store.lock("t").unwrap(),
-            saver: ThreadSaver::new(store, 0),
+            store,
             header,
             thread,
+            saved: 0,
             announced: false,
         };
         let updates: Vec<String> = SessionHelpers::transcript(&state)

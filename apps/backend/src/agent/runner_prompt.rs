@@ -1,7 +1,6 @@
 //! The system prompt: the rules chain, the prompt wraps, the context receipt and the preview.
 
 use super::*;
-use crate::agent::threads::turn::TurnHelpers;
 
 impl AgentRunner<'_> {
     /// Rebuilt before every model call: byte-identical while the rules are unchanged.
@@ -45,8 +44,7 @@ impl AgentRunner<'_> {
         (text.chars().count() as u64).div_ceil(4)
     }
 
-    /// User prompts (user messages that start with text, and the user's texts after tool
-    /// results: a message sent during the run, or after a cancel) with the configured prefix and
+    /// User prompts (user messages that start with text) with the configured prefix and
     /// suffix. Applied to every request in the same way, so the history and the prompt
     /// cache stay stable; the stored history keeps the plain text.
     pub(super) fn wrap_user_prompts(
@@ -60,16 +58,6 @@ impl AgentRunner<'_> {
             .iter()
             .map(|m| {
                 let mut m = m.clone();
-                if matches!(m.content.first(), Some(ContentBlock::ToolResult { .. })) {
-                    for block in &mut m.content {
-                        if let ContentBlock::Text { text } = block
-                            && !TurnHelpers::is_note(text)
-                        {
-                            *text = wrap.wrap_user(text);
-                        }
-                    }
-                    return m;
-                }
                 // Attached images come first; the wrap goes on the first block after them.
                 let first_text = m
                     .content

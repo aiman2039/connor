@@ -6,148 +6,18 @@
 //! stops its children that run here, or the lead too (#779), after a question; it also
 //! resumes a lead's interrupted wait.
 
-use connor_backend::agent::{
-    AgentRunner, Approval, Decision, QueueOutcome, ThreadHost as _, WorktreeHelpers,
-};
+use connor_backend::agent::{AgentRunner, Approval, Decision};
 
 use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::run_state::CancelCause;
 use crate::tui::keys::View;
 use crate::tui::panel::{Panel, PanelAct, PanelOption, ThreadAct};
-use crate::tui::state::Overlay;
-use crate::tui::swarm::worker::SwarmRow;
-use crate::tui::tree::TreeRow;
 
 impl Controller {
     pub(super) fn fleet_command(&mut self) {
         self.app.overlay = None;
         self.show_view(View::Threads);
-        // The open lead's workers first: the one that needs the user is the top one.
-        let open = self.open.as_ref().map(|o| &o.header);
-        let lead = open.map(|h| {
-            h.origin
-                .parent()
-                .filter(|_| h.origin.is_spawned())
-                .unwrap_or(&h.id)
-        });
-        let rows = &self.app.threads;
-        let first = lead
-            .and_then(|lead| rows.iter().position(|r| r.id == lead))
-            .and_then(|at| rows.get(at + 1))
-            .filter(|row| matches!(row.swarm, Some(SwarmRow::Worker(_))));
-        if let Some(id) = first.map(|row| row.id.clone()) {
-            self.app.select_thread(&id);
-        }
-    }
-
-    /// `/fleet send <thread or component> <message>`: a message to a thread that is not open
-    /// here.
-    pub(super) fn fleet_send(&mut self, rest: &str) -> Result<(), String> {
-        self.not_quitting()?;
-        let (to, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("write the message after the thread".to_string());
-        }
-        let is = |row: &&TreeRow| {
-            let worker = row.swarm.as_ref().and_then(SwarmRow::worker);
-            row.id == to || worker.is_some_and(|w| w.component == to)
-        };
-        let found: Vec<&TreeRow> = self.app.threads.iter().filter(is).collect();
-        let row = match found[..] {
-            [row] => row.clone(),
-            [] => return Err(format!("no thread `{to}`; `/fleet` lists them")),
-            _ => {
-                return Err(format!(
-                    "{} threads work in `{to}`: press / on one in `/fleet`",
-                    found.len()
-                ));
-            }
-        };
-        if self.is_open(&row.id) {
-            return Err("this thread is open here: write the message in the chat".to_string());
-        }
-        let Some(SwarmRow::Worker(worker)) = &row.swarm else {
-            return Err("open this thread to write to it".to_string());
-        };
-        let reads = match self.threads.message(&row.id, text)? {
-            QueueOutcome::Started => "it starts a run",
-            QueueOutcome::Queued { .. } => worker.reads(),
-        };
-        // Written from the list: back to it.
-        if self
-            .held
-            .as_ref()
-            .is_some_and(|(view, _)| *view == View::Threads)
-        {
-            self.app.view = View::Threads;
-        }
-        self.refresh_threads();
-        self.app.flash = Some(format!("Sent to {}: {reads}", worker.component));
-        Ok(())
-    }
-
-    /// The command line for a message to the worker `id`.
-    fn ask_message(&mut self, id: &str) -> Result<(), String> {
-        if self.is_open(id) {
-            return self.go_to_thread(id);
-        }
-        let component = |row: &TreeRow| {
-            let worker = row.swarm.as_ref().and_then(SwarmRow::worker);
-            worker.map(|w| w.component.clone())
-        };
-        let rows = &self.app.threads;
-        let name = rows.iter().find(|r| r.id == id).and_then(component);
-        // The component reads better than an id, when only this thread has it.
-        let to = name
-            .filter(|name| !name.contains(char::is_whitespace))
-            .filter(|name| {
-                let same = rows.iter().filter(|r| component(r).as_ref() == Some(name));
-                same.count() == 1
-            })
-            .unwrap_or_else(|| id.to_string());
-        self.draft_line(&format!("/fleet send {to} "));
-        Ok(())
-    }
-
-    /// The changes of a thread that runs in the background, over the list.
-    fn show_worker_changes(&mut self, id: &str) -> Result<(), String> {
-        let header = self.store.header(id).map_err(|err| err.to_string())?;
-        let worktree = header.worktree.ok_or("this thread has no worktree")?;
-        let diff = WorktreeHelpers::diff(&self.root, &worktree).map_err(|err| err.to_string())?;
-        let mut lines: Vec<String> = diff.diff.lines().map(str::to_string).collect();
-        if lines.is_empty() {
-            lines.push("No changes yet.".to_string());
-        }
-        if diff.truncated {
-            lines.push("The rest is not shown: the changes are too large.".to_string());
-        }
-        self.app.overlay = Some(Overlay {
-            diff: true,
-            ..Overlay::new("Its changes now", lines)
-        });
-        Ok(())
-    }
-
-    /// Asks before it stops one worker.
-    fn ask_stop_one(&mut self, id: &str) {
-        self.app.choice = Some(Panel::confirm(
-            "Stop this thread?".to_string(),
-            vec!["It stops after its current step. What it did stays.".to_string()],
-            vec![
-                PanelOption::new("Keep it working", PanelAct::Close),
-                PanelOption::new("Stop it", PanelAct::Thread(id.to_string(), ThreadAct::Stop)),
-            ],
-        ));
-    }
-
-    fn fleet_stop(&mut self, id: &str) -> Result<(), String> {
-        if !self.threads.cancel(id) {
-            return Err("this thread does not work here any more".to_string());
-        }
-        self.app.flash = Some("Stopping it after its current step".to_string());
-        Ok(())
     }
 
     /// `/` in the thread list: what can be done with the selected thread.
@@ -160,17 +30,7 @@ impl Controller {
         };
         let header = self.store.header(&id).ok();
         let option = |label: &str, act| PanelOption::new(label, PanelAct::Thread(id.clone(), act));
-        // Its run in the background holds it.
-        let runs = self.threads.is_running(&id);
-        let mut options = Vec::new();
-        if !runs {
-            options.push(option("Open it", ThreadAct::Open));
-        }
-        // First, so Enter by accident answers no request.
-        let swarm = self.app.swarm_row(&row);
-        if let Some(worker) = swarm.as_ref().and_then(SwarmRow::worker) {
-            options.push(option("Send it a message", ThreadAct::Message).detail(worker.reads()));
-        }
+        let mut options = vec![option("Open it", ThreadAct::Open)];
         match self.waiting_request(&id) {
             None | Some(Approval::Question { .. }) => {}
             Some(Approval::TurnGate { .. }) => {
@@ -181,9 +41,6 @@ impl Controller {
                 options.push(option("Allow it once", ThreadAct::Allow));
                 options.push(option("Don't allow it", ThreadAct::Deny));
             }
-        }
-        if runs {
-            options.push(option("Stop it", ThreadAct::AskStop));
         }
         if self.parked(&id) {
             options.push(option(
@@ -207,27 +64,15 @@ impl Controller {
         if header.as_ref().is_some_and(|h| h.worktree.is_some()) {
             options.push(option("See its changes", ThreadAct::Changes));
         }
-        if !runs {
-            options.push(option("Rename it", ThreadAct::Rename));
-        }
+        options.push(option("Rename it", ThreadAct::Rename));
         options.push(if header.is_some_and(|h| h.archived) {
             option("Show it in the list again", ThreadAct::Unarchive)
         } else {
             option("Hide it from the list", ThreadAct::Archive)
         });
-        if !runs {
-            options.push(option("Delete it", ThreadAct::Delete));
-        }
-        let mut body: Vec<String> = Some(row.reason)
-            .filter(|r| !r.is_empty())
-            .into_iter()
-            .collect();
-        for line in swarm.map_or_default(|swarm| swarm.details()) {
-            if !body.contains(&line) {
-                body.push(line);
-            }
-        }
-        self.app.choice = Some(Panel::menu(row.label, body, options));
+        options.push(option("Delete it", ThreadAct::Delete));
+        let body = Some(row.reason).filter(|r| !r.is_empty());
+        self.app.choice = Some(Panel::menu(row.label, body.into_iter().collect(), options));
     }
 
     /// What the thread waits for the user to decide.
@@ -279,13 +124,6 @@ impl Controller {
                 self.fleet_stop_tree(id);
                 Ok(())
             }
-            ThreadAct::AskStop => {
-                self.ask_stop_one(id);
-                Ok(())
-            }
-            ThreadAct::Stop => self.fleet_stop(id),
-            ThreadAct::Message => self.ask_message(id),
-            ThreadAct::Changes if self.threads.is_running(id) => self.show_worker_changes(id),
             ThreadAct::Changes => {
                 self.go_to_thread(id)?;
                 self.show_view(View::Changes);

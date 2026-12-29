@@ -296,8 +296,6 @@ mod tests {
             status: ThreadRunStatus::Error,
             usage: Default::default(),
             cost: Default::default(),
-            speed: Default::default(),
-            ended: None,
             rate_limit: limit,
             stalled_secs: None,
             interrupted_wait: false,

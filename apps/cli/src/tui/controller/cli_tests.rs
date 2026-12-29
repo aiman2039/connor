@@ -286,15 +286,10 @@ async fn ask_inner() {
         text.contains("User: again") && text.contains("next step"),
         "{text}"
     );
-    // The handoff goes once: the next message is only the message. An agent CLI reads no
-    // message inside its turn, so one sent now is the next run.
+    // The handoff goes once: the next message is only the message.
     type_line(&mut c, "third");
-    type_line(&mut c, "fourth");
-    let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("starts when this run ends"), "{flash}");
     ended(&mut c).await;
-    let text = said(&c);
-    assert!(text.ends_with("echo: third\necho: fourth"), "{text}");
+    assert!(said(&c).ends_with("echo: third"), "{}", said(&c));
 }
 
 /// #670: a CLI thread's `delegate` over its turn's MCP server. The child is a CLI thread

@@ -5,8 +5,7 @@ use serde_json::Value;
 
 use super::cancel::RunCancel;
 use super::proposal::PlanProposal;
-use super::run_phase::{IllegalTransition, RunEvent, RunMachine, RunPhase, RunPhaseView};
-use super::threads::turn::Turn;
+use super::run_phase::{RunMachine, RunPhase, RunPhaseView};
 use super::todo::{TodoItem, TodoStatus};
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
@@ -24,11 +23,6 @@ pub struct AgentThread {
     pub messages: Vec<Message>,
     /// What a paused run waits for. Set exactly while the run is paused.
     pub pending: Option<Pending>,
-    /// Results of the current tool step that its pause already had, kept from the
-    /// decision until the step ends: a restart in between answers only the other calls
-    /// "interrupted" (see [`Self::close_interrupted`]).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(in crate::agent) step_results: Vec<ContentBlock>,
     /// Exact commands the user allowed for the rest of the thread.
     pub allowed_commands: BTreeSet<Vec<String>>,
     /// Exact commands the user allowed to run without the sandbox for the thread.
@@ -120,13 +114,6 @@ pub struct AgentThread {
     /// runs. Saved, so a paused or restarted run keeps its baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_gate: Option<TurnGateState>,
-    /// The current user turn (see [`Turn`]); `None` in a log from before it was saved.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(in crate::agent) turn: Option<Turn>,
-    /// The ids of the queued messages that the run took and that the queue may still have:
-    /// they are never taken again.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(in crate::agent) steered: BTreeSet<u64>,
     /// The history handoff a CLI instance's new session gets before the next message,
     /// after the thread moved to it with history (#544). Cleared once a turn sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,7 +153,6 @@ impl AgentThread {
             goal,
             messages: Vec::new(),
             pending: None,
-            step_results: Vec::new(),
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             allowed_mcp_tools: BTreeSet::new(),
@@ -192,13 +178,20 @@ impl AgentThread {
             cancel: None,
             pending_answer: None,
             turn_gate: None,
-            turn: None,
-            steered: BTreeSet::new(),
             handoff_seed: None,
             rate_limit: None,
             parked_wait: None,
             run: RunMachine::default(),
         }
+    }
+
+    /// Drops the first `at` messages from the history sent to the model (compaction, a
+    /// handoff); the thread log keeps them.
+    pub(crate) fn drop_leading(&mut self, at: usize) {
+        self.messages.drain(..at);
+        self.compacted_messages += at;
+        let first = self.compacted_messages;
+        self.rewritten_messages.retain(|&index, _| index >= first);
     }
 
     /// Keeps `event` for the thread log when it is a notice line (see
@@ -212,123 +205,30 @@ impl AgentThread {
         }
     }
 
-    /// Starts a turn: call it before the user's prompt is added.
-    pub(crate) fn begin_turn(&mut self) {
-        let unchecked = self.turn.as_ref().is_some_and(|turn| turn.unchecked);
-        let files = if unchecked {
-            self.turn_files()
-        } else {
-            BTreeSet::new()
-        };
-        self.turn_gate = self
-            .turn_gate
-            .take()
-            .filter(|_| unchecked)
-            .map(|gate| TurnGateState {
-                sent_back: 0,
-                ..gate
-            });
-        let joins = self.messages.last().is_some_and(|m| m.role == Role::User);
-        self.turn = Some(Turn {
-            start: self.compacted_messages + self.messages.len() - usize::from(joins),
-            files,
-            ..Turn::default()
-        });
-    }
-
     /// Answers the tool calls of the last message when no result was saved for them: a
     /// run that was interrupted mid-step (a restart, a crash). Without this the
     /// next model request is invalid. A paused call keeps waiting for its decision.
     pub fn close_interrupted(&mut self) {
-        if self.pending.is_none() {
-            self.close_calls(INTERRUPTED);
+        if self.pending.is_some() {
+            return;
         }
-    }
-
-    /// Ends a run whose task panicked, on the thread as the log has it: open calls are
-    /// answered as interrupted and `reason` is an error line. A request that waits for the
-    /// user keeps waiting.
-    pub fn close_crashed(&mut self, reason: &str) -> Result<(), IllegalTransition> {
-        if self.pending.is_none() {
-            self.close_interrupted();
-            if matches!(self.run.phase(), RunPhase::Idle | RunPhase::Ended) {
-                // The run stopped before its first save.
-                self.run.start(false);
-                self.run.apply(RunEvent::Send)?;
-            }
-            self.run.apply(RunEvent::Interrupted)?;
-        }
-        self.note(&AgentEvent::Notice {
-            text: format!("error: {reason}"),
-        });
-        Ok(())
-    }
-
-    /// Ends the pause without a decision: its open calls get `reason` as their result,
-    /// the calls that already ran keep theirs. Returns the delegated children that wait
-    /// for the same decision.
-    pub(super) fn drop_pending(&mut self, reason: &str) -> Vec<String> {
-        let Some(pending) = self.pending.take() else {
-            return Vec::new();
-        };
-        let children = pending.waiting_children();
-        self.step_results = pending.known_results();
-        self.close_calls(reason);
-        children
-    }
-
-    /// Answers every call of the newest assistant message that has no result: from
-    /// [`Self::step_results`], else with `reason`.
-    fn close_calls(&mut self, reason: &str) {
-        let mut known = std::mem::take(&mut self.step_results);
-        let Some(at) = self
-            .messages
-            .iter()
-            .rposition(|m| m.role == Role::Assistant)
-        else {
+        let Some(last) = self.messages.last().filter(|m| m.role == Role::Assistant) else {
             return;
         };
-        // A note may already wait in the user message after it.
-        let answered: BTreeSet<&str> = self.messages[at + 1..]
+        let results: Vec<ContentBlock> = last
+            .content
             .iter()
-            .flat_map(|m| &m.content)
-            .filter_map(Self::result_id)
+            .filter_map(|block| match block {
+                ContentBlock::ToolUse { id, .. } => Some(ContentBlock::ToolResult {
+                    tool_use_id: id.clone(),
+                    content: INTERRUPTED.to_string(),
+                    is_error: true,
+                }),
+                _ => None,
+            })
             .collect();
-        let mut results = Vec::new();
-        for block in &self.messages[at].content {
-            let ContentBlock::ToolUse { id, .. } = block else {
-                continue;
-            };
-            if answered.contains(id.as_str()) {
-                continue;
-            }
-            let kept = known
-                .iter()
-                .position(|r| Self::result_id(r) == Some(id.as_str()))
-                .map(|i| known.swap_remove(i));
-            results.push(kept.unwrap_or_else(|| ContentBlock::ToolResult {
-                tool_use_id: id.clone(),
-                content: reason.to_string(),
-                is_error: true,
-            }));
-        }
-        if results.is_empty() {
-            return;
-        }
-        match self.messages.get_mut(at + 1) {
-            // Providers want the results before any text.
-            Some(tail) => {
-                tail.content.splice(..0, results);
-            }
-            None => self.push_user_blocks(results),
-        }
-    }
-
-    /// The call a tool result answers; `None` for another block.
-    fn result_id(block: &ContentBlock) -> Option<&str> {
-        match block {
-            ContentBlock::ToolResult { tool_use_id, .. } => Some(tool_use_id),
-            _ => None,
+        if !results.is_empty() {
+            self.push_user_blocks(results);
         }
     }
 
@@ -581,34 +481,6 @@ impl Pending {
         }
     }
 
-    /// The results of the paused step that are already known.
-    pub(super) fn known_results(&self) -> Vec<ContentBlock> {
-        let (Self::Agent { step, .. } | Self::Child { step, .. }) = self else {
-            return Vec::new();
-        };
-        let ahead = step.ahead.iter().filter_map(|a| match a {
-            Ahead::Done { result } => Some(result.clone()),
-            Ahead::Waiting { .. } => None,
-        });
-        step.results.iter().cloned().chain(ahead).collect()
-    }
-
-    /// Every delegated child whose own pause this one waits for.
-    pub(super) fn waiting_children(&self) -> Vec<String> {
-        let (Self::Agent { step, .. } | Self::Child { step, .. }) = self else {
-            return Vec::new();
-        };
-        let ahead = step.ahead.iter().filter_map(|a| match a {
-            Ahead::Waiting { child, .. } => Some(child.as_str()),
-            Ahead::Done { .. } => None,
-        });
-        self.child_thread()
-            .into_iter()
-            .chain(ahead)
-            .map(str::to_string)
-            .collect()
-    }
-
     /// The delegated child thread that asks, if any.
     pub fn child_thread(&self) -> Option<&str> {
         match self {
@@ -837,7 +709,6 @@ impl ChildProgress {
             (None, RunPhase::CallingModel) => "thinking",
             (None, RunPhase::RunningTools) => "running tools",
             (None, RunPhase::Paused) => "waiting for approval",
-            (None, RunPhase::Finishing) => "finishing",
             (None, RunPhase::Ended) => "ended",
             (None, RunPhase::Idle) => "starting",
         };
@@ -916,10 +787,6 @@ pub struct ContextItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    /// The run took a message that the user sent while it was going on.
-    UserMessage {
-        text: String,
-    },
     Message {
         text: String,
     },
@@ -1055,7 +922,6 @@ impl AgentEvent {
             | Self::StepLimit { .. } => true,
             Self::Done { stop } => matches!(stop, StopReason::MaxTokens | StopReason::Refusal(_)),
             Self::Message { .. }
-            | Self::UserMessage { .. }
             | Self::MessageDelta { .. }
             | Self::ReasoningDelta { .. }
             | Self::StreamReset

@@ -7,6 +7,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use super::*;
+use crate::agent::AttentionHelpers;
 use crate::agent::thread::ToolStep;
 use crate::agent::thread_host::{HostFuture, SpawnedThread};
 use crate::llm::{Message, ModelResponse, Role, ScriptedClient, Usage};
@@ -557,90 +558,6 @@ async fn an_overlapping_active_child_is_refused() {
     assert!(!results[3].1, "`b` does not overlap `a`");
 }
 
-/// A child's run that ended, as its log says.
-fn ended_child(lead: &Lead, id: &str, component: &str, event: RunEvent) {
-    lead.child(id, component, None);
-    let store = ThreadStore::new(&lead.root);
-    let (_, mut thread, saved) = store.load(id).unwrap();
-    thread.run.apply(RunEvent::Send).unwrap();
-    thread.run.apply(event).unwrap();
-    store.save(&mut thread, saved).unwrap();
-}
-
-#[tokio::test]
-async fn a_lead_reads_how_a_child_ended_whether_or_not_the_user_saw_it() {
-    let list = || ("l1".to_string(), "list_threads", json!({}));
-    let mut lead = Lead::new(vec![
-        calls(vec![list()]),
-        text("ok"),
-        calls(vec![list()]),
-        text("ok"),
-    ]);
-    ended_child(&lead, "good", "a", RunEvent::EndTurn);
-    ended_child(&lead, "bad", "b", RunEvent::ModelError);
-    ended_child(&lead, "off", "c1", RunEvent::Cancel);
-    ended_child(&lead, "long", "c2", RunEvent::StepLimit);
-    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
-    let states = |results: Vec<(String, bool)>| {
-        for line in [
-            "`good` done",
-            "`bad` error",
-            "`off` stopped on",
-            "`long` stopped at the step limit",
-        ] {
-            let (last, _) = results.last().unwrap();
-            assert!(last.contains(line), "{line}: {last}");
-        }
-    };
-    lead.send(Some(&*host)).await;
-    states(lead.results());
-    std::thread::sleep(Duration::from_millis(5));
-    let store = ThreadStore::new(&lead.root);
-    for id in ["good", "bad", "off", "long"] {
-        store.mark_seen(id);
-    }
-    lead.send(Some(&*host)).await;
-    states(lead.results());
-}
-
-#[test]
-fn a_thread_row_keeps_how_the_run_ended_and_its_speed_after_the_user_saw_it() {
-    let lead = Lead::new(Vec::new());
-    lead.child("new", "a", None);
-    ended_child(&lead, "off", "b", RunEvent::Cancel);
-    let store = ThreadStore::new(&lead.root);
-    let (_, mut thread, saved) = store.load("off").unwrap();
-    thread.speed.add(300, 10_000);
-    store.save(&mut thread, saved).unwrap();
-    std::thread::sleep(Duration::from_millis(5));
-    store.mark_seen("off");
-    let rows = store.summaries().unwrap();
-    let row = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap();
-    assert_eq!(row("off").status, ThreadRunStatus::Idle);
-    assert_eq!(row("off").ended, Some(RunOutcome::Cancelled));
-    assert_eq!(row("off").speed.per_second(), Some(30.0));
-    assert_eq!(row("new").ended, None);
-    // The caps count what the lead's threads used.
-    crate::agent::CliStates::new(&lead.root)
-        .take_cli_run("lead", 10)
-        .unwrap();
-    let budget = AgentRunner::lead_budget(&lead.root, &rows, "lead");
-    assert_eq!((budget.cli_runs, budget.cli_cap), (1, 10));
-    assert_eq!(budget.cost_cap, Some(10_000_000));
-}
-
-/// A child whose run ended writes nothing more: its component is free, also before the
-/// user looks at the child.
-#[tokio::test]
-async fn an_ended_child_does_not_hold_its_component() {
-    let mut lead = Lead::new(vec![calls(vec![spawn_call("s1", "a")]), text("ok")]);
-    ended_child(&lead, "good", "a", RunEvent::EndTurn);
-    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
-    lead.send(Some(&*host)).await;
-    let results = lead.results();
-    assert!(!results[0].1, "{}", results[0].0);
-}
-
 #[tokio::test]
 async fn plan_mode_refuses_spawn_thread_and_keeps_the_reads() {
     let mut lead = Lead::new(vec![
@@ -711,47 +628,11 @@ async fn a_blocked_child_stays_blocked_and_its_request_never_reaches_the_lead() 
     assert_eq!(kid.pending.as_ref().map(Pending::approval), Some(&approval));
 
     // A blocked spawned child does not mark the lead blocked.
-    let rows = store.summaries().unwrap();
+    let mut rows = store.summaries().unwrap();
+    AttentionHelpers::roll_up(&mut rows);
     let status = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap().status;
     assert_eq!(status("kid"), ThreadRunStatus::Blocked);
     assert_ne!(status("lead"), ThreadRunStatus::Blocked);
-}
-
-/// The user's message ends the wait by a signal; the threads go on.
-#[tokio::test]
-async fn a_message_of_the_user_ends_the_wait_and_the_model_reads_it() {
-    use crate::agent::{NewQueued, QueuedFrom};
-    let wait = json!({ "until": "all", "timeout_secs": 900 });
-    let mut lead = Lead::new(vec![
-        calls(vec![("w1".to_string(), "wait_threads", wait)]),
-        text("ok"),
-    ]);
-    lead.child("kid", "a", None);
-    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
-    host.set("kid", ThreadRunStatus::Working);
-    let store = ThreadStore::new(&lead.root);
-    let id = lead.thread.id.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        ThreadQueue::open(&store)
-            .push(&id, NewQueued::new("stop there", QueuedFrom::User))
-            .unwrap();
-    });
-    let started = Instant::now();
-    let saver = ThreadSaver::new(ThreadStore::new(&lead.root), 0).steered();
-    lead.run(Some(&*host), Some(&saver), false).await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(4), "no 5 s tick");
-    let results = lead.results();
-    let (result, is_error) = &results[0];
-    assert!(
-        !is_error && result.contains("the user sent a message"),
-        "{result}"
-    );
-    assert!(result.contains("`kid` working"), "{result}");
-    assert!(host.cancels.lock().unwrap().is_empty(), "the child goes on");
-    assert!(lead.thread.parked_wait.is_none());
-    let sent = format!("{:?}", lead.requests()[1].messages.last());
-    assert!(sent.contains("stop there"), "{sent}");
 }
 
 #[tokio::test]

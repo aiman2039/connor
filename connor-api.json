@@ -1497,12 +1497,6 @@
       {
         "path": "connor_backend::agent::run_phase",
         "kind": "Enum",
-        "name": "RunOutcome",
-        "signature": "pub enum RunOutcome"
-      },
-      {
-        "path": "connor_backend::agent::run_phase",
-        "kind": "Enum",
         "name": "RunPhase",
         "signature": "pub enum RunPhase"
       },
@@ -1613,12 +1607,6 @@
         "kind": "EnumMember",
         "name": "EndTurn",
         "signature": "EndTurn"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunEvent",
-        "kind": "EnumMember",
-        "name": "Finish",
-        "signature": "Finish"
       },
       {
         "path": "connor_backend::agent::run_phase::RunEvent",
@@ -1741,42 +1729,6 @@
         "signature": "pub fn replay(log: &[RunTransition]) -> Result<usize, ReplayError>"
       },
       {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "Cancelled",
-        "signature": "Cancelled"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "Done",
-        "signature": "Done"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "Failed",
-        "signature": "Failed"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "HookBlocked",
-        "signature": "HookBlocked"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "Interrupted",
-        "signature": "Interrupted"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunOutcome",
-        "kind": "EnumMember",
-        "name": "StepLimit",
-        "signature": "StepLimit"
-      },
-      {
         "path": "connor_backend::agent::run_phase::RunPhase",
         "kind": "EnumMember",
         "name": "CallingModel",
@@ -1787,12 +1739,6 @@
         "kind": "EnumMember",
         "name": "Ended",
         "signature": "Ended"
-      },
-      {
-        "path": "connor_backend::agent::run_phase::RunPhase",
-        "kind": "EnumMember",
-        "name": "Finishing",
-        "signature": "Finishing"
       },
       {
         "path": "connor_backend::agent::run_phase::RunPhase",
@@ -2091,14 +2037,14 @@
       {
         "path": "connor_backend::agent::runner::thread_tools",
         "kind": "Struct",
-        "name": "LeadBudget",
-        "signature": "pub struct LeadBudget"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools",
-        "kind": "Struct",
         "name": "LeadCall",
         "signature": "pub struct LeadCall<'a>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
+        "kind": "Method",
+        "name": "resume_wait",
+        "signature": "pub async fn resume_wait(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
@@ -2115,32 +2061,8 @@
       {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
         "kind": "StaticMethod",
-        "name": "lead_budget",
-        "signature": "pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
-        "kind": "Field",
-        "name": "cli_cap",
-        "signature": "pub cli_cap: u32"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
-        "kind": "Field",
-        "name": "cli_runs",
-        "signature": "pub cli_runs: u32"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
-        "kind": "Field",
-        "name": "cost_cap",
-        "signature": "pub cost_cap: Option<u64>"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
-        "kind": "Field",
-        "name": "spent",
-        "signature": "pub spent: u64"
+        "name": "parked_wait_of",
+        "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::LeadCall",
@@ -2227,19 +2149,7 @@
         "signature": "pub fn specs() -> Vec<ToolSpec>"
       },
       {
-        "path": "connor_backend::agent::runner::thread_tools::wait::AgentRunner<'_>",
-        "kind": "Method",
-        "name": "resume_wait",
-        "signature": "pub async fn resume_wait(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::wait::AgentRunner<'_>",
-        "kind": "StaticMethod",
-        "name": "parked_wait_of",
-        "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::wait::LeadCall<'_>",
+        "path": "connor_backend::agent::runner::thread_tools::LeadCall<'_>",
         "kind": "StaticMethod",
         "name": "wait_on",
         "signature": "pub async fn wait_on( host: &dyn ThreadHost, thread_root: &Path, wait: &ParkedWait, cancel: Option<&RunCancel>, on_waiting: &mut dyn FnMut(usize) + Send ) -> Result<String, String>"
@@ -2780,12 +2690,6 @@
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
-        "kind": "EnumMember",
-        "name": "UserMessage",
-        "signature": "UserMessage"
-      },
-      {
-        "path": "connor_backend::agent::thread::AgentEvent",
         "kind": "Method",
         "name": "is_notice",
         "signature": "pub fn is_notice(&self) -> bool"
@@ -3055,12 +2959,6 @@
         "signature": "pub usage: Usage"
       },
       {
-        "path": "connor_backend::agent::thread::AgentEvent::UserMessage",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      },
-      {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
         "name": "allowed_commands",
@@ -3287,12 +3185,6 @@
         "kind": "Method",
         "name": "carry_context_from",
         "signature": "pub fn carry_context_from(&mut self, source: &Self)"
-      },
-      {
-        "path": "connor_backend::agent::thread::AgentThread",
-        "kind": "Method",
-        "name": "close_crashed",
-        "signature": "pub fn close_crashed(&mut self, reason: &str) -> Result<(), IllegalTransition>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -5435,6 +5327,12 @@
         "signature": "pub fn report(rows: &[ThreadSummary]) -> AttentionReport"
       },
       {
+        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
+        "kind": "StaticMethod",
+        "name": "roll_up",
+        "signature": "pub fn roll_up(rows: &mut [ThreadSummary])"
+      },
+      {
         "path": "connor_backend::agent::threads::attention::AttentionReport",
         "kind": "Field",
         "name": "blocked",
@@ -6175,12 +6073,6 @@
       {
         "path": "connor_backend::agent::threads::queue::QueuedFrom",
         "kind": "EnumMember",
-        "name": "Later",
-        "signature": "Later"
-      },
-      {
-        "path": "connor_backend::agent::threads::queue::QueuedFrom",
-        "kind": "EnumMember",
         "name": "Lead",
         "signature": "Lead"
       },
@@ -6666,12 +6558,6 @@
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSaver",
-        "kind": "Method",
-        "name": "steered",
-        "signature": "pub fn steered(self) -> Self"
-      },
-      {
-        "path": "connor_backend::agent::threads::store::ThreadSaver",
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(store: ThreadStore, saved: usize) -> Self"
@@ -6769,12 +6655,6 @@
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",
         "kind": "Field",
-        "name": "ended",
-        "signature": "pub ended: Option<RunOutcome>"
-      },
-      {
-        "path": "connor_backend::agent::threads::store::ThreadSummary",
-        "kind": "Field",
         "name": "header",
         "signature": "pub header: ThreadHeader"
       },
@@ -6813,12 +6693,6 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::threads::store::ThreadSummary",
-        "kind": "Field",
-        "name": "speed",
-        "signature": "pub speed: ModelSpeed"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",

@@ -141,7 +141,7 @@ impl Bridge {
                 header,
                 job,
             } = run;
-            let saver = ThreadSaver::new(ThreadStore::new(&root), saved).steered();
+            let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
             let runner = AgentRunner {
                 client: &client,
                 workspace_root: &thread_root,

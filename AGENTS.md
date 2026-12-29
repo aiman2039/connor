@@ -137,8 +137,8 @@
 
 - Thread status (attention state): thread lists (`connor tui`) show
   working (a run in progress here),
-  blocked (saved `pending`; a blocked delegated child also marks the parents that wait for it blocked),
-  error (the last run ended on a failed model call, or stopped with its process),
+  blocked (saved `pending`; a blocked delegated child also marks its parents blocked),
+  error (the last run ended on a failed model call),
   done (the last run ended otherwise)
   or idle.
   Error and done last until the user sees the thread (opening it), then the thread is idle.
@@ -146,16 +146,11 @@
   (a root takes the best state of the threads under it), newest first;
   the TUI reads the list again every 5 s.
   Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
-- Workers of a lead in the Threads view (`tui/swarm`, docs/interfaces.md "A lead and its workers"): a total line for the lead and one row per spawned thread.
-  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
-  Changed files are counted off the UI thread, only while the view shows.
-  Workers that need the user are first, the others keep their places (`Worker::place`).
-  `TuiThreads::message` sends the user's message to a worker: into its queue while it runs or waits, else it starts a run.
 - TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
   The menu is a list of fixed height docked above the message; the view stays visible above it.
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
-  (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call or the turn-end work runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
+  (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)
   gets `stalled_secs` on its row:
   a flag on `working`, not a state, so the sort order is unchanged;
   `AttentionReport.stalled` counts them.
@@ -405,7 +400,7 @@
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
   Limits (constants, `agent/runner_threads.rs`): 5 children working or blocked at once, 10 `spawn_thread` + `prompt_thread` calls per user turn,
-  depth 1, no overlap with a child that works or is blocked.
+  depth 1, no overlap with an active child.
   Plan mode refuses `spawn_thread` (unless `plan: true`) and `prompt_thread`.
 - Lead spawn options (#782): `spawn_thread { from: <child id> }` branches the new worktree from that child's tip (refused while it works or is blocked, or if not this lead's child);
   `spawn_thread { plan: true }` makes a read-only child (`AgentThread::plan_locked`: plan mode for every run, `/plan off` refused; exempt from no-overlap), the only kind a plan-mode lead may start;
@@ -461,9 +456,6 @@
   allow overrides and ends the turn, deny sends the model back.
   A check that could not verify the current sources (an index error, or sources that changed during the check) never passes; it pauses the same way.
   Spec writes in the approval say what `Tightens:` and `Weakens:`.
-- User turn (`agent/threads/turn.rs`): the thread saves where its turn starts, plus the calls and files of steps that compaction removed.
-  Use `AgentThread::turn_start`, `turn_calls` and `turn_files`; never guess the turn from the message shape.
-  After the step limit the next turn keeps the gate's baseline and also checks the files of the stopped turn.
 - Gate off: `CONNOR_TURN_GATE=off` turns the turn-end gate off; untrusted repos and repos with no components skip it.
   `TurnGateHelpers::state` gives the reason (`GateState`);
   the thread status shows `turnGate: { on, reason }`,
@@ -571,10 +563,6 @@
   A run that ends done or at the step limit hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel, a hook block or an error keep the queue.
   `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
-- Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`).
-  `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run; so does every message of a CLI-instance thread.
-  The thread is saved with the item's id (`AgentThread::steered`) before the queue file loses the item; `ThreadQueue` hides ids that the log has.
-  A user message ends an open `wait_threads` (`agent/runner_wait.rs`); the threads go on.
 
 ## CLI and Terminator
 
