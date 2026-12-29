@@ -39,10 +39,8 @@ rust-analyzer, scip-typescript, scip-python and `codex-acp`; upstream has no `sc
 Windows build, so for Go on Windows use Go with
 `go install github.com/sourcegraph/scip-go/cmd/scip-go@latest`.
 
-While the repository is private, anonymous downloads fail: use
-`gh release download v0.1.0 -R aiman2039/connor -p '*<target>.tar.gz'` (or
-`*.zip`) and unpack it, or build from source with `scripts/release.sh --install` (needs
-only Rust; see [Getting started](docs/getting-started.md)).
+You can also build it from source with `scripts/release.sh --install` (needs only Rust;
+see [Getting started](docs/getting-started.md)).
 
 With Rust 1.101 or newer you can also build it from crates.io:
 
