@@ -137,6 +137,8 @@ struct Shared {
     steers: AtomicBool,
     /// A tool call runs or waits for an answer.
     in_tool: watch::Sender<bool>,
+    /// What the agent says while it takes a message: it shows after that message.
+    held: Mutex<Option<Vec<AgentEvent>>>,
 }
 
 impl Shared {
@@ -145,7 +147,34 @@ impl Shared {
     }
 
     fn emit(&self, event: AgentEvent) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = held.as_mut() {
+            held.push(event);
+            return;
+        }
         let _ = self.events.send(CliEvent::Agent(event));
+    }
+
+    /// Shows what the agent said so far, and holds what it says from now on.
+    fn hold(&self) {
+        let said = self.mapper().flush();
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(said) = said {
+            let _ = self.events.send(CliEvent::Agent(said));
+        }
+        *held = Some(Vec::new());
+    }
+
+    /// Shows the messages the agent took (none: it took nothing), then what it said since
+    /// [`Self::hold`].
+    fn release(&self, taken: Vec<QueuedMessage>) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let messages = taken
+            .into_iter()
+            .map(|item| AgentEvent::UserMessage { text: item.text });
+        for event in messages.chain(held.take().unwrap_or_default()) {
+            let _ = self.events.send(CliEvent::Agent(event));
+        }
     }
 
     fn report(&self, state: CliRunState, session_id: Option<String>) {
@@ -172,18 +201,6 @@ impl Shared {
         let busy = self.mapper().clock.in_tool();
         self.in_tool
             .send_if_modified(|now| std::mem::replace(now, busy) != busy);
-    }
-
-    /// The agent has these messages of the user: they show after what it said so far.
-    fn emit_messages(&self, items: Vec<QueuedMessage>) {
-        let said = self.mapper().flush();
-        said.into_iter()
-            .chain(
-                items
-                    .into_iter()
-                    .map(|item| AgentEvent::UserMessage { text: item.text }),
-            )
-            .for_each(|event| self.emit(event));
     }
 
     /// The tokens of the turn, and the time its model worked. ACP counts cached tokens
@@ -218,6 +235,7 @@ impl CliTurn<'_> {
             state: Mutex::new(CliRunState::Working),
             steers: AtomicBool::new(false),
             in_tool: watch::Sender::new(false),
+            held: Mutex::new(None),
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
@@ -310,7 +328,7 @@ impl CliTurn<'_> {
         );
         if let Some(inbox) = inbox.filter(|_| !waiting.is_empty()) {
             inbox.taken(&waiting);
-            shared.emit_messages(waiting);
+            shared.release(waiting);
         }
         shared.mapper().clock.start(Instant::now());
         let sent = cx.send_request(prompt).block_task();
@@ -331,11 +349,20 @@ impl CliTurn<'_> {
                         .map_err(Self::protocol)?;
                     (cancel, inbox) = (None, None);
                 }
-                items = CliInbox::next(inbox, shared.in_tool.subscribe()) => match inbox {
-                    Some(to) if to.send(cx, &session, &items).await => shared.emit_messages(items),
-                    // Not taken: they start the next turn.
-                    _ => inbox = None,
-                },
+                items = CliInbox::next(inbox, shared.in_tool.subscribe()) => {
+                    shared.hold();
+                    let taken = match inbox {
+                        Some(to) => to.send(cx, &session, &items).await,
+                        None => false,
+                    };
+                    if taken {
+                        shared.release(items);
+                    } else {
+                        // They start the next turn.
+                        shared.release(Vec::new());
+                        inbox = None;
+                    }
+                }
             }
         }
         .map_err(Self::protocol)?;

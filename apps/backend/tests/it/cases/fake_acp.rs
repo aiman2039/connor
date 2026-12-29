@@ -262,6 +262,8 @@ impl FakeAgent {
                     assert_eq!(request.method, "_session/steering");
                     let texts = Self::texts(&request.params["prompt"]);
                     let _ = on_steer.steered.send(texts);
+                    // The answer may come before the reply.
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                     responder.respond(serde_json::json!({ "outcome": "injected" }))
                 },
                 agent_client_protocol::on_receive_request!(),
