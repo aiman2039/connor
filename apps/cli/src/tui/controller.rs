@@ -33,6 +33,7 @@ use connor_backend::llm::{
     ApiAccount, ModelClient, ModelPool, ModelSettings, Provider, SystemHost,
 };
 use connor_backend::scip::ScipIndex;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, CliRunInput, Finished, Job, RunInput};
@@ -53,6 +54,8 @@ pub use run_state::UiEnd;
 
 /// Lines a page key moves.
 const PAGE: isize = 10;
+/// Lines that one notch of the mouse wheel scrolls.
+const WHEEL: isize = 3;
 
 /// How new threads start.
 pub struct NewThreadDefaults {
@@ -350,10 +353,32 @@ impl Controller {
         }
     }
 
+    /// One notch of the mouse wheel; negative = up. It never touches the message.
+    pub fn wheel(&mut self, notch: isize) {
+        if self.embedded_open() {
+            let code = if notch < 0 {
+                KeyCode::Up
+            } else {
+                KeyCode::Down
+            };
+            for _ in 0..WHEEL {
+                self.embedded_key(KeyEvent::new(code, KeyModifiers::NONE));
+            }
+        } else {
+            self.app.wheel(notch, WHEEL);
+        }
+    }
+
     /// Applies every bridge message that arrived.
     pub fn drain(&mut self) {
+        // What the run says does not move the lines that the user scrolled up to.
+        let mut held = None;
         while let Some(msg) = self.bridge.try_recv() {
+            held = held.or_else(|| self.app.held_line());
             self.handle(msg);
+        }
+        if let Some(line) = held {
+            self.app.hold_line(line);
         }
         self.poll_check();
         self.poll_mcp_restart();

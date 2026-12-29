@@ -156,6 +156,7 @@
   The menu is a list of fixed height docked above the message; the view stays visible above it.
   The rule above the message shows provider → model → effort (`Status::runs_on`) at every width; for a CLI instance they come from the session's selectors (`CliModel` in `<id>.cli.json`).
   During a run, a line above it says the current action, its time and the run's time (`WorkerBeat::activity`, the same source as the worker rows).
+  The terminal reports the mouse wheel (`TerminalGuard::wheel`), which scrolls and never changes the message; output of a run keeps the lines the user scrolled up to (`App::hold_line`).
   The start screen lists the recent threads only after ↓ (`App::recent_cursor`); any other key closes them.
 - Stalled runs (#668, docs/agent.md "Stalled runs"): a `working` run with no event for `STALL_AFTER`
   (2 min; `STALL_AFTER_TOOL`, 15 min, while a tool call or the turn-end work runs; constants, `RunHeartbeat` in `agent/threads/attention.rs`)

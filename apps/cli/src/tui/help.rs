@@ -16,7 +16,10 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
                 "↑ ↓",
                 "Move the choice. In an empty message, earlier messages",
             ),
-            ("PgUp PgDn", "Scroll, even while Connor waits for an answer"),
+            (
+                "PgUp PgDn, wheel",
+                "Scroll, even while Connor waits for an answer",
+            ),
             ("/", "Everything else, by name or by what it does"),
         ],
     ),

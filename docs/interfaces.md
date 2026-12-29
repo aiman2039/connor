@@ -92,7 +92,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Esc | everywhere | go back one step: close what is open, leave Changes or Threads; with nothing open, stop the run (a running command or model call stops at once) |
 | Tab | everywhere | next view: Chat, Changes, Threads |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
-| PgUp / PgDn | everywhere | scroll, also while the agent waits for an answer |
+| PgUp / PgDn, mouse wheel | everywhere | scroll, also while the agent waits for an answer. In the chat the wheel never changes the message, and new output does not move what you scrolled up to. To select text with the mouse, hold Shift (Option in iTerm2, Fn in Terminal.app), or use `/copy` |
 | / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes |
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |

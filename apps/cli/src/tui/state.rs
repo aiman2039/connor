@@ -660,10 +660,37 @@ impl App {
         }
     }
 
+    /// The mouse wheel: scrolls text by `lines` a notch, and moves the choice of a list by one.
+    pub fn wheel(&mut self, notch: isize, lines: isize) {
+        let list = match &self.overlay {
+            Some(overlay) => overlay.picker.is_some(),
+            None => self.sheet.is_some() || self.view == View::Threads,
+        };
+        self.page(if list { notch } else { notch * lines });
+    }
+
+    fn chat_lines(&self) -> usize {
+        let (width, _) = Render::size(self);
+        LineHelpers::layout(&self.transcript, usize::from(width)).len()
+    }
+
+    /// The line at the bottom of the chat while the user reads older ones; `None` at the end,
+    /// where the chat follows the run.
+    pub fn held_line(&self) -> Option<usize> {
+        let scroll = self.transcript.scroll;
+        (scroll > 0).then(|| self.chat_lines().saturating_sub(scroll))
+    }
+
+    /// Puts `line` at the bottom again after the chat changed.
+    pub fn hold_line(&mut self, line: usize) {
+        self.transcript.scroll = 0;
+        let below = self.chat_lines().saturating_sub(line);
+        self.scroll_chat(-below.cast_signed());
+    }
+
     /// Negative = older. Stops at the first line.
     fn scroll_chat(&mut self, delta: isize) {
-        let (width, _) = Render::size(self);
-        let total = LineHelpers::layout(&self.transcript, usize::from(width)).len();
+        let total = self.chat_lines();
         let last = total.saturating_sub(Render::body_height(self));
         self.transcript.scroll = self
             .transcript
@@ -804,6 +831,44 @@ mod tests {
         app.thread_query = "thread one".into();
         app.thread_cursor = 0;
         assert_eq!(app.selected_thread().as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_chat_and_new_output_does_not_move_it() {
+        use crate::tui::transcript::Entry;
+        let mut app = App {
+            size: (60, 20),
+            ..App::default()
+        };
+        app.status.thread_id = Some("t".into());
+        for n in 0..40 {
+            app.transcript.push(Entry::Assistant(format!("reply {n}")));
+        }
+        app.input.restore("my draft".into());
+        app.wheel(-1, 3);
+        app.wheel(-1, 3);
+        assert_eq!(app.transcript.scroll, 6);
+        assert_eq!(app.input.text(), "my draft");
+        let held = app.held_line().unwrap();
+        app.transcript.push(Entry::Assistant("new".into()));
+        app.hold_line(held);
+        assert_eq!(app.held_line(), Some(held));
+        assert_eq!(app.transcript.scroll, 8, "the new reply and its gap");
+        for _ in 0..5 {
+            app.wheel(1, 3);
+        }
+        assert_eq!(app.held_line(), None, "at the end the chat follows the run");
+        // In a list the wheel moves the choice, row by row.
+        app.set_threads(
+            vec![
+                row("one", ThreadGroup::Recent),
+                row("two", ThreadGroup::Recent),
+            ],
+            None,
+        );
+        app.view = View::Threads;
+        app.wheel(1, 3);
+        assert_eq!(app.selected_thread().as_deref(), Some("two"));
     }
 
     #[test]

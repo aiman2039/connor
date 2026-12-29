@@ -11,6 +11,8 @@ use crossterm::event::{
     PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
+#[cfg(unix)]
+use crossterm::style::Print;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
     supports_keyboard_enhancement,
@@ -35,6 +37,7 @@ impl TerminalGuard {
         let terminal =
             ratatui::try_init().map_err(|err| format!("cannot start the terminal UI: {err}"))?;
         let _ = execute!(stdout(), EnableFocusChange);
+        Self::wheel(true);
         let enhanced = supports_keyboard_enhancement().unwrap_or(false)
             && execute!(
                 stdout(),
@@ -72,6 +75,7 @@ impl TerminalGuard {
             let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
         }
         let _ = execute!(stdout(), DisableFocusChange);
+        Self::wheel(false);
         execute!(stdout(), LeaveAlternateScreen, Show)
             .and_then(|()| disable_raw_mode())
             .map_err(|err| format!("cannot leave the terminal UI: {err}"))
@@ -83,6 +87,7 @@ impl TerminalGuard {
             .and_then(|()| self.terminal.clear())
             .map_err(|err| format!("cannot restore the terminal UI: {err}"))?;
         let _ = execute!(stdout(), EnableFocusChange);
+        Self::wheel(true);
         if self.enhanced {
             let _ = execute!(
                 stdout(),
@@ -92,6 +97,24 @@ impl TerminalGuard {
         Ok(())
     }
 
+    /// The terminal reports the mouse wheel. Without it a full-screen program gets ↑ ↓ for
+    /// the wheel, which are the keys of the message. On Unix only buttons and the wheel are
+    /// asked for (1000, in the form 1006), not each move of the mouse.
+    fn wheel(on: bool) {
+        #[cfg(unix)]
+        let _ = if on {
+            execute!(stdout(), Print("\x1b[?1000h\x1b[?1006h"))
+        } else {
+            execute!(stdout(), Print("\x1b[?1006l\x1b[?1000l"))
+        };
+        #[cfg(not(unix))]
+        let _ = if on {
+            execute!(stdout(), crossterm::event::EnableMouseCapture)
+        } else {
+            execute!(stdout(), crossterm::event::DisableMouseCapture)
+        };
+    }
+
     fn chain_panic_hook(enhanced: bool, left: Arc<AtomicBool>) {
         let restore = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -99,6 +122,7 @@ impl TerminalGuard {
                 let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
             }
             let _ = execute!(stdout(), DisableFocusChange);
+            Self::wheel(false);
             restore(info);
             left.store(true, Ordering::Relaxed);
         }));
@@ -111,6 +135,7 @@ impl Drop for TerminalGuard {
             let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
         }
         let _ = execute!(stdout(), DisableFocusChange);
+        Self::wheel(false);
         let _ = ratatui::try_restore();
         let _ = self.terminal.show_cursor();
     }
