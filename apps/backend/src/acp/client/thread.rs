@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
-use super::{CliError, CliEvent, CliMcp, CliScope, CliTurn, CliTurnEnd};
+use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
     AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, PermissionMode, RunCancel,
     RunEvent, ThreadHeader, TurnGateHelpers, WorktreeHelpers,
@@ -221,6 +221,7 @@ impl Pass<'_> {
     /// Sends `prompt`; forwards events, saves state reports and keeps the agent's text.
     async fn run(&self, thread: &mut AgentThread, prompt: &str) -> Result<CliTurnEnd, CliError> {
         let session = self.states.load(self.id).and_then(|r| r.session_id);
+        let inbox = CliInbox::new(self.quota_root, self.id);
         let (tx, mut rx) = mpsc::unbounded_channel();
         let turn = CliTurn {
             launch: self.launch,
@@ -230,6 +231,7 @@ impl Pass<'_> {
             cancel: self.cancel,
             quota_root: Some(self.quota_root),
             mcp: self.mcp,
+            inbox: Some(&inbox),
         }
         .run(tx);
         let forward = async {
@@ -238,7 +240,12 @@ impl Pass<'_> {
             let mut context = None;
             while let Some(event) = rx.recv().await {
                 match &event {
-                    CliEvent::Agent(AgentEvent::Message { text }) => said.push(text.clone()),
+                    CliEvent::Agent(AgentEvent::Message { text }) => {
+                        said.push((Role::Assistant, text.clone()));
+                    }
+                    CliEvent::Agent(AgentEvent::UserMessage { text }) => {
+                        said.push((Role::User, text.clone()));
+                    }
                     CliEvent::Agent(AgentEvent::Usage { usage, millis }) => {
                         spent.push((*usage, *millis));
                     }
@@ -262,11 +269,13 @@ impl Pass<'_> {
         if let Some(context) = context {
             thread.context_tokens = context;
         }
-        thread.messages.extend(said.into_iter().map(|text| Message {
-            role: Role::Assistant,
-            content: vec![ContentBlock::Text { text }],
-            raw: None,
-        }));
+        thread
+            .messages
+            .extend(said.into_iter().map(|(role, text)| Message {
+                role,
+                content: vec![ContentBlock::Text { text }],
+                raw: None,
+            }));
         end
     }
 

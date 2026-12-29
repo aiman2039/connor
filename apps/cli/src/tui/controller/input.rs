@@ -33,7 +33,8 @@ impl Controller {
     }
 
     /// Enter during a run: the message waits in the thread's queue. A run of an API thread
-    /// takes it after its step; an agent CLI cannot, so there it waits for the run to end.
+    /// takes it after its step, a turn of an agent CLI at once; an old agent CLI cannot, so
+    /// there it waits for the run to end.
     pub(super) fn queue_message(&mut self, text: &str) -> Result<u64, String> {
         let queued = self.push_queued(NewQueued::new(text, QueuedFrom::User))?;
         let count = self.app.queue.len();
@@ -90,8 +91,15 @@ impl Controller {
         }
         if outcome != RunOutcome::Ended {
             if outcome == RunOutcome::Stopped {
+                let own = self.app.run_reads_messages()
+                    && self.app.queue.iter().all(|q| q.from == QueuedFrom::User);
+                let next = if own {
+                    "they go along with your next message, or /queue send"
+                } else {
+                    "/queue send starts the first"
+                };
                 self.app.transcript.notice(format!(
-                    "{} queued message(s) kept: /queue send starts the first, /queue drop <n> drops one",
+                    "{} queued message(s) kept: {next}; /queue drop <n> drops one",
                     self.app.queue.len()
                 ));
             }

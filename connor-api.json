@@ -199,6 +199,12 @@
       {
         "path": "connor_backend::acp::client::CliTurn",
         "kind": "Field",
+        "name": "inbox",
+        "signature": "pub inbox: Option<&'a CliInbox>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
         "name": "launch",
         "signature": "pub launch: &'a CliLaunch"
       },
@@ -399,6 +405,18 @@
         "kind": "StaticMethod",
         "name": "run",
         "signature": "pub async fn run(launch: &CliLaunch, cwd: &Path) -> Result<Vec<CatalogModel>, CliError>"
+      },
+      {
+        "path": "connor_backend::acp::client::steer",
+        "kind": "Struct",
+        "name": "CliInbox",
+        "signature": "pub struct CliInbox"
+      },
+      {
+        "path": "connor_backend::acp::client::steer::CliInbox",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(workspace_root: &Path, id: &str) -> Self"
       },
       {
         "path": "connor_backend::acp::client::thread",
@@ -5641,6 +5659,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
         "kind": "Field",
+        "name": "steers",
+        "signature": "pub steers: bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
         "name": "usage",
         "signature": "pub usage: Option<CliUse>"
       },
@@ -5649,6 +5673,12 @@
         "kind": "Method",
         "name": "with_model",
         "signature": "pub fn with_model(self, model: Option<CliModel>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Method",
+        "name": "with_steers",
+        "signature": "pub fn with_steers(self, steers: bool) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
@@ -5769,6 +5799,12 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "steers",
+        "signature": "pub steers: bool"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",

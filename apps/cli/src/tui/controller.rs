@@ -441,6 +441,8 @@ impl Controller {
                     AgentEvent::UserMessage { .. } | AgentEvent::Hook { .. }
                 ) {
                     self.reload_queue();
+                    // "Connor reads it after this step" is over.
+                    self.app.flash = None;
                 }
             }
             BridgeMsg::Finished(finished) => self.finish(*finished),

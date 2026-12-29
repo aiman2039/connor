@@ -581,7 +581,8 @@
   `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
 - Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`).
-  `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run; so does every message of a CLI-instance thread.
+  `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run.
+  A turn of a CLI instance takes the user's messages at its start and between two steps (`acp/client/steer.rs`, `_session/steering`; never while a tool call runs, or the command is lost); an agent without it gets one message per run (`CliThreadRecord.steers`).
   The thread is saved with the item's id (`AgentThread::steered`) before the queue file loses the item; `ThreadQueue` hides ids that the log has.
   A user message ends an open `wait_threads` (`agent/runner_wait.rs`); the threads go on.
 

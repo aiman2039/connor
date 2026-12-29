@@ -281,13 +281,13 @@ pub enum Focus<'a> {
 }
 
 impl App {
-    /// A run of the open thread reads the messages that the user sends during it: not on a
-    /// CLI instance, whose agent takes no message inside its turn.
+    /// A run of the open thread reads the messages that the user sends during it: on a CLI
+    /// instance only when its agent takes messages inside a turn.
     pub fn run_reads_messages(&self) -> bool {
-        self.status
-            .priced
-            .as_ref()
-            .is_some_and(|(provider, _)| CliStates::instance_of(provider).is_none())
+        self.status.priced.as_ref().is_some_and(|(provider, _)| {
+            CliStates::instance_of(provider).is_none()
+                || self.status.cli.as_ref().is_some_and(|cli| cli.steers)
+        })
     }
 
     /// What is open first in this order gets the keys.

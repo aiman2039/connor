@@ -4,7 +4,8 @@
 //! The process that runs the thread (`connor tui`) starts the first queued
 //! message as the next run when a run ends done or at the step limit
 //! ([`ThreadQueue::drains_after`]). The user's own messages go earlier: a run of an API
-//! thread takes them between two steps ([`ThreadSaver::deliver`]). A pause for an approval, a cancel, a hook block or an
+//! thread takes them between two steps ([`ThreadSaver::deliver`]), and a turn of an agent
+//! CLI takes them as it starts and while it runs (`acp/client/steer.rs`). A pause for an approval, a cancel, a hook block or an
 //! error keeps the queue: the user decides. Nothing drains at start-up: after a restart a
 //! queue waits until the user acts (sends a message, sends the queue, or drops items), as
 //! an interrupted wait waits for Resume.
@@ -106,6 +107,11 @@ impl<'s> ThreadQueue<'s> {
             store,
             _held: QUEUE_LOCK.lock().unwrap_or_else(PoisonError::into_inner),
         }
+    }
+
+    /// Changes when a message is queued in this process.
+    pub(crate) fn changes() -> watch::Receiver<u64> {
+        QUEUED.subscribe()
     }
 
     /// True when a run that ended so starts the next queued message: done or at the step

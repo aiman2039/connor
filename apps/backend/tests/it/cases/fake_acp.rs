@@ -20,7 +20,7 @@ use agent_client_protocol::schema::v1::{
     TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind, UsageUpdate,
 };
-use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
+use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio, UntypedMessage};
 
 /// The scenario the fake agent plays.
 pub const SCENARIO_ENV: &str = "CONNOR_FAKE_ACP";
@@ -121,6 +121,9 @@ struct FakeAgent {
     cwd: Mutex<PathBuf>,
     /// `session/cancel` arrived.
     cancelled: tokio::sync::Notify,
+    /// The text of `_session/steering` (scenario `steer`).
+    steered: tokio::sync::mpsc::UnboundedSender<String>,
+    steers: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<String>>,
     /// The HTTP MCP server Connor gave the session (#670): URL and headers.
     mcp: Mutex<Option<McpTarget>>,
 }
@@ -130,7 +133,10 @@ type McpTarget = (String, Vec<(String, String)>);
 
 impl FakeAgent {
     async fn serve(scenario: String) -> Result<(), agent_client_protocol::Error> {
+        let (steered, steers) = tokio::sync::mpsc::unbounded_channel();
         let agent = Arc::new(Self {
+            steered,
+            steers: tokio::sync::Mutex::new(steers),
             scenario,
             mode: Mutex::new("auto".to_string()),
             model: Mutex::new("m1".to_string()),
@@ -139,6 +145,7 @@ impl FakeAgent {
             cancelled: tokio::sync::Notify::new(),
             mcp: Mutex::new(None),
         });
+        let (on_start, on_steer) = (Arc::clone(&agent), Arc::clone(&agent));
         let (on_new, on_load, on_mode, on_option, on_prompt, on_cancel) = (
             Arc::clone(&agent),
             Arc::clone(&agent),
@@ -151,13 +158,18 @@ impl FakeAgent {
             .builder()
             .name("fake")
             .on_receive_request(
-                async |_: InitializeRequest, responder, _cx| {
+                async move |_: InitializeRequest, responder, _cx| {
+                    let steers = serde_json::json!({
+                        "steering": { "supported": on_start.scenario == "steer" }
+                    });
                     responder.respond(
-                        InitializeResponse::new(ProtocolVersion::V1).agent_capabilities(
-                            AgentCapabilities::new()
-                                .load_session(true)
-                                .mcp_capabilities(McpCapabilities::new().http(true)),
-                        ),
+                        InitializeResponse::new(ProtocolVersion::V1)
+                            .agent_capabilities(
+                                AgentCapabilities::new()
+                                    .load_session(true)
+                                    .mcp_capabilities(McpCapabilities::new().http(true)),
+                            )
+                            .meta(steers.as_object().cloned()),
                     )
                 },
                 agent_client_protocol::on_receive_request!(),
@@ -234,9 +246,23 @@ impl FakeAgent {
                             return responder
                                 .respond(PromptResponse::new(Self::echo(&request, &task_cx)?));
                         }
+                        if agent.scenario == "steer" {
+                            return responder.respond(PromptResponse::new(
+                                agent.steer(&request, &task_cx).await?,
+                            ));
+                        }
                         let stop = agent.prompt(&request.session_id, &task_cx).await?;
                         responder.respond(PromptResponse::new(stop))
                     })
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: UntypedMessage, responder, _cx| {
+                    assert_eq!(request.method, "_session/steering");
+                    let texts = Self::texts(&request.params["prompt"]);
+                    let _ = on_steer.steered.send(texts);
+                    responder.respond(serde_json::json!({ "outcome": "injected" }))
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -249,6 +275,51 @@ impl FakeAgent {
             )
             .connect_to(Stdio::new())
             .await
+    }
+
+    /// The texts of a prompt.
+    fn texts(prompt: &serde_json::Value) -> String {
+        let blocks = prompt.as_array().unwrap().iter();
+        let texts: Vec<_> = blocks.map(|b| b["text"].as_str().unwrap()).collect();
+        texts.join(" + ")
+    }
+
+    /// Says what the prompt was, then waits for a message inside the turn and says it.
+    async fn steer(
+        &self,
+        request: &PromptRequest,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let say = |text: String| {
+            cx.send_notification(SessionNotification::new(
+                request.session_id.clone(),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new(text),
+                ))),
+            ))
+        };
+        let prompt = serde_json::to_value(&request.prompt).unwrap();
+        say(format!("prompt: {}", Self::texts(&prompt)))?;
+        // A step, so that the text so far shows.
+        cx.send_notification(SessionNotification::new(
+            request.session_id.clone(),
+            SessionUpdate::ToolCall(ToolCall::new("s1", "Look").kind(ToolKind::Other)),
+        ))?;
+        // No message comes while the step runs.
+        let mut steers = self.steers.lock().await;
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let early = steers.try_recv().is_ok();
+        cx.send_notification(SessionNotification::new(
+            request.session_id.clone(),
+            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                "s1",
+                ToolCallUpdateFields::new().status(ToolCallStatus::Completed),
+            )),
+        ))?;
+        assert!(!early, "a message came during a step");
+        let heard = steers.recv().await.unwrap();
+        say(format!("heard: {heard}"))?;
+        Ok(StopReason::EndTurn)
     }
 
     fn keep_mcp(&self, servers: &[McpServer]) {
