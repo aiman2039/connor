@@ -4,8 +4,10 @@ use connor_backend::agent::{Approval, Decision, QuestionAnswer, ToolHelpers};
 use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 
 use super::Controller;
-use crate::tui::panel::{Attention, Panel, PanelAct, RequestInput};
-use crate::tui::state::Overlay;
+use crate::tui::menu::MenuHelpers;
+use crate::tui::panel::{AskInput, Attention, Panel, PanelAct, RequestInput};
+use crate::tui::sheet::{Sheet, SheetAsk, SheetKind, SheetRow};
+use crate::tui::state::{Overlay, Popup};
 use crate::tui::transcript::{Entry, ToolStatus};
 
 impl Controller {
@@ -96,6 +98,10 @@ impl Controller {
             }
             PanelAct::Delete(id, force) => self.delete_thread(&id, force),
             PanelAct::Run(line) => self.run_line(&line),
+            PanelAct::Ask(ask) => {
+                self.ask(ask);
+                Ok(())
+            }
             PanelAct::Draft(line) => {
                 self.draft_line(&line);
                 Ok(())
@@ -113,6 +119,65 @@ impl Controller {
             PanelAct::UndoFile(path) => self.undo_file(&path),
             PanelAct::Close => Ok(()),
         }
+    }
+
+    /// Asks for the words a command needs, in a small list of its own over the view.
+    pub(super) fn ask(&mut self, input: AskInput) {
+        let under = self.app.overlay.take().map(Box::new);
+        let details = Some(input.details).filter(|text| !text.is_empty());
+        self.app.sheet = Some(Sheet {
+            kind: SheetKind::Ask,
+            title: input.title,
+            subtitle: String::new(),
+            rows: details.map(SheetRow::Text).into_iter().collect(),
+            query: Some(String::new()),
+            selected: 0,
+            choice: None,
+            ask: Some(SheetAsk {
+                line: input.line,
+                empty: input.empty,
+                under,
+            }),
+        });
+    }
+
+    /// The menu's command needs more words: they are asked for here, not in the message.
+    pub(super) fn ask_for(&mut self, line: &str) {
+        let Some(spec) = MenuHelpers::spec(line) else {
+            return;
+        };
+        let name = spec.args.first().map_or("text", |arg| arg.name);
+        self.app.input.take();
+        self.drop_line();
+        self.app.popup = Popup::default();
+        self.ask(AskInput {
+            line: spec.name.to_string(),
+            title: spec.summary.to_string(),
+            empty: format!("Write the {name}"),
+            details: spec.details.replace('`', ""),
+        });
+    }
+
+    /// Enter in it: runs the command. An error keeps what the user wrote.
+    pub(super) fn run_ask(&mut self) -> Result<(), String> {
+        let Some(sheet) = self.app.sheet.take() else {
+            return Ok(());
+        };
+        let text = sheet.query.clone().unwrap_or_default();
+        let line = sheet.ask.as_ref().map(|ask| ask.line.clone());
+        let done = match line {
+            _ if text.trim().is_empty() => Err("write it first, or Esc to go back".to_string()),
+            Some(line) => {
+                let line = format!("{line} {}", text.trim());
+                self.remember(&format!("/{line}"));
+                self.run_line(&line)
+            }
+            None => Ok(()),
+        };
+        if done.is_err() {
+            self.app.sheet = Some(sheet);
+        }
+        done
     }
 
     /// Runs a command as if the user typed it, without the input and the history.

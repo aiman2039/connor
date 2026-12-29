@@ -820,6 +820,8 @@ impl Render {
             AgentEvent::DelegateProgress { .. }
             | AgentEvent::UserMessage { .. }
             | AgentEvent::ThreadsWaiting { .. }
+            // Only `connor tui` keeps a run open for it.
+            | AgentEvent::Background { .. }
             | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }
             | AgentEvent::StreamReset

@@ -14,7 +14,7 @@ use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::run_state::CancelCause;
 use crate::tui::keys::View;
-use crate::tui::panel::{Panel, PanelAct, PanelOption, ThreadAct};
+use crate::tui::panel::{AskInput, Panel, PanelAct, PanelOption, ThreadAct};
 use crate::tui::state::Overlay;
 use crate::tui::swarm::worker::SwarmRow;
 use crate::tui::tree::TreeRow;
@@ -88,7 +88,7 @@ impl Controller {
         Ok(())
     }
 
-    /// The command line for a message to the worker `id`.
+    /// Asks for a message to the worker `id`.
     fn ask_message(&mut self, id: &str) -> Result<(), String> {
         if self.is_open(id) {
             return self.go_to_thread(id);
@@ -107,7 +107,16 @@ impl Controller {
                 same.count() == 1
             })
             .unwrap_or_else(|| id.to_string());
-        self.draft_line(&format!("/fleet send {to} "));
+        let who = rows.iter().find(|r| r.id == id).and_then(component);
+        self.ask(AskInput {
+            line: format!("fleet send {to}"),
+            title: format!(
+                "Message to {}",
+                who.unwrap_or_else(|| "this thread".to_string())
+            ),
+            empty: "Write the message".to_string(),
+            details: "It reads it after its step.".to_string(),
+        });
         Ok(())
     }
 
@@ -293,7 +302,7 @@ impl Controller {
             }
             ThreadAct::Rename => {
                 self.go_to_thread(id)?;
-                self.draft_line("/rename ");
+                self.ask_for("rename");
                 Ok(())
             }
             ThreadAct::Archive => self.set_archived(id, true),

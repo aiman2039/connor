@@ -113,6 +113,10 @@ pub struct AgentThread {
     /// "cancelled", and no further model call is made. Not saved.
     #[serde(skip)]
     pub cancel: Option<RunCancel>,
+    /// The commands that run in the background; `None`: this thread runs none. A frontend
+    /// that lets the user write while they go on sets it. Not saved.
+    #[serde(skip)]
+    pub jobs: Option<std::sync::Arc<crate::process::ProcessJobs>>,
     /// The pick for a paused `ask_user` question, set just before the run resumes. Not saved.
     #[serde(skip)]
     pub pending_answer: Option<super::QuestionAnswer>,
@@ -190,6 +194,7 @@ impl AgentThread {
             notices: Vec::new(),
             notices_saved: 0,
             cancel: None,
+            jobs: None,
             pending_answer: None,
             turn_gate: None,
             turn: None,
@@ -912,6 +917,26 @@ pub struct ContextItem {
     pub off: bool,
 }
 
+/// Work that goes on while the agent does not wait for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTask {
+    pub id: String,
+    /// The command line, or what the agent calls it.
+    pub name: String,
+    pub kind: BackgroundKind,
+    /// The tool call it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundKind {
+    Command,
+    /// A monitor, a workflow, an agent.
+    Task,
+}
+
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -977,6 +1002,13 @@ pub enum AgentEvent {
     ThreadsWaiting {
         tool_call_id: String,
         threads: usize,
+    },
+    /// What the agent runs in the background now, each time that changes; empty = nothing. The
+    /// run goes on while something does, and the user can write to the agent.
+    Background {
+        tasks: Vec<BackgroundTask>,
+        /// The agent ended its turn: only these go on.
+        waits: bool,
     },
     ScopeChanged {
         scope: String,
@@ -1061,6 +1093,7 @@ impl AgentEvent {
             | Self::StreamReset
             | Self::DelegateProgress { .. }
             | Self::ThreadsWaiting { .. }
+            | Self::Background { .. }
             | Self::ToolCall { .. }
             | Self::ToolResult { .. }
             | Self::PermissionRequest { .. }

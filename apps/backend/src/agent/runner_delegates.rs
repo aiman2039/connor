@@ -36,6 +36,7 @@ impl DelegateBatch {
             workspace_root: root,
             scope: &thread.scope,
             thread_id: &thread.id,
+            jobs: None,
         };
         let mut targets: Vec<String> = Vec::new();
         for call in calls {

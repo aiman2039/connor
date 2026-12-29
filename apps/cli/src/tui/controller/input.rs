@@ -38,7 +38,9 @@ impl Controller {
     pub(super) fn queue_message(&mut self, text: &str) -> Result<u64, String> {
         let queued = self.push_queued(NewQueued::new(text, QueuedFrom::User))?;
         let count = self.app.queue.len();
-        self.app.flash = Some(if !self.app.run_reads_messages() {
+        self.app.flash = Some(if self.app.only_background() {
+            "Sent; the background work goes on".to_string()
+        } else if !self.app.run_reads_messages() {
             format!("Queued ({count}). It starts when this run ends; /queue shows or drops it")
         } else if self.app.request.is_some() {
             format!("Queued ({count}). Connor reads it after you answer the request")

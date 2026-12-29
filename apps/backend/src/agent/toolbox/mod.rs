@@ -4,6 +4,7 @@
 pub(in crate::agent) mod ask;
 pub(in crate::agent) mod check_tool;
 pub(in crate::agent) mod evidence;
+pub(in crate::agent) mod jobs;
 pub(in crate::agent) mod mcp;
 pub(in crate::agent) mod permissions;
 pub(in crate::agent) mod proposal;

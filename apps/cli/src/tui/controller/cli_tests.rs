@@ -238,6 +238,60 @@ async fn model_inner() {
     assert_eq!(c.app.status.runs_on, known);
 }
 
+/// The run stays open while the agent has a command in the background: messages go to it at
+/// once, it hears of the end, and Esc stops the command.
+#[test]
+fn a_cli_run_stays_open_for_background_work() {
+    let dir = config_dir("background");
+    let instances = json!({ "fake": instance(&dir, "claude-fake", "background") });
+    run_inner(&dir, "background_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn background_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "go");
+    until(&mut c, "only the command goes on", |c| {
+        c.app.only_background()
+    })
+    .await;
+    let doing = c.app.status.activity.clone().unwrap().text;
+    assert_eq!(doing, "In the background: npm test");
+    assert!(c.app.status.running && c.app.run_reads_messages());
+    type_line(&mut c, "how is it?");
+    until(&mut c, "it answers", |c| {
+        said(c).contains("heard: how is it?") && c.app.only_background()
+    })
+    .await;
+    assert!(c.app.queue.is_empty());
+    type_line(&mut c, "finish");
+    ended(&mut c).await;
+    let text = said(&c);
+    assert!(text.contains("heard: [background]"), "{text}");
+    assert!(text.contains("`npm test`: completed"), "{text}");
+
+    type_line(&mut c, "go");
+    until(&mut c, "only the command goes on", |c| {
+        c.app.only_background()
+    })
+    .await;
+    press(&mut c, KeyCode::Esc);
+    ended(&mut c).await;
+    assert_eq!(
+        std::fs::read_to_string(root.join("a/stopped")).unwrap(),
+        "t1"
+    );
+    let shown = format!("{:?}", c.app.transcript.entries);
+    assert!(
+        shown.contains("stopped in the background: `npm test`"),
+        "{shown}"
+    );
+}
+
 /// A message sent during a turn joins it; what waits when a turn starts goes along.
 #[test]
 fn a_cli_agent_gets_the_messages_sent_during_its_turn() {

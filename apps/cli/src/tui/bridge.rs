@@ -144,6 +144,11 @@ impl Bridge {
                 header,
                 job,
             } = run;
+            // The user can write while a command goes on, so the agent may start such ones. A
+            // thread that a lead started may not: the lead would wait for it.
+            if header.origin == ThreadOrigin::Root && thread.jobs.is_none() {
+                thread.jobs = Some(Arc::default());
+            }
             let saver = ThreadSaver::new(ThreadStore::new(&root), saved).steered();
             let runner = AgentRunner {
                 client: &client,
@@ -179,6 +184,10 @@ impl Bridge {
                     .await
                     .map(|_| RunEnd::Done(StopReason::EndTurn)),
             };
+            // A run that waits for the user goes on later, and its commands with it.
+            if !matches!(result, Ok(RunEnd::Paused(_))) {
+                AgentRunner::stop_jobs(&mut thread, &mut on_event);
+            }
             let (saved, result) = match saver.save(&mut thread) {
                 Ok(()) => (saver.saved(), result.map_err(|err| err.to_string())),
                 Err(err) => (saver.saved(), Err(format!("cannot save the thread: {err}"))),
@@ -273,6 +282,7 @@ impl Bridge {
                 cancel: Some(&cancel),
                 host: &SystemHost,
                 mcp: server.as_ref().map(|s| &s.mcp),
+                background: header.origin == ThreadOrigin::Root,
             }
             .run(events);
             let ui = tx.clone();

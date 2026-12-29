@@ -101,7 +101,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Tab | everywhere | next view: Chat, Changes, Threads |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
 | PgUp / PgDn, mouse wheel | everywhere | scroll, also while the agent waits for an answer. In the chat the wheel never changes the message, and new output does not move what you scrolled up to. To select text with the mouse, hold Shift (Option in iTerm2, Fn in Terminal.app), or use `/copy` |
-| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes |
+| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes. A command that needs words (`/rename`, `/issue`, `/login`) asks for them in a list of its own, as "Send it a message" in Threads and "Write another answer" in `/bisect` do; the message you were writing stays |
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |
@@ -139,6 +139,9 @@ thread's queue, which the thread store keeps (so the TUI, a lead and the queue f
 same list, and it survives a restart). Connor reads your messages after its current step,
 and they show in the conversation at that place; so do Claude and Codex. After you stop a
 run, the messages that wait go along with your next one.
+When the agent has answered but a command or sub-agent of its still runs, the status line
+says "In the background: …": write as usual, the agent answers and the work goes on; Esc
+stops the work (docs/agent.md "Background work").
 `/queue add <text>` always waits for the end of the run.
 When a run ends done, the first message that still waits starts the next run. A request
 for your permission holds the queue until you answer; a cancel, a hook

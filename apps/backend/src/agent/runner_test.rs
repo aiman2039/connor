@@ -3442,4 +3442,70 @@ mod steering {
         assert_eq!(sent[0], "[hook] note");
         assert!(sent[1].starts_with("use tabs") && sent[1].ends_with("Run the tests."));
     }
+
+    /// A thread whose model starts `script` in the background, then says `replies`.
+    fn with_job(script: &str, replies: &[&str]) -> (Fixture, ThreadStore) {
+        let argv = json!(["sh", "-c", script]);
+        let start = json!({ "argv": argv, "background": true });
+        let mut all = vec![call("c1", "run_command", start)];
+        all.extend(replies.iter().map(|reply| text(reply)));
+        let (mut f, store) = saved(all);
+        f.thread.jobs = Some(std::sync::Arc::default());
+        let argv = serde_json::from_value(argv).unwrap();
+        f.thread.allowed_commands.insert(argv);
+        (f, store)
+    }
+
+    fn waits(event: &AgentEvent) -> bool {
+        matches!(event, AgentEvent::Background { waits: true, .. })
+    }
+
+    #[tokio::test]
+    async fn a_run_waits_for_a_background_command_and_answers_meanwhile() {
+        let script = "while [ ! -e a/go ]; do sleep 0.05; done; echo built";
+        let (mut f, store) = with_job(script, &["it builds", "still building", "it is built"]);
+        let go = f.root.join("a/go");
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        let end = send(&mut f, "build it", |event| {
+            if waits(event) {
+                match seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                    0 => push(&store, QueuedFrom::User, "how is it?"),
+                    _ => std::fs::write(&go, "").unwrap(),
+                }
+            }
+        })
+        .await;
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        let requests = f.requests();
+        assert_eq!(requests.len(), 4);
+        assert!(requests[0].tool_names.iter().any(|n| n == "command_output"));
+        assert_valid_history(&requests[3].messages);
+        let last = |at: usize| texts(requests[at].messages.last().unwrap()).join(" ");
+        assert_eq!(last(2), "how is it?");
+        let told = last(3);
+        assert!(
+            told.starts_with("[background]") && told.contains("exit 0\nbuilt"),
+            "{told}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_the_background_command() {
+        let (mut f, _) = with_job("sleep 60", &["it runs"]);
+        let cancel = RunCancel::new();
+        f.thread.cancel = Some(cancel.clone());
+        let end = send(&mut f, "run it", |event| {
+            if waits(event) {
+                cancel.cancel();
+            }
+        })
+        .await;
+        assert_eq!(end, RunEnd::Cancelled);
+        assert!(f.thread.jobs.as_ref().unwrap().running().is_empty());
+        let shown = format!("{:?}", f.events);
+        assert!(
+            shown.contains("stopped in the background: `sh -c sleep 60`"),
+            "{shown}"
+        );
+    }
 }

@@ -153,6 +153,7 @@ impl Controller {
             query: None,
             selected: at,
             choice: None,
+            ask: None,
         };
         sheet.move_by(0);
         self.app.sheet = Some(sheet);

@@ -122,3 +122,43 @@ impl CliInbox {
         taken
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{AgentThread, NewQueued, ThreadHeader, ThreadOrigin};
+
+    #[tokio::test]
+    async fn a_message_waits_for_the_running_tool_call() {
+        let root = crate::scope::TestRepo::new("steer-hold");
+        let store = ThreadStore::new(&root);
+        let header = ThreadHeader {
+            id: "t1".into(),
+            goal: "g".into(),
+            title: None,
+            provider: "cli:claude".into(),
+            model: "m".into(),
+            effort: None,
+            created_ms: 1,
+            origin: ThreadOrigin::Root,
+            worktree: None,
+            archived: false,
+            orchestrate: false,
+            wake_on_child_done: false,
+            prompted_by_call: None,
+        };
+        let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        store.create(&header, &thread).unwrap();
+        ThreadQueue::open(&store)
+            .push("t1", NewQueued::new("also this", QueuedFrom::User))
+            .unwrap();
+        let inbox = CliInbox::new(&root, "t1");
+        let in_tool = watch::Sender::new(true);
+        let next = CliInbox::next(Some(&inbox), in_tool.subscribe());
+        tokio::pin!(next);
+        let wait = Duration::from_millis(100);
+        assert!(tokio::time::timeout(wait, &mut next).await.is_err());
+        in_tool.send_replace(false);
+        assert_eq!(next.await[0].text, "also this");
+    }
+}

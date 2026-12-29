@@ -483,6 +483,8 @@ impl TuiThreads {
                     cancel: Some(&cancel),
                     host: &SystemHost,
                     mcp: server.as_ref().map(|s| &s.mcp),
+                    // The lead waits for the end of this run.
+                    background: false,
                 }
                 .run(events_tx);
                 let forward = {

@@ -89,6 +89,7 @@ impl CliOneShot {
             quota_root: None,
             mcp: None,
             inbox: None,
+            background: false,
         }
         .run(tx);
         let collect = async {

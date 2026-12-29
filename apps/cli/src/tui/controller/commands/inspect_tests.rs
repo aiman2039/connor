@@ -120,6 +120,17 @@ async fn goal_shows_and_changes_and_rename_sets_the_tree_label() {
     );
     let row = c.app.threads.iter().find(|r| r.id == id).unwrap();
     assert_eq!(row.label, "Inspect work");
+    // Picked in the menu without a title: it asks for it in place, and a draft stays.
+    type_line(&mut c, "/rename");
+    let sheet = c.app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.title, "Give the thread a title for thread lists");
+    assert_eq!(c.app.input.text(), "");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.sheet.is_some(), "nothing written yet");
+    type_line(&mut c, "Menu title");
+    assert!(c.app.sheet.is_none());
+    let title = store.header(&id).unwrap().title;
+    assert_eq!(title.as_deref(), Some("Menu title"));
     type_line(&mut c, "/rename -");
     assert_eq!(store.header(&id).unwrap().title, None);
     let row = c.app.threads.iter().find(|r| r.id == id).unwrap();

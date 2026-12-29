@@ -47,6 +47,9 @@ pub struct CliThreadTurn<'a> {
     /// Connor's MCP server with the `delegate` tool for this turn (#670); `None` = no
     /// `delegate`.
     pub mcp: Option<&'a CliMcp>,
+    /// The run stays open while the agent has work in the background
+    /// ([`CliTurn::background`]).
+    pub background: bool,
 }
 
 impl CliThreadTurn<'_> {
@@ -125,6 +128,7 @@ impl CliThreadTurn<'_> {
             cancel: self.cancel,
             events: &events,
             mcp: self.mcp,
+            background: self.background,
         };
         // A thread that moved here with history (#544): the new session's first prompt
         // starts with the handoff. It stays for the next turn when no session started.
@@ -215,6 +219,7 @@ struct Pass<'p> {
     cancel: Option<&'p RunCancel>,
     events: &'p mpsc::UnboundedSender<CliEvent>,
     mcp: Option<&'p CliMcp>,
+    background: bool,
 }
 
 impl Pass<'_> {
@@ -232,6 +237,7 @@ impl Pass<'_> {
             quota_root: Some(self.quota_root),
             mcp: self.mcp,
             inbox: Some(&inbox),
+            background: self.background,
         }
         .run(tx);
         let forward = async {

@@ -127,6 +127,7 @@ impl Controller {
             query: Some(String::new()),
             selected: 0,
             choice,
+            ask: None,
         };
         for id in [
             format!("{KEY_ROW}{in_use}"),

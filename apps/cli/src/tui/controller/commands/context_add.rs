@@ -16,6 +16,7 @@ impl Controller {
             query: Some(String::new()),
             selected: 0,
             choice: None,
+            ask: None,
         });
         Ok(())
     }
@@ -30,6 +31,7 @@ impl Controller {
             query: Some(String::new()),
             selected: 0,
             choice: None,
+            ask: None,
         });
         Ok(())
     }
@@ -77,7 +79,8 @@ impl Controller {
             Some(SheetKind::ContextPin) => self.back_to_context("new-pin"),
             Some(SheetKind::ContextHistory) => self.back_to_context("history"),
             _ => {
-                self.app.sheet = None;
+                let ask = self.app.sheet.take().and_then(|s| s.ask);
+                self.app.overlay = ask.and_then(|a| a.under).map(|under| *under);
                 Ok(())
             }
         }

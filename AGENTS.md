@@ -586,9 +586,13 @@
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
 - Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`).
   `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run.
-  A turn of a CLI instance takes the user's messages at its start and between two steps (`acp/client/steer.rs`, `_session/steering`; never while a tool call runs, or the command is lost); an agent without it gets one message per run (`CliThreadRecord.steers`).
+  A turn of a CLI instance takes the user's messages at its start and during it (`acp/client/steer.rs`, `_session/steering`; without background work never while a tool call runs, or the command is lost); an agent without it gets one message per run (`CliThreadRecord.steers`).
   The thread is saved with the item's id (`AgentThread::steered`) before the queue file loses the item; `ThreadQueue` hides ids that the log has.
   A user message ends an open `wait_threads` (`agent/runner_wait.rs`); the threads go on.
+- Background work (docs/agent.md "Background work"): a `connor tui` run stays open while the agent's commands or sub-agents go on (`AgentEvent::Background`; `waits` = the agent is done and only that work runs).
+  API models: `run_command` with `background` and `command_output` (`agent/toolbox/jobs.rs`), processes in `ProcessJobs` (`process/jobs.rs`, `AgentThread::jobs`), the wait in `AgentRunner::wait_for_jobs`.
+  CLI instances: `acp/client/background.rs` (Claude's `asyncTasks` reports, OpenCode's results, else a `[background]` note to the agent); `CliThreadTurn.background` turns it on.
+  Esc stops the work; the turn-end gate runs only after it. `connor chat`, one-shots and child threads do not have it.
 
 ## CLI and Terminator
 

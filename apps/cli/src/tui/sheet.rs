@@ -5,6 +5,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::state::Overlay;
 use super::swarm::worker::SwarmRow;
 use super::tree::ThreadGroup;
 use super::view::lines::LineHelpers;
@@ -57,6 +58,19 @@ pub enum SheetKind {
     /// The conversation: one row for each message, reply, call and result.
     ContextHistory,
     Permissions,
+    /// The words a command needs ([`Sheet::ask`]): the filter line is what the user writes.
+    Ask,
+}
+
+/// The command a [`SheetKind::Ask`] list completes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SheetAsk {
+    /// The command line without its `/`; what the user writes goes after it.
+    pub line: String,
+    /// Shown while nothing is written.
+    pub empty: String,
+    /// The window it covers, which Esc brings back.
+    pub under: Option<Box<Overlay>>,
 }
 
 /// One setting changed with ← → while the sheet is open (the effort).
@@ -79,12 +93,16 @@ pub struct Sheet {
     /// Among the items shown.
     pub selected: usize,
     pub choice: Option<SheetChoice>,
+    pub ask: Option<SheetAsk>,
 }
 
 impl Sheet {
     /// The rows that match the filter.
     pub fn visible(&self) -> Vec<SheetRow> {
-        if matches!(self.kind, SheetKind::ContextNote | SheetKind::ContextPin) {
+        if matches!(
+            self.kind,
+            SheetKind::ContextNote | SheetKind::ContextPin | SheetKind::Ask
+        ) {
             return self.rows.clone();
         }
         let query = self.query.as_deref().unwrap_or_default().trim();
@@ -138,15 +156,16 @@ impl Sheet {
         let asks = match self.kind {
             SheetKind::ContextNote => Some("Write the note"),
             SheetKind::ContextPin => Some("Type to find a file"),
+            SheetKind::Ask => self.ask.as_ref().map(|ask| ask.empty.as_str()),
             _ => None,
         };
         let typed = self.query.as_deref().filter(|q| !q.is_empty());
         if let (Some(asks), None) = (asks, typed) {
             head.push(Line::from(vec![
                 Span::styled(" › ", ACCENT),
-                Span::styled(asks, DIM),
+                Span::styled(asks.to_string(), DIM),
             ]));
-        } else if let (SheetKind::ContextNote, Some(note)) = (self.kind, typed) {
+        } else if let (SheetKind::ContextNote | SheetKind::Ask, Some(note)) = (self.kind, typed) {
             // The end of a long note stays on screen.
             let rows = LineHelpers::wrap(note, width.saturating_sub(4));
             let skip = rows.len().saturating_sub(height.saturating_sub(2).max(1));
@@ -449,6 +468,7 @@ mod tests {
             query: Some(String::new()),
             selected: 0,
             choice: None,
+            ask: None,
         }
     }
 

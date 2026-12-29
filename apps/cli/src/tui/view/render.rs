@@ -460,6 +460,8 @@ impl Render {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
             "Connor waits for your answer: Enter shows it"
+        } else if app.only_background() {
+            "Message Connor; the background work goes on"
         } else if app.status.running && app.run_reads_messages() {
             "Write a message; Connor reads it after this step"
         } else if app.status.running {
@@ -833,6 +835,7 @@ impl Render {
                     hints(&["↑↓ choose", "Enter open", "Esc back", "type to filter"])
                 }
                 SheetKind::ContextNote => hints(&["Enter add", "Esc back"]),
+                SheetKind::Ask => hints(&["Enter do it", "Esc back"]),
                 SheetKind::ContextPin => {
                     hints(&["↑↓ choose", "Enter pin", "Esc back", "type to find"])
                 }
@@ -899,7 +902,12 @@ impl Render {
                         } else {
                             "Enter queue"
                         };
-                        hints(&["Esc stop", enter, "/ menu", next])
+                        let esc = if app.only_background() {
+                            "Esc stop it"
+                        } else {
+                            "Esc stop"
+                        };
+                        hints(&[esc, enter, "/ menu", next])
                     }
                     (false, false) => hints(&["Enter send", "Shift+Enter new line", next]),
                     (false, true) if app.key_context().start => {
@@ -1431,6 +1439,7 @@ mod tests {
             text: "Running cargo test --workspace".into(),
             action: Duration::from_secs(12),
             run: Duration::from_millis(100_240),
+            waits: false,
         });
         let line = |app: &App, width| {
             let rows = sized(app, width, 24);
