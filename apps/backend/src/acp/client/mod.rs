@@ -31,8 +31,9 @@ use agent_client_protocol::schema::v1::{
     CancelNotification, ContentBlock, HttpHeader, Implementation, InitializeRequest,
     LoadSessionRequest, McpServer, McpServerHttp, NewSessionRequest, PermissionOption,
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionNotification,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason as AcpStop, TextContent,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOption, SessionId,
+    SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    StopReason as AcpStop, TextContent,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo};
 use tokio::sync::{mpsc, oneshot};
@@ -137,9 +138,9 @@ impl Shared {
     }
 
     fn report(&self, state: CliRunState, session_id: Option<String>) {
-        let _ = self
-            .events
-            .send(CliEvent::State(CliStateReport::now(state, session_id)));
+        let model = self.mapper().model.clone();
+        let report = CliStateReport::now(state, session_id).with_model(model);
+        let _ = self.events.send(CliEvent::State(report));
     }
 }
 
@@ -317,6 +318,9 @@ impl CliTurn<'_> {
                 .await;
             shared.mapper().replaying = false;
             let loaded = loaded.map_err(Self::protocol)?;
+            shared
+                .mapper()
+                .note_options(loaded.config_options.as_deref().unwrap_or_default());
             let model = loaded
                 .config_options
                 .as_deref()
@@ -329,6 +333,9 @@ impl CliTurn<'_> {
                 .block_task()
                 .await
                 .map_err(Self::protocol)?;
+            shared
+                .mapper()
+                .note_options(created.config_options.as_deref().unwrap_or_default());
             let model = created
                 .config_options
                 .as_deref()
@@ -337,7 +344,10 @@ impl CliTurn<'_> {
             (created.session_id, modes, model)
         };
         self.pin_mode(cx, &session, modes).await?;
-        self.pick_model(cx, &session, model).await?;
+        if let Some(options) = self.pick_model(cx, &session, model).await? {
+            // Another model can have another effort.
+            shared.mapper().note_options(&options);
+        }
         Ok(session)
     }
 
@@ -404,13 +414,14 @@ impl CliTurn<'_> {
 
     /// Selects the instance's model through the session's model selector: its `model`
     /// (refused when the adapter has no selector or does not offer it), else the first
-    /// preferred model the agent offers, else the agent's own.
+    /// preferred model the agent offers, else the agent's own. Returns the session's
+    /// options after a change.
     async fn pick_model(
         &self,
         cx: &ConnectionTo<Agent>,
         session: &SessionId,
         selector: Option<ModeState>,
-    ) -> Result<(), CliError> {
+    ) -> Result<Option<Vec<SessionConfigOption>>, CliError> {
         let start = |reason: String| CliError::Start { reason };
         let wanted = match (self.launch.model.as_deref(), &selector) {
             (Some(wanted), None) => {
@@ -431,16 +442,16 @@ impl CliTurn<'_> {
                 let preferred = self.launch.preferred_models.iter();
                 match preferred.into_iter().find(|m| selector.offered.contains(m)) {
                     Some(model) => model.as_str(),
-                    None => return Ok(()),
+                    None => return Ok(None),
                 }
             }
-            (None, None) => return Ok(()),
+            (None, None) => return Ok(None),
         };
         let Some(selector) = selector else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(id) = selector.config_id.filter(|_| selector.current != wanted) else {
-            return Ok(());
+            return Ok(None);
         };
         cx.send_request(SetSessionConfigOptionRequest::new(
             session.clone(),
@@ -449,7 +460,7 @@ impl CliTurn<'_> {
         ))
         .block_task()
         .await
-        .map(|_| ())
+        .map(|set| Some(set.config_options))
         .map_err(Self::protocol)
     }
 

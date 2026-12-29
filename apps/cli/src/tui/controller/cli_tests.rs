@@ -203,6 +203,40 @@ fn allow_child(c: &mut Controller, root: &Path, child: &str) {
         .unwrap();
 }
 
+/// The agent says its model and effort when the session starts; Connor keeps and shows them.
+#[test]
+fn a_cli_thread_shows_the_model_and_the_effort_of_its_agent() {
+    let dir = config_dir("model");
+    let mut fake = instance(&dir, "claude-fake", "options-model");
+    fake["displayName"] = json!("Claude (CLI)");
+    run_inner(&dir, "model_inner", &json!({ "fake": fake }), &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    c.app.status = c.status();
+    assert_eq!(c.app.status.runs_on, ["Claude (CLI)"], "not known yet");
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    let known = ["Claude (CLI)", "m1", "low"];
+    assert_eq!(c.app.status.runs_on, known, "{}", said(&c));
+    let id = open_id(&c);
+    type_line(&mut c, "/status");
+    let lines = &c.app.overlay.as_ref().unwrap().lines;
+    let model = "Model      Claude (CLI) → m1 → low".to_string();
+    assert!(lines.contains(&model), "{lines:?}");
+    // Still known after a restart.
+    drop(c);
+    let mut c = controller(&root, "fake");
+    c.open_thread(&id).unwrap();
+    assert_eq!(c.app.status.runs_on, known);
+}
+
 /// A live ask, its answers, the next message on the same agent session after a restart,
 /// and a move to another instance with the history handoff (#544).
 #[test]

@@ -153,6 +153,56 @@ impl Controller {
         }
     }
 
+    /// Who runs the open thread (or the next new one), its model and its effort:
+    /// `OpenRouter`, `openai/gpt-5`, or `Claude (CLI)`, `opus`, `high`. What is not known
+    /// or not used is left out.
+    pub(in crate::tui::controller) fn runs_on(&self, effort: Option<&str>) -> Vec<String> {
+        let settings = &self.defaults.settings;
+        let (provider, model) = match (&self.open, &self.defaults.instance) {
+            (Some(open), _) => (open.header.provider.clone(), &open.header.model),
+            (None, Some(instance)) => (instance.label(), &settings.model),
+            (None, None) => (settings.provider.as_str().to_string(), &settings.model),
+        };
+        if let Some(instance) = CliStates::instance_of(&provider) {
+            return self.tool_runs_on(instance);
+        }
+        let mut parts = vec![ModelText::provider(&provider), model.clone()];
+        parts.extend(effort.map(str::to_string));
+        parts
+    }
+
+    /// The CLI instance, and what its agent said that the session runs on. Before the first
+    /// message: the model that was picked, if any.
+    fn tool_runs_on(&self, instance: &str) -> Vec<String> {
+        let instances = ProviderInstances::load().unwrap_or_default();
+        let config = instances.get(instance);
+        let name = config.map_or_else(|| instance.to_string(), |c| c.display_name());
+        let header = self.open.as_ref().map(|o| &o.header);
+        let said = header
+            .and_then(|h| CliStates::new(&self.root).load(&h.id))
+            .filter(|record| record.instance == instance)
+            .and_then(|record| record.model)
+            .unwrap_or_default();
+        // The header holds the driver when no model was picked.
+        let picked = || {
+            let driver = config.map(|c| c.config.driver.as_str());
+            header
+                .map(|h| h.model.clone())
+                .filter(|model| Some(model.as_str()) != driver)
+                .or_else(|| config?.config.model.clone())
+        };
+        let named = |value: String, what: &str| match value.as_str() {
+            "default" => format!("default {what}"),
+            _ => value,
+        };
+        let mut parts = vec![name];
+        if let Some(model) = said.model.or_else(picked) {
+            parts.push(named(model, "model"));
+            parts.extend(said.effort.map(|effort| named(effort, "effort")));
+        }
+        parts
+    }
+
     fn cli_instances() -> Vec<InstanceStatus> {
         ProviderInstances::load().map_or_else(|_| Vec::new(), |i| i.statuses(&SystemHost))
     }
@@ -345,7 +395,7 @@ impl Controller {
                     compact_at_tokens: self.compact_at_tokens,
                     has_key,
                 });
-                StatusLines::thread(&status)
+                StatusLines::thread(&status, &self.runs_on(status.effort.as_deref()))
             }
             None => self.draft_status(),
         };
@@ -532,7 +582,8 @@ impl ModelText {
 pub(super) struct StatusLines;
 
 impl StatusLines {
-    fn thread(s: &ThreadStatus) -> Vec<String> {
+    fn thread(s: &ThreadStatus, runs_on: &[String]) -> Vec<String> {
+        let cli = CliStates::instance_of(&s.provider).is_some();
         let mut lines = vec![
             format!("Thread     {}", s.thread_id),
             format!("Goal       {}", Self::or_none(&s.goal)),
@@ -542,16 +593,23 @@ impl StatusLines {
                 None => "Worktree   none (main tree)".to_string(),
             },
             String::new(),
-            format!("Model      {}/{}", s.provider, s.model),
+            if cli {
+                format!("Model      {}", runs_on.join(" → "))
+            } else {
+                format!("Model      {}/{}", s.provider, s.model)
+            },
         ];
         if let Some(var) = &s.missing_key {
             lines.push(format!("Key        missing; set {var}"));
         }
-        lines.push(match &s.effort {
-            Some(e) if s.effort_set => format!("Effort     {e} (this thread)"),
-            Some(e) => format!("Effort     {e} (default)"),
-            None => format!("Effort     not used by {}", s.provider),
-        });
+        // An agent CLI has its own effort; the model line has it.
+        if !cli {
+            lines.push(match &s.effort {
+                Some(e) if s.effort_set => format!("Effort     {e} (this thread)"),
+                Some(e) => format!("Effort     {e} (default)"),
+                None => format!("Effort     not used by {}", s.provider),
+            });
+        }
         let u = s.usage;
         let compact = match s.compact_at_tokens {
             0 => "never compacts automatically".to_string(),

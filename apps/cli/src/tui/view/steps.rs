@@ -1,5 +1,7 @@
 //! Tool calls as sentences: "Read worker.rs and policy.rs", "Edited src/x.rs  +2 −1".
 
+use std::time::Duration;
+
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
@@ -11,6 +13,16 @@ use crate::tui::transcript::{ToolEntry, ToolStatus};
 const NAMED_READS: usize = 3;
 /// Output lines shown under a command the user ran with `!`.
 const USER_OUTPUT_ROWS: usize = 12;
+
+/// What the open thread's run does now, for the line above the message.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Activity {
+    pub text: String,
+    /// How long it does this.
+    pub action: Duration,
+    /// How long the run goes.
+    pub run: Duration,
+}
 
 /// How a tool is named in each state: "Reading", "Read", "read".
 struct Verb {

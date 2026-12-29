@@ -23,9 +23,8 @@ use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, HookHelpers, ImportedThreadModel, LegacyThreadImport,
-    ModelFallback, NewWorktree, PromptParts, RunCancel, RunEnd, RunHeartbeat, ThreadHeader,
-    ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
-    WorktreeHelpers,
+    ModelFallback, NewWorktree, PromptParts, RunCancel, RunEnd, ThreadHeader, ThreadHost,
+    ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -42,6 +41,7 @@ use super::host::{HostInput, TuiThreads};
 use super::keys::{Action, View};
 use super::queue::RunOutcome;
 use super::state::{App, Popup};
+use super::swarm::activity::WorkerBeat;
 use super::system::clipboard::{ClipboardBackend, SystemClipboard};
 use super::system::external::EditRequest;
 use super::system::recovery::Unsaved;
@@ -192,7 +192,7 @@ pub struct Controller {
     /// Each listed thread's state at the last read; `None` before the first read.
     statuses: Option<HashMap<String, ThreadRunStatus>>,
     /// When the run in progress here last sent an event; `None` without a run.
-    heartbeat: Option<RunHeartbeat>,
+    heartbeat: Option<WorkerBeat>,
     /// `/worktree apply`: the thread and the preview that `/worktree apply confirm` applies.
     apply_preview: Option<(String, connor_backend::agent::ApplyPreview)>,
 }
@@ -341,8 +341,12 @@ impl Controller {
         if !matches!(action, Action::MentionUp | Action::MentionDown) {
             self.refresh_mention();
         }
-        if self.app.transcript.entries.len() != before || !self.app.input.text().is_empty() {
-            self.app.hide_recents();
+        // The recent threads are on screen only while the user moves in them.
+        if !matches!(
+            action,
+            Action::RecentUp | Action::RecentDown | Action::RecentOpen
+        ) {
+            self.app.recent_cursor = None;
         }
     }
 
@@ -361,7 +365,9 @@ impl Controller {
             // Waiting for the user's answer is not a stall.
             beat.touch(now);
         }
-        self.app.status.stalled_secs = self.heartbeat.and_then(|beat| beat.stalled_secs(now));
+        let beat = self.heartbeat.as_ref();
+        self.app.status.stalled_secs = beat.and_then(|beat| beat.stalled_secs(now));
+        self.app.status.activity = beat.map(|beat| beat.activity(now));
         let children_changed = self.thread_changes.has_changed().unwrap_or(false);
         if children_changed {
             self.thread_changes.mark_unchanged();
@@ -405,6 +411,7 @@ impl Controller {
             }
             BridgeMsg::Finished(finished) => self.finish(*finished),
             BridgeMsg::Crashed(reason) => self.crashed(&reason),
+            BridgeMsg::AgentState => self.app.status = self.status(),
             BridgeMsg::PackRead => self.pack_read(),
             BridgeMsg::Ask { approval, reply } => {
                 self.set_request(Some(approval));
@@ -595,8 +602,9 @@ impl Controller {
         if !self.app.status.running {
             self.heartbeat = None;
             self.app.status.stalled_secs = None;
+            self.app.status.activity = None;
         } else if self.heartbeat.is_none() {
-            self.heartbeat = Some(RunHeartbeat::new(std::time::Instant::now()));
+            self.heartbeat = Some(WorkerBeat::new(std::time::Instant::now()));
         }
     }
 

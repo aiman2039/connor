@@ -43,7 +43,9 @@ pub use attention::{
 };
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
-pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};
+pub use cli_state::{
+    CLI_PROVIDER_PREFIX, CliModel, CliRunState, CliStateReport, CliStates, CliThreadRecord,
+};
 pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use evidence::SandboxedEvidence;

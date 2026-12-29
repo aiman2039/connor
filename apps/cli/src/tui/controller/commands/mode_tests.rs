@@ -102,7 +102,7 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     assert!(c.app.status.plan);
     c.leave_thread().unwrap();
     assert!(!c.app.status.plan, "the start screen starts without it");
-    assert!(c.app.recents().is_empty(), "a new thread was asked for");
+    assert_eq!(c.app.recent_cursor, None, "the recent threads are closed");
 
     // Enter on the empty start screen opens nothing; ↓ chooses a thread first.
     let mut c = controller(&root, json!([]));
@@ -115,7 +115,7 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn recent_threads_go_away_once_the_user_starts_something_else() {
+async fn recent_threads_show_on_request_and_close_with_any_other_key() {
     let root = repo();
     let mut first = controller(&root, json!([]));
     type_line(&mut first, "/new one");
@@ -128,12 +128,15 @@ async fn recent_threads_go_away_once_the_user_starts_something_else() {
     for start in starts {
         let mut c = controller(&root, json!([]));
         c.refresh_threads();
-        assert_eq!(c.app.recents().len(), 1);
+        assert_eq!(c.app.recent_cursor, None, "nobody asked for them");
+        key(&mut c, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(c.app.recent_cursor, Some(0));
         start(&mut c);
         c.app.input.take();
         c.refresh_threads();
-        assert!(c.app.recents().is_empty() && !c.app.key_context().start);
-        assert_eq!(c.app.threads.len(), 1, "Threads still lists it");
+        assert_eq!(c.app.recent_cursor, None);
+        key(&mut c, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(c.app.recent_cursor, Some(0), "↓ opens them again");
     }
 }
 

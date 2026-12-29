@@ -21,6 +21,7 @@ use super::transcript::Transcript;
 use super::tree::{ThreadGroup, TreeRow};
 use super::view::lines::LineHelpers;
 use super::view::render::Render;
+use super::view::steps::Activity;
 
 /// Threads the start screen offers.
 const RECENTS: usize = 5;
@@ -30,6 +31,9 @@ const RECENTS: usize = 5;
 pub struct Status {
     /// The model's id.
     pub model: String,
+    /// Who runs it, its model and its effort, as people read them; the rule above the
+    /// message shows them.
+    pub runs_on: Vec<String>,
     /// `None` = the provider has no effort setting.
     pub effort: Option<String>,
     pub scope: String,
@@ -42,6 +46,8 @@ pub struct Status {
     pub cancelling: bool,
     /// The run has sent no event for this many seconds (past the stall limit).
     pub stalled_secs: Option<u64>,
+    /// What the run does now; `None` without a run.
+    pub activity: Option<Activity>,
     /// Plan mode (`/plan`, Shift+Tab).
     pub plan: bool,
     /// Why the turn-end gate is off (`repo not trusted`, …); `None` when it is on.
@@ -217,10 +223,8 @@ pub struct App {
     pub thread_query: String,
     /// What the workers that run here do now, by thread id.
     pub doing: HashMap<String, Doing>,
-    /// The choice on the start screen.
+    /// The choice among the recent threads of the start screen; `None` = they are closed.
     pub recent_cursor: Option<usize>,
-    /// The user started something else: the start screen offers no recent threads any more.
-    recents_hidden: bool,
     pub transcript: Transcript,
     /// What the open thread changed.
     pub changes: Changes,
@@ -376,6 +380,7 @@ impl App {
             input_empty: self.input.text().is_empty(),
             typing: typing && self.search.is_none(),
             start: typing && self.on_start() && !self.recents().is_empty(),
+            recent: self.recent_cursor.is_some(),
             search: self.search.is_some(),
             mention: typing && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
             secret: matches!(focus, Focus::Secret),
@@ -606,18 +611,8 @@ impl App {
             .count()
     }
 
-    /// The recent threads are an offer for the first moment: a typed character, or
-    /// anything a command said, ends it. Threads still lists them all.
-    pub fn hide_recents(&mut self) {
-        self.recents_hidden = true;
-        self.recent_cursor = None;
-    }
-
     /// The threads the start screen offers, best first.
     pub fn recents(&self) -> Vec<&TreeRow> {
-        if self.recents_hidden {
-            return Vec::new();
-        }
         self.threads
             .iter()
             .filter(|r| r.depth == 0)
@@ -625,7 +620,7 @@ impl App {
             .collect()
     }
 
-    /// ↓ from the message goes to the first one, ↑ from it back to the message.
+    /// ↓ from the message opens them at the first one, ↑ from it closes them.
     pub fn move_recent(&mut self, delta: isize) {
         let last = self.recents().len().saturating_sub(1);
         self.recent_cursor = match self.recent_cursor {

@@ -5557,6 +5557,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state",
         "kind": "Struct",
+        "name": "CliModel",
+        "signature": "pub struct CliModel"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Struct",
         "name": "CliStateReport",
         "signature": "pub struct CliStateReport"
       },
@@ -5571,6 +5577,18 @@
         "kind": "Struct",
         "name": "CliThreadRecord",
         "signature": "pub struct CliThreadRecord"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliModel",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliModel",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliRunState",
@@ -5593,6 +5611,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
         "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<CliModel>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
         "name": "seq",
         "signature": "pub seq: u64"
       },
@@ -5607,6 +5631,12 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Method",
+        "name": "with_model",
+        "signature": "pub fn with_model(self, model: Option<CliModel>) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
@@ -5691,6 +5721,12 @@
         "kind": "Field",
         "name": "instance",
         "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<CliModel>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",

@@ -157,6 +157,8 @@ pub struct KeyContext {
     pub typing: bool,
     /// The start screen offers recent threads.
     pub start: bool,
+    /// They are open.
+    pub recent: bool,
     /// Ctrl+R reverse search is open.
     pub search: bool,
     /// The `@` file picker lists at least one file.
@@ -261,9 +263,11 @@ impl KeyMap {
         }
         if ctx.start && ctx.input_empty {
             match key.code {
-                KeyCode::Up => return Some(Action::RecentUp),
+                KeyCode::Up if ctx.recent => return Some(Action::RecentUp),
                 KeyCode::Down => return Some(Action::RecentDown),
-                KeyCode::Enter if key.modifiers.is_empty() => return Some(Action::RecentOpen),
+                KeyCode::Enter if ctx.recent && key.modifiers.is_empty() => {
+                    return Some(Action::RecentOpen);
+                }
                 _ => {}
             }
         }
@@ -600,8 +604,17 @@ mod tests {
             start: true,
             ..input
         };
-        assert_eq!(act(start, KeyCode::Up), Some(Action::RecentUp));
-        assert_eq!(act(start, KeyCode::Enter), Some(Action::RecentOpen));
+        // ↓ opens the recent threads; until then ↑ and Enter are those of the message.
+        assert_eq!(act(start, KeyCode::Down), Some(Action::RecentDown));
+        assert_eq!(act(start, KeyCode::Up), Some(Action::InputUp));
+        assert_eq!(act(start, KeyCode::Enter), Some(Action::Send));
+        let recent = KeyContext {
+            recent: true,
+            ..start
+        };
+        assert_eq!(act(recent, KeyCode::Up), Some(Action::RecentUp));
+        assert_eq!(act(recent, KeyCode::Enter), Some(Action::RecentOpen));
+        assert_eq!(act(recent, KeyCode::Esc), Some(Action::EscapeEmpty));
         let typing = KeyContext {
             input_empty: false,
             ..start

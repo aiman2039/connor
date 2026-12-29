@@ -159,7 +159,6 @@ impl Controller {
     pub(super) fn leave_thread(&mut self) -> Result<(), String> {
         self.not_running("start a new thread")?;
         self.close_thread();
-        self.app.hide_recents();
         self.app.view = View::Chat;
         Ok(())
     }
@@ -354,6 +353,14 @@ impl Controller {
     }
 
     pub(super) fn status(&self) -> Status {
+        let status = self.thread_status();
+        Status {
+            runs_on: self.runs_on(status.effort.as_deref()),
+            ..status
+        }
+    }
+
+    fn thread_status(&self) -> Status {
         let gate_root = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
         let gate_off = TurnGateHelpers::state(gate_root)
             .off_reason()
@@ -396,6 +403,7 @@ impl Controller {
             running: self.app.status.running,
             cancelling: self.app.status.cancelling,
             stalled_secs: self.app.status.stalled_secs,
+            activity: self.app.status.activity.clone(),
             plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
             ..common
         }

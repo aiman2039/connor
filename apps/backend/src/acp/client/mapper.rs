@@ -4,13 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use agent_client_protocol::schema::v1::{
-    ContentBlock, SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdateFields,
+    ContentBlock, SessionConfigOption, SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus,
+    ToolCallUpdateFields,
 };
 use serde_json::{Value, json};
 
 use super::gate::ToolInfo;
 use super::mode::ModeState;
-use crate::agent::AgentEvent;
+use crate::agent::{AgentEvent, CliModel};
 use crate::llm::QuotaWindow;
 
 /// Tool result text sent on, at most this many characters.
@@ -28,6 +29,8 @@ pub(super) struct UpdateMapper {
     /// The pinned mode, and the mode the agent switched to instead.
     pub pinned: String,
     pub left_mode: Option<String>,
+    /// What the session runs on now; `None` until the agent says it.
+    pub model: Option<CliModel>,
     /// Quota windows the adapter reported in `usage_update` `_meta` this turn (#669).
     pub quota: Vec<QuotaWindow>,
 }
@@ -40,12 +43,20 @@ impl UpdateMapper {
         }
     }
 
+    /// Keeps the model and effort of the session's options.
+    pub fn note_options(&mut self, options: &[SessionConfigOption]) {
+        if let Some(model) = ModeState::runs_on(options) {
+            self.model = Some(model);
+        }
+    }
+
     pub fn update(&mut self, update: SessionUpdate) -> Vec<AgentEvent> {
         let mode = match &update {
             SessionUpdate::CurrentModeUpdate(mode) => {
                 Some(Some(mode.current_mode_id.0.to_string()))
             }
             SessionUpdate::ConfigOptionUpdate(update) => {
+                self.note_options(&update.config_options);
                 Some(ModeState::from_options(&update.config_options).map(|state| state.current))
             }
             _ => None,
