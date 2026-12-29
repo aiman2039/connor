@@ -542,6 +542,13 @@ impl Controller {
             }
             sheet.selected = 0;
         }
+        if sheet.kind == SheetKind::ContextPin {
+            let query = sheet.query.clone().unwrap_or_default();
+            let rows = self.pin_rows(&query);
+            if let Some(sheet) = &mut self.app.sheet {
+                sheet.rows = rows;
+            }
+        }
     }
 
     /// Enter in a list.
@@ -549,6 +556,9 @@ impl Controller {
         let Some(sheet) = &self.app.sheet else {
             return Ok(());
         };
+        if sheet.kind == SheetKind::ContextNote {
+            return self.save_note();
+        }
         let Some(item) = sheet.picked() else {
             return Ok(());
         };
@@ -558,6 +568,8 @@ impl Controller {
             SheetKind::Models => self.pick_model(&item.id, extra.as_deref()),
             SheetKind::Permissions => self.set_permission_mode(&item.id),
             SheetKind::Context => self.context_pick(),
+            SheetKind::ContextPin => self.pick_pin(&item.id),
+            SheetKind::ContextNote => Ok(()),
         }
     }
 }

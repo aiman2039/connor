@@ -241,6 +241,61 @@ async fn editing_the_text_around_messages_saves_only_a_valid_file() {
     assert_eq!(c.app.overlay.as_ref().unwrap().lines, ["BE CALM"]);
 }
 
+fn type_text(c: &mut Controller, text: &str) {
+    for ch in text.chars() {
+        press(c, KeyCode::Char(ch));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_and_a_pin_are_added_inside_the_list() {
+    let root = repo();
+    let (mut c, client) = controller(&root, 1);
+    enter(&mut c, "/context");
+    settle(&mut c).await;
+
+    // Esc goes back one step, to the same row.
+    select(&mut c, "new-note");
+    press(&mut c, KeyCode::Enter);
+    let title = |c: &Controller| c.app.sheet.as_ref().unwrap().title.clone();
+    assert_eq!(title(&c), "Add a note");
+    press(&mut c, KeyCode::Esc);
+    settle(&mut c).await;
+    let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap().id;
+    assert_eq!(picked(&c), "new-note");
+
+    // An empty note is not added; a typed one is, and the list shows it.
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Enter);
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.contains("write the note first"), "{flash}");
+    type_text(&mut c, "the API is v2");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    assert_eq!(row(&c, "notes").unwrap().label, "the API is v2");
+    assert_eq!(c.app.input.text(), "", "nothing lands in the message");
+
+    // The file list narrows while the user types.
+    select(&mut c, "new-pin");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(title(&c), "Pin a file");
+    type_text(&mut c, "f.txt");
+    assert_eq!(picked(&c), "a/f.txt");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    assert_eq!(picked(&c), "part:pin: a/f.txt");
+
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.sheet.is_none());
+    enter(&mut c, "go");
+    settle(&mut c).await;
+    let sent = sent(&client, 0);
+    assert!(
+        sent.contains("PINNED TEXT") && sent.contains("the API is v2"),
+        "{sent}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cli_thread_says_that_connor_adds_nothing() {
     let root = repo();

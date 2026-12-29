@@ -122,7 +122,7 @@ impl Controller {
     }
 
     /// The picker's files for `query`, from the open thread's root (its worktree).
-    fn rank_files(&mut self, query: &str) -> Vec<String> {
+    pub(super) fn rank_files(&mut self, query: &str) -> Vec<String> {
         let root = self.search_root();
         if self.files.as_ref().is_none_or(|(at, _)| *at != root) {
             let files = FileSearch::list(&root);
