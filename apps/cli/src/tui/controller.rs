@@ -642,6 +642,13 @@ impl Controller {
         {
             self.app.input.restore(draft);
         }
+        // Nothing is typed any more: what waits for the user comes back. Its guard time
+        // starts now, so a second Enter does not answer it.
+        if self.app.input.text().is_empty()
+            && let Some(request) = &mut self.app.request
+        {
+            request.come_back();
+        }
         result
     }
 

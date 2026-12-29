@@ -207,6 +207,10 @@ impl CliScope {
         self
     }
 
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Where the adapter runs: the scope folder.
     pub fn cwd(&self) -> &Path {
         &self.scope
@@ -335,7 +339,7 @@ impl CliScope {
     }
 
     /// The command line of a tool call, when the agent sent one.
-    fn command_of(info: &ToolInfo) -> Option<String> {
+    pub(super) fn command_of(info: &ToolInfo) -> Option<String> {
         info.raw_input
             .as_ref()
             .and_then(|input| input.get("command"))

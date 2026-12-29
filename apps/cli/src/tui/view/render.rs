@@ -17,6 +17,7 @@ use super::panel_view::PanelView;
 use crate::tui::diff::DiffHelpers;
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
+use crate::tui::panel::Panel;
 use crate::tui::queue::QueueLines;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetKind, SheetLines, SheetRow};
 use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
@@ -357,7 +358,9 @@ impl Render {
     fn dock(app: &App, width: usize, height: usize) -> Dock {
         let mut dock = match app.focus() {
             Focus::Choice(panel) | Focus::Request(panel) => {
-                let room = height.saturating_sub(TOP + MIN_BODY + 2);
+                // A short screen (a phone with its keyboard) is all for the question.
+                let keep = if height >= ROOMY { MIN_BODY + 2 } else { 1 };
+                let room = height.saturating_sub(TOP + keep);
                 Dock {
                     lines: PanelView::lines(panel, width, room),
                     cursor: None,
@@ -414,6 +417,16 @@ impl Render {
             lines.extend(Self::progress(app, width));
             lines
         };
+        // A draft keeps the keys, so the request says here what it wants.
+        if let Some(approval) = app.request.as_ref().and_then(|r| r.approval.as_ref())
+            && !app.telling()
+        {
+            let text = format!(" {}", Panel::one_line(approval, &app.status.scope));
+            lines.push(Line::styled(
+                LineHelpers::cut(&text.replace('\n', " "), width),
+                WAITS,
+            ));
+        }
         let mut marks = Vec::new();
         if app.status.plan {
             marks.push("plan mode, Shift+Tab ends it".to_string());
@@ -435,7 +448,7 @@ impl Render {
         let empty = if app.telling() {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
-            "Connor waits for your answer: Esc shows it"
+            "Connor waits for your answer: Enter shows it"
         } else if app.status.running {
             "Write the next message; it waits for this run"
         } else if app.on_start() {
@@ -809,7 +822,10 @@ impl Render {
                 hints(&["↑↓ choose", "Enter attach", "Esc close"])
             }
             View::Chat if app.telling() => hints(&["Enter refuse and send", "Esc back"]),
-            View::Chat if app.request.is_some() => hints(&["Esc answer", "Enter queue", "/ menu"]),
+            View::Chat if app.request.is_some() && empty => hints(&["Enter answer", "/ menu"]),
+            View::Chat if app.request.is_some() => {
+                hints(&["Enter queue, then answer", "Esc answer"])
+            }
             View::Chat => {
                 if let Some(usage) = Self::usage(app) {
                     return (vec![usage], DIM);

@@ -268,6 +268,14 @@ impl Panel {
         self.guard = Guard::Unseen;
     }
 
+    /// A request that was put off gets the keys again.
+    pub fn come_back(&mut self) {
+        if self.attention == Attention::Later {
+            self.attention = Attention::Keys;
+            self.guard = Guard::Unseen;
+        }
+    }
+
     /// The user went to the panel with a key.
     pub fn focus(&mut self) {
         self.attention = Attention::Keys;

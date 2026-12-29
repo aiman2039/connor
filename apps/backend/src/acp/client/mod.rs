@@ -153,7 +153,7 @@ impl CliTurn<'_> {
         let (process, lines) = AdapterProcess::spawn(self.launch, self.scope.cwd())?;
         let shared = Arc::new(Shared {
             cancel: self.cancel.cloned(),
-            mapper: Mutex::new(UpdateMapper::new(&self.launch.mode)),
+            mapper: Mutex::new(UpdateMapper::new(&self.launch.mode, self.scope.root())),
             scope: self.scope.clone(),
             events,
             asking: tokio::sync::Mutex::new(()),
@@ -517,13 +517,18 @@ impl CliTurn<'_> {
         request: &RequestPermissionRequest,
     ) -> Result<Decision, (CliAsk, ToolInfo)> {
         let id = request.tool_call.tool_call_id.0.to_string();
-        let (info, left) = {
+        let (info, left, started) = {
             let mut mapper = shared.mapper();
             (
                 mapper.tool(&id, &request.tool_call.fields),
                 mapper.left_mode.is_some(),
+                mapper.announce(&id),
             )
         };
+        // The user sees the call before the question about it.
+        if let Some(started) = started {
+            shared.emit(started);
+        }
         if left {
             return Ok(Decision::Deny);
         }

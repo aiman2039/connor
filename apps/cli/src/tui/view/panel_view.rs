@@ -8,12 +8,15 @@ use crate::tui::panel::{BODY_ROWS, BodyKind, Panel, PanelOption};
 
 /// Rows the title takes at most (a question can be long).
 const TITLE_ROWS: usize = 4;
+/// Rows the body keeps when room is short.
+const BODY_LEAST: usize = 3;
 
 pub struct PanelView;
 
 impl PanelView {
     /// The panel as at most `height` lines: a rule, the title, the body, the options.
-    /// When room is short the body gives way first, then options away from the selected one.
+    /// When room is short the body gets shorter first, then options away from the selected
+    /// one go; the start of the body always shows.
     pub fn lines(panel: &Panel, width: usize, height: usize) -> Vec<Line<'static>> {
         let color = if panel.danger {
             Color::Red
@@ -42,17 +45,30 @@ impl PanelView {
             }
         }
         let room = height.saturating_sub(head.len());
-        if options.len() > room {
-            let start = picked.end.saturating_sub(room);
-            head.extend(options.into_iter().skip(start).take(room));
+        // The user never answers a question whose subject is not on screen: the body keeps
+        // some rows, also when the options do not all fit.
+        let whole = Self::body(panel, width, usize::MAX).len();
+        let least = whole.min(BODY_LEAST).min(room / 3);
+        let left = room - least;
+        if options.len() > left {
+            head.extend(Self::body(panel, width, least));
+            // The last row says that more follow, unless the end shows.
+            let more = picked.end < options.len();
+            let rows = left.saturating_sub(usize::from(more)).max(1);
+            let start = picked.end.saturating_sub(rows);
+            head.extend(options.into_iter().skip(start).take(rows));
+            if more && left > 1 {
+                head.push(Line::styled("   ↓ more choices", DIM));
+            }
             return head;
         }
-        // One blank row above the options, when there is a body.
-        let body_room = room.saturating_sub(options.len() + 1).min(BODY_ROWS + 1);
-        let body = Self::body(panel, width, body_room);
+        // One blank row above the options, when there is a body and room for it.
+        let body_room = room - options.len();
+        let blank = usize::from(body_room > least);
+        let body = Self::body(panel, width, (body_room - blank).min(BODY_ROWS + 1));
         if !body.is_empty() {
             head.extend(body);
-            head.push(Line::raw(""));
+            head.extend((blank > 0).then(|| Line::raw("")));
         }
         head.extend(options);
         head
@@ -86,6 +102,9 @@ impl PanelView {
                 rows.into_iter()
                     .map(|l| Line::styled(format!(" {l}"), style)),
             );
+        }
+        if room == 1 {
+            lines.truncate(1);
         }
         if lines.len() > room {
             let hidden = lines.len() - room.saturating_sub(1);
@@ -164,6 +183,38 @@ mod tests {
         // Every row fits a narrow terminal.
         for line in text(&panel, 30, 30) {
             assert!(line.chars().count() <= 30, "{line}");
+        }
+    }
+
+    /// A phone with its keyboard open.
+    #[test]
+    fn a_short_screen_always_shows_what_the_answer_is_about() {
+        let mut panel = Panel::request(RequestInput {
+            approval: Approval::Command {
+                argv: vec!["rm".into(), "-r".into(), "build".into()],
+            },
+            scope: "a",
+            diff: None,
+            focused: true,
+        });
+        let last = panel.options.len() - 1;
+        for height in 5..20 {
+            for selected in 0..=last {
+                panel.selected = selected;
+                let lines = text(&panel, 44, height);
+                assert!(lines.len() <= height, "{height}: {lines:#?}");
+                assert!(
+                    lines.iter().any(|l| l == " rm -r build"),
+                    "{height}: {lines:#?}"
+                );
+                assert!(
+                    lines.iter().any(|l| l.starts_with(" › ")),
+                    "{height}: {lines:#?}"
+                );
+                let all = lines.iter().any(|l| l.contains("tell Connor"));
+                let more = lines.iter().any(|l| l.contains("↓ more choices"));
+                assert!(all || more, "{height}: {lines:#?}");
+            }
         }
     }
 
