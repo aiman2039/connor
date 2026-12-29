@@ -65,8 +65,8 @@ const ENTRIES: &[MenuEntry] = &[
     entry("handoff", "Continue in a fresh thread", "new clean restart"),
     entry(
         "queue",
-        "Messages that wait for the run",
-        "send add later drop pending",
+        "Messages that wait for the run to end",
+        "send drop pending",
     ),
     entry("copy", "Copy the last reply", "clipboard"),
     entry("export", "Save the thread as Markdown", "file write"),

@@ -34,14 +34,10 @@ impl Controller {
                 "unknown `/requests {other}`; use `/requests`, `/requests accept <id>` or `/requests dismiss <id>`"
             )),
             ("check", _) => self.start_check(cmd.arg(0)),
-            ("fleet", None) => {
+            ("fleet", _) => {
                 self.fleet_command();
                 Ok(())
             }
-            ("fleet", Some("send")) => self.fleet_send(Self::needs(rest, "thread")?),
-            ("fleet", Some(other)) => Err(format!(
-                "unknown `/fleet {other}`; use `/fleet` or `/fleet send <thread or component> <message>`"
-            )),
             ("permissions", _) => self.show_permissions(),
             ("scope", None) => self.show_scope(),
             ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),

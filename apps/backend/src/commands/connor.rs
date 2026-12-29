@@ -50,14 +50,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "fleet",
         CommandGroup::Connor,
-        "Every thread that needs you or works; send one a message",
+        "Every thread that needs you or works, with approve, deny, diff and open",
     )
-    .args(&[ArgSpec::optional(
-        "send <thread or component> <message>",
-        ArgKind::Text,
-    )])
     .details(
-        "Opens the Threads view: every thread, first the ones that need you with what they wait for, then the working ones, then the rest (delegated ones under their parent). Type to filter, Enter opens a thread, `/` shows what else can be done with it: answer its request once, see its changes, go on with an interrupted wait, stop the threads a lead started, rename, hide or delete it. The threads of a lead show under it with their state, component, what they do now, speed, cost and changed files. `/fleet send <thread or component> <message>` sends a message to one: it reads it after its current step; an agent CLI (Claude, Codex) reads it when its turn ends; a thread that does not work starts a run with it.",
+        "Opens the Threads view: every thread, first the ones that need you with what they wait for, then the working ones, then the rest (delegated ones under their parent). Type to filter, Enter opens a thread, `/` shows what else can be done with it: answer its request once, see its changes, go on with an interrupted wait, stop the threads a lead started, rename, hide or delete it.",
     )
     .read_only(),
 ];

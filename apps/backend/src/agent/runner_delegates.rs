@@ -8,8 +8,7 @@
 //! their own request. The caller then pauses on the first request in call order; the
 //! results of the later calls and the later children that wait are kept in the pending
 //! step ([`Ahead`]), so they survive a restart, and each waiting child's request is asked
-//! in turn when the run reaches its call. When the user cancels, nothing is asked: each
-//! waiting child ends as cancelled.
+//! in turn when the run reaches its call.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -154,9 +153,6 @@ impl AgentRunner<'_> {
                 thread.note(event);
             }
             ends.push(match end {
-                DelegateEnd::Paused { child, .. } if thread.cancel_requested() => {
-                    BatchEnd::Done(self.cancel_ask(call, Some(child), on_event))
-                }
                 DelegateEnd::Paused { approval, child } => BatchEnd::Paused(approval, child),
                 DelegateEnd::Done {
                     mut content,

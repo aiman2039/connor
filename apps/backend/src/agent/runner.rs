@@ -15,7 +15,7 @@ use super::mcp::{McpStart, McpTools};
 use super::permissions::PermissionMode;
 use super::prompt_parts::{MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts};
 use super::proposal::ProposalHelpers;
-use super::prune::PruneHelpers;
+use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::scope_pack::ScopePack;
 use super::store::ThreadSaver;
@@ -51,7 +51,7 @@ use delegates::DelegateBatch;
 use hook_runs::HookedCall;
 use reads::ReadBatch;
 use thread_tools::ThreadTools;
-pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
+pub use thread_tools::{LeadCall, NOTHING_TO_WAIT};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -107,7 +107,7 @@ const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do no
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 /// Added after [`PLAN_MODE_PROMPT`] for a read-only child of a lead (#782).
 const PLAN_LOCKED_PROMPT: &str = "Your lead started you read-only: plan mode stays on for this thread. Investigate and report what you found; do not ask to turn plan mode off.";
-pub(super) const CANCELLED: &str = "cancelled by the user";
+const CANCELLED: &str = "cancelled by the user";
 
 /// Where compaction cuts the history.
 enum CompactCut {
@@ -141,10 +141,10 @@ struct Ask<'a> {
     decision: Decision,
 }
 
-/// What the end of a turn (the `turn_end` hooks, then the gate) decided for the run loop.
+/// What the turn-end gate decided for the run loop.
 enum GateStep {
     Pass,
-    /// The model goes on with a `[hook]` or `[gate]` note.
+    /// The model goes on with a `[gate]` note.
     Back,
     Paused(Approval),
     Cancelled,
@@ -206,16 +206,9 @@ struct CallMode<'m> {
     resume_child: Option<ResumeChild<'m>>,
 }
 
-/// Why the hooks for one event stop what they guard.
-enum HookStop {
-    Blocked(String),
-    /// The user cancelled before every hook answered: nobody allowed it.
-    Cancelled,
-}
-
 #[derive(Default)]
 struct HookVerdict {
-    stop: Option<HookStop>,
+    block: Option<String>,
     contexts: Vec<String>,
 }
 
@@ -229,11 +222,10 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Send)?;
+        thread.turn_gate = None;
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
-        let Some(started) = self.start_session(thread, &hooks, on_event).await else {
-            return Self::end_unsent(thread, on_event);
-        };
+        let started = self.start_session(thread, &hooks, on_event).await;
         let verdict = self
             .fire(
                 thread,
@@ -244,13 +236,9 @@ impl AgentRunner<'_> {
                 on_event,
             )
             .await;
-        match verdict.stop {
-            Some(HookStop::Blocked(reason)) => {
-                Self::step(thread, RunEvent::HookBlock, on_event)?;
-                return Ok(RunEnd::Blocked(reason));
-            }
-            Some(HookStop::Cancelled) => return Self::end_unsent(thread, on_event),
-            None => {}
+        if let Some(reason) = verdict.block {
+            Self::step(thread, RunEvent::HookBlock, on_event)?;
+            return Ok(RunEnd::Blocked(reason));
         }
         Self::step(thread, RunEvent::Send, on_event)?;
         // A message of attached images only has no text block (providers reject empty
@@ -272,7 +260,6 @@ impl AgentRunner<'_> {
         blocks.extend(contexts.map(|c| ContentBlock::Text {
             text: format!("[hook] {c}"),
         }));
-        thread.begin_turn();
         thread.push_user_blocks(blocks);
         // Live, the prompt hooks show after the message: place them after it.
         let at = thread.compacted_messages + thread.messages.len();
@@ -294,10 +281,6 @@ impl AgentRunner<'_> {
         Self::begin(thread, RunEvent::Decision)?;
         Self::step(thread, RunEvent::Decision, on_event)?;
         let pending = thread.pending.take().ok_or(AgentError::NothingPending)?;
-        // The decision is saved before the call runs, so a restart does not ask for it (and
-        // run it) again.
-        thread.step_results = pending.known_results();
-        self.checkpoint(thread);
         match pending {
             Pending::UserCommand { call, approval } => {
                 self.finish_command(thread, call, approval, decision, on_event)
@@ -361,9 +344,6 @@ impl AgentRunner<'_> {
             .run_decided(thread, &McpTools::default(), ask, on_event)
             .await
         {
-            CallEnd::NeedsApproval { .. } if thread.cancel_requested() => {
-                Self::end_command(thread, on_event)
-            }
             CallEnd::NeedsApproval { approval, .. } => {
                 let approval =
                     self.pause(thread, Pending::UserCommand { call, approval }, on_event)?;
@@ -389,22 +369,6 @@ impl AgentRunner<'_> {
         }
         Self::step(thread, RunEvent::CommandDone, on_event)?;
         Ok(RunEnd::Done(StopReason::EndTurn))
-    }
-
-    /// Ends a run the user cancelled before the hooks let its message through: the message
-    /// is not kept, as when a hook blocks it.
-    fn end_unsent(
-        thread: &mut AgentThread,
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> Result<RunEnd, AgentError> {
-        Self::emit(
-            thread,
-            on_event,
-            AgentEvent::Notice {
-                text: "the message was not sent: its hooks did not finish".to_string(),
-            },
-        );
-        Self::end_cancelled(thread, on_event)
     }
 
     /// Ends a run the frontend cancelled.
@@ -485,9 +449,6 @@ impl AgentRunner<'_> {
         } = step;
         match end {
             CallEnd::Done(result) => results.push(result),
-            CallEnd::NeedsApproval { child, .. } if thread.cancel_requested() => {
-                results.push(self.cancel_ask(&head, child, on_event));
-            }
             // e.g. an approved command that the sandbox then stopped, or the next request
             // of a delegated child: ask again.
             CallEnd::NeedsApproval { approval, child } => {
@@ -508,7 +469,6 @@ impl AgentRunner<'_> {
         {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
             StepEnd::Finished(results) => {
-                thread.step_results.clear();
                 thread.push_user_blocks(results);
                 self.drive(thread, mcp, on_event).await
             }
@@ -567,7 +527,6 @@ impl AgentRunner<'_> {
                     "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
                         .to_string(),
             }),
-            CallEnd::NeedsApproval { .. } if thread.cancel_requested() => {}
             CallEnd::NeedsApproval { approval, .. } => {
                 let approval =
                     self.pause(thread, Pending::UserCommand { call, approval }, on_event)?;
@@ -582,7 +541,7 @@ impl AgentRunner<'_> {
     fn recover(thread: &mut AgentThread) -> Result<(), AgentError> {
         if !matches!(
             thread.run.phase(),
-            RunPhase::CallingModel | RunPhase::RunningTools | RunPhase::Finishing
+            RunPhase::CallingModel | RunPhase::RunningTools
         ) {
             return Ok(());
         }
@@ -645,14 +604,6 @@ impl AgentRunner<'_> {
             if thread.cancel_requested() {
                 return Self::end_cancelled(thread, on_event);
             }
-            // Not before the first answer to a message: that one goes first.
-            let after_step = step > 0
-                || thread.messages.last().is_some_and(|m| {
-                    matches!(m.content.first(), Some(ContentBlock::ToolResult { .. }))
-                });
-            if after_step && !self.take_messages(thread, &hooks, on_event).await {
-                return Self::end_cancelled(thread, on_event);
-            }
             self.checkpoint(thread);
             if self.limits.compact_at_tokens > 0
                 && thread.context_tokens > self.limits.compact_at_tokens
@@ -713,9 +664,25 @@ impl AgentRunner<'_> {
             if response.stop != StopReason::ToolUse || calls.is_empty() {
                 Self::close_unanswered(thread, &calls, &response.stop);
                 if response.stop == StopReason::EndTurn && calls.is_empty() {
-                    Self::step(thread, RunEvent::Finish, on_event)?;
-                    self.checkpoint(thread);
-                    match self.finish_turn(thread, &hooks, on_event).await? {
+                    let last = Self::last_text(thread);
+                    let verdict = self
+                        .fire(
+                            thread,
+                            &hooks,
+                            HookEvent::TurnEnd,
+                            None,
+                            json!({ "lastMessage": last }),
+                            on_event,
+                        )
+                        .await;
+                    if let Some(reason) = verdict.block {
+                        thread.push_user_blocks(vec![ContentBlock::Text {
+                            text: format!("[hook] {reason}"),
+                        }]);
+                        Self::step(thread, RunEvent::TurnEndBlock, on_event)?;
+                        continue;
+                    }
+                    match self.turn_gate(thread, on_event).await? {
                         GateStep::Pass => {}
                         GateStep::Back => {
                             Self::step(thread, RunEvent::TurnEndBlock, on_event)?;
@@ -724,6 +691,7 @@ impl AgentRunner<'_> {
                         GateStep::Paused(approval) => return Ok(RunEnd::Paused(approval)),
                         GateStep::Cancelled => return Self::end_cancelled(thread, on_event),
                     }
+                    self.run_checks(thread, on_event).await;
                 }
                 Self::emit(
                     thread,
@@ -759,9 +727,6 @@ impl AgentRunner<'_> {
                 steps: self.limits.max_steps,
             },
         );
-        if let Some(turn) = &mut thread.turn {
-            turn.unchecked = true;
-        }
         Self::step(thread, RunEvent::StepLimit, on_event)?;
         Ok(RunEnd::StepLimit)
     }
@@ -861,9 +826,6 @@ impl AgentRunner<'_> {
             };
             match Box::pin(self.execute_call(thread, hooks, mcp, call, mode, on_event)).await {
                 CallEnd::Done(result) => results.push(result),
-                CallEnd::NeedsApproval { child, .. } if thread.cancel_requested() => {
-                    results.push(self.cancel_ask(call, child, on_event));
-                }
                 CallEnd::NeedsApproval { approval, child } => {
                     let step = ToolStep {
                         head: call.clone(),
@@ -1055,10 +1017,9 @@ impl AgentRunner<'_> {
                 on_event,
             )
             .await;
-        verdict.stop.map(|stop| match stop {
-            HookStop::Blocked(reason) => format!("blocked by hook: {reason}"),
-            HookStop::Cancelled => format!("not run: {CANCELLED}"),
-        })
+        verdict
+            .block
+            .map(|reason| format!("blocked by hook: {reason}"))
     }
 
     /// Runs the `post_tool` hooks of a call that ran; their notes join its result.
@@ -1083,12 +1044,7 @@ impl AgentRunner<'_> {
                 on_event,
             )
             .await;
-        // The tool already ran: a cancel here only skips the notes.
-        let blocked = match verdict.stop {
-            Some(HookStop::Blocked(reason)) => Some(reason),
-            Some(HookStop::Cancelled) | None => None,
-        };
-        for note in verdict.contexts.into_iter().chain(blocked) {
+        for note in verdict.contexts.into_iter().chain(verdict.block) {
             content.push_str(&format!("\n[hook] {note}"));
         }
     }
@@ -1111,20 +1067,7 @@ impl AgentRunner<'_> {
         }
     }
 
-    /// The result of a call that asked while the user cancelled the run: nobody answers
-    /// it, and the delegated child that waits for the answer ends too.
-    fn cancel_ask(
-        &self,
-        call: &ToolCall,
-        child: Option<ChildRef>,
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> ContentBlock {
-        if let Some(child) = child {
-            self.cancel_child(&child.id);
-        }
-        Self::finish_call(call, (format!("not run: {CANCELLED}"), true), on_event)
-    }
-
+    /// Sends `event` and keeps it for the thread log when it is a notice line.
     /// A model call failed: a rate limit becomes a notice and the thread's
     /// `rate_limit` (thread lists show it), then the run ends.
     fn model_failed(
@@ -1144,7 +1087,6 @@ impl AgentRunner<'_> {
         Err(err)
     }
 
-    /// Sends `event` and keeps it for the thread log when it is a notice line.
     fn emit(
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),

@@ -9,12 +9,15 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::thread::AgentThread;
+use crate::llm::{ContentBlock, Role};
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{ComponentCheck, META_FILE, RepoTrust, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
 /// Output kept per failed check, from the end (where test runners print the summary).
 const MAX_OUTPUT_BYTES: usize = 4_000;
+/// Tools whose `path` input names a file the turn changed.
+const WRITE_TOOLS: [&str; 2] = ["write_file", "edit_file"];
 /// Prefixes of notes Connor adds to user turns; they do not start a new turn.
 pub(super) const NOTE_PREFIXES: [&str; 4] = ["[hook]", "[check]", "[context]", "[gate]"];
 
@@ -33,7 +36,50 @@ pub struct ChecksHelpers;
 impl ChecksHelpers {
     /// Files written successfully since the user's last prompt (repo-relative).
     pub fn touched(thread: &AgentThread) -> Vec<String> {
-        thread.turn_files().into_iter().collect()
+        let start = thread
+            .messages
+            .iter()
+            .rposition(|m| {
+                m.role == Role::User
+                    && m.content.iter().any(|b| match b {
+                        ContentBlock::Text { text } => {
+                            !NOTE_PREFIXES.iter().any(|p| text.starts_with(p))
+                        }
+                        _ => false,
+                    })
+            })
+            .unwrap_or(0);
+        let turn = &thread.messages[start..];
+        let failed: Vec<&str> = turn
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|b| match b {
+                ContentBlock::ToolResult {
+                    tool_use_id,
+                    is_error: true,
+                    ..
+                } => Some(tool_use_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut paths: Vec<String> = turn
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|b| match b {
+                ContentBlock::ToolUse { id, name, input }
+                    if WRITE_TOOLS.contains(&name.as_str()) && !failed.contains(&id.as_str()) =>
+                {
+                    input
+                        .get("path")
+                        .and_then(|p| p.as_str())
+                        .map(str::to_string)
+                }
+                _ => None,
+            })
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths
     }
 
     /// The checks of each component (deepest `.connor.jsonc` folder) that owns a path.
@@ -152,7 +198,7 @@ impl ChecksHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::{ContentBlock, Message, Role};
+    use crate::llm::{Message, Role};
     use serde_json::json;
 
     fn msg(role: Role, content: Vec<ContentBlock>) -> Message {

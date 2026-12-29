@@ -30,22 +30,19 @@ impl QueueLines {
                 let ended = item.text.lines().filter(|l| l.starts_with("- ")).count();
                 format!("wake: {ended} thread(s) ended")
             }
-            (QueuedFrom::Later, _) => format!("after the run: {first}"),
             (QueuedFrom::User, _) => first.to_string(),
         }
     }
 
-    /// `/queue`: the numbered list. `steers`: a run takes the user's messages after its step.
-    pub fn list(items: &[QueuedMessage], steers: bool) -> String {
+    /// `/queue`: the numbered list.
+    pub fn list(items: &[QueuedMessage]) -> String {
         if items.is_empty() {
             return "nothing is queued".to_string();
         }
-        let when = if steers {
-            "a run reads your messages after its step; the others start when it ends done"
-        } else {
-            "the first starts when a run ends done"
-        };
-        let mut out = format!("queued ({}; {when}):", items.len());
+        let mut out = format!(
+            "queued ({}; the first starts when a run ends done):",
+            items.len()
+        );
         for (n, item) in items.iter().enumerate() {
             out.push_str(&format!("\n{}. {}", n + 1, Self::line(item)));
         }
@@ -70,7 +67,7 @@ mod tests {
 
     #[test]
     fn lines_name_who_queued_and_the_list_is_numbered() {
-        assert_eq!(QueueLines::list(&[], true), "nothing is queued");
+        assert_eq!(QueueLines::list(&[]), "nothing is queued");
         let items = [
             item("run tests\nthen more", QueuedFrom::User, None),
             item("use the new API", QueuedFrom::Lead, Some("lead-1")),
@@ -82,7 +79,7 @@ mod tests {
             ),
         ];
         assert_eq!(
-            QueueLines::list(&items, false),
+            QueueLines::list(&items),
             "queued (4; the first starts when a run ends done):\n1. run tests\n2. lead lead-1: use the new API\n3. cli: ping\n4. wake: 2 thread(s) ended"
         );
     }

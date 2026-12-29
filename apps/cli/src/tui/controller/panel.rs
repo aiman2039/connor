@@ -203,18 +203,14 @@ impl Controller {
         decided
     }
 
-    /// "Tell Connor what to do instead": the message is queued, then the request is denied,
-    /// so it is the next thing the agent reads (a CLI agent: after its turn). When the
-    /// request cannot be denied, the message leaves the queue again: the user can resend it.
+    /// "Tell Connor what to do instead": the request is denied, then the message is queued,
+    /// so it is the next thing the agent reads after this turn. When the request cannot be
+    /// denied, nothing is queued and the user can send the message again.
     pub(super) fn tell(&mut self, text: &str) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());
         }
-        let queued = self.queue_message(text)?;
-        let denied = self.decide(Decision::Deny);
-        if denied.is_err() {
-            self.unqueue(queued);
-        }
-        denied
+        self.decide(Decision::Deny)?;
+        self.queue_message(text)
     }
 }

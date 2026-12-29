@@ -40,13 +40,13 @@ pub(in crate::agent) struct PruneReport {
 pub(in crate::agent) struct PruneHelpers;
 
 impl PruneHelpers {
-    /// Shortens long tool results of the current turn (after the prompt at `start`),
-    /// oldest first, never in the last [`KEEP_STEPS`] steps, until at least `need_chars`
+    /// Shortens long tool results of the current turn (after the latest user prompt),
+    /// oldest first, never in the last `keep_steps` steps, until at least `need_chars`
     /// characters are gone. Running it again on its output changes nothing.
-    pub fn prune(messages: &mut [Message], start: usize, need_chars: usize) -> PruneReport {
+    pub fn prune(messages: &mut [Message], keep_steps: usize, need_chars: usize) -> PruneReport {
         let mut report = PruneReport::default();
-        let steps = Self::result_messages(messages, start);
-        let old = steps.len().saturating_sub(KEEP_STEPS);
+        let steps = Self::result_messages(messages);
+        let old = steps.len().saturating_sub(keep_steps);
         for &index in &steps[..old] {
             let message = &mut messages[index];
             if message.raw.is_some() {
@@ -77,22 +77,29 @@ impl PruneHelpers {
     }
 
     /// Where compaction can cut inside the current turn: the index of a tool-results
-    /// message followed by an assistant message, with [`KEEP_STEPS`] newer steps after it.
+    /// message followed by an assistant message, with `keep_steps` newer steps after it.
     /// The caller replaces that message with [`Self::mid_turn_note`] and drops the
     /// messages before it. `None` when the turn has too few steps.
-    pub fn mid_turn_cut(messages: &[Message], start: usize) -> Option<usize> {
-        let steps = Self::result_messages(messages, start);
-        let at = *steps.get(steps.len().checked_sub(KEEP_STEPS + 1)?)?;
+    pub fn mid_turn_cut(messages: &[Message], keep_steps: usize) -> Option<usize> {
+        let steps = Self::result_messages(messages);
+        let at = *steps.get(steps.len().checked_sub(keep_steps + 1)?)?;
         messages
             .get(at + 1)
             .is_some_and(|next| next.role == Role::Assistant)
             .then_some(at)
     }
 
-    /// The user's request of the current turn, verbatim: the text of its prompt message at
-    /// `start`, or the request an earlier [`Self::mid_turn_note`] repeats.
-    pub fn turn_prompt(messages: &[Message], start: usize) -> String {
-        let Some(message) = messages.get(start) else {
+    /// Index of the latest user prompt (a user message that starts with text).
+    pub fn latest_prompt(messages: &[Message]) -> Option<usize> {
+        messages.iter().rposition(|m| {
+            m.role == Role::User && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
+        })
+    }
+
+    /// The user's request of the current turn, verbatim: the latest prompt's text, or
+    /// the request an earlier [`Self::mid_turn_note`] repeats.
+    pub fn turn_prompt(messages: &[Message]) -> String {
+        let Some(message) = Self::latest_prompt(messages).map(|i| &messages[i]) else {
             return String::new();
         };
         let text = message
@@ -117,10 +124,10 @@ impl PruneHelpers {
         }]
     }
 
-    /// Tool-results messages (user messages that start with a result) of the turn whose
-    /// prompt is at `start`.
-    fn result_messages(messages: &[Message], start: usize) -> Vec<usize> {
-        (start + 1..messages.len())
+    /// Tool-results messages (user messages that start with a result) of the current turn.
+    fn result_messages(messages: &[Message]) -> Vec<usize> {
+        let start = Self::latest_prompt(messages).map_or(0, |i| i + 1);
+        (start..messages.len())
             .filter(|&i| {
                 messages[i].role == Role::User
                     && matches!(
@@ -233,7 +240,7 @@ mod tests {
     fn prunes_oldest_first_and_keeps_the_last_steps() {
         let mut messages = turn(6);
         let before = messages.clone();
-        let report = PruneHelpers::prune(&mut messages, 0, usize::MAX);
+        let report = PruneHelpers::prune(&mut messages, KEEP_STEPS, usize::MAX);
         // 6 steps, 4 kept: the results at messages 2 and 4 are pruned.
         assert_eq!(report.results, 2);
         assert_eq!(report.messages, vec![2, 4]);
@@ -261,14 +268,14 @@ mod tests {
     #[test]
     fn prune_stops_at_the_target_and_is_idempotent() {
         let mut messages = turn(8);
-        let report = PruneHelpers::prune(&mut messages, 0, 1);
+        let report = PruneHelpers::prune(&mut messages, KEEP_STEPS, 1);
         assert_eq!(report.results, 1);
         assert_eq!(report.messages, vec![2]);
         assert!(!result(&messages[4]).contains(PRUNE_MARK));
         let mut again = messages.clone();
-        PruneHelpers::prune(&mut again, 0, usize::MAX);
+        PruneHelpers::prune(&mut again, KEEP_STEPS, usize::MAX);
         let mut twice = again.clone();
-        let report = PruneHelpers::prune(&mut twice, 0, usize::MAX);
+        let report = PruneHelpers::prune(&mut twice, KEEP_STEPS, usize::MAX);
         assert_eq!(report, PruneReport::default());
         assert_eq!(twice, again);
     }
@@ -283,7 +290,7 @@ mod tests {
             messages.extend(step(&format!("c{i}"), "short"));
         }
         let before = messages.clone();
-        let report = PruneHelpers::prune(&mut messages, 3, usize::MAX);
+        let report = PruneHelpers::prune(&mut messages, KEEP_STEPS, usize::MAX);
         assert_eq!(report.results, 0);
         assert_eq!(messages, before);
     }
@@ -301,22 +308,22 @@ mod tests {
     fn mid_turn_cut_leaves_the_last_steps() {
         let messages = turn(6);
         // Results at 2, 4, …, 12; keep 4 steps → cut at the result message 4.
-        assert_eq!(PruneHelpers::mid_turn_cut(&messages, 0), Some(4));
+        assert_eq!(PruneHelpers::mid_turn_cut(&messages, KEEP_STEPS), Some(4));
         assert_eq!(messages[5].role, Role::Assistant);
-        assert_eq!(PruneHelpers::mid_turn_cut(&turn(4), 0), None);
-        assert_eq!(PruneHelpers::mid_turn_cut(&turn(5), 0), Some(2));
+        assert_eq!(PruneHelpers::mid_turn_cut(&turn(4), KEEP_STEPS), None);
+        assert_eq!(PruneHelpers::mid_turn_cut(&turn(5), KEEP_STEPS), Some(2));
     }
 
     #[test]
     fn turn_prompt_survives_a_mid_turn_note() {
         let messages = turn(2);
-        assert_eq!(PruneHelpers::turn_prompt(&messages, 0), "do the task");
+        assert_eq!(PruneHelpers::turn_prompt(&messages), "do the task");
         let mut after = vec![Message {
             role: Role::User,
             content: PruneHelpers::mid_turn_note("do the task"),
             raw: None,
         }];
         after.extend(step("c9", "r"));
-        assert_eq!(PruneHelpers::turn_prompt(&after, 0), "do the task");
+        assert_eq!(PruneHelpers::turn_prompt(&after), "do the task");
     }
 }

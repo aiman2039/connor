@@ -3,7 +3,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::agent::run_phase::RunOutcome;
 use crate::agent::store::{
     ThreadHeader, ThreadOrigin, ThreadRunStatus, ThreadStore, ThreadSummary,
 };
@@ -14,11 +13,6 @@ use crate::agent::{CliStates, WorktreeHelpers};
 use crate::config::LayeredSettings;
 use crate::llm::{ApiAccount, Role, ToolSpec};
 
-#[path = "runner_wait.rs"]
-mod wait;
-
-use wait::WAIT_TICK;
-
 /// Children of one lead that work (or wait for an approval) at once.
 pub(super) const SPAWN_MAX_WORKING: usize = 5;
 /// `spawn_thread` and `prompt_thread` calls (together) per user turn of the lead.
@@ -26,6 +20,8 @@ pub(super) const SPAWN_MAX_PER_TURN: usize = 10;
 /// Longest `wait_threads` wait: equal to `STALL_AFTER_TOOL`, so a waiting lead is not
 /// flagged stalled.
 pub(super) const WAIT_MAX_SECS: u64 = 900;
+/// `wait_threads` looks again at least this often (changes made by other processes).
+const WAIT_TICK: Duration = Duration::from_secs(5);
 /// The child's text in a `read_thread` result is cut to this many characters.
 const READ_CHARS: usize = 8_000;
 /// Most replies `read_thread` gives (`last`).
@@ -93,18 +89,6 @@ struct OptionsInput<'a> {
     plan: bool,
 }
 
-/// What the threads of one lead used of the user's caps.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LeadBudget {
-    /// Estimated, in millionths of a US dollar; a thread without a price counts 0.
-    pub spent: u64,
-    /// `None` = no cap.
-    pub cost_cap: Option<u64>,
-    /// Runs of threads on CLI instances, which report no tokens.
-    pub cli_runs: u32,
-    pub cli_cap: u32,
-}
-
 pub(super) struct ThreadTools;
 
 impl ThreadTools {
@@ -134,7 +118,7 @@ impl ThreadTools {
             ),
             spec(
                 "list_threads",
-                "List the threads you started: status (working, blocked, or how its last run ended: done, stopped, error, interrupted), stall time, scope, branch, model calls, tokens, files written, and what a blocked thread waits for.",
+                "List the threads you started: status (working, blocked, done, error, idle), stall time, scope, branch, model calls, tokens, files written, and what a blocked thread waits for.",
                 json!({ "type": "object", "properties": {}, "additionalProperties": false }),
             ),
             spec(
@@ -147,7 +131,7 @@ impl ThreadTools {
             ),
             spec(
                 "wait_threads",
-                "Wait until threads you started stop working (their run ended, or they are blocked), without model calls. `until`: `any` (default) or `all`. `ids`: default, your working threads. Returns on timeout (at most 900 s). You cannot answer a blocked thread's request; tell the user.",
+                "Wait until threads you started stop working (done, error, blocked or idle), without model calls. `until`: `any` (default) or `all`. `ids`: default, your working threads. Returns on timeout (at most 900 s). You cannot answer a blocked thread's request; tell the user.",
                 json!({ "type": "object", "properties": {
                     "ids": { "type": "array", "items": { "type": "string" } },
                     "until": { "type": "string", "enum": ["any", "all"] },
@@ -156,7 +140,7 @@ impl ThreadTools {
             ),
             spec(
                 "prompt_thread",
-                "Send a follow-up message to a thread you started. A thread whose run ended runs again in the background with this message. A thread that works or waits for the user's approval queues it: it runs when the current run ends done (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
+                "Send a follow-up message to a thread you started. A thread that is done, idle or ended with an error runs again in the background with this message. A thread that works or waits for the user's approval queues it: it runs when the current run ends done (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
                 json!({ "type": "object", "properties": {
                     "id": { "type": "string" },
                     "prompt": { "type": "string", "description": "The thread's next message" } },
@@ -186,16 +170,26 @@ impl ThreadTools {
             .map(|note| note.lines().next().unwrap_or(STOP_NOTE).to_string())
     }
 
-    /// What a lead reads for a child: `working` or `blocked` from its row, else how its last
-    /// run ended, whether or not the user looked at the thread.
-    fn state(row: &ThreadSummary, thread: &AgentThread) -> &'static str {
-        if row.runs() {
-            return row.status.name();
+    fn status(status: ThreadRunStatus) -> &'static str {
+        match status {
+            ThreadRunStatus::Working => "working",
+            ThreadRunStatus::Blocked => "blocked",
+            ThreadRunStatus::Idle => "idle",
+            ThreadRunStatus::Done => "done",
+            ThreadRunStatus::Error => "error",
         }
-        thread
-            .run
-            .outcome()
-            .map_or_else(|| row.status.name(), RunOutcome::label)
+    }
+
+    fn runs(row: &ThreadSummary) -> bool {
+        !row.header.archived
+            && matches!(
+                row.status,
+                ThreadRunStatus::Working | ThreadRunStatus::Blocked
+            )
+    }
+
+    fn active(row: &ThreadSummary) -> bool {
+        !row.header.archived && row.status != ThreadRunStatus::Idle
     }
 
     fn overlap(a: &str, b: &str) -> bool {
@@ -237,7 +231,7 @@ impl ThreadTools {
     fn working_budget(children: &[&ThreadSummary], except: Option<&str>) -> Result<(), String> {
         let running = children
             .iter()
-            .filter(|r| Some(r.header.id.as_str()) != except && r.runs())
+            .filter(|r| Some(r.header.id.as_str()) != except && Self::runs(r))
             .count();
         if running >= SPAWN_MAX_WORKING {
             return Err(format!(
@@ -256,7 +250,7 @@ impl ThreadTools {
         if let Some(other) = children.iter().find(|r| {
             Some(r.header.id.as_str()) != except
                 && !readers.contains(&r.header.id)
-                && r.runs()
+                && Self::active(r)
                 && r.scope
                     .as_deref()
                     .is_some_and(|scope| Self::overlap(scope, component))
@@ -265,7 +259,7 @@ impl ThreadTools {
                 "`{component}` overlaps thread `{}` on `{}` ({}); wait for it, or pick a component that does not contain it and is not inside it",
                 other.header.id,
                 other.scope.as_deref().unwrap_or("?"),
-                other.status.name()
+                Self::status(other.status)
             ));
         }
         Ok(())
@@ -373,12 +367,12 @@ impl ThreadTools {
         Ok(Some(choice))
     }
 
-    /// The working and blocked children that are read-only (`plan: true`, #782): they write nothing,
+    /// The active children that are read-only (`plan: true`, #782): they write nothing,
     /// so they overlap nothing.
     fn readers(store: &ThreadStore, children: &[&ThreadSummary]) -> Vec<String> {
         children
             .iter()
-            .filter(|r| r.runs())
+            .filter(|r| Self::active(r))
             .filter(|r| {
                 store
                     .load(&r.header.id)
@@ -396,10 +390,10 @@ impl ThreadTools {
                 "`from`: `{from}` is not a thread you started; see `list_threads`"
             ));
         };
-        if source.runs() {
+        if Self::runs(source) {
             return Err(format!(
                 "`from`: thread `{from}` is {}, so its branch may still move; call `wait_threads` and start this thread when it stops",
-                source.status.name()
+                Self::status(source.status)
             ));
         }
         source
@@ -502,7 +496,7 @@ impl ThreadTools {
         }
         lines.push("refused:".to_string());
         lines.extend(refused);
-        let running = input.children.iter().filter(|r| r.runs()).count();
+        let running = input.children.iter().filter(|r| Self::runs(r)).count();
         lines.push(format!(
             "working threads: {running} of {SPAWN_MAX_WORKING} ({} more may start)",
             SPAWN_MAX_WORKING.saturating_sub(running)
@@ -628,11 +622,7 @@ impl ThreadTools {
 
     /// One `list_threads` / `wait_threads` line for a child.
     fn line(store: &ThreadStore, host: &dyn ThreadHost, row: &ThreadSummary) -> String {
-        let child = store.load(&row.header.id).ok().map(|(_, thread, _)| thread);
-        let state = child
-            .as_ref()
-            .map_or_else(|| row.status.name(), |t| Self::state(row, t));
-        let mut line = format!("- `{}` {state}", row.header.id);
+        let mut line = format!("- `{}` {}", row.header.id, Self::status(row.status));
         if let Some(secs) = row.stalled_secs {
             line.push_str(&format!(" (stalled {secs} s)"));
         }
@@ -649,7 +639,7 @@ impl ThreadTools {
         if let Some(micro) = row.cost.micro_usd {
             line.push_str(&format!(", about ${:.2}", micro as f64 / 1_000_000.0));
         }
-        if let Some(thread) = child {
+        if let Ok((_, thread, _)) = store.load(&row.header.id) {
             if thread.plan_locked {
                 line.push_str(", read-only");
             }
@@ -872,8 +862,8 @@ impl LeadCall<'_> {
         ))
     }
 
-    /// A follow-up message to a child. A child whose run ended (or that never
-    /// ran) runs it at once. A working or blocked child queues it (#781): it starts as the
+    /// A follow-up message to a child. A child that is done, idle or ended with an error
+    /// runs it at once. A working or blocked child queues it (#781): it starts as the
     /// child's next run when the current run ends done; a blocked child's request stays the
     /// user's (`POST …/decision`). A prompt to a CLI child counts toward the CLI run cap
     /// (#783) when it is sent or queued, even if a queued one is later dropped.
@@ -1003,11 +993,9 @@ impl LeadCall<'_> {
                 ));
             }
             status => {
-                let state = store
-                    .load(&id)
-                    .map_or_else(|_| status.name(), |(_, t, _)| ThreadTools::state(child, &t));
                 return Ok(format!(
-                    "thread `{id}` is {state}, not working; nothing to stop"
+                    "thread `{id}` is {}, not working; nothing to stop",
+                    ThreadTools::status(status)
                 ));
             }
         }
@@ -1028,13 +1016,9 @@ impl LeadCall<'_> {
         // Taken once the run ended; a run started since (the user's) keeps its lock.
         let noted = store.lock(&id).ok().and_then(|_lock| {
             let (_, mut child, saved) = store.load(&id).ok()?;
-            let state = child
-                .run
-                .outcome()
-                .map_or_else(|| status.name(), RunOutcome::label);
             child.close_interrupted();
             child.add_context(&note);
-            store.save(&mut child, saved).ok().map(|_| state)
+            store.save(&mut child, saved).ok()
         });
         let kept = if noted.is_some() {
             format!(" Its next run sees the note \"{note}\".")
@@ -1043,7 +1027,7 @@ impl LeadCall<'_> {
         };
         Ok(format!(
             "stopped thread `{id}`: its run ended as the user's Stop ends a run (now {}).{kept} Call `prompt_thread` to give it new work.",
-            noted.unwrap_or_else(|| status.name())
+            ThreadTools::status(status)
         ))
     }
 
@@ -1162,7 +1146,7 @@ impl LeadCall<'_> {
             ));
         };
         let (_, child, _) = self.store().load(&id).map_err(|err| err.to_string())?;
-        let mut status = ThreadTools::state(row, &child).to_string();
+        let mut status = ThreadTools::status(row.status).to_string();
         if let Some(ask) = ThreadTools::blocked_ask(self.host, row, &child) {
             status.push_str(&format!(" (waits for the user to allow {ask})"));
         }
@@ -1231,6 +1215,72 @@ impl LeadCall<'_> {
             timeout_secs,
         }))
     }
+
+    /// Waits on the host's change signal (and a 5 s tick) until `wait`'s condition holds
+    /// for its threads, its deadline passes, or `cancel` fires. No model call is made.
+    /// `on_waiting` hears once how many threads it waits on.
+    pub async fn wait_on(
+        host: &dyn ThreadHost,
+        thread_root: &Path,
+        wait: &ParkedWait,
+        cancel: Option<&RunCancel>,
+        on_waiting: &mut (dyn FnMut(usize) + Send),
+    ) -> Result<String, String> {
+        let mut changes = host.changes();
+        changes.borrow_and_update();
+        let store = ThreadStore::for_thread_root(thread_root);
+        let mut shown = false;
+        loop {
+            let rows = host.rows()?;
+            let watched: Vec<&ThreadSummary> = rows
+                .iter()
+                .filter(|r| wait.ids.contains(&r.header.id))
+                .collect();
+            let settled = watched
+                .iter()
+                .filter(|r| r.status != ThreadRunStatus::Working)
+                .count();
+            let holds = if wait.all {
+                settled == watched.len()
+            } else {
+                settled > 0
+            };
+            let now = now_ms();
+            if holds || now >= wait.deadline_ms {
+                let head = if holds {
+                    format!(
+                        "wait ended after {} s",
+                        now.saturating_sub(wait.started_ms) / 1000
+                    )
+                } else {
+                    format!("timed out after {} s", wait.timeout_secs)
+                };
+                let lines: Vec<String> = watched
+                    .iter()
+                    .map(|row| ThreadTools::line(&store, host, row))
+                    .collect();
+                return Ok(format!(
+                    "{head}; {settled} of {} stopped working.\n{}\nA blocked thread waits for the user (Fleet, notifications); you cannot answer it.",
+                    watched.len(),
+                    lines.join("\n")
+                ));
+            }
+            if !shown {
+                on_waiting(watched.len() - settled);
+                shown = true;
+            }
+            let pause = WAIT_TICK.min(Duration::from_millis(wait.deadline_ms - now));
+            let signal = async {
+                // A closed signal cannot wake the wait; the tick still bounds it.
+                if let Ok(Err(_)) = tokio::time::timeout(pause, changes.changed()).await {
+                    tokio::time::sleep(pause).await;
+                }
+            };
+            if RunCancel::race(cancel, signal).await.is_none() {
+                return Err(format!("not finished: {CANCELLED}"));
+            }
+        }
+    }
 }
 
 /// The `wait_threads` result when no child works.
@@ -1258,7 +1308,7 @@ impl AgentRunner<'_> {
             name: &call.name,
             call_id: &call.id,
             input: &call.input,
-            earlier_starts: thread.turn_calls(&STARTS, &call.id),
+            earlier_starts: AgentRunner::earlier_calls(thread, &STARTS, &call.id),
         })
     }
 
@@ -1266,17 +1316,6 @@ impl AgentRunner<'_> {
     /// ([`LeadCall`]) read the same value.
     pub fn cost_cap() -> Option<u64> {
         ThreadTools::cost_cap_now()
-    }
-
-    /// What the threads of `lead` (in the thread list `rows` of the repo `root`) used, and
-    /// the user's caps.
-    pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget {
-        LeadBudget {
-            spent: ThreadTools::spent(&ThreadTools::children(rows, lead)),
-            cost_cap: Self::cost_cap(),
-            cli_runs: CliStates::new(root).cli_runs(lead),
-            cli_cap: ThreadTools::cli_runs_cap(),
-        }
     }
 
     /// True once the children of `lead` (in the thread list `rows`) spent the user's cost
@@ -1322,6 +1361,132 @@ impl AgentRunner<'_> {
             Ok(text) => (text, false),
             Err(text) => (text, true),
         }
+    }
+
+    /// Checks the call, saves the wait in the lead (`parked_wait`, so a restart resumes
+    /// it), waits, and clears it.
+    async fn wait_threads(
+        &self,
+        thread: &mut AgentThread,
+        call: &ToolCall,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<String, String> {
+        let Some(wait) = self.lead_call(thread, call)?.new_wait()? else {
+            return Ok(NOTHING_TO_WAIT.to_string());
+        };
+        thread.parked_wait = Some(wait);
+        self.checkpoint(thread);
+        let result = self.wait_parked(thread, on_event).await;
+        thread.parked_wait = None;
+        result
+    }
+
+    /// Waits on the saved wait of the lead ([`LeadCall::wait_on`]).
+    async fn wait_parked(
+        &self,
+        thread: &AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<String, String> {
+        let Some(host) = self.threads else {
+            return Err("thread tools run only in `connor tui`".to_string());
+        };
+        LeadCall::lead_header(self.workspace_root, &thread.id)?;
+        let Some(wait) = thread.parked_wait.clone() else {
+            return Err("no wait is saved".to_string());
+        };
+        // The status line of the frontends; the result ends it.
+        let mut on_waiting = |threads: usize| {
+            on_event(AgentEvent::ThreadsWaiting {
+                tool_call_id: wait.call_id.clone(),
+                threads,
+            });
+        };
+        LeadCall::wait_on(
+            host,
+            self.workspace_root,
+            &wait,
+            thread.cancel.as_ref(),
+            &mut on_waiting,
+        )
+        .await
+    }
+
+    /// The saved wait of a lead whose run stopped inside `wait_threads` (a restart): the
+    /// last message is the model's and has that call, with no result. `None` otherwise.
+    pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait> {
+        let wait = thread.parked_wait.as_ref()?;
+        if thread.pending.is_some() {
+            return None;
+        }
+        let last = thread
+            .messages
+            .last()
+            .filter(|m| m.role == Role::Assistant)?;
+        last.content
+            .iter()
+            .any(|b| matches!(b, ContentBlock::ToolUse { id, .. } if *id == wait.call_id))
+            .then_some(wait)
+    }
+
+    /// The user's Resume of a lead's `wait_threads` call that a restart
+    /// interrupted (#657): waits again on the same threads until the saved deadline, then
+    /// the model goes on. Never started without the user.
+    /// The other calls of that step get the "interrupted" result: none runs again, so no
+    /// spawn is repeated. A thread with no open wait is refused.
+    pub async fn resume_wait(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        let Some(wait) = Self::parked_wait_of(thread).cloned() else {
+            thread.parked_wait = None;
+            return Err(AgentError::NothingParked);
+        };
+        // The interrupted run ends in the transition log; its open calls stay open.
+        if matches!(
+            thread.run.phase(),
+            RunPhase::CallingModel | RunPhase::RunningTools
+        ) {
+            thread.run.apply(RunEvent::Interrupted)?;
+        }
+        thread.rate_limit = None;
+        thread.run.start(false);
+        Self::step(thread, RunEvent::ResumeWait, on_event)?;
+        let calls: Vec<ToolCall> = thread.messages.last().map_or_default(|m| {
+            m.content
+                .iter()
+                .filter_map(|b| match b {
+                    ContentBlock::ToolUse { id, name, input } => Some(ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        input: input.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect()
+        });
+        let mut results = Vec::new();
+        for call in &calls {
+            let outcome = if call.id == wait.call_id {
+                let outcome = self.wait_parked(thread, on_event).await;
+                thread.parked_wait = None;
+                match outcome {
+                    Ok(text) => (text, false),
+                    Err(text) => (text, true),
+                }
+            } else {
+                (crate::agent::thread::INTERRUPTED.to_string(), true)
+            };
+            results.push(Self::finish_call(call, outcome, on_event));
+        }
+        if thread.cancel_requested() {
+            thread.push_user_blocks(results);
+            return Self::end_cancelled(thread, on_event);
+        }
+        Self::step(thread, RunEvent::Results, on_event)?;
+        thread.push_user_blocks(results);
+        let mcp = self.mcp(thread, on_event).await;
+        self.drive(thread, &mcp, on_event).await
     }
 }
 

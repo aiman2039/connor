@@ -137,7 +137,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::super::tests::{DONE, FakeHost, repo, turn};
+    use super::super::tests::{FakeHost, repo, turn};
     use super::*;
     use crate::agent::{ThreadHeader, ThreadRunStatus, ThreadStore};
 
@@ -230,7 +230,7 @@ mod tests {
             refused.is_error && refused.text.contains("CLI run cap reached"),
             "{refused:?}"
         );
-        host.finish(&child, DONE, "done");
+        host.finish(&child, ThreadRunStatus::Done, "done");
         let prompt = call(
             &lead,
             "prompt_thread",

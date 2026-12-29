@@ -27,8 +27,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) {
         let need_chars = thread.context_tokens.saturating_sub(target_tokens) * 4;
-        let start = thread.turn_start();
-        let report = PruneHelpers::prune(&mut thread.messages, start, need_chars as usize);
+        let report = PruneHelpers::prune(&mut thread.messages, KEEP_STEPS, need_chars as usize);
         if report.results == 0 {
             return;
         }
@@ -90,15 +89,15 @@ impl AgentRunner<'_> {
         cut: &CompactCut,
     ) -> Result<Option<String>, AgentError> {
         let (removed, mid_turn) = match cut {
-            CompactCut::Prompt(at) => (thread.leading(*at), String::new()),
+            CompactCut::Prompt(at) => (&thread.messages[..*at], String::new()),
             CompactCut::MidTurn { at, prompt } => (
-                thread.messages[..=*at].to_vec(),
+                &thread.messages[..=*at],
                 format!(
                     "\n\nThe cut is in the middle of the current turn: the conversation ends with earlier tool steps of a task that is still running. Keep what they found and changed. The user's latest prompt, verbatim:\n<prompt>\n{prompt}\n</prompt>"
                 ),
             ),
         };
-        let transcript = Self::transcript(thread.summary.as_deref(), &removed);
+        let transcript = Self::transcript(thread.summary.as_deref(), removed);
         let request = crate::llm::Message {
             role: crate::llm::Role::User,
             content: vec![ContentBlock::Text {
@@ -143,7 +142,6 @@ impl AgentRunner<'_> {
         let at = match cut {
             CompactCut::Prompt(at) => *at,
             CompactCut::MidTurn { at, prompt } => {
-                thread.keep_turn_steps(*at);
                 let note = PruneHelpers::mid_turn_note(prompt);
                 thread
                     .rewritten_messages
@@ -178,14 +176,14 @@ impl AgentRunner<'_> {
     /// at a finished tool step inside the current turn that leaves the last
     /// [`KEEP_STEPS`] steps. `None` = nothing to compact.
     pub(super) fn compact_cut(thread: &AgentThread) -> Option<CompactCut> {
-        match thread.turn_start() {
-            start if start > 0 => Some(CompactCut::Prompt(start)),
-            start => {
-                PruneHelpers::mid_turn_cut(&thread.messages, start).map(|at| CompactCut::MidTurn {
+        match PruneHelpers::latest_prompt(&thread.messages) {
+            Some(at) if at > 0 => Some(CompactCut::Prompt(at)),
+            _ => PruneHelpers::mid_turn_cut(&thread.messages, KEEP_STEPS).map(|at| {
+                CompactCut::MidTurn {
                     at,
-                    prompt: thread.turn_request(at),
-                })
-            }
+                    prompt: PruneHelpers::turn_prompt(&thread.messages),
+                }
+            }),
         }
     }
 

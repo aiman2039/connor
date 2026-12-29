@@ -1,6 +1,0 @@
-// swarm component metadata (JSONC), written by `connor init`
-{
-  "title": "swarm",
-  "oneLiner": "The rows of a lead and its workers in the thread list, and what each worker does now.",
-  "status": "draft"
-}

@@ -183,10 +183,6 @@ pub struct Controller {
     /// When the thread list was last read; it is read again every [`LIST_REFRESH`] so
     /// threads run by other processes show their state.
     listed_at: std::time::Instant,
-    /// The changed files of the workers, counted on another thread now.
-    counting: Option<std::sync::mpsc::Receiver<HashMap<String, usize>>>,
-    /// The save of each worker that was counted last.
-    counted: HashMap<String, u64>,
     /// The terminal has focus (no focus reports = focused).
     focused: bool,
     /// Each listed thread's state at the last read; `None` before the first read.
@@ -279,8 +275,6 @@ impl Controller {
             secret: None,
             show_archived: false,
             listed_at: std::time::Instant::now(),
-            counting: None,
-            counted: HashMap::new(),
             focused: true,
             statuses: None,
             heartbeat: None,
@@ -355,7 +349,6 @@ impl Controller {
         self.poll_mcp_restart();
         self.poll_init();
         self.poll_review();
-        self.poll_workers();
         let now = std::time::Instant::now();
         if let (Some(beat), Some(_)) = (self.heartbeat.as_mut(), &self.live_ask) {
             // Waiting for the user's answer is not a stall.
@@ -393,16 +386,7 @@ impl Controller {
         }
         match msg {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
-            BridgeMsg::Event(event) => {
-                self.app.transcript.apply(&event);
-                // The run took a queued message, or a hook dropped it.
-                if matches!(
-                    event,
-                    AgentEvent::UserMessage { .. } | AgentEvent::Hook { .. }
-                ) {
-                    self.reload_queue();
-                }
-            }
+            BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
             BridgeMsg::Crashed(reason) => self.crashed(&reason),
             BridgeMsg::PackRead => self.pack_read(),
@@ -457,8 +441,6 @@ impl Controller {
             Action::PageUp => self.app.page(-PAGE),
             Action::PageDown => self.app.page(PAGE),
             Action::Open => match self.app.selected_thread() {
-                // Its run holds it: what can be done with it instead.
-                Some(id) if self.threads.is_running(&id) => self.thread_menu(),
                 Some(id) => self.go_to_thread(&id)?,
                 None => self.leave_thread()?,
             },
@@ -674,8 +656,7 @@ impl Controller {
         }
     }
 
-    /// Sends `text`; during a run it goes to the queue, where the run takes it after its
-    /// step (the caller records history).
+    /// Sends `text`, or queues it during a run (the caller records history).
     fn send(&mut self, text: String) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());
@@ -684,7 +665,7 @@ impl Controller {
             return self.tell(&text);
         }
         if self.app.status.running || self.app.request.is_some() {
-            return self.queue_message(&text).map(|_| ());
+            return self.queue_message(&text);
         }
         self.not_quitting()?;
         if self.open.is_none() {
@@ -1296,8 +1277,6 @@ mod notify_tests {
             status,
             usage: Default::default(),
             cost: Default::default(),
-            speed: Default::default(),
-            ended: None,
             rate_limit: None,
             stalled_secs: None,
             interrupted_wait: false,

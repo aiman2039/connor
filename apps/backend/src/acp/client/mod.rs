@@ -122,9 +122,6 @@ struct Shared {
     scope: CliScope,
     cancel: Option<RunCancel>,
     events: mpsc::UnboundedSender<CliEvent>,
-    /// Held while one request is with the user: an agent with parallel tool calls may ask
-    /// again before the answer, and the frontends show one request at a time.
-    asking: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -155,7 +152,6 @@ impl CliTurn<'_> {
             mapper: Mutex::new(UpdateMapper::new(&self.launch.mode)),
             scope: self.scope.clone(),
             events,
-            asking: tokio::sync::Mutex::new(()),
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
@@ -178,16 +174,8 @@ impl CliTurn<'_> {
                     match Self::judge(&on_permission, &request) {
                         Ok(decision) => responder.respond(Self::outcome(decision, &options)),
                         Err(request) => cx.spawn(async move {
-                            let next = shared.asking.lock();
-                            let decision = match RunCancel::race(shared.cancel.as_ref(), next).await
-                            {
-                                Some(_asking) => {
-                                    let decision = Self::ask(&shared, request).await;
-                                    shared.report(CliRunState::Working, None);
-                                    decision
-                                }
-                                None => Decision::Deny,
-                            };
+                            let decision = Self::ask(&shared, request).await;
+                            shared.report(CliRunState::Working, None);
                             responder.respond(Self::outcome(decision, &options))
                         }),
                     }

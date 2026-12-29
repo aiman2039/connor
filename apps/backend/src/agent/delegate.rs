@@ -24,8 +24,8 @@ use serde_json::Value;
 use super::checks::ChecksHelpers;
 use super::hooks::HookHelpers;
 use super::limits::RunLimits;
-use super::run_phase::{RunEvent, RunOutcome, RunPhase};
-use super::runner::{AgentError, AgentRunner, CANCELLED};
+use super::run_phase::RunPhase;
+use super::runner::{AgentError, AgentRunner};
 use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadSaver, ThreadStore};
 use super::thread::{
     AgentEvent, AgentThread, ChildProgress, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
@@ -242,11 +242,15 @@ impl AgentRunner<'_> {
             return DelegateEnd::error(format!("delegation interrupted; open thread {}", child.id));
         };
         let Some(pending) = &thread.pending else {
-            // The user answered in the child thread itself (or its process stopped): report
-            // how its run ended.
-            let outcome = thread.run.outcome().unwrap_or(RunOutcome::Interrupted);
-            let ended = (outcome.label().to_string(), outcome == RunOutcome::Done);
-            return Self::ended(call, &thread, ended, on_event);
+            // The user answered in the child thread itself; report where it stands.
+            return Self::finish(
+                store,
+                call,
+                thread,
+                saved,
+                Ok(RunEnd::Done(StopReason::EndTurn)),
+                on_event,
+            );
         };
         let Some(decision) = decision else {
             return DelegateEnd::Paused {
@@ -289,37 +293,6 @@ impl AgentRunner<'_> {
                 .await
         };
         Self::finish(store, call, thread, saver.saved(), result, on_event)
-    }
-
-    /// Ends the child `id` that waits for a decision the user will not give (the caller was
-    /// cancelled), and the children it waits for in turn. A child another writer holds, or
-    /// that no longer waits, is left as it is.
-    pub(super) fn cancel_child(&self, id: &str) {
-        let store = ThreadStore::for_thread_root(self.workspace_root);
-        let mut open = vec![id.to_string()];
-        while let Some(id) = open.pop() {
-            let Ok(_lock) = store.lock(&id) else {
-                continue;
-            };
-            let Ok((_, mut thread, saved)) = store.load(&id) else {
-                continue;
-            };
-            if thread.pending.is_none() {
-                continue;
-            }
-            thread.run.start(true);
-            if let Err(err) = thread.run.apply(RunEvent::Cancel) {
-                tracing::warn!("cannot cancel thread {id}: {err}");
-                continue;
-            }
-            open.extend(thread.drop_pending(&format!("not run: {CANCELLED}")));
-            if let Err(err) = store.save(&mut thread, saved) {
-                tracing::warn!("cannot save cancelled thread {id}: {err}");
-            }
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                HookHelpers::end_session(&runtime, &thread.id, "finished");
-            }
-        }
     }
 
     /// Validates the call and builds the child header and thread (not saved yet).
@@ -379,9 +352,31 @@ impl AgentRunner<'_> {
         Ok(())
     }
 
-    /// At most [`DELEGATE_MAX_PER_TURN`] `delegate` calls per user turn.
+    /// Calls of the tools `names` since the latest user prompt, before the call `call_id`.
+    pub(super) fn earlier_calls(thread: &AgentThread, names: &[&str], call_id: &str) -> usize {
+        let start = thread
+            .messages
+            .iter()
+            .rposition(|m| {
+                m.role == Role::User && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
+            })
+            .unwrap_or(0);
+        thread.messages[start..]
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|b| match b {
+                ContentBlock::ToolUse { id, name: tool, .. } if names.contains(&tool.as_str()) => {
+                    Some(id.as_str())
+                }
+                _ => None,
+            })
+            .take_while(|id| *id != call_id)
+            .count()
+    }
+
+    /// At most [`DELEGATE_MAX_PER_TURN`] `delegate` calls since the latest user prompt.
     fn check_turn_budget(parent: &AgentThread, call_id: &str) -> Result<(), String> {
-        if parent.turn_calls(&["delegate"], call_id) >= DELEGATE_MAX_PER_TURN {
+        if Self::earlier_calls(parent, &["delegate"], call_id) >= DELEGATE_MAX_PER_TURN {
             return Err(format!(
                 "delegation limit reached: at most {DELEGATE_MAX_PER_TURN} `delegate` calls per turn; do the rest directly or in the next turn"
             ));
@@ -441,32 +436,21 @@ impl AgentRunner<'_> {
             Ok(RunEnd::Cancelled) => ("cancelled by the user".to_string(), false),
             Err(err) => (format!("failed: {err}"), false),
         };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            HookHelpers::end_session(&runtime, &thread.id, "finished");
+        }
         let outcome = match save_error {
             Some(err) => format!("{outcome} (thread not saved: {err})"),
             None => outcome,
         };
-        Self::ended(call, &thread, (outcome, ok), on_event)
-    }
-
-    /// The caller's tool result for a child whose run ended with `outcome`; `ok`: it is not
-    /// an error.
-    fn ended(
-        call: &ToolCall,
-        thread: &AgentThread,
-        (outcome, ok): (String, bool),
-        on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> DelegateEnd {
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            HookHelpers::end_session(&runtime, &thread.id, "finished");
-        }
         let status = if ok {
             DelegationStatus::Done
         } else {
             DelegationStatus::Failed
         };
-        Self::report(call, thread, status, on_event);
+        Self::report(call, &thread, status, on_event);
         DelegateEnd::Done {
-            content: Self::summary(thread, &outcome),
+            content: Self::summary(&thread, &outcome),
             is_error: !ok,
         }
     }

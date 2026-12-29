@@ -221,7 +221,6 @@ impl Transcript {
         }
         match event {
             AgentEvent::Message { text } => self.push(Entry::Assistant(text.clone())),
-            AgentEvent::UserMessage { text } => self.push(Entry::User(text.clone())),
             AgentEvent::ToolCall { id, name, input } => self.push(Entry::Tool(ToolEntry {
                 id: id.clone(),
                 name: name.clone(),

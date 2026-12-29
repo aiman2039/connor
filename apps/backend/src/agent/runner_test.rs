@@ -220,11 +220,10 @@ async fn a_run_follows_the_table_across_a_pause_and_replays_from_its_log() {
             RunEvent::NeedsApproval,
             RunEvent::Decision,
             RunEvent::Results,
-            RunEvent::Finish,
             RunEvent::EndTurn,
         ]
     );
-    assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(7));
+    assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(6));
     // The stream gets one `phase` event per transition, with the transition.
     let phases: Vec<(RunPhase, Option<RunEvent>)> = f
         .events
@@ -234,9 +233,9 @@ async fn a_run_follows_the_table_across_a_pause_and_replays_from_its_log() {
             _ => None,
         })
         .collect();
-    assert_eq!(phases.len(), 7);
+    assert_eq!(phases.len(), 6);
     assert_eq!(phases[2], (RunPhase::Paused, Some(RunEvent::NeedsApproval)));
-    assert_eq!(phases[6], (RunPhase::Ended, Some(RunEvent::EndTurn)));
+    assert_eq!(phases[5], (RunPhase::Ended, Some(RunEvent::EndTurn)));
 }
 
 #[tokio::test]
@@ -724,59 +723,6 @@ async fn a_run_that_stopped_mid_step_resumes_with_every_call_answered() {
     assert_eq!(crate::agent::RunMachine::replay(&log), Ok(log.len()));
 }
 
-/// A restart right after the user allowed a call: the log no longer asks for it, and
-/// keeps the results the step already had.
-#[tokio::test]
-async fn a_restart_after_a_decision_keeps_the_known_results_and_asks_nothing_again() {
-    use crate::agent::{ThreadSaver, ThreadStore};
-    let mut f = Fixture::new(vec![
-        calls(&[
-            ("c1", "todo", json!({ "items": [] })),
-            (
-                "c2",
-                "write_file",
-                json!({ "path": "b/new.txt", "content": "x" }),
-            ),
-        ]),
-        text("never saved"),
-        text("carried on"),
-    ]);
-    let store = ThreadStore::new(&f.root);
-    store
-        .create(&saved_header("t1", None, None), &f.thread)
-        .unwrap();
-    assert!(matches!(f.send("go").await, RunEnd::Paused(_)));
-    let known = f.thread.pending.as_ref().unwrap().known_results();
-    assert_eq!(known.len(), 1);
-    let saved = store.save(&mut f.thread, 0).unwrap();
-    let saver = ThreadSaver::new(ThreadStore::new(&f.root), saved);
-    // What a process that dies while the call runs leaves behind.
-    let mut left = None;
-    AgentRunner {
-        saver: Some(&saver),
-        ..runner(&f.client, &f.root, &f.config)
-    }
-    .resume(&mut f.thread, Decision::AllowOnce, &mut |event| {
-        if matches!(&event, AgentEvent::ToolResult { id, .. } if id == "c2") {
-            left = Some(store.load("t1").unwrap().1);
-        }
-    })
-    .await
-    .unwrap();
-    let left = left.unwrap();
-    assert!(
-        left.pending.is_none(),
-        "the allowed call is not asked again"
-    );
-    f.thread = left;
-    f.send("carry on").await;
-    assert_valid_history(&f.thread.messages);
-    assert_eq!(f.thread.messages[2].content[0], known[0]);
-    let results = tool_results(&f.thread.messages[2]);
-    assert!(results[1].0.starts_with("interrupted"), "{results:?}");
-    assert!(f.thread.step_results.is_empty());
-}
-
 #[tokio::test]
 async fn a_paused_thread_keeps_its_call_open() {
     let mut f = Fixture::new(vec![call(
@@ -1248,40 +1194,6 @@ async fn denying_the_gate_sends_the_model_back_and_asks_again() {
         RunEnd::Paused(Approval::TurnGate { .. })
     ));
     assert_eq!(f.requests().len(), 4);
-}
-
-/// The step limit stops a run before its gate: "continue" is still held for what that run
-/// wrote.
-#[tokio::test]
-async fn a_turn_after_the_step_limit_is_checked_against_the_old_baseline() {
-    let list = |id: &str| call(id, "list_dir", json!({ "path": "a" }));
-    let mut f = Fixture::new(vec![
-        write_manifest(),
-        list("c2"),
-        list("c3"),
-        list("c4"),
-        // This turn writes a clean file, which would else take a new baseline.
-        call(
-            "w2",
-            "write_file",
-            json!({ "path": "a/note.txt", "content": "x" }),
-        ),
-        text("done"),
-        text("still done"),
-        text("ok"),
-    ]);
-    gated_repo(&f);
-    assert_eq!(f.send("add a package").await, RunEnd::StepLimit);
-    let end = f.send("continue").await;
-    let RunEnd::Paused(Approval::TurnGate { reason }) = end else {
-        panic!("the gate should hold the turn: {end:?}");
-    };
-    assert!(reason.contains("C0001"), "{reason}");
-    // The turn after a checked turn starts new.
-    f.resume(Decision::AllowOnce).await;
-    assert_eq!(f.send("thanks").await, RunEnd::Done(StopReason::EndTurn));
-    assert!(f.thread.turn_files().is_empty());
-    assert!(f.thread.turn_gate.is_none());
 }
 
 #[tokio::test]
@@ -1767,38 +1679,6 @@ async fn long_turn_still_over_after_pruning_is_compacted_inside_the_turn() {
     assert_eq!(loaded.summary.as_deref(), Some("SUMMARY mid"));
 }
 
-/// The prompt after the step limit joins the last results: compaction cuts there, and
-/// takes those results along.
-#[tokio::test]
-async fn compaction_cuts_at_a_prompt_that_joined_tool_results() {
-    let mut f = long_turn(10, 9_000, vec![text("SUMMARY old"), text("done")]);
-    let store = ThreadStore::new(&f.root);
-    store
-        .create(&saved_header("t1", None, None), &f.thread)
-        .unwrap();
-    send_with_threshold(&mut f, "old task", 0).await;
-    assert_eq!(
-        f.thread.run.outcome(),
-        Some(crate::agent::run_phase::RunOutcome::StepLimit)
-    );
-    let saved = store.save(&mut f.thread, 0).unwrap();
-    send_with_threshold(&mut f, "new task", 3_000).await;
-    let requests = f.requests();
-    let summary = format!("{:?}", requests[10].messages);
-    assert!(!summary.contains("middle of the current turn"), "{summary}");
-    let last = &requests[11].messages;
-    assert_valid_history(last);
-    assert_eq!(last.len(), 1);
-    let sent = format!("{last:?}");
-    assert!(
-        sent.contains("new task") && !sent.contains("old task"),
-        "{sent}"
-    );
-    store.save(&mut f.thread, saved).unwrap();
-    let (_, loaded, _) = store.load("t1").unwrap();
-    assert_eq!(loaded.messages, f.thread.messages);
-}
-
 #[tokio::test]
 async fn manual_compact_of_a_single_long_turn_cuts_inside_it() {
     let mut f = long_turn(6, 0, vec![text("done"), text("S")]);
@@ -2156,7 +2036,7 @@ async fn delegate_runs_a_child_thread_and_returns_its_summary() {
             _ => None,
         })
         .collect();
-    use crate::agent::RunPhase::{CallingModel, Ended, Finishing, RunningTools};
+    use crate::agent::RunPhase::{CallingModel, Ended, RunningTools};
     assert_eq!(
         progress,
         [
@@ -2165,7 +2045,6 @@ async fn delegate_runs_a_child_thread_and_returns_its_summary() {
             (1, RunningTools, Some("write_file")),
             (1, RunningTools, None),
             (2, CallingModel, None),
-            (2, Finishing, None),
             (2, Ended, None),
         ]
     );
@@ -2428,38 +2307,6 @@ async fn a_parent_decision_for_an_old_request_is_not_applied_to_the_childs_new_o
         std::fs::read_to_string(f.root.join("a/two.txt")).unwrap(),
         "2"
     );
-}
-
-/// The user answered in the child itself, and its run did not end done: the parent's model
-/// must not hear "done".
-#[tokio::test]
-async fn a_parent_hears_how_the_run_of_a_child_answered_elsewhere_ended() {
-    for (event, says) in [
-        (Some(RunEvent::Cancel), "stopped"),
-        // The process stopped inside the child's run.
-        (None, "interrupted"),
-    ] {
-        let (mut f, child_id) = paused_on_child(vec![text("parent done")]).await;
-        let store = ThreadStore::new(&f.root);
-        let (_, mut child, saved) = store.load(&child_id).unwrap();
-        child.run.apply(RunEvent::Decision).unwrap();
-        if let Some(event) = event {
-            child.run.apply(event).unwrap();
-        }
-        child.drop_pending("not run");
-        store.save(&mut child, saved).unwrap();
-        assert_eq!(
-            f.resume(Decision::AllowOnce).await,
-            RunEnd::Done(StopReason::EndTurn)
-        );
-        let results = tool_results(&f.thread.messages[2]);
-        assert!(results[0].1, "{results:?}");
-        assert!(results[0].0.contains(says), "{results:?}");
-        assert_eq!(
-            delegated(&f.events).last().map(|d| d.1),
-            Some(DelegationStatus::Failed)
-        );
-    }
 }
 
 #[tokio::test]
@@ -3128,318 +2975,4 @@ async fn ask_user_pauses_until_the_user_picks_and_the_pick_is_the_result() {
             .0
             .starts_with("The user chose not to answer")
     );
-}
-
-/// Messages that the user sends while a run goes on.
-mod steering {
-    use super::hook_runs::{SLOW, cancel_when_started};
-    use super::*;
-    use crate::agent::{NewQueued, QueuedFrom, ThreadQueue};
-
-    fn read(id: &str) -> ModelResponse {
-        call(id, "read_file", json!({ "path": "a/f.txt" }))
-    }
-
-    fn saved(responses: Vec<ModelResponse>) -> (Fixture, ThreadStore) {
-        let f = Fixture::new(responses);
-        let store = ThreadStore::new(&f.root);
-        store
-            .create(&saved_header("t1", None, None), &f.thread)
-            .unwrap();
-        (f, store)
-    }
-
-    fn push(store: &ThreadStore, from: QueuedFrom, text: &str) {
-        ThreadQueue::open(store)
-            .push("t1", NewQueued::new(text, from))
-            .unwrap();
-    }
-
-    fn waiting(store: &ThreadStore) -> Vec<String> {
-        let items = ThreadQueue::open(store).items("t1").unwrap();
-        items.into_iter().map(|q| q.text).collect()
-    }
-
-    /// Sends `text` as `connor tui` does; `during` sees each event as it comes.
-    async fn send(
-        f: &mut Fixture,
-        text: &str,
-        during: impl Fn(&AgentEvent) + Send + Sync,
-    ) -> RunEnd {
-        let saver = ThreadSaver::new(ThreadStore::new(&f.root), f.saved()).steered();
-        let runner = AgentRunner {
-            saver: Some(&saver),
-            ..runner(&f.client, &f.root, &f.config)
-        };
-        let events = &mut f.events;
-        let end = runner
-            .send(&mut f.thread, text, &mut |event| {
-                during(&event);
-                events.push(event);
-            })
-            .await
-            .unwrap();
-        saver.save(&mut f.thread).unwrap();
-        end
-    }
-
-    impl Fixture {
-        /// The `saved` count of the thread as the log has it.
-        fn saved(&self) -> usize {
-            ThreadStore::new(&self.root).load("t1").unwrap().2
-        }
-    }
-
-    fn texts(message: &Message) -> Vec<&str> {
-        let texts = message.content.iter().filter_map(|b| match b {
-            ContentBlock::Text { text } => Some(text.as_str()),
-            _ => None,
-        });
-        texts.collect()
-    }
-
-    fn is_call(event: &AgentEvent, wanted: &str) -> bool {
-        matches!(event, AgentEvent::ToolCall { id, .. } if id == wanted)
-    }
-
-    #[tokio::test]
-    async fn a_run_reads_the_users_messages_between_two_steps() {
-        let (mut f, store) = saved(vec![read("c1"), text("done")]);
-        let end = send(&mut f, "go", |event| {
-            if is_call(event, "c1") {
-                push(&store, QueuedFrom::Lead, "from the lead");
-                push(&store, QueuedFrom::User, "use tabs");
-                push(&store, QueuedFrom::Later, "then lint");
-                push(&store, QueuedFrom::User, "and test");
-            }
-        })
-        .await;
-        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
-        let requests = f.requests();
-        let last = &requests[1].messages;
-        assert_valid_history(last);
-        assert!(matches!(
-            last[2].content[0],
-            ContentBlock::ToolResult { .. }
-        ));
-        assert_eq!(texts(&last[2]), ["use tabs", "and test"]);
-        // The others keep their order for the next runs.
-        assert_eq!(waiting(&store), ["from the lead", "then lint"]);
-        // The frontend shows them after the step, and so does a thread that is opened again.
-        let at = |wanted: &dyn Fn(&AgentEvent) -> bool| f.events.iter().position(wanted).unwrap();
-        let shown = at(&|e| {
-            *e == AgentEvent::UserMessage {
-                text: "use tabs".into(),
-            }
-        });
-        assert!(at(&|e| matches!(e, AgentEvent::ToolResult { .. })) < shown);
-        assert!(shown < at(&|e| matches!(e, AgentEvent::Message { .. })));
-        let (_, loaded, _) = store.load("t1").unwrap();
-        assert_eq!(loaded.messages, f.thread.messages);
-        // One turn: its limits go on.
-        assert_eq!(loaded.turn_start(), 0);
-        assert_eq!(loaded.turn_calls(&["read_file"], "none"), 1);
-        assert_eq!(loaded.turn_starts(4), [0]);
-    }
-
-    #[tokio::test]
-    async fn the_files_a_message_names_are_attached_when_the_run_takes_it() {
-        let (mut f, store) = saved(vec![read("c1"), text("done")]);
-        std::fs::write(f.root.join("a/notes.txt"), "use tabs\n").unwrap();
-        send(&mut f, "go", |event| {
-            if is_call(event, "c1") {
-                push(&store, QueuedFrom::User, "follow @a/notes.txt");
-            }
-        })
-        .await;
-        let requests = f.requests();
-        let last = &requests[1].messages;
-        assert_valid_history(last);
-        let seen = texts(&last[2]);
-        assert_eq!(seen.len(), 2, "{seen:?}");
-        assert!(
-            seen[0].starts_with("[context] [file a/notes.txt]") && seen[0].contains("use tabs")
-        );
-        assert!(seen[1].starts_with("follow "), "{seen:?}");
-        assert!(f.events.iter().any(|e| matches!(
-            e, AgentEvent::Notice { text } if text.contains("attached: 1 file")
-        )));
-    }
-
-    #[tokio::test]
-    async fn a_run_that_makes_no_step_leaves_the_queue_for_the_next_run() {
-        let (mut f, store) = saved(vec![text("done")]);
-        push(&store, QueuedFrom::User, "kept");
-        send(&mut f, "go", |_| {}).await;
-        assert_eq!(waiting(&store), ["kept"]);
-    }
-
-    /// `connor chat` and `connor acp` save their runs too, but do not read the queue.
-    #[tokio::test]
-    async fn only_a_steered_run_reads_the_queue() {
-        let (mut f, store) = saved(vec![read("c1"), text("done")]);
-        push(&store, QueuedFrom::User, "kept");
-        let saver = ThreadSaver::new(ThreadStore::new(&f.root), 0);
-        let runner = AgentRunner {
-            saver: Some(&saver),
-            ..runner(&f.client, &f.root, &f.config)
-        };
-        runner.send(&mut f.thread, "go", &mut |_| {}).await.unwrap();
-        assert_eq!(waiting(&store), ["kept"]);
-    }
-
-    #[tokio::test]
-    async fn a_message_waits_while_the_thread_waits_for_an_approval() {
-        let write = json!({ "path": "b/new.txt", "content": "x" });
-        let (mut f, store) = saved(vec![call("c1", "write_file", write), text("done")]);
-        assert!(matches!(
-            send(&mut f, "go", |_| {}).await,
-            RunEnd::Paused(_)
-        ));
-        push(&store, QueuedFrom::User, "in b only");
-        let saver = ThreadSaver::new(ThreadStore::new(&f.root), f.saved()).steered();
-        let runner = AgentRunner {
-            saver: Some(&saver),
-            ..runner(&f.client, &f.root, &f.config)
-        };
-        assert_eq!(waiting(&store), ["in b only"]);
-        runner
-            .resume(&mut f.thread, Decision::AllowOnce, &mut |_| {})
-            .await
-            .unwrap();
-        let last = &f.requests()[1].messages;
-        assert_valid_history(last);
-        assert_eq!(texts(&last[2]), ["in b only"]);
-        assert!(waiting(&store).is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_hook_that_blocks_a_message_drops_only_that_one() {
-        let (mut f, store) = saved(vec![read("c1"), text("done")]);
-        let hook = "if grep -q secret; then echo no secrets >&2; exit 2; fi";
-        add_hook(&f.root, "user_prompt_submit", &[], hook);
-        let end = send(&mut f, "go", |event| {
-            if is_call(event, "c1") {
-                push(&store, QueuedFrom::User, "the secret is x");
-                push(&store, QueuedFrom::User, "use tabs");
-            }
-        })
-        .await;
-        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
-        assert_eq!(texts(&f.requests()[1].messages[2]), ["use tabs"]);
-        assert!(waiting(&store).is_empty());
-        let said = format!("{:?}", f.thread.notices);
-        assert!(
-            said.contains("your message was not sent") && said.contains("no secrets"),
-            "{said}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_cancel_during_the_hooks_of_a_message_keeps_it_queued() {
-        let (mut f, store) = saved(vec![read("c1"), text("never reached")]);
-        let hook = format!("if grep -q later; then {SLOW}; fi");
-        add_hook(&f.root, "user_prompt_submit", &[], &hook);
-        cancel_when_started(&mut f);
-        let end = send(&mut f, "go", |event| {
-            if is_call(event, "c1") {
-                push(&store, QueuedFrom::User, "later");
-            }
-        })
-        .await;
-        assert_eq!(end, RunEnd::Cancelled);
-        assert_eq!(waiting(&store), ["later"]);
-        assert_eq!(f.requests().len(), 1);
-    }
-
-    /// The process stops after the thread was saved and before the queue file was written.
-    #[tokio::test]
-    async fn a_message_saved_before_a_crash_is_not_sent_again() {
-        let (mut f, store) = saved(vec![read("c1"), text("done")]);
-        push(&store, QueuedFrom::User, "once");
-        let item = ThreadQueue::open(&store).items("t1").unwrap().remove(0);
-        f.thread.begin_turn();
-        f.thread.push_user_blocks(vec![ContentBlock::Text {
-            text: "go".to_string(),
-        }]);
-        f.thread.steered.insert(item.id);
-        f.thread.steer(
-            &item.text,
-            vec![ContentBlock::Text {
-                text: item.text.clone(),
-            }],
-        );
-        store.save(&mut f.thread, 0).unwrap();
-        // A new process: the file still has the message.
-        f.thread = store.load("t1").unwrap().1;
-        assert!(waiting(&store).is_empty());
-        assert_eq!(ThreadQueue::open(&store).take_first("t1").unwrap(), None);
-        send(&mut f, "go on", |_| {}).await;
-        let sent = format!("{:?}", f.requests()[1].messages);
-        assert_eq!(sent.matches("once").count(), 1, "{sent}");
-    }
-
-    #[tokio::test]
-    async fn compaction_keeps_what_the_user_added_with_the_request() {
-        let mut f = long_turn(7, 9_000, vec![text("SUMMARY"), text("done")]);
-        let store = ThreadStore::new(&f.root);
-        store
-            .create(&saved_header("t1", None, None), &f.thread)
-            .unwrap();
-        let saver = ThreadSaver::new(ThreadStore::new(&f.root), 0).steered();
-        let mut runner = AgentRunner {
-            saver: Some(&saver),
-            ..runner(&f.client, &f.root, &f.config)
-        };
-        runner.limits.max_steps = 10;
-        runner.limits.compact_at_tokens = 3_000;
-        runner
-            .send(&mut f.thread, "do the task", &mut |event| {
-                for (id, text) in [("c1", "use tabs"), ("c5", "and test")] {
-                    if is_call(&event, id) {
-                        push(&store, QueuedFrom::User, text);
-                    }
-                }
-            })
-            .await
-            .unwrap();
-        let last = f.requests().last().unwrap().messages.clone();
-        assert_valid_history(&last);
-        // The cut took the first message away; the second one is still in the history.
-        let request = texts(&last[0])[0];
-        assert!(
-            request.ends_with("do the task\n\nThe user added later:\nuse tabs"),
-            "{request}"
-        );
-        let sent = format!("{last:?}");
-        assert_eq!(sent.matches("and test").count(), 1);
-        saver.save(&mut f.thread).unwrap();
-        assert_eq!(store.load("t1").unwrap().1.turn, f.thread.turn);
-    }
-
-    #[test]
-    fn the_prompt_wrap_goes_around_a_message_after_tool_results_but_not_around_notes() {
-        let block = |text: &str| ContentBlock::Text { text: text.into() };
-        let message = Message {
-            role: Role::User,
-            content: vec![
-                ContentBlock::ToolResult {
-                    tool_use_id: "c1".into(),
-                    content: "r".into(),
-                    is_error: false,
-                },
-                block("[hook] note"),
-                block("use tabs"),
-            ],
-            raw: None,
-        };
-        let wrap = PromptWrap {
-            user_suffix: "Run the tests.".to_string(),
-            ..PromptWrap::default()
-        };
-        let sent = AgentRunner::wrap_user_prompts(&[message], &wrap);
-        let sent = texts(&sent[0]);
-        assert_eq!(sent[0], "[hook] note");
-        assert!(sent[1].starts_with("use tabs") && sent[1].ends_with("Run the tests."));
-    }
 }

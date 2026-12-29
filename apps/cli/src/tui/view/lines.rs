@@ -1,6 +1,5 @@
 //! Transcript entries as wrapped, styled lines for a given width.
 
-use connor_backend::llm::ModelSpeed;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -256,17 +255,6 @@ impl LineHelpers {
             Span::styled(format!("+{added}"), Style::new().fg(Color::Green)),
             Span::styled(format!(" −{removed}"), Style::new().fg(Color::Red)),
         ]
-    }
-
-    /// `42 tok/s`; `None` before a timed call.
-    pub fn speed(speed: ModelSpeed) -> Option<String> {
-        speed.per_second().map(|speed| {
-            if speed < 10.0 {
-                format!("{speed:.1} tok/s")
-            } else {
-                format!("{speed:.0} tok/s")
-            }
-        })
     }
 
     /// `text` cut to `max` chars with an ellipsis.

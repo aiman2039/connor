@@ -375,12 +375,6 @@ impl HookHelpers {
             .is_none()
     }
 
-    /// Takes back [`Self::begin_session`]: its `session_start` hooks were cancelled.
-    pub(in crate::agent) fn forget_session(workspace_root: &Path, thread_id: &str) {
-        let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        sessions.remove(&(workspace_root.to_path_buf(), thread_id.to_string()));
-    }
-
     /// Runs the `session_end` hooks of one thread in the background; nothing when the
     /// thread did not work in this process.
     pub fn end_session(runtime: &tokio::runtime::Handle, thread_id: &str, reason: &'static str) {
