@@ -189,6 +189,7 @@ impl From<OriginFields> for ThreadOrigin {
 pub struct ThreadSaver {
     store: ThreadStore,
     saved: std::sync::atomic::AtomicUsize,
+    steered: bool,
 }
 
 impl ThreadSaver {
@@ -196,7 +197,22 @@ impl ThreadSaver {
         Self {
             store,
             saved: std::sync::atomic::AtomicUsize::new(saved),
+            steered: false,
         }
+    }
+
+    /// The run takes the messages the user queues on the thread between its steps.
+    #[must_use]
+    pub fn steered(self) -> Self {
+        Self {
+            steered: true,
+            ..self
+        }
+    }
+
+    /// The store whose queue the run reads; `None` = the run takes no messages.
+    pub(super) fn steers(&self) -> Option<&ThreadStore> {
+        self.steered.then_some(&self.store)
     }
 
     /// Appends the changes since the last save.
@@ -442,6 +458,8 @@ struct ThreadState {
     turn_gate: Option<crate::agent::TurnGateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn: Option<super::turn::Turn>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    steered: BTreeSet<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -768,6 +786,7 @@ impl ThreadStore {
             proposal,
             turn_gate,
             turn,
+            steered,
             handoff_seed,
             rate_limit,
             parked_wait,
@@ -817,6 +836,7 @@ impl ThreadStore {
         thread.proposal = proposal;
         thread.turn_gate = turn_gate;
         thread.turn = turn;
+        thread.steered = steered;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
         thread.parked_wait = parked_wait;
@@ -1147,6 +1167,7 @@ impl ThreadStore {
             proposal: thread.proposal.clone(),
             turn_gate: thread.turn_gate.clone(),
             turn: thread.turn.clone(),
+            steered: thread.steered.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),
             parked_wait: thread.parked_wait.clone(),
@@ -1236,6 +1257,24 @@ impl ThreadStore {
 
     pub(super) fn lock_path(&self, id: &str) -> PathBuf {
         self.locks.join(format!("{id}.lock"))
+    }
+
+    /// The queued messages that thread `id` has saved already (see
+    /// [`AgentThread::steered`]).
+    pub(super) fn steered(&self, id: &str) -> Result<BTreeSet<u64>, StoreError> {
+        #[derive(Deserialize)]
+        struct Steered {
+            #[serde(default)]
+            steered: BTreeSet<u64>,
+        }
+        let path = self.path(id);
+        let text = Self::read_log(&path).map_err(|source| Self::io(&path, source))?;
+        Ok(text
+            .lines()
+            .rev()
+            .find(|line| line.starts_with(STATE_LINE))
+            .and_then(|line| serde_json::from_str::<Steered>(line).ok())
+            .map_or_default(|state| state.steered))
     }
 
     /// The queued messages of a saved thread (#781, `threads/queue.rs`); `None` when no

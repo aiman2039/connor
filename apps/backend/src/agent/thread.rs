@@ -123,6 +123,10 @@ pub struct AgentThread {
     /// The current user turn (see [`Turn`]); `None` in a log from before it was saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::agent) turn: Option<Turn>,
+    /// The ids of the queued messages that the run took and that the queue may still have:
+    /// they are never taken again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(in crate::agent) steered: BTreeSet<u64>,
     /// The history handoff a CLI instance's new session gets before the next message,
     /// after the thread moved to it with history (#544). Cleared once a turn sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +193,7 @@ impl AgentThread {
             pending_answer: None,
             turn_gate: None,
             turn: None,
+            steered: BTreeSet::new(),
             handoff_seed: None,
             rate_limit: None,
             parked_wait: None,
@@ -911,6 +916,10 @@ pub struct ContextItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
+    /// The run took a message that the user sent while it was going on.
+    UserMessage {
+        text: String,
+    },
     Message {
         text: String,
     },
@@ -1046,6 +1055,7 @@ impl AgentEvent {
             | Self::StepLimit { .. } => true,
             Self::Done { stop } => matches!(stop, StopReason::MaxTokens | StopReason::Refusal(_)),
             Self::Message { .. }
+            | Self::UserMessage { .. }
             | Self::MessageDelta { .. }
             | Self::ReasoningDelta { .. }
             | Self::StreamReset

@@ -691,6 +691,43 @@ async fn a_blocked_child_stays_blocked_and_its_request_never_reaches_the_lead() 
     assert_ne!(status("lead"), ThreadRunStatus::Blocked);
 }
 
+/// The user's message ends the wait by a signal; the threads go on.
+#[tokio::test]
+async fn a_message_of_the_user_ends_the_wait_and_the_model_reads_it() {
+    use crate::agent::{NewQueued, QueuedFrom};
+    let wait = json!({ "until": "all", "timeout_secs": 900 });
+    let mut lead = Lead::new(vec![
+        calls(vec![("w1".to_string(), "wait_threads", wait)]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Working);
+    let store = ThreadStore::new(&lead.root);
+    let id = lead.thread.id.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        ThreadQueue::open(&store)
+            .push(&id, NewQueued::new("stop there", QueuedFrom::User))
+            .unwrap();
+    });
+    let started = Instant::now();
+    let saver = ThreadSaver::new(ThreadStore::new(&lead.root), 0).steered();
+    lead.run(Some(&*host), Some(&saver), false).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4), "no 5 s tick");
+    let results = lead.results();
+    let (result, is_error) = &results[0];
+    assert!(
+        !is_error && result.contains("the user sent a message"),
+        "{result}"
+    );
+    assert!(result.contains("`kid` working"), "{result}");
+    assert!(host.cancels.lock().unwrap().is_empty(), "the child goes on");
+    assert!(lead.thread.parked_wait.is_none());
+    let sent = format!("{:?}", lead.requests()[1].messages.last());
+    assert!(sent.contains("stop there"), "{sent}");
+}
+
 #[tokio::test]
 async fn wait_threads_wakes_on_a_state_change_and_makes_no_model_call() {
     let mut lead = Lead::new(vec![

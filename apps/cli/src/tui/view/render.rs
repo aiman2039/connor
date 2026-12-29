@@ -727,7 +727,14 @@ impl Render {
                     "Tab changes"
                 };
                 match (app.status.running, empty) {
-                    (true, _) => hints(&["Esc stop", "Enter queue", "/ menu", next]),
+                    (true, _) => {
+                        let enter = if app.run_reads_messages() {
+                            "Enter send"
+                        } else {
+                            "Enter queue"
+                        };
+                        hints(&["Esc stop", enter, "/ menu", next])
+                    }
                     (false, false) => hints(&["Enter send", "Shift+Enter new line", next]),
                     (false, true) if app.key_context().start => {
                         if app.recent_cursor.is_some() {
@@ -1169,8 +1176,14 @@ mod tests {
                 "Working   Step 2 of 3  add the flag",
                 "Next (+1): then run the tests",
                 "Esc stop",
+                "Enter queue",
             ],
         );
+        // A run of an API thread reads the message; an agent CLI cannot.
+        app.status.priced = Some(("cli:claude".into(), "default".into()));
+        shows(&screen(&app), &["Enter queue"]);
+        app.status.priced = Some(("anthropic".into(), "m".into()));
+        shows(&screen(&app), &["Enter send"]);
         app.todos[1].status = TodoStatus::Done;
         app.todos[2].status = TodoStatus::Done;
         app.status.cancelling = true;

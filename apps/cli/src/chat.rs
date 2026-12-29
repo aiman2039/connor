@@ -818,6 +818,7 @@ impl Render {
             // The pieces are written by `LiveLine`; the phase and a child's progress (the
             // TUI shows it as one status line) are not shown.
             AgentEvent::DelegateProgress { .. }
+            | AgentEvent::UserMessage { .. }
             | AgentEvent::ThreadsWaiting { .. }
             | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }

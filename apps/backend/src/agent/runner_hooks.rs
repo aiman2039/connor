@@ -2,6 +2,7 @@
 //! start of a session, and the pause that tells the user.
 
 use super::*;
+use crate::agent::{MentionHelpers, MentionInput};
 
 /// A call that needs approval, before the user is asked.
 pub(super) struct HookedCall<'a> {
@@ -128,6 +129,84 @@ impl AgentRunner<'_> {
             return None;
         }
         Some(verdict.contexts)
+    }
+
+    /// Between two steps: puts the messages that the user sent meanwhile into the turn, in
+    /// order, each through the `user_prompt_submit` hooks. A block drops only that message.
+    /// `false`: the user cancelled; what was not taken stays queued.
+    pub(super) async fn take_messages(
+        &self,
+        thread: &mut AgentThread,
+        hooks: &[HookEntry],
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> bool {
+        let Some(saver) = self.saver else {
+            return true;
+        };
+        while let Some(mut item) = saver.next_message(thread) {
+            // The hook lines show after the message, as they do after a sent one.
+            let mut lines = Vec::new();
+            let extra = json!({ "prompt": item.text });
+            let verdict = self
+                .fire(
+                    thread,
+                    hooks,
+                    HookEvent::UserPromptSubmit,
+                    None,
+                    extra,
+                    &mut |event| lines.push(event),
+                )
+                .await;
+            let mut blocks = Vec::new();
+            let mut attached = None;
+            let mut blocked = None;
+            match verdict.stop {
+                Some(HookStop::Cancelled) => {
+                    lines.into_iter().for_each(on_event);
+                    return false;
+                }
+                Some(HookStop::Blocked(reason)) => blocked = Some(reason),
+                None => {
+                    // The files it mentions go before it, as for a sent message.
+                    let mut files = AgentThread::new(
+                        thread.id.clone(),
+                        thread.scope.clone(),
+                        thread.goal.clone(),
+                    );
+                    let report = MentionHelpers::attach(MentionInput {
+                        thread: &mut files,
+                        thread_root: self.workspace_root,
+                        text: &item.text,
+                    });
+                    blocks.extend(files.messages.into_iter().flat_map(|m| m.content));
+                    attached = report.summary();
+                    item.text = report.message;
+                    let notes = verdict.contexts.iter().map(|c| format!("[hook] {c}"));
+                    blocks.extend(
+                        std::iter::once(item.text.clone())
+                            .chain(notes)
+                            .map(|text| ContentBlock::Text { text }),
+                    );
+                }
+            }
+            let sent = !blocks.is_empty();
+            let taken = saver.deliver(thread, &item, blocks);
+            if taken && sent {
+                on_event(AgentEvent::UserMessage {
+                    text: item.text.clone(),
+                });
+            }
+            if let Some(text) = attached.filter(|_| taken) {
+                Self::emit(thread, on_event, AgentEvent::Notice { text });
+            }
+            lines.into_iter().for_each(&mut *on_event);
+            if let Some(reason) = blocked.filter(|_| taken) {
+                let first = item.text.lines().next().unwrap_or_default();
+                let text = format!("your message was not sent (\"{first}\"): {reason}");
+                Self::emit(thread, on_event, AgentEvent::Notice { text });
+            }
+        }
+        true
     }
 
     /// What the `pre_compact` hooks want the summary to keep, after the user's own focus.

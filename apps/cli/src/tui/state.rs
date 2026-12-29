@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use connor_backend::agent::{QueuedMessage, TodoItem};
+use connor_backend::agent::{CliStates, QueuedMessage, TodoItem};
 use connor_backend::commands::CustomCommandSet;
 
 use super::diff::Changes;
@@ -271,6 +271,15 @@ pub enum Focus<'a> {
 }
 
 impl App {
+    /// A run of the open thread reads the messages that the user sends during it: not on a
+    /// CLI instance, whose agent takes no message inside its turn.
+    pub fn run_reads_messages(&self) -> bool {
+        self.status
+            .priced
+            .as_ref()
+            .is_some_and(|(provider, _)| CliStates::instance_of(provider).is_none())
+    }
+
     /// What is open first in this order gets the keys.
     pub fn focus(&self) -> Focus<'_> {
         if self.embedded.is_some() {

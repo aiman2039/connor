@@ -5,7 +5,6 @@
 
 use std::path::Path;
 
-use super::turn::TurnHelpers;
 use crate::agent::thread::{AgentEvent, AgentThread};
 use crate::agent::{
     AgentRunner, CliStates, PromptParts, RunLimits, ScopePack, StoreError, ThreadHeader,
@@ -118,10 +117,7 @@ impl HandoffHelpers {
         }
         let body_end = Self::body_end(&thread.messages);
         let mut cut = body_end;
-        for start in TurnHelpers::starts(&thread.messages[..body_end])
-            .into_iter()
-            .rev()
-        {
+        for start in thread.turn_starts(body_end).into_iter().rev() {
             if Self::tokens(&thread.messages[start..body_end]) > budget / 2 {
                 break;
             }

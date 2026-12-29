@@ -143,6 +143,8 @@ impl EventMapper {
             // Shown through `session/request_permission`; context, usage and the run phase
             // are not shown.
             AgentEvent::PermissionRequest { .. }
+            // An ACP client sends no message during a prompt.
+            | AgentEvent::UserMessage { .. }
             | AgentEvent::DelegateProgress { .. }
             | AgentEvent::ThreadsWaiting { .. }
             | AgentEvent::Context { .. }
