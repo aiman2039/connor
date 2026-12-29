@@ -781,6 +781,10 @@ impl Render {
                 SheetKind::Context => {
                     hints(&["↑↓ choose", "Space on or off", "Enter open", "Esc close"])
                 }
+                SheetKind::ContextNote => hints(&["Enter add", "Esc back"]),
+                SheetKind::ContextPin => {
+                    hints(&["↑↓ choose", "Enter pin", "Esc back", "type to find"])
+                }
             };
         }
         if let Some(search) = &app.search {

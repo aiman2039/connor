@@ -522,7 +522,7 @@ impl Controller {
             }
             Action::CloseOverlay => self.close_overlay(),
             Action::OverlayPick => self.overlay_pick()?,
-            Action::SheetClose => self.app.sheet = None,
+            Action::SheetClose => self.sheet_close()?,
             Action::SheetPick => self.sheet_pick()?,
             Action::SheetLeft => self.sheet_side(-1),
             Action::SheetRight => self.sheet_side(1),

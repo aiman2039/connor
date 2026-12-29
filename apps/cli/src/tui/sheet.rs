@@ -46,6 +46,10 @@ pub enum SheetRow {
 pub enum SheetKind {
     Models,
     Context,
+    /// "+ Add a note": the filter line is the note.
+    ContextNote,
+    /// "+ Pin a file": the rows are the files that match, best first.
+    ContextPin,
     Permissions,
 }
 
@@ -74,6 +78,9 @@ pub struct Sheet {
 impl Sheet {
     /// The rows that match the filter.
     pub fn visible(&self) -> Vec<SheetRow> {
+        if matches!(self.kind, SheetKind::ContextNote | SheetKind::ContextPin) {
+            return self.rows.clone();
+        }
         let query = self.query.as_deref().unwrap_or_default().trim();
         let rows = SheetHelpers::filter(&self.rows, query);
         // Any model id of a provider works, also one that is not listed.
@@ -125,7 +132,26 @@ impl Sheet {
                 DIM,
             ),
         ])];
-        if let Some(query) = self.query.as_deref().filter(|q| !q.is_empty()) {
+        let asks = match self.kind {
+            SheetKind::ContextNote => Some("Write the note"),
+            SheetKind::ContextPin => Some("Type to find a file"),
+            _ => None,
+        };
+        let typed = self.query.as_deref().filter(|q| !q.is_empty());
+        if let (Some(asks), None) = (asks, typed) {
+            head.push(Line::from(vec![
+                Span::styled(" › ", ACCENT),
+                Span::styled(asks, DIM),
+            ]));
+        } else if let (SheetKind::ContextNote, Some(note)) = (self.kind, typed) {
+            // The end of a long note stays on screen.
+            let rows = LineHelpers::wrap(note, width.saturating_sub(4));
+            let skip = rows.len().saturating_sub(height.saturating_sub(2).max(1));
+            for (at, row) in rows.into_iter().enumerate().skip(skip) {
+                let mark = if at == 0 { " › " } else { "   " };
+                head.push(Line::from(vec![Span::styled(mark, ACCENT), Span::raw(row)]));
+            }
+        } else if let Some(query) = typed {
             head.push(Line::from(vec![
                 Span::styled(" › ", ACCENT),
                 Span::raw(query.to_string()),

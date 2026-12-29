@@ -12,7 +12,6 @@ use connor_backend::agent::{
 use connor_backend::scope::ScopeHelpers;
 
 use super::Controller;
-use crate::tui::panel::PanelAct;
 use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 use crate::tui::system::external::{EditRequest, EditTarget};
@@ -118,7 +117,7 @@ impl Controller {
     // ----- the list -----
 
     /// Opens the list, or fills it again at the same row.
-    fn show_context(&mut self) -> Result<(), String> {
+    pub(super) fn show_context(&mut self) -> Result<(), String> {
         let (mut thread, root) = self.context_thread()?;
         let cli = self.open.as_ref().and_then(|o| {
             CliStates::instance_of(&o.header.provider)?;
@@ -237,12 +236,8 @@ impl Controller {
             return Ok(());
         };
         let (title, text) = match row {
-            ContextRow::NewPin => {
-                return self.run_act(PanelAct::Draft("/context pin @".to_string()));
-            }
-            ContextRow::NewNote => {
-                return self.run_act(PanelAct::Draft("/context add ".to_string()));
-            }
+            ContextRow::NewPin => return self.open_pin(),
+            ContextRow::NewNote => return self.open_note(),
             ContextRow::Edit => return self.edit_meta(),
             ContextRow::Notes => {
                 let (thread, _) = self.context_thread()?;
@@ -350,7 +345,7 @@ impl Controller {
         Ok(())
     }
 
-    fn pin(&mut self, path: &str) -> Result<(), String> {
+    pub(super) fn pin(&mut self, path: &str) -> Result<(), String> {
         self.not_cli()?;
         self.change_paths(|paths| paths.push(path.to_string()))?;
         self.show_context()?;
