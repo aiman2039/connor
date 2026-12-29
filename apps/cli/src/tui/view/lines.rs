@@ -5,6 +5,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::steps::Steps;
+use super::table::Table;
 use crate::tui::transcript::{Entry, ToolEntry, Transcript};
 
 /// Names longer than this are not a column: the text after them wraps to the left edge.
@@ -164,13 +165,22 @@ impl LineHelpers {
             .collect()
     }
 
-    /// A reply: `code` in color, **bold**, headings bold, fenced blocks as they are.
+    /// A reply: `code` in color, **bold**, headings bold, tables in columns, fenced
+    /// blocks as they are.
     pub fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
         let room = width.saturating_sub(2);
         let code = Style::new().fg(Color::Cyan);
         let mut out = Vec::new();
         let mut fenced = false;
-        for raw in text.trim_end().lines() {
+        let lines: Vec<&str> = text.trim_end().lines().collect();
+        let mut at = 0;
+        while let Some(&raw) = lines.get(at) {
+            if !fenced && let Some((table, count)) = Table::read(&lines[at..]) {
+                out.extend(table.lines(room));
+                at += count;
+                continue;
+            }
+            at += 1;
             if raw.trim_start().starts_with("```") {
                 fenced = !fenced;
                 continue;
@@ -201,7 +211,7 @@ impl LineHelpers {
 
     /// The characters of a line with the style of its `code` and **bold** parts. A mark
     /// without its closing mark stays as it is.
-    fn inline(line: &str, base: Style, code: Style) -> Vec<(char, Style)> {
+    pub(super) fn inline(line: &str, base: Style, code: Style) -> Vec<(char, Style)> {
         let mut out = Vec::new();
         let mut rest = line;
         while !rest.is_empty() {
@@ -228,7 +238,7 @@ impl LineHelpers {
     }
 
     /// [`Self::wrap`] for styled characters: rows of spans.
-    fn wrap_styled(chars: &[(char, Style)], width: usize) -> Vec<Vec<Span<'static>>> {
+    pub(super) fn wrap_styled(chars: &[(char, Style)], width: usize) -> Vec<Vec<Span<'static>>> {
         let plain: String = chars.iter().map(|(c, _)| *c).collect();
         let mut at = 0;
         let mut rows = Vec::new();

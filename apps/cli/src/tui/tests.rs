@@ -77,9 +77,14 @@ async fn a_draft_keeps_the_keys_when_a_request_appears() {
     press(&mut c, KeyCode::Enter);
     assert!(c.app.request.is_some(), "the message waits in the queue");
     assert_eq!(c.app.queue.len(), 1);
+    assert!(c.app.panel().is_some(), "nothing is typed: it has the keys");
+    // A letter puts the request off; without the letter it is back.
+    press(&mut c, KeyCode::Char('x'));
+    assert!(c.app.panel().is_none());
+    press(&mut c, KeyCode::Backspace);
+    assert!(c.app.panel().is_some());
 
     // "Tell Connor what to do instead" refuses the edit and queues the message.
-    press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Char('4'));
     assert!(c.app.telling() && c.app.request.is_some());
     type_text(&mut c, "use a/y.txt");
@@ -391,9 +396,9 @@ async fn messages_sent_during_a_run_wait_for_the_permission_and_then_join_the_ru
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.app.queue.len(), 3, "{:?}", c.app.flash);
 
-    // Allow (Esc shows the request): the run reads both messages after the step; the third
-    // one is the next run.
-    press(&mut c, KeyCode::Esc);
+    // Allow (the request is back after Enter): the run reads both messages after the step;
+    // the third one is the next run.
+    assert!(c.app.panel().is_some());
     press(&mut c, KeyCode::Char('1'));
     settle(&mut c).await;
     assert!(c.app.queue.is_empty());

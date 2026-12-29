@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::mpsc::TryRecvError;
 
 use connor_backend::agent::{
-    AgentRunner, PermissionStore, PermissionsView, ThreadHeader, ThreadRunStatus, ThreadSummary,
-    ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
+    AgentRunner, CliStates, PermissionStore, PermissionsView, ThreadHeader, ThreadRunStatus,
+    ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::llm::ApiAccount;
 
@@ -397,6 +397,8 @@ impl Controller {
                 header.effort.clone().unwrap_or_else(|| default.to_string())
             }),
             priced: Some((header.provider.clone(), header.model.clone())),
+            cli: CliStates::instance_of(&header.provider)
+                .and_then(|_| CliStates::new(&self.root).load(&header.id)),
             scope: self.scope(),
             branch: header.worktree.as_ref().map(|w| w.branch.clone()),
             thread_id: Some(header.id.clone()),

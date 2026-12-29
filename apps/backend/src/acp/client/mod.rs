@@ -24,7 +24,7 @@ mod thread;
 mod transport;
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
@@ -33,7 +33,7 @@ use agent_client_protocol::schema::v1::{
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOption, SessionId,
     SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest,
-    StopReason as AcpStop, TextContent,
+    StopReason as AcpStop, TextContent, Usage as AcpUsage,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo};
 use tokio::sync::{mpsc, oneshot};
@@ -50,7 +50,7 @@ use transport::AdapterProcess;
 use crate::agent::{
     AgentEvent, CliRunState, CliStateReport, Decision, PermissionAnswer, RunCancel,
 };
-use crate::llm::{CliLaunch, StopReason};
+use crate::llm::{CliLaunch, StopReason, Usage};
 
 /// Time for the adapter to start a session.
 const START_TIMEOUT: Duration = Duration::from_mins(1);
@@ -126,6 +126,8 @@ struct Shared {
     /// Held while one request is with the user: an agent with parallel tool calls may ask
     /// again before the answer, and the frontends show one request at a time.
     asking: tokio::sync::Mutex<()>,
+    /// The state of the last report.
+    state: Mutex<CliRunState>,
 }
 
 impl Shared {
@@ -138,9 +140,36 @@ impl Shared {
     }
 
     fn report(&self, state: CliRunState, session_id: Option<String>) {
-        let model = self.mapper().model.clone();
-        let report = CliStateReport::now(state, session_id).with_model(model);
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = state;
+        let (model, usage) = {
+            let mapper = self.mapper();
+            (mapper.model.clone(), mapper.usage)
+        };
+        let report = CliStateReport::now(state, session_id)
+            .with_model(model)
+            .with_usage(usage);
         let _ = self.events.send(CliEvent::State(report));
+    }
+
+    /// The session's size or cost changed; its state did not.
+    fn report_usage(&self) {
+        let state = *self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.report(state, None);
+    }
+
+    /// The tokens of the turn, and the time its model worked. ACP counts cached tokens
+    /// apart from the input, as Anthropic does.
+    fn emit_usage(&self, usage: &AcpUsage) {
+        let millis = self.mapper().clock.stop(Instant::now());
+        self.emit(AgentEvent::Usage {
+            usage: Usage {
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_read_tokens: usage.cached_read_tokens.unwrap_or_default(),
+                cache_write_tokens: usage.cached_write_tokens.unwrap_or_default(),
+            },
+            millis,
+        });
     }
 }
 
@@ -153,10 +182,11 @@ impl CliTurn<'_> {
         let (process, lines) = AdapterProcess::spawn(self.launch, self.scope.cwd())?;
         let shared = Arc::new(Shared {
             cancel: self.cancel.cloned(),
-            mapper: Mutex::new(UpdateMapper::new(&self.launch.mode)),
+            mapper: Mutex::new(UpdateMapper::new(&self.launch.mode, self.scope.root())),
             scope: self.scope.clone(),
             events,
             asking: tokio::sync::Mutex::new(()),
+            state: Mutex::new(CliRunState::Working),
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
@@ -241,6 +271,7 @@ impl CliTurn<'_> {
             session.clone(),
             vec![ContentBlock::Text(TextContent::new(self.prompt))],
         );
+        shared.mapper().clock.start(Instant::now());
         let sent = cx.send_request(prompt).block_task();
         let response = match self.cancel {
             Some(cancel) => {
@@ -263,6 +294,9 @@ impl CliTurn<'_> {
         };
         if let Some(message) = message {
             shared.emit(message);
+        }
+        if let Some(usage) = &response.usage {
+            shared.emit_usage(usage);
         }
         if let Some(mode) = left {
             return Err(CliError::Mode {
@@ -469,11 +503,15 @@ impl CliTurn<'_> {
         notification: SessionNotification,
         cx: &ConnectionTo<Agent>,
     ) -> Result<(), agent_client_protocol::Error> {
-        let (events, left) = {
+        let (events, left, grown) = {
             let mut mapper = shared.mapper();
+            let before = mapper.usage;
             let events = mapper.update(notification.update);
-            (events, mapper.left_mode.is_some())
+            (events, mapper.left_mode.is_some(), mapper.usage != before)
         };
+        if grown {
+            shared.report_usage();
+        }
         for event in events {
             shared.emit(event);
         }
@@ -517,13 +555,18 @@ impl CliTurn<'_> {
         request: &RequestPermissionRequest,
     ) -> Result<Decision, (CliAsk, ToolInfo)> {
         let id = request.tool_call.tool_call_id.0.to_string();
-        let (info, left) = {
+        let (info, left, started) = {
             let mut mapper = shared.mapper();
             (
                 mapper.tool(&id, &request.tool_call.fields),
                 mapper.left_mode.is_some(),
+                mapper.announce(&id),
             )
         };
+        // The user sees the call before the question about it.
+        if let Some(started) = started {
+            shared.emit(started);
+        }
         if left {
             return Ok(Decision::Deny);
         }

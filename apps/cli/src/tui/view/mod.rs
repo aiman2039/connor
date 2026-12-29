@@ -6,3 +6,4 @@ pub mod lines;
 mod panel_view;
 pub mod render;
 pub mod steps;
+mod table;

@@ -5579,6 +5579,12 @@
         "signature": "pub struct CliThreadRecord"
       },
       {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Struct",
+        "name": "CliUse",
+        "signature": "pub struct CliUse"
+      },
+      {
         "path": "connor_backend::agent::threads::cli_state::CliModel",
         "kind": "Field",
         "name": "effort",
@@ -5634,9 +5640,21 @@
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Option<CliUse>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
         "kind": "Method",
         "name": "with_model",
         "signature": "pub fn with_model(self, model: Option<CliModel>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Method",
+        "name": "with_usage",
+        "signature": "pub fn with_usage(self, usage: Option<CliUse>) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliStateReport",
@@ -5719,6 +5737,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
         "kind": "Field",
+        "name": "earlier_micro_usd",
+        "signature": "pub earlier_micro_usd: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
         "name": "instance",
         "signature": "pub instance: String"
       },
@@ -5745,6 +5769,36 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Option<CliUse>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Method",
+        "name": "micro_usd",
+        "signature": "pub fn micro_usd(&self) -> Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliUse",
+        "kind": "Field",
+        "name": "context",
+        "signature": "pub context: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliUse",
+        "kind": "Field",
+        "name": "micro_usd",
+        "signature": "pub micro_usd: Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliUse",
+        "kind": "Field",
+        "name": "window",
+        "signature": "pub window: u64"
       },
       {
         "path": "connor_backend::agent::threads::context_use",

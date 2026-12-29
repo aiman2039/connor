@@ -42,6 +42,21 @@ pub struct CliModel {
     pub effort: Option<String>,
 }
 
+/// The size and the cost of the agent's session, as the agent counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliUse {
+    /// Tokens in the context now.
+    pub context: u64,
+    /// Tokens the context can hold; 0 = not known.
+    #[serde(default)]
+    pub window: u64,
+    /// Millionths of a dollar for the whole session, turns before a restart included;
+    /// `None` = the agent tells no cost (Codex).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub micro_usd: Option<u64>,
+}
+
 /// One state report from a CLI turn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +70,9 @@ pub struct CliStateReport {
     /// The session's model and effort, once known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<CliModel>,
+    /// The session's size and cost, once known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<CliUse>,
 }
 
 /// Held while a lead's CLI run count (#783) is read and written.
@@ -83,12 +101,18 @@ impl CliStateReport {
             state,
             session_id,
             model: None,
+            usage: None,
         }
     }
 
     /// The same report with what the session runs on.
     pub fn with_model(self, model: Option<CliModel>) -> Self {
         Self { model, ..self }
+    }
+
+    /// The same report with the session's size and cost.
+    pub fn with_usage(self, usage: Option<CliUse>) -> Self {
+        Self { usage, ..self }
     }
 }
 
@@ -107,6 +131,39 @@ pub struct CliThreadRecord {
     /// What the session ran on at the last report that said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<CliModel>,
+    /// The session's size and cost at the last report that said them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<CliUse>,
+    /// What the thread's earlier sessions cost, in millionths of a dollar.
+    #[serde(default)]
+    pub earlier_micro_usd: u64,
+}
+
+impl CliThreadRecord {
+    /// What all sessions of the thread cost; `None` when the agent told no cost.
+    pub fn micro_usd(&self) -> Option<u64> {
+        let now = self.usage.and_then(|u| u.micro_usd);
+        (now.is_some() || self.earlier_micro_usd > 0)
+            .then(|| self.earlier_micro_usd + now.unwrap_or_default())
+    }
+
+    /// A new session counts its cost from zero.
+    fn enter(&mut self, session: &str) {
+        if self.session_id.as_deref().is_some_and(|id| id != session) {
+            self.earlier_micro_usd = self.micro_usd().unwrap_or_default();
+            self.usage = None;
+        }
+        self.session_id = Some(session.to_string());
+    }
+
+    /// The agent tells the cost only at the end of a turn: until then the last one stays.
+    fn note_usage(&mut self, usage: CliUse) {
+        let before = self.usage.and_then(|u| u.micro_usd);
+        self.usage = Some(CliUse {
+            micro_usd: usage.micro_usd.or(before),
+            ..usage
+        });
+    }
 }
 
 /// The `<id>.cli.json` files of one thread store folder.
@@ -153,10 +210,13 @@ impl CliStates {
         record.seq = report.seq;
         record.state = report.state;
         if let Some(session) = &report.session_id {
-            record.session_id = Some(session.clone());
+            record.enter(session);
         }
         if let Some(model) = &report.model {
             record.model = Some(model.clone());
+        }
+        if let Some(usage) = report.usage {
+            record.note_usage(usage);
         }
         self.write(id, &record)?;
         Ok(true)
@@ -305,7 +365,31 @@ mod tests {
             state,
             session_id: session.map(str::to_string),
             model: None,
+            usage: None,
         }
+    }
+
+    #[test]
+    fn the_cost_is_kept_during_a_turn_and_adds_up_over_sessions() {
+        let mut record = CliThreadRecord::default();
+        assert_eq!(record.micro_usd(), None);
+        let usage = |context, micro_usd| CliUse {
+            context,
+            window: 200,
+            micro_usd,
+        };
+        record.enter("a");
+        record.note_usage(usage(10, Some(5)));
+        // The session goes on: its cost is a running total.
+        record.enter("a");
+        record.note_usage(usage(20, None));
+        assert_eq!(record.usage, Some(usage(20, Some(5))));
+        record.note_usage(usage(20, Some(7)));
+        assert_eq!(record.micro_usd(), Some(7));
+        record.enter("b");
+        assert_eq!((record.usage, record.micro_usd()), (None, Some(7)));
+        record.note_usage(usage(3, Some(2)));
+        assert_eq!(record.micro_usd(), Some(9));
     }
 
     #[test]

@@ -90,7 +90,11 @@ impl Steps {
                 let why = tool
                     .result
                     .as_deref()
-                    .and_then(|r| r.lines().find(|l| !l.trim().is_empty()))
+                    .and_then(|r| {
+                        // The fence of a code block says nothing.
+                        let says = |l: &&str| !l.trim().is_empty() && !l.trim().starts_with("```");
+                        r.lines().find(says)
+                    })
                     .unwrap_or_default();
                 let text = if why.is_empty() {
                     subject
@@ -332,6 +336,15 @@ mod tests {
             (
                 tool("write_file", edit, Failed, "outside the repo\nmore"),
                 " Could not edit src/x.rs: outside the repo",
+            ),
+            (
+                tool(
+                    "Bash",
+                    r#"{"command":"make"}"#,
+                    Failed,
+                    "```\nExit code 2\n```",
+                ),
+                " Could not run make: Exit code 2",
             ),
             (
                 tool(

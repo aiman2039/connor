@@ -4,8 +4,8 @@
 //! it), what is docked at the bottom (the message, or a choice), and one line that shows
 //! the keys that work now.
 
-use connor_backend::agent::TodoStatus;
-use connor_backend::llm::{PriceTable, RateLimit};
+use connor_backend::agent::{CliThreadRecord, TodoStatus};
+use connor_backend::llm::{CostEstimate, PriceTable, RateLimit};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -17,6 +17,7 @@ use super::panel_view::PanelView;
 use crate::tui::diff::DiffHelpers;
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
+use crate::tui::panel::Panel;
 use crate::tui::queue::QueueLines;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetKind, SheetLines, SheetRow};
 use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
@@ -357,7 +358,9 @@ impl Render {
     fn dock(app: &App, width: usize, height: usize) -> Dock {
         let mut dock = match app.focus() {
             Focus::Choice(panel) | Focus::Request(panel) => {
-                let room = height.saturating_sub(TOP + MIN_BODY + 2);
+                // A short screen (a phone with its keyboard) is all for the question.
+                let keep = if height >= ROOMY { MIN_BODY + 2 } else { 1 };
+                let room = height.saturating_sub(TOP + keep);
                 Dock {
                     lines: PanelView::lines(panel, width, room),
                     cursor: None,
@@ -414,6 +417,16 @@ impl Render {
             lines.extend(Self::progress(app, width));
             lines
         };
+        // A draft keeps the keys, so the request says here what it wants.
+        if let Some(approval) = app.request.as_ref().and_then(|r| r.approval.as_ref())
+            && !app.telling()
+        {
+            let text = format!(" {}", Panel::one_line(approval, &app.status.scope));
+            lines.push(Line::styled(
+                LineHelpers::cut(&text.replace('\n', " "), width),
+                WAITS,
+            ));
+        }
         let mut marks = Vec::new();
         if app.status.plan {
             marks.push("plan mode, Shift+Tab ends it".to_string());
@@ -435,7 +448,7 @@ impl Render {
         let empty = if app.telling() {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
-            "Connor waits for your answer: Esc shows it"
+            "Connor waits for your answer: Enter shows it"
         } else if app.status.running {
             "Write the next message; it waits for this run"
         } else if app.on_start() {
@@ -809,7 +822,10 @@ impl Render {
                 hints(&["↑↓ choose", "Enter attach", "Esc close"])
             }
             View::Chat if app.telling() => hints(&["Enter refuse and send", "Esc back"]),
-            View::Chat if app.request.is_some() => hints(&["Esc answer", "Enter queue", "/ menu"]),
+            View::Chat if app.request.is_some() && empty => hints(&["Enter answer", "/ menu"]),
+            View::Chat if app.request.is_some() => {
+                hints(&["Enter queue, then answer", "Esc answer"])
+            }
             View::Chat => {
                 if let Some(usage) = Self::usage(app) {
                     return (vec![usage], DIM);
@@ -867,7 +883,10 @@ impl Render {
     /// What the bottom line shows at the right; the first part goes first.
     fn use_parts(app: &App) -> Vec<String> {
         let Status {
-            gate_off, priced, ..
+            gate_off,
+            priced,
+            cli,
+            ..
         } = &app.status;
         let mut parts = Vec::new();
         if app.stashed > 0 {
@@ -885,7 +904,9 @@ impl Render {
         }
         parts.extend(Self::speed(app));
         parts.extend(Self::context_use(app));
-        if let Some((provider, model)) = priced {
+        if let Some(micro) = cli.as_ref().and_then(CliThreadRecord::micro_usd) {
+            parts.push(CostEstimate::dollars(micro));
+        } else if let Some((provider, model)) = priced {
             let cost = PriceTable::current().estimate(provider, model, app.transcript.tokens.usage);
             if cost.tokens_reported && app.transcript.tokens.context > 0 {
                 let label = cost.label();
@@ -913,10 +934,14 @@ impl Render {
         LineHelpers::speed(app.transcript.tokens.speed)
     }
 
-    /// `13k of 150k`: the last call's tokens, and where older turns are shortened.
+    /// `13k of 150k`: the last call's tokens, and where older turns are shortened. For an
+    /// agent CLI: its context now, and what it can hold.
     pub fn context_use(app: &App) -> Option<String> {
-        let used = app.transcript.tokens.context;
-        (used > 0).then(|| match app.status.compact_at {
+        let (used, limit) = match &app.status.cli {
+            Some(cli) => cli.usage.map(|u| (u.context, u.window))?,
+            None => (app.transcript.tokens.context, app.status.compact_at),
+        };
+        (used > 0).then(|| match limit {
             0 => Self::short_number(used),
             limit => format!(
                 "{} of {}",
@@ -1137,6 +1162,36 @@ mod tests {
             "{rows:#?}"
         );
         assert_eq!(rows[20].chars().count(), 60);
+    }
+
+    #[test]
+    fn a_cli_thread_shows_what_its_agent_reports() {
+        use connor_backend::agent::CliUse;
+        let mut app = app();
+        app.status.priced = Some(("cli:claude".into(), "default".into()));
+        app.transcript.tokens.usage.cache_read_tokens = 210_000;
+        app.transcript.tokens.usage.output_tokens = 8_000;
+        app.transcript.tokens.speed.add(8_000, 190_000);
+        // The sum of a turn's calls is not the size of the context.
+        app.transcript.tokens.context = 218_000;
+        let mut usage = CliUse {
+            context: 21_818,
+            window: 1_000_000,
+            micro_usd: Some(1_140_000),
+        };
+        let status = |usage| CliThreadRecord {
+            usage: Some(usage),
+            ..CliThreadRecord::default()
+        };
+        app.status.cli = Some(status(usage));
+        let text = screen(&app);
+        shows(&text, &["↑210k ↓8.0k  42 tok/s  21k of 1.0M  ~$1.14"]);
+        // Codex tells no cost.
+        usage.micro_usd = None;
+        app.status.cli = Some(status(usage));
+        let text = screen(&app);
+        shows(&text, &["42 tok/s  21k of 1.0M"]);
+        assert!(!text.contains('$'), "{text}");
     }
 
     #[test]

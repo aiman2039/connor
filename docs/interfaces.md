@@ -63,7 +63,10 @@ The top bar names the thread, the views and how many threads wait for you. The b
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
 too, `↓` received), the average output speed (`tok/s`), the size of the last
 call and the estimated cost. A narrow terminal drops them in that order, so the cost stays
-longest. A CLI instance reports no tokens, so it shows no tokens, speed or cost. The speed
+longest. For a Claude or Codex thread the numbers are the agent's own: the context against what it
+can hold (as it grows), and at the end of each turn the tokens and the cost of the whole
+conversation (Codex tells no cost). With a subscription the cost is what the API would
+charge, not a bill. The speed
 is the output tokens divided by the time of the model calls (the wait for the first token
 and retries count; tools and questions to you do not). It is saved with the thread.
 
@@ -92,7 +95,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Esc | everywhere | go back one step: close what is open, leave Changes or Threads; with nothing open, stop the run (a running command or model call stops at once) |
 | Tab | everywhere | next view: Chat, Changes, Threads |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
-| PgUp / PgDn | everywhere | scroll, also while the agent waits for an answer |
+| PgUp / PgDn, mouse wheel | everywhere | scroll, also while the agent waits for an answer. In the chat the wheel never changes the message, and new output does not move what you scrolled up to. To select text with the mouse, hold Shift (Option in iTerm2, Fn in Terminal.app), or use `/copy` |
 | / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes |
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
@@ -116,7 +119,8 @@ Requests: when the agent needs you, a panel opens under the transcript with the 
 the command and its options. "Allow every edit in `<folder>` from now on" names the folder
 the thread may then write in. "Don't allow it, and tell Connor what to do instead" refuses
 the request and sends your next message. A request that appears while you have a draft
-does not take the keys; Esc opens it. While the in-app editor is open, its status line shows
+does not take the keys: one line above the message says what it wants, and it opens when
+you send or delete the draft, or with Esc. On a short screen it gets all the rows. While the in-app editor is open, its status line shows
 "Connor waits for your answer" and the request opens when you close the editor. If a refusal
 or its message cannot be sent, the message stays in the input.
 

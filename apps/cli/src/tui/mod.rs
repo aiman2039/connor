@@ -51,7 +51,7 @@ use std::time::Duration;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
-use crossterm::event::{self, Event, KeyEventKind};
+use crossterm::event::{self, Event, KeyEventKind, MouseEventKind};
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
@@ -219,6 +219,11 @@ impl TuiCommand {
                         controller.dispatch(action);
                     }
                 }
+                Event::Mouse(mouse) => match mouse.kind {
+                    MouseEventKind::ScrollUp => controller.wheel(-1),
+                    MouseEventKind::ScrollDown => controller.wheel(1),
+                    _ => {}
+                },
                 Event::FocusGained => controller.set_focused(true),
                 Event::FocusLost => controller.set_focused(false),
                 _ => {}

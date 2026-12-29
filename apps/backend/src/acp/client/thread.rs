@@ -234,10 +234,16 @@ impl Pass<'_> {
         .run(tx);
         let forward = async {
             let mut said = Vec::new();
+            let mut spent = Vec::new();
+            let mut context = None;
             while let Some(event) = rx.recv().await {
                 match &event {
                     CliEvent::Agent(AgentEvent::Message { text }) => said.push(text.clone()),
+                    CliEvent::Agent(AgentEvent::Usage { usage, millis }) => {
+                        spent.push((*usage, *millis));
+                    }
                     CliEvent::State(report) => {
+                        context = report.usage.map(|u| u.context).or(context);
                         if let Err(err) = self.states.apply(self.id, report) {
                             tracing::warn!("cannot save the CLI state of {}: {err}", self.id);
                         }
@@ -246,9 +252,16 @@ impl Pass<'_> {
                 }
                 let _ = self.events.send(event);
             }
-            said
+            (said, spent, context)
         };
-        let (end, said) = tokio::join!(turn, forward);
+        let (end, (said, spent, context)) = tokio::join!(turn, forward);
+        for (usage, millis) in spent {
+            thread.usage.add(usage);
+            thread.speed.add(usage.output_tokens, millis);
+        }
+        if let Some(context) = context {
+            thread.context_tokens = context;
+        }
         thread.messages.extend(said.into_iter().map(|text| Message {
             role: Role::Assistant,
             content: vec![ContentBlock::Text { text }],

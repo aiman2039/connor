@@ -90,7 +90,7 @@ impl CostEstimate {
     /// The `/status` line: the estimate and its price source, or why there is none.
     pub fn detail(&self, model: &str) -> String {
         match (&self.micro_usd, &self.price_source) {
-            _ if !self.tokens_reported => "n/a: this CLI instance reports no tokens".to_string(),
+            _ if !self.tokens_reported => "n/a: Connor has no price for a CLI instance; the bottom line shows what its agent tells".to_string(),
             (Some(micro), Some(source)) => format!(
                 "{} est. (price: {source}; an estimate, not a bill)",
                 Self::dollars(*micro)
@@ -318,7 +318,7 @@ mod tests {
         assert!(!cli.tokens_reported);
         assert_eq!(cli.micro_usd, None);
         assert_eq!(cli.label(), "cost n/a");
-        assert!(cli.detail("m").contains("reports no tokens"));
+        assert!(cli.detail("m").contains("CLI instance"));
         assert!(unknown_detail(&table).contains("`prices.gpt-unknown`"));
         let unknown = table.estimate("openai", "gpt-unknown", usage(10, 10, 0, 0));
         assert!(unknown.tokens_reported);
