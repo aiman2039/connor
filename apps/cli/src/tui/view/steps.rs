@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
 use super::lines::LineHelpers;
+use super::palette::{ACCENT, BAD, DIM, GOOD, WAITS};
 use crate::tui::transcript::{ToolEntry, ToolStatus};
 
 /// Files a folded line of reads names; the rest are counted.
@@ -72,20 +73,17 @@ impl Steps {
             n if n > 1 => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
             _ => names.join(""),
         };
-        Self::styled("Read", &text, width, Color::Reset)
+        Self::styled("Read", &text, width, DIM)
     }
 
     /// One call as one line.
     pub fn line(tool: &ToolEntry, width: usize) -> Line<'static> {
         let (verb, subject) = (Self::verb(tool), Self::subject(tool));
         match tool.status {
-            ToolStatus::Running => Self::styled(verb.now, &subject, width, Color::Reset),
-            ToolStatus::Waiting => Self::styled(
-                &format!("Wants to {}", verb.plain),
-                &subject,
-                width,
-                Color::Yellow,
-            ),
+            ToolStatus::Running => Self::styled(verb.now, &subject, width, ACCENT),
+            ToolStatus::Waiting => {
+                Self::styled(&format!("Wants to {}", verb.plain), &subject, width, WAITS)
+            }
             ToolStatus::Failed => {
                 let why = tool
                     .result
@@ -101,12 +99,7 @@ impl Steps {
                 } else {
                     format!("{subject}: {why}")
                 };
-                Self::styled(
-                    &format!("Could not {}", verb.plain),
-                    &text,
-                    width,
-                    Color::Red,
-                )
+                Self::styled(&format!("Could not {}", verb.plain), &text, width, BAD)
             }
             ToolStatus::Ok => {
                 if tool.name == "ask_user" {
@@ -118,10 +111,8 @@ impl Steps {
                             .trim_end_matches('.')
                     });
                     return match answer {
-                        Some(answer) => Self::styled("You chose", answer, width, Color::Reset),
-                        None => {
-                            Self::styled("You let Connor decide:", &subject, width, Color::Reset)
-                        }
+                        Some(answer) => Self::styled("You chose", answer, width, DIM),
+                        None => Self::styled("You let Connor decide:", &subject, width, DIM),
                     };
                 }
                 let tail = Self::tail(tool);
@@ -133,7 +124,7 @@ impl Steps {
                     verb.done,
                     &subject,
                     width.saturating_sub(room),
-                    Color::Reset,
+                    Self::done(tool),
                 );
                 line.spans.extend(tail);
                 line
@@ -159,11 +150,10 @@ impl Steps {
         let Some(result) = tool.result.as_deref() else {
             return Vec::new();
         };
-        let dim = Style::new().fg(Color::DarkGray);
         let mut lines: Vec<Line<'static>> =
             LineHelpers::wrap(result.trim_end(), width.saturating_sub(4))
                 .into_iter()
-                .map(|l| Line::styled(format!("   {l}"), dim))
+                .map(|l| Line::styled(format!("   {l}"), DIM))
                 .collect();
         if !all && lines.len() > USER_OUTPUT_ROWS {
             let hidden = lines.len() - USER_OUTPUT_ROWS;
@@ -172,27 +162,37 @@ impl Steps {
                 0,
                 Line::styled(
                     format!("   … {hidden} earlier lines, Ctrl+O shows them"),
-                    dim,
+                    DIM,
                 ),
             );
         }
         lines
     }
 
-    /// `verb` bold-dim, then what it is about.
-    fn styled(verb: &str, subject: &str, width: usize, color: Color) -> Line<'static> {
+    /// `verb` in the color of how the call goes, then what it is about.
+    fn styled(verb: &str, subject: &str, width: usize, style: Style) -> Line<'static> {
         let room = width.saturating_sub(verb.chars().count() + 3);
         Line::from(vec![
-            Span::styled(
-                format!(" {verb} "),
-                Style::new().fg(if color == Color::Reset {
-                    Color::DarkGray
-                } else {
-                    color
-                }),
-            ),
-            Span::styled(LineHelpers::cut(subject, room), Style::new().fg(color)),
+            Span::styled(format!(" {verb} "), style),
+            Span::raw(LineHelpers::cut(subject, room)),
         ])
+    }
+
+    /// Green for an edit or a command that worked; a call that only looked stays dim.
+    fn done(tool: &ToolEntry) -> Style {
+        match tool.name.as_str() {
+            "write_file" | "edit_file" | "Write" | "Edit" | "Bash" => GOOD,
+            "run_command" if Self::exit_code(tool).is_some() => BAD,
+            "run_command" => GOOD,
+            _ => DIM,
+        }
+    }
+
+    /// The exit code of a command that failed.
+    fn exit_code(tool: &ToolEntry) -> Option<&str> {
+        let result = tool.result.as_deref()?;
+        let code = result.lines().find_map(|l| l.strip_prefix("exit "));
+        code.filter(|code| *code != "0")
     }
 
     /// `+2 −1` after an edit, the exit code after a command that failed.
@@ -207,13 +207,10 @@ impl Steps {
                 spans.extend(LineHelpers::counts(added, removed));
                 spans
             }
-            "run_command" => match result.lines().find_map(|l| l.strip_prefix("exit ")) {
-                Some(code) if code != "0" => vec![Span::styled(
-                    format!("  exit {code}"),
-                    Style::new().fg(Color::Red),
-                )],
-                _ => Vec::new(),
-            },
+            "run_command" => Self::exit_code(tool)
+                .map(|code| Span::styled(format!("  exit {code}"), BAD))
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         }
     }

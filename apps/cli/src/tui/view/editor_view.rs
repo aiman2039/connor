@@ -11,7 +11,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::lines::{ACCENT, DIM, LineHelpers};
+use super::lines::LineHelpers;
+use super::palette::{self, CHOSEN, DIM, GOOD};
 use crate::tui::embedded::EmbeddedEditor;
 
 /// Selected text in Visual modes; reversed, so it reads on light and dark terminals.
@@ -89,7 +90,7 @@ pub fn draw(frame: &mut Frame<'_>, editor: &EmbeddedEditor, waits: bool) {
         _ => match editor.message.as_deref() {
             Some(message) => (
                 format!(" {}", LineHelpers::cut(message, width.saturating_sub(2))),
-                Style::new().fg(Color::Yellow),
+                palette::WAITS,
                 None,
             ),
             None => (
@@ -141,7 +142,7 @@ fn status_line(status: &str, mode: Mode, width: usize, waits: bool) -> Line<'sta
     let mut spans = vec![Span::styled(format!(" {left}"), mode_style(mode))];
     if waits {
         spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(Span::styled(note, Style::new().fg(Color::Yellow)));
+        spans.push(Span::styled(note, palette::WAITS));
     }
     Line::from(spans)
 }
@@ -173,11 +174,9 @@ fn mode_name(mode: Mode) -> &'static str {
 
 fn mode_style(mode: Mode) -> Style {
     match mode {
-        Mode::Normal => ACCENT.add_modifier(Modifier::BOLD),
-        Mode::Insert => Style::new().fg(Color::Green),
-        Mode::Visual | Mode::VisualLine | Mode::VisualBlock | Mode::Command => {
-            Style::new().fg(Color::Yellow)
-        }
+        Mode::Normal => CHOSEN,
+        Mode::Insert => GOOD,
+        Mode::Visual | Mode::VisualLine | Mode::VisualBlock | Mode::Command => palette::WAITS,
     }
 }
 

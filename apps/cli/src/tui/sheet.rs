@@ -6,7 +6,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::swarm::worker::SwarmRow;
-use super::view::lines::{ACCENT, DIM, LineHelpers};
+use super::tree::ThreadGroup;
+use super::view::lines::LineHelpers;
+use super::view::palette::{ACCENT, BOLD, CHOSEN, CODE, DIM, Palette, WAITS};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SheetItem {
@@ -22,6 +24,8 @@ pub struct SheetItem {
     pub words: String,
     /// Below another item (a thread below its parent).
     pub indent: usize,
+    /// The second line says what it needs from the user.
+    pub waits: bool,
     /// Cannot be used now.
     pub dim: bool,
     /// A box before the name: on or off.
@@ -120,10 +124,7 @@ impl Sheet {
     /// The whole sheet as at most `height` lines.
     pub fn lines(&self, width: usize, height: usize) -> Vec<Line<'static>> {
         let mut head = vec![Line::from(vec![
-            Span::styled(
-                format!(" {}", self.title),
-                Style::new().add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(format!(" {}", self.title), BOLD),
             Span::styled(
                 LineHelpers::cut(
                     &format!("   {}", self.subtitle),
@@ -177,7 +178,7 @@ impl Sheet {
             }
             for (at, option) in choice.options.iter().enumerate().filter(|_| used) {
                 let style = if at == choice.selected {
-                    ACCENT.add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                    CHOSEN.add_modifier(Modifier::REVERSED)
                 } else {
                     DIM
                 };
@@ -285,7 +286,7 @@ impl SheetHelpers {
                     }
                     lines.push(Line::styled(
                         format!(" {}", LineHelpers::cut(text, width.saturating_sub(2))),
-                        DIM,
+                        Self::head_style(text),
                     ));
                 }
                 SheetRow::Total(text, sum) => {
@@ -293,8 +294,8 @@ impl SheetHelpers {
                         lines.push(Line::raw(""));
                     }
                     lines.push(Self::two_ends(
-                        Span::styled(format!(" {text}"), DIM),
-                        sum,
+                        Span::styled(format!(" {text}"), Self::head_style(text)),
+                        &[(sum, DIM)],
                         &Columns { width, hints, most },
                     ));
                 }
@@ -339,14 +340,21 @@ impl SheetHelpers {
         }
         let most = width * most / 100;
         let indent = "  ".repeat(item.indent.min(4));
-        let right = if item.value.is_empty() {
-            item.hint.clone()
+        // A command's name is something to type; a value beside it is a setting. Other values
+        // say what is in use or open.
+        let (value_style, hint_style) = match item.hint.starts_with('/') {
+            _ if item.dim => (DIM, DIM),
+            true => (Style::new(), CODE),
+            false => (ACCENT, DIM),
+        };
+        let (value, hint) = if item.value.is_empty() {
+            (String::new(), item.hint.clone())
         } else {
             let value = LineHelpers::cut(&item.value, most.saturating_sub(hints + 2).max(8));
-            format!("{value}  {:>hints$}", item.hint)
+            (value, format!("  {:>hints$}", item.hint))
         };
         let label_style = if selected {
-            ACCENT.add_modifier(Modifier::BOLD)
+            CHOSEN
         } else if item.dim {
             DIM
         } else {
@@ -360,13 +368,16 @@ impl SheetHelpers {
         };
         let mut lines = vec![Self::two_ends(
             Span::styled(format!(" {mark} {indent}{on}{}", item.label), label_style),
-            &right,
+            &[(&value, value_style), (&hint, hint_style)],
             columns,
         )];
         if let Some((left, right)) = &item.detail {
             lines.push(Self::two_ends(
-                Span::styled(format!("   {indent}{left}"), DIM),
-                right,
+                Span::styled(
+                    format!("   {indent}{left}"),
+                    if item.waits { WAITS } else { DIM },
+                ),
+                &[(right, DIM)],
                 columns,
             ));
         }
@@ -376,21 +387,35 @@ impl SheetHelpers {
         lines
     }
 
-    /// `left` at the left and `right` dimmed at the right; the longer one gives way.
-    fn two_ends(left: Span<'static>, right: &str, columns: &Columns) -> Line<'static> {
+    /// The groups of the thread list and the providers have their colors.
+    fn head_style(text: &str) -> Style {
+        if text == ThreadGroup::Needs.title() {
+            BOLD.patch(WAITS)
+        } else if text == ThreadGroup::Working.title() {
+            CHOSEN
+        } else {
+            Palette::provider(text)
+        }
+    }
+
+    /// `left` at the left and the parts of `right` at the right; the longer one gives way.
+    fn two_ends(left: Span<'static>, right: &[(&str, Style)], columns: &Columns) -> Line<'static> {
         let Columns { width, most, .. } = *columns;
         let left_len = left.content.chars().count();
         let most = width.saturating_sub(left_len + 3).max(width * most / 100);
-        let right = LineHelpers::cut(right.trim_end(), most);
-        let used = right.chars().count();
+        let whole: String = right.iter().map(|(text, _)| *text).collect();
+        let whole = LineHelpers::cut(whole.trim_end(), most);
+        let used = whole.chars().count();
         let room = width.saturating_sub(if used == 0 { 1 } else { used + 3 });
         let text = LineHelpers::cut(&left.content, room);
         let gap = width.saturating_sub(text.chars().count() + used + 1);
-        Line::from(vec![
-            Span::styled(text, left.style),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(right, DIM),
-        ])
+        let mut spans = vec![Span::styled(text, left.style), Span::raw(" ".repeat(gap))];
+        let mut rest = whole.chars();
+        for (text, style) in right {
+            let part: String = rest.by_ref().take(text.chars().count()).collect();
+            spans.push(Span::styled(part, *style));
+        }
+        Line::from(spans)
     }
 }
 

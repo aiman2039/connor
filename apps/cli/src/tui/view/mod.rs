@@ -3,6 +3,7 @@
 
 mod editor_view;
 pub mod lines;
+pub mod palette;
 mod panel_view;
 pub mod render;
 pub mod steps;

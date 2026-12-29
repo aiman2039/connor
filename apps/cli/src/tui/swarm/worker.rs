@@ -6,11 +6,12 @@
 
 use connor_backend::agent::{LeadBudget, RunOutcome, ThreadRunStatus, ThreadSummary};
 use connor_backend::llm::CostEstimate;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::activity::Doing;
-use crate::tui::view::lines::{ACCENT, DIM, LineHelpers};
+use crate::tui::view::lines::LineHelpers;
+use crate::tui::view::palette::{ACCENT, BAD, BOLD, CHOSEN, DIM, GOOD, WAITS};
 
 /// `needs you`.
 const STATE: usize = 9;
@@ -80,11 +81,12 @@ impl WorkerState {
 
     fn style(self) -> Style {
         match self {
-            Self::Needs => Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-            Self::Error => Style::new().fg(Color::Red),
-            Self::Stalled => Style::new().fg(Color::Yellow),
-            Self::Working => Style::new(),
-            Self::Stopped | Self::Done | Self::Idle => DIM,
+            Self::Needs => BOLD.patch(WAITS),
+            Self::Error => BAD,
+            Self::Stalled => WAITS,
+            Self::Working => ACCENT,
+            Self::Done => GOOD,
+            Self::Stopped | Self::Idle => DIM,
         }
     }
 
@@ -234,11 +236,7 @@ impl Worker {
         let now = left.saturating_sub(wide(right) + GAP);
         // Too narrow for both: the component keeps the room.
         let (name, now) = if now < 8 { (room, 0) } else { (name, now) };
-        let label = if selected {
-            ACCENT.add_modifier(Modifier::BOLD)
-        } else {
-            Style::new()
-        };
+        let label = if selected { CHOSEN } else { Style::new() };
         let quiet = matches!(
             self.state,
             WorkerState::Done | WorkerState::Stopped | WorkerState::Idle
@@ -378,11 +376,7 @@ impl LeadTotal {
             .budget
             .cost_cap
             .is_some_and(|cap| self.budget.spent >= cap);
-        let style = if over {
-            Style::new().fg(Color::Red)
-        } else {
-            DIM
-        };
+        let style = if over { BAD } else { DIM };
         Line::from(vec![
             Span::styled(format!("{start}{left}{}", " ".repeat(gap)), DIM),
             Span::styled(right.clone(), style),

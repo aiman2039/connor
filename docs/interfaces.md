@@ -83,6 +83,11 @@ is alive; after a long silence the line says `nothing new for 3 min`.
 
 On the start screen, ↓ opens the recent threads; Esc or any other key closes them.
 
+Each color has one meaning: cyan is active or chosen, yellow waits for you, green worked,
+red failed or loses data, magenta is code or a command, gray is side text. A provider's
+name has its own color. A mark or the words always say the same, so you can read the
+screen without the colors. Most of them are your terminal's own colors and follow its theme.
+
 The model runs in the background; events show as they arrive. Linear agents and CLI instances (`claude`, `codex`) run as background threads, including lead
 children and delegates.
 Without `--resume`, the first message starts a

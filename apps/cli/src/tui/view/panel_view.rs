@@ -1,9 +1,11 @@
 //! Draws the choice panel ([`Panel`]) for a given width and height.
 
-use ratatui::style::{Color, Modifier, Style};
+use connor_backend::agent::Approval;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::lines::{ACCENT, DIM, LineHelpers};
+use super::lines::LineHelpers;
+use super::palette::{BAD, BOLD, CHOSEN, CODE, DANGER_LABEL, DIM, GOOD, WAITS, WAITS_LABEL};
 use crate::tui::panel::{BODY_ROWS, BodyKind, Panel, PanelOption};
 
 /// Rows the title takes at most (a question can be long).
@@ -18,22 +20,21 @@ impl PanelView {
     /// When room is short the body gets shorter first, then options away from the selected
     /// one go; the start of the body always shows.
     pub fn lines(panel: &Panel, width: usize, height: usize) -> Vec<Line<'static>> {
-        let color = if panel.danger {
-            Color::Red
+        let (rule, label) = if panel.danger {
+            (BAD, DANGER_LABEL)
+        } else if panel.approval.is_some() {
+            (WAITS, WAITS_LABEL)
         } else {
-            Color::Yellow
+            (DIM, BOLD)
         };
-        let mut head = vec![Line::styled("─".repeat(width), Style::new().fg(color))];
+        let mut head = vec![Line::styled("─".repeat(width), rule)];
+        let mut title = LineHelpers::wrap(&panel.title, width.saturating_sub(2));
+        title.truncate(TITLE_ROWS);
+        let widest = title.iter().map(|l| l.chars().count()).max().unwrap_or(0);
         head.extend(
-            LineHelpers::wrap(&panel.title, width.saturating_sub(2))
-                .into_iter()
-                .take(TITLE_ROWS)
-                .map(|l| {
-                    Line::styled(
-                        format!(" {l}"),
-                        Style::new().fg(color).add_modifier(Modifier::BOLD),
-                    )
-                }),
+            title
+                .iter()
+                .map(|l| Line::from(Span::styled(format!(" {l:<widest$} "), label))),
         );
         let mut options = Vec::new();
         let mut picked = 0..0;
@@ -77,21 +78,26 @@ impl PanelView {
 
     fn body(panel: &Panel, width: usize, room: usize) -> Vec<Line<'static>> {
         let mut lines: Vec<Line<'static>> = Vec::new();
+        let command = matches!(
+            panel.approval,
+            Some(Approval::Command { .. } | Approval::Unsandboxed { .. })
+        );
         for (kind, text) in &panel.body {
             let style = match kind {
                 BodyKind::Path { added, removed } => {
                     let counts = LineHelpers::counts(*added, *removed);
                     let used: usize = counts.iter().map(Span::width).sum();
                     let path = LineHelpers::cut(text, width.saturating_sub(used + 4));
-                    let mut spans = vec![Span::raw(format!(" {path}  "))];
+                    let mut spans = vec![Span::styled(format!(" {path}  "), BOLD)];
                     spans.extend(counts);
                     lines.push(Line::from(spans));
                     continue;
                 }
+                BodyKind::Text if command => CODE,
                 BodyKind::Text => Style::new(),
                 BodyKind::Dim => DIM,
-                BodyKind::Add => Style::new().fg(Color::Green),
-                BodyKind::Del => Style::new().fg(Color::Red),
+                BodyKind::Add => GOOD,
+                BodyKind::Del => BAD,
             };
             let rows = match kind {
                 BodyKind::Text | BodyKind::Dim => LineHelpers::wrap(text, width.saturating_sub(2)),
@@ -123,12 +129,15 @@ impl PanelView {
         let mark = if selected { "›" } else { " " };
         let label = LineHelpers::cut(&option.label, width.saturating_sub(7));
         let used = 6 + label.chars().count();
-        let style = if selected {
-            ACCENT.add_modifier(Modifier::BOLD)
+        let (number, style) = if selected {
+            (CHOSEN, CHOSEN)
         } else {
-            Style::new()
+            (DIM, Style::new())
         };
-        let mut spans = vec![Span::styled(format!(" {mark} {}  {label}", at + 1), style)];
+        let mut spans = vec![
+            Span::styled(format!(" {mark} {}  ", at + 1), number),
+            Span::styled(label, style),
+        ];
         let detail = &option.detail;
         let length = detail.chars().count();
         let fits = used + 3 + length < width;
@@ -152,7 +161,6 @@ impl PanelView {
 mod tests {
     use super::*;
     use crate::tui::panel::{PanelAct, RequestInput};
-    use connor_backend::agent::Approval;
 
     fn text(panel: &Panel, width: usize, height: usize) -> Vec<String> {
         PanelView::lines(panel, width, height)
