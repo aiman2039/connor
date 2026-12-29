@@ -14,7 +14,7 @@
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
 //! - `swarm`: a lead and its workers in the thread list.
 //! - `keys`: key → action. `view`, `help`: drawing.
-//! - `embedded`: the in-app vim editor of `/spec edit` and `/context edit`.
+//! - `embedded`: the in-app vim editor of `/context`, `/summary edit` and `/spec edit`.
 //! - `mention`: the `@` file picker.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
@@ -239,20 +239,7 @@ impl TuiCommand {
                 Self::edit_externally(guard, controller, &text)?;
             }
             if let Some(request) = controller.take_edit() {
-                if embedded::in_app(&request) {
-                    controller.open_embedded(request);
-                } else {
-                    let text = guard.suspended(|| {
-                        ExternalEditor::from_env()
-                            .edit(&request.text)
-                            .and_then(|edited| {
-                                edited.ok_or_else(|| {
-                                    "the editor failed; nothing was saved".to_string()
-                                })
-                            })
-                    })?;
-                    controller.finish_edit(&request, text);
-                }
+                controller.open_embedded(request);
             }
         }
         Ok(UiEnd::Idle)

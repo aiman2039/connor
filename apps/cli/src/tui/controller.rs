@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod cli_tests;
 mod commands;
+mod context_rows;
 mod embedded;
 mod input;
 mod mention;
@@ -163,8 +164,7 @@ pub struct Controller {
     /// Ctrl+G: the text the main loop should open in `$EDITOR`.
     editor_request: Option<String>,
     after_run: Option<AfterRun>,
-    /// The next edit request: `/spec edit` and `/context edit` open in the app,
-    /// `/summary edit` and `/context add` run in `$EDITOR` (see [`Controller::take_edit`]).
+    /// The text that opens in the in-app editor next (see [`Controller::take_edit`]).
     edit: Option<EditRequest>,
     /// The `@` picker's file list and the root it came from (read once per mention).
     files: Option<(PathBuf, Vec<String>)>,

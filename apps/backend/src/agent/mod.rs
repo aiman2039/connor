@@ -27,8 +27,8 @@ mod worktrees;
 
 use inputs::{attachments, files, mentions};
 use threads::{
-    attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, queue, store,
-    usage_report, wake,
+    attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
+    store, usage_report, wake,
 };
 use toolbox::{ask, evidence, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;
@@ -59,6 +59,7 @@ pub use forge::{
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use handoff::HandoffHelpers;
+pub use history_parts::{HistoryPart, HistoryPlace};
 #[cfg(test)]
 pub(crate) use hooks::USER_HOOKS;
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView, PermissionAnswer, PermissionAsk};

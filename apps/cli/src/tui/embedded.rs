@@ -75,7 +75,10 @@ impl EmbeddedEditor {
         let language = match &request.target {
             EditTarget::Spec { .. } => Language::Markdown,
             EditTarget::Meta { .. } => Language::Json,
-            _ => Language::Plain,
+            EditTarget::Summary | EditTarget::Context => Language::Markdown,
+            EditTarget::History { markdown: true, .. } => Language::Markdown,
+            EditTarget::History { .. } => Language::Plain,
+            EditTarget::File { path } => highlight::language_for_path(path),
         };
         let doc = Doc::new(request.text.clone());
         let saved_hash = doc.content_hash();
@@ -104,7 +107,9 @@ impl EmbeddedEditor {
             EditTarget::Meta { folder } if folder == "." => ".connor.jsonc".to_string(),
             EditTarget::Meta { folder } => format!("{folder}/.connor.jsonc"),
             EditTarget::Summary => "summary".to_string(),
-            EditTarget::Context => "context".to_string(),
+            EditTarget::Context => "notes for the next message".to_string(),
+            EditTarget::History { place, .. } => format!("message {}", place.message + 1),
+            EditTarget::File { path } => path.clone(),
         }
     }
 
@@ -246,14 +251,6 @@ impl EmbeddedEditor {
     pub fn tab_cells(&self) -> usize {
         self.doc.indent_style().tab_cells()
     }
-}
-
-/// True when the request opens in the embedded editor: the two project files.
-pub fn in_app(request: &EditRequest) -> bool {
-    matches!(
-        request.target,
-        EditTarget::Spec { .. } | EditTarget::Meta { .. }
-    )
 }
 
 /// Map a crossterm key to the engine's UI-neutral key; `None` for keys it does not use.

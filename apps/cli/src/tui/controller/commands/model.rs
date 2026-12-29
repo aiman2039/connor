@@ -579,7 +579,7 @@ impl ModelText {
 }
 
 /// Lines of the status overlay.
-pub(super) struct StatusLines;
+pub(in crate::tui::controller) struct StatusLines;
 
 impl StatusLines {
     fn thread(s: &ThreadStatus, runs_on: &[String]) -> Vec<String> {
@@ -668,7 +668,7 @@ impl StatusLines {
     }
 
     /// `1234567` → `1,234,567`.
-    pub(super) fn tokens(n: u64) -> String {
+    pub(in crate::tui::controller) fn tokens(n: u64) -> String {
         let digits = n.to_string();
         let mut out = String::new();
         for (i, c) in digits.chars().enumerate() {

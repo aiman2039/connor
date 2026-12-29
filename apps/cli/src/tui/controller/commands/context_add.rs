@@ -75,6 +75,7 @@ impl Controller {
         match self.app.sheet.as_ref().map(|s| s.kind) {
             Some(SheetKind::ContextNote) => self.back_to_context("new-note"),
             Some(SheetKind::ContextPin) => self.back_to_context("new-pin"),
+            Some(SheetKind::ContextHistory) => self.back_to_context("history"),
             _ => {
                 self.app.sheet = None;
                 Ok(())

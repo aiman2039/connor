@@ -805,6 +805,8 @@ impl ThreadStore {
         for (index, content) in &rewritten_messages {
             if let Some(message) = messages.get_mut(*index) {
                 message.content.clone_from(content);
+                // It has the text from before the change, and would be sent instead.
+                message.raw = None;
             }
         }
         let compacted_messages = compacted_messages.min(messages.len());
@@ -1489,6 +1491,10 @@ mod tests {
         thread.messages.push(msg(Role::Assistant, "a1"));
         thread.messages.push(msg(Role::User, "long result"));
         thread.messages.push(msg(Role::Assistant, "a2"));
+        thread.messages[3].raw = Some(crate::llm::RawTurn {
+            provider: Provider::Anthropic,
+            items: Vec::new(),
+        });
         let saved = store.save(&mut thread, 0).unwrap();
         // A saved message changes (a pruned result): the log keeps the old record.
         let pruned = vec![ContentBlock::Text {
@@ -1500,6 +1506,13 @@ mod tests {
         let (_, loaded, _) = store.load("r").unwrap();
         assert_eq!(loaded.messages, thread.messages);
         assert_eq!(loaded.rewritten_messages, thread.rewritten_messages);
+        // The user changes a reply: the provider's copy of the old one does not come back.
+        let place = crate::agent::HistoryPlace { message: 3, at: 0 };
+        thread.edit_history(place, "a2, changed").unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
+        let (_, loaded, _) = store.load("r").unwrap();
+        assert_eq!(loaded.messages, thread.messages);
+        assert_eq!(loaded.messages[3].raw, None);
         // Messages added and cut in one run before any save: placeholders keep the
         // record indices, so a later save and load line up.
         for i in 0..4 {

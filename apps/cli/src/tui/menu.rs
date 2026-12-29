@@ -56,8 +56,8 @@ const ENTRIES: &[MenuEntry] = &[
     ),
     entry(
         "context",
-        "See and change what Connor adds",
-        "system prompt prefix suffix rules pin files",
+        "See and edit what the model reads",
+        "conversation history messages system prompt prefix suffix rules pin files adds",
     ),
     entry("goal", "Show or change the goal", "aim task"),
     entry("summary", "Read the summary of earlier messages", ""),

@@ -1,18 +1,19 @@
-//! `/context` (#267, #728): everything Connor sends besides the user's messages, and the
-//! switches for it: the text around each message, the parts of the system prompt, pinned
-//! files, and the notes that wait for the next message.
+//! `/context` (#267, #728): what the model reads. First the conversation as it is now, then
+//! everything Connor adds, with its switches: the text around each message, the parts of the
+//! system prompt, pinned files, and the notes that wait for the next message. Enter opens a
+//! text in the in-app editor (`context_edit`).
 //!
-//! A thread on a CLI instance gets only the waiting notes: its agent has its own system
-//! prompt.
+//! A thread on a CLI instance gets only the waiting notes, and its conversation is only
+//! shown: its agent has its own system prompt and keeps the conversation.
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, CliStates, ContextItem, PromptParts, PromptPreview, ScopePack,
-    ThreadStore,
+    AgentRunner, AgentThread, CliStates, PromptParts, PromptPreview, ScopePack, ThreadStore,
 };
 use connor_backend::scope::ScopeHelpers;
 
 use super::Controller;
-use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
+use crate::tui::controller::context_rows::ContextLines;
+use crate::tui::sheet::{Sheet, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 use crate::tui::system::external::{EditRequest, EditTarget};
 
@@ -23,7 +24,7 @@ const USAGE: &str = "use `/context`, `/context add <text>`, `/context clear`, `/
 #[derive(Debug, PartialEq, Eq)]
 enum ContextAction<'a> {
     View,
-    /// `None`: no text given; the terminal opens `$EDITOR`.
+    /// `None`: no text given; the in-app editor opens on the notes that wait.
     Add(Option<&'a str>),
     Clear,
     Pin(&'a str),
@@ -57,6 +58,8 @@ impl<'a> ContextAction<'a> {
 /// What a row of the context list is, from its id.
 #[derive(Debug, PartialEq, Eq)]
 enum ContextRow<'a> {
+    /// The conversation, as a list of its own.
+    History,
     /// A part of the system prompt, or the prefix or suffix, by its source.
     Part(&'a str),
     NewPin,
@@ -73,6 +76,7 @@ impl<'a> ContextRow<'a> {
             return Some(Self::Part(source));
         }
         Some(match id {
+            "history" => Self::History,
             "new-pin" => Self::NewPin,
             "notes" => Self::Notes,
             "new-note" => Self::NewNote,
@@ -94,11 +98,7 @@ impl Controller {
             ContextAction::Add(Some(text)) => self.add_context(text),
             ContextAction::Add(None) => {
                 self.not_running("add context")?;
-                self.edit = Some(EditRequest {
-                    target: EditTarget::Context,
-                    text: String::new(),
-                });
-                Ok(())
+                self.edit_notes()
             }
             ContextAction::Clear => {
                 self.change_thread("clear the context", |t| t.replace_context(""))?;
@@ -124,7 +124,11 @@ impl Controller {
             Some(o.header.model.clone())
         });
         let rows = match cli {
-            Some(tool) => ContextLines::cli(&tool, &thread),
+            Some(tool) => ContextLines::cli(
+                &tool,
+                &thread,
+                self.app.status.cli.as_ref().and_then(|c| c.usage),
+            ),
             None if self.pack_ready(&root, &mut thread) => {
                 ContextLines::rows(&AgentRunner::preview(&root, &thread, ""), &thread)
             }
@@ -138,7 +142,7 @@ impl Controller {
             .map_or(0, |s| s.selected);
         let mut sheet = Sheet {
             kind: SheetKind::Context,
-            title: "What Connor adds".to_string(),
+            title: "What the model reads".to_string(),
             subtitle: if self.open.is_some() {
                 "in this thread"
             } else {
@@ -227,7 +231,18 @@ impl Controller {
         sheet.picked().map(|item| item.id)
     }
 
-    /// Enter: the text of the row, or what the row does.
+    /// The notes that wait for the next message, in the in-app editor.
+    fn edit_notes(&mut self) -> Result<(), String> {
+        let (thread, _) = self.context_thread()?;
+        self.edit = Some(EditRequest {
+            target: EditTarget::Context,
+            text: thread.pending_context().unwrap_or_default(),
+        });
+        Ok(())
+    }
+
+    /// Enter: the text of the row in the editor (to read when it cannot change), or what the
+    /// row does.
     pub(in crate::tui::controller) fn context_pick(&mut self) -> Result<(), String> {
         let Some(id) = self.context_row() else {
             return Ok(());
@@ -235,7 +250,14 @@ impl Controller {
         let Some(row) = ContextRow::of(&id) else {
             return Ok(());
         };
+        if let ContextRow::Part(source) = row
+            && self.edit_part(source)?
+        {
+            return Ok(());
+        }
         let (title, text) = match row {
+            ContextRow::History => return self.open_history(),
+            ContextRow::Notes if self.context_busy().is_none() => return self.edit_notes(),
             ContextRow::NewPin => return self.open_pin(),
             ContextRow::NewNote => return self.open_note(),
             ContextRow::Edit => return self.edit_meta(),
@@ -265,6 +287,13 @@ impl Controller {
                 ("As the model gets it".to_string(), text)
             }
             ContextRow::Part(source) => {
+                if source == "summary" {
+                    // A CLI thread has no system prompt to find it in.
+                    let summary = self.context_thread()?.0.summary.unwrap_or_default();
+                    let lines = summary.lines().map(str::to_string).collect();
+                    self.app.overlay = Some(Overlay::new("Summary · read only", lines));
+                    return Ok(());
+                }
                 let preview = self.context_preview()?;
                 let found = preview
                     .message
@@ -272,7 +301,7 @@ impl Controller {
                     .chain(preview.items.into_iter().zip(preview.texts))
                     .find(|(item, _)| item.source == source);
                 let (item, text) = found.ok_or("this part is not there any more")?;
-                (ContextLines::label(&item), text)
+                (format!("{} · read only", ContextLines::label(&item)), text)
             }
         };
         let lines = text.lines().map(str::to_string).collect();
@@ -383,7 +412,10 @@ impl Controller {
     }
 
     /// Changes the open thread's parts, or those of the next new thread.
-    fn change_parts(&mut self, change: impl FnOnce(&mut PromptParts)) -> Result<(), String> {
+    pub(super) fn change_parts(
+        &mut self,
+        change: impl FnOnce(&mut PromptParts),
+    ) -> Result<(), String> {
         if self.open.is_some() {
             self.change_thread("change the context", |t| change(&mut t.prompt_parts))?;
         } else {
@@ -417,7 +449,7 @@ impl Controller {
 
     /// Opens the `.connor.jsonc` that sets the prefix and suffix here: the nearest one that
     /// has them, else the nearest one, else a new one at the root.
-    fn edit_meta(&mut self) -> Result<(), String> {
+    pub(super) fn edit_meta(&mut self) -> Result<(), String> {
         self.not_cli()?;
         self.not_running("edit the text around messages")?;
         let (thread, root) = self.context_thread()?;
@@ -433,7 +465,6 @@ impl Controller {
         } else {
             "{\n}\n".to_string()
         };
-        self.app.sheet = None;
         self.edit = Some(EditRequest {
             target: EditTarget::Meta { folder },
             text: ContextLines::with_prompt(&text),
@@ -483,191 +514,6 @@ impl Controller {
             }
         ));
         self.show_context()
-    }
-}
-
-/// Rows and names of the context list.
-struct ContextLines;
-
-impl ContextLines {
-    /// What goes with every message first (the biggest part of the cost), then what the
-    /// user can add.
-    fn rows(preview: &PromptPreview, thread: &AgentThread) -> Vec<SheetRow> {
-        let around: u64 = preview
-            .message
-            .iter()
-            .filter(|(item, _)| !item.off)
-            .map(|(item, _)| item.tokens)
-            .sum();
-        let mut rows = vec![
-            SheetRow::Total(
-                "Sent with every message".to_string(),
-                format!(
-                    "{} tokens",
-                    Self::tokens(preview.total_tokens + preview.tools_tokens + around)
-                ),
-            ),
-            SheetRow::Item(SheetItem {
-                id: "tools".to_string(),
-                label: format!("{} tools", preview.tools.len()),
-                hint: Self::tokens(preview.tools_tokens),
-                ..SheetItem::default()
-            }),
-            Self::act("sent", "See it as the model gets it"),
-            SheetRow::Total(
-                "System prompt".to_string(),
-                Self::tokens(preview.total_tokens),
-            ),
-        ];
-        rows.extend(preview.items.iter().filter(|i| !i.pin).map(Self::part));
-        rows.extend(preview.items.iter().filter(|i| i.pin).map(Self::part));
-        rows.push(Self::act("new-pin", "+ Pin a file"));
-        rows.push(SheetRow::Total(
-            "Around your message".to_string(),
-            if around == 0 {
-                String::new()
-            } else {
-                Self::tokens(around)
-            },
-        ));
-        rows.extend(preview.message.iter().map(|(item, _)| Self::part(item)));
-        rows.push(Self::act(
-            "edit",
-            if preview.message.is_empty() {
-                "+ Add text before or after"
-            } else {
-                "Edit this text"
-            },
-        ));
-        rows.extend(Self::notes(thread));
-        if !preview.prompt_hooks.is_empty() {
-            rows.push(SheetRow::Text(format!(
-                "Hooks that run when you send: {}",
-                preview.prompt_hooks.join(", ")
-            )));
-        }
-        rows
-    }
-
-    /// A thread whose agent is another command-line tool.
-    fn cli(tool: &str, thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Text(Self::cli_reason(tool))];
-        rows.extend(Self::notes(thread));
-        rows
-    }
-
-    fn cli_reason(tool: &str) -> String {
-        format!(
-            "This thread runs in {tool}, which uses its own instructions. Connor sends it no system prompt and puts no text around your messages."
-        )
-    }
-
-    fn notes(thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Head("Only with your next message".to_string())];
-        if let Some(notes) = thread.pending_context() {
-            let first = notes.lines().find(|l| !l.trim().is_empty());
-            rows.push(SheetRow::Item(SheetItem {
-                id: "notes".to_string(),
-                label: crate::tui::view::lines::LineHelpers::cut(first.unwrap_or_default(), 60),
-                ..SheetItem::default()
-            }));
-        }
-        rows.push(Self::act("new-note", "+ Add a note"));
-        rows
-    }
-
-    fn act(id: &str, label: &str) -> SheetRow {
-        SheetRow::Item(SheetItem {
-            id: id.to_string(),
-            label: label.to_string(),
-            ..SheetItem::default()
-        })
-    }
-
-    fn part(item: &ContextItem) -> SheetRow {
-        let fixed = !item.pin && !PromptParts::toggleable(item);
-        SheetRow::Item(SheetItem {
-            id: format!("part:{}", item.source),
-            label: Self::label(item),
-            value: match (item.pin, fixed) {
-                (true, _) => "pinned",
-                (_, true) => "always on",
-                _ => "",
-            }
-            .to_string(),
-            hint: Self::tokens(item.tokens),
-            dim: item.off,
-            on: Some(!item.off),
-            ..SheetItem::default()
-        })
-    }
-
-    /// `2561` → `2,561`: an estimate.
-    fn tokens(tokens: u64) -> String {
-        super::model::StatusLines::tokens(tokens)
-    }
-
-    /// A part's name for people.
-    fn label(item: &ContextItem) -> String {
-        if let Some(path) = item.source.strip_prefix(&PromptParts::pin_source("")) {
-            return path.to_string();
-        }
-        let known = match item.source.as_str() {
-            "message prefix" => "Text before your message",
-            "message suffix" => "Text after your message",
-            "system prefix" => "Text before the system prompt",
-            "system suffix" => "Text after the system prompt",
-            "instructions" => "Connor's instructions",
-            "plan mode" => "Plan mode",
-            "goal" => "The goal of the thread",
-            "summary" => "Summary of earlier messages",
-            "component statements" => "Rules it must keep",
-            "pack: about" => "What this folder is for",
-            "pack: spec" => "Its notes (.connor.md and .connor.jsonc)",
-            "pack: children" => "Folders below it",
-            "pack: edges" => "What it uses and what uses it",
-            "pack: public API" => "Its public API",
-            "pack: findings" => "Open problems in the notes",
-            other => return other.to_string(),
-        };
-        known.to_string()
-    }
-
-    /// The nearest folder above `scope` with a `.connor.jsonc`, else the root.
-    fn nearest_meta(root: &std::path::Path, scope: &str) -> String {
-        let mut folder = std::path::Path::new(scope);
-        loop {
-            if folder.as_os_str().is_empty() || folder == std::path::Path::new(".") {
-                return ".".to_string();
-            }
-            if root.join(folder).join(META_FILE).exists() {
-                return folder.to_string_lossy().into_owned();
-            }
-            match folder.parent() {
-                Some(parent) => folder = parent,
-                None => return ".".to_string(),
-            }
-        }
-    }
-
-    /// The file with an empty `prompt` to fill in when it has none.
-    fn with_prompt(text: &str) -> String {
-        if text.contains("\"prompt\"") {
-            return text.to_string();
-        }
-        let prompt = "{\n  // Text Connor puts before and after every message you send.\n  \"prompt\": {\n    \"userPrefix\": \"\",\n    \"userSuffix\": \"\"\n  },";
-        // The first `{` that is not in a comment line.
-        let mut at = 0;
-        for line in text.split_inclusive('\n') {
-            if !line.trim_start().starts_with("//")
-                && let Some(brace) = line.find('{')
-            {
-                let (before, after) = text.split_at(at + brace);
-                return format!("{before}{prompt}{}", &after[1..]);
-            }
-            at += line.len();
-        }
-        text.to_string()
     }
 }
 
