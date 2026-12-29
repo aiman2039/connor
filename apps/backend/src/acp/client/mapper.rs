@@ -76,6 +76,11 @@ impl ModelClock {
         }
     }
 
+    /// A tool call runs or waits for an answer.
+    pub fn in_tool(&self) -> bool {
+        !self.open.is_empty()
+    }
+
     /// The turn ended: the time in milliseconds.
     pub fn stop(&mut self, now: Instant) -> u64 {
         self.pause(now);

@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use connor_backend::agent::{
-    Approval, CliStates, ThreadRunStatus, ThreadStore, ThreadSummary, UsageReport,
+    Approval, CliStates, NewQueued, QueuedFrom, ThreadQueue, ThreadRunStatus, ThreadStore,
+    ThreadSummary, UsageReport,
 };
 use connor_backend::llm::{CliQuotas, DefaultProvider, ModelSettings, PriceTable, Provider};
 use connor_backend::queue::QueueStore;
@@ -235,6 +236,63 @@ async fn model_inner() {
     let mut c = controller(&root, "fake");
     c.open_thread(&id).unwrap();
     assert_eq!(c.app.status.runs_on, known);
+}
+
+/// A message sent during a turn joins it; what waits when a turn starts goes along.
+#[test]
+fn a_cli_agent_gets_the_messages_sent_during_its_turn() {
+    let dir = config_dir("steer");
+    let instances = json!({ "fake": instance(&dir, "claude-fake", "steer") });
+    run_inner(&dir, "steer_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn steer_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "go");
+    until(&mut c, "the agent works", |c| {
+        said(c).contains("prompt: go")
+    })
+    .await;
+    assert!(c.app.run_reads_messages());
+    type_line(&mut c, "also this");
+    ended(&mut c).await;
+    assert!(said(&c).contains("heard: also this"), "{}", said(&c));
+    assert!(c.app.queue.is_empty());
+    let id = open_id(&c);
+    let texts = |c: &Controller| {
+        let users = c.app.transcript.entries.iter().filter_map(|e| match e {
+            Entry::User(text) | Entry::Assistant(text) => Some(text.clone()),
+            _ => None,
+        });
+        users.collect::<Vec<_>>()
+    };
+    let first = ["go", "prompt: go", "also this", "heard: also this"];
+    assert_eq!(texts(&c), first);
+
+    // Left over from a stopped turn: both go along with the next message.
+    let store = ThreadStore::new(&root);
+    for text in ["old 1", "old 2"] {
+        ThreadQueue::open(&store)
+            .push(&id, NewQueued::new(text, QueuedFrom::User))
+            .unwrap();
+    }
+    type_line(&mut c, "next");
+    until(&mut c, "the agent works", |c| {
+        said(c).contains("prompt: next + old 1 + old 2")
+    })
+    .await;
+    assert!(c.app.queue.is_empty());
+    type_line(&mut c, "end");
+    ended(&mut c).await;
+    // The saved thread has the messages at the same places.
+    let shown = texts(&c);
+    c.open_thread(&id).unwrap();
+    assert_eq!(texts(&c), shown);
 }
 
 /// A live ask, its answers, the next message on the same agent session after a restart,

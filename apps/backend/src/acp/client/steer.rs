@@ -1,0 +1,124 @@
+//! The user's queued messages in a turn of an agent CLI: those that wait when the turn
+//! starts go along with its prompt, and one that comes later joins the turn between two steps
+//! (`_session/steering`, which `claude-agent-acp` and `codex-acp` offer). A message leaves
+//! the queue only when the agent took it.
+
+use std::path::Path;
+use std::time::Duration;
+
+use agent_client_protocol::schema::v1::{InitializeResponse, SessionId};
+use agent_client_protocol::{Agent, ConnectionTo, UntypedMessage};
+use serde_json::json;
+use tokio::sync::watch;
+
+use crate::agent::{QueuedFrom, QueuedMessage, ThreadQueue, ThreadStore};
+
+const METHOD: &str = "_session/steering";
+/// Time for the adapter to say whether it took the messages.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The queue of one thread, for its running turn.
+pub struct CliInbox {
+    store: ThreadStore,
+    id: String,
+}
+
+impl CliInbox {
+    pub fn new(workspace_root: &Path, id: &str) -> Self {
+        Self {
+            store: ThreadStore::new(workspace_root),
+            id: id.to_string(),
+        }
+    }
+
+    /// The agent takes messages inside a turn.
+    pub(super) fn offered(init: &InitializeResponse) -> bool {
+        init.meta
+            .as_ref()
+            .and_then(|meta| meta.get("steering")?.get("supported")?.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// The user's messages that wait, oldest first: not `/queue add`, a lead's message or
+    /// a wake note, which start a run of their own.
+    pub(super) fn waiting(&self) -> Vec<QueuedMessage> {
+        let mut items = ThreadQueue::open(&self.store)
+            .items(&self.id)
+            .unwrap_or_default();
+        items.retain(|item| item.from == QueuedFrom::User);
+        items
+    }
+
+    /// Returns once messages of the user wait and no tool call runs; never for `None`.
+    /// `claude-agent-acp` moves a command that runs to the background when a message comes,
+    /// and the end of the turn would then stop that command.
+    pub(super) async fn next(
+        inbox: Option<&Self>,
+        mut in_tool: watch::Receiver<bool>,
+    ) -> Vec<QueuedMessage> {
+        let Some(inbox) = inbox else {
+            return std::future::pending().await;
+        };
+        let mut changes = ThreadQueue::changes();
+        loop {
+            if in_tool.wait_for(|busy| !busy).await.is_err() {
+                return std::future::pending().await;
+            }
+            changes.borrow_and_update();
+            let items = inbox.waiting();
+            if !items.is_empty() {
+                return items;
+            }
+            if changes.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+        }
+    }
+
+    /// Takes `items` off the queue: the agent has them.
+    pub(super) fn taken(&self, items: &[QueuedMessage]) {
+        let queue = ThreadQueue::open(&self.store);
+        for item in items {
+            if let Err(err) = queue.remove(&self.id, item.id) {
+                tracing::warn!("cannot take a message off the queue of {}: {err}", self.id);
+            }
+        }
+    }
+
+    /// Puts `items` into the turn that runs. `false`: the agent did not take them (the turn
+    /// just ended, or an error), so they stay queued.
+    pub(super) async fn send(
+        &self,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+        items: &[QueuedMessage],
+    ) -> bool {
+        let prompt: Vec<_> = items
+            .iter()
+            .map(|item| json!({ "type": "text", "text": item.text }))
+            .collect();
+        // `promptRequired`: an agent whose turn ended starts no turn of its own, which
+        // nobody would watch.
+        let params = json!({
+            "sessionId": session.0,
+            "prompt": prompt,
+            "_meta": { "steering": { "idleBehavior": "promptRequired" } },
+        });
+        let Ok(request) = UntypedMessage::new(METHOD, params) else {
+            return false;
+        };
+        let reply = cx.send_request(request).block_task();
+        let taken = match tokio::time::timeout(REPLY_TIMEOUT, reply).await {
+            Ok(Ok(reply)) => reply["outcome"] == "injected",
+            Ok(Err(err)) => {
+                tracing::warn!("the agent of {} refused a message: {err}", self.id);
+                false
+            }
+            Err(_) => false,
+        };
+        if taken {
+            self.taken(items);
+        }
+        taken
+    }
+}

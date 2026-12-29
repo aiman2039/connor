@@ -73,6 +73,9 @@ pub struct CliStateReport {
     /// The session's size and cost, once known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<CliUse>,
+    /// The agent takes messages inside a turn.
+    #[serde(default)]
+    pub steers: bool,
 }
 
 /// Held while a lead's CLI run count (#783) is read and written.
@@ -102,6 +105,7 @@ impl CliStateReport {
             session_id,
             model: None,
             usage: None,
+            steers: false,
         }
     }
 
@@ -113,6 +117,11 @@ impl CliStateReport {
     /// The same report with the session's size and cost.
     pub fn with_usage(self, usage: Option<CliUse>) -> Self {
         Self { usage, ..self }
+    }
+
+    /// The same report with whether the agent takes messages inside a turn.
+    pub fn with_steers(self, steers: bool) -> Self {
+        Self { steers, ..self }
     }
 }
 
@@ -137,6 +146,9 @@ pub struct CliThreadRecord {
     /// What the thread's earlier sessions cost, in millionths of a dollar.
     #[serde(default)]
     pub earlier_micro_usd: u64,
+    /// The agent takes messages inside a turn, as it said when its last turn started.
+    #[serde(default)]
+    pub steers: bool,
 }
 
 impl CliThreadRecord {
@@ -211,6 +223,7 @@ impl CliStates {
         record.state = report.state;
         if let Some(session) = &report.session_id {
             record.enter(session);
+            record.steers = report.steers;
         }
         if let Some(model) = &report.model {
             record.model = Some(model.clone());
@@ -366,6 +379,7 @@ mod tests {
             session_id: session.map(str::to_string),
             model: None,
             usage: None,
+            steers: false,
         }
     }
 

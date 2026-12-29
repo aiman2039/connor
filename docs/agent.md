@@ -284,8 +284,12 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
   - The thread is saved with the message and its queue id before the queue loses it, so a
     crash does not lose a message or send it twice.
   - `/queue add <text>` keeps a message for after the run.
-  - A thread on a CLI instance cannot read a message inside a turn: it waits for the next
-    run. `connor chat` and `connor acp` do not read the queue.
+  - A thread on a CLI instance: Claude and Codex take the messages through
+    `_session/steering`, also between two steps, because a message that comes while a command
+    runs would push that command to the background, where the end of the turn stops it. What
+    waits when a turn starts goes along with its prompt. A message leaves the queue only when
+    the agent took it. An agent without `_session/steering` gets one message per run.
+  - `connor acp`, and `connor chat` with an API thread, do not read the queue.
 - When a run ends done or at the step limit, the process that ran it (`connor tui`) starts
   the first queued message as the next run. The run hands its run lock to the next run, so
   no other message or client gets in between.

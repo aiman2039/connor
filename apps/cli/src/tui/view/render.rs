@@ -449,6 +449,8 @@ impl Render {
             "Tell Connor what to do instead"
         } else if app.request.is_some() {
             "Connor waits for your answer: Enter shows it"
+        } else if app.status.running && app.run_reads_messages() {
+            "Write a message; Connor reads it after this step"
         } else if app.status.running {
             "Write the next message; it waits for this run"
         } else if app.on_start() {

@@ -107,7 +107,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |
 | ? | empty message | help: every key and command |
-| Enter | message, during a run | send the message: Connor reads it after its current step. On a CLI instance: queue it; it starts when the run ends done |
+| Enter | message, during a run | send the message: Connor reads it after its current step. An agent CLI other than Claude or Codex may not take it: then it starts when the run ends done |
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |
 | Ctrl+G | message | write in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the message |
 | Ctrl+S | message | put the draft aside; on an empty message, bring it back |
@@ -132,8 +132,8 @@ not need it.
 Queue (#781; docs/agent.md "Message queue"): each message sent during a run waits in the
 thread's queue, which the thread store keeps (so the TUI, a lead and the queue file see the
 same list, and it survives a restart). Connor reads your messages after its current step,
-and they show in the conversation at that place. A thread on a CLI instance (Claude, Codex)
-cannot read a message inside a turn, so there it waits for the end of the run.
+and they show in the conversation at that place; so do Claude and Codex. After you stop a
+run, the messages that wait go along with your next one.
 `/queue add <text>` always waits for the end of the run.
 When a run ends done, the first message that still waits starts the next run. A request
 for your permission holds the queue until you answer; a cancel, a hook

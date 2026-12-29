@@ -20,9 +20,11 @@ mod mapper;
 mod mode;
 mod one_shot;
 mod probe;
+mod steer;
 mod thread;
 mod transport;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -36,7 +38,7 @@ use agent_client_protocol::schema::v1::{
     StopReason as AcpStop, TextContent, Usage as AcpUsage,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub use gate::{CliAsk, CliScope};
 use gate::{ToolInfo, Verdict};
@@ -44,11 +46,12 @@ use mapper::UpdateMapper;
 use mode::ModeState;
 pub use one_shot::CliOneShot;
 pub use probe::CliModelProbe;
+pub use steer::CliInbox;
 pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 
 use crate::agent::{
-    AgentEvent, CliRunState, CliStateReport, Decision, PermissionAnswer, RunCancel,
+    AgentEvent, CliRunState, CliStateReport, Decision, PermissionAnswer, QueuedMessage, RunCancel,
 };
 use crate::llm::{CliLaunch, StopReason, Usage};
 
@@ -105,6 +108,8 @@ pub struct CliTurn<'a> {
     pub quota_root: Option<&'a std::path::Path>,
     /// Connor's MCP server for the session; `None` = the session gets no MCP server.
     pub mcp: Option<&'a CliMcp>,
+    /// The user's queued messages, which the turn takes; `None` = it takes none.
+    pub inbox: Option<&'a CliInbox>,
 }
 
 /// How the turn ended.
@@ -128,6 +133,12 @@ struct Shared {
     asking: tokio::sync::Mutex<()>,
     /// The state of the last report.
     state: Mutex<CliRunState>,
+    /// The agent takes messages inside a turn.
+    steers: AtomicBool,
+    /// A tool call runs or waits for an answer.
+    in_tool: watch::Sender<bool>,
+    /// What the agent says while it takes a message: it shows after that message.
+    held: Mutex<Option<Vec<AgentEvent>>>,
 }
 
 impl Shared {
@@ -136,7 +147,34 @@ impl Shared {
     }
 
     fn emit(&self, event: AgentEvent) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = held.as_mut() {
+            held.push(event);
+            return;
+        }
         let _ = self.events.send(CliEvent::Agent(event));
+    }
+
+    /// Shows what the agent said so far, and holds what it says from now on.
+    fn hold(&self) {
+        let said = self.mapper().flush();
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(said) = said {
+            let _ = self.events.send(CliEvent::Agent(said));
+        }
+        *held = Some(Vec::new());
+    }
+
+    /// Shows the messages the agent took (none: it took nothing), then what it said since
+    /// [`Self::hold`].
+    fn release(&self, taken: Vec<QueuedMessage>) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let messages = taken
+            .into_iter()
+            .map(|item| AgentEvent::UserMessage { text: item.text });
+        for event in messages.chain(held.take().unwrap_or_default()) {
+            let _ = self.events.send(CliEvent::Agent(event));
+        }
     }
 
     fn report(&self, state: CliRunState, session_id: Option<String>) {
@@ -147,7 +185,8 @@ impl Shared {
         };
         let report = CliStateReport::now(state, session_id)
             .with_model(model)
-            .with_usage(usage);
+            .with_usage(usage)
+            .with_steers(self.steers.load(Ordering::Relaxed));
         let _ = self.events.send(CliEvent::State(report));
     }
 
@@ -155,6 +194,13 @@ impl Shared {
     fn report_usage(&self) {
         let state = *self.state.lock().unwrap_or_else(PoisonError::into_inner);
         self.report(state, None);
+    }
+
+    /// Says when the first tool call starts and the last one ends.
+    fn note_tools(&self) {
+        let busy = self.mapper().clock.in_tool();
+        self.in_tool
+            .send_if_modified(|now| std::mem::replace(now, busy) != busy);
     }
 
     /// The tokens of the turn, and the time its model worked. ACP counts cached tokens
@@ -187,6 +233,9 @@ impl CliTurn<'_> {
             events,
             asking: tokio::sync::Mutex::new(()),
             state: Mutex::new(CliRunState::Working),
+            steers: AtomicBool::new(false),
+            in_tool: watch::Sender::new(false),
+            held: Mutex::new(None),
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
@@ -267,25 +316,54 @@ impl CliTurn<'_> {
                 ),
             })??;
         shared.report(CliRunState::Working, Some(session.0.to_string()));
+        // An agent that takes no messages inside a turn gets one message per turn.
+        let mut inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
+        let waiting = inbox.map_or_default(CliInbox::waiting);
+        let texts = std::iter::once(self.prompt).chain(waiting.iter().map(|q| q.text.as_str()));
         let prompt = PromptRequest::new(
             session.clone(),
-            vec![ContentBlock::Text(TextContent::new(self.prompt))],
+            texts
+                .map(|text| ContentBlock::Text(TextContent::new(text)))
+                .collect::<Vec<_>>(),
         );
+        if let Some(inbox) = inbox.filter(|_| !waiting.is_empty()) {
+            inbox.taken(&waiting);
+            shared.release(waiting);
+        }
         shared.mapper().clock.start(Instant::now());
         let sent = cx.send_request(prompt).block_task();
-        let response = match self.cancel {
-            Some(cancel) => {
-                tokio::pin!(sent);
-                tokio::select! {
-                    response = &mut sent => response,
-                    () = cancel.cancelled() => {
-                        cx.send_notification(CancelNotification::new(session.clone()))
-                            .map_err(Self::protocol)?;
-                        sent.await
+        tokio::pin!(sent);
+        let mut cancel = self.cancel;
+        let response = loop {
+            let cancelled = async {
+                match cancel {
+                    Some(cancel) => cancel.cancelled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                response = &mut sent => break response,
+                () = cancelled => {
+                    cx.send_notification(CancelNotification::new(session.clone()))
+                        .map_err(Self::protocol)?;
+                    (cancel, inbox) = (None, None);
+                }
+                items = CliInbox::next(inbox, shared.in_tool.subscribe()) => {
+                    shared.hold();
+                    let taken = match inbox {
+                        Some(to) => to.send(cx, &session, &items).await,
+                        None => false,
+                    };
+                    if taken {
+                        shared.release(items);
+                    } else {
+                        // They start the next turn.
+                        shared.release(Vec::new());
+                        inbox = None;
                     }
                 }
             }
-            None => sent.await,
         }
         .map_err(Self::protocol)?;
         let (message, left) = {
@@ -336,6 +414,9 @@ impl CliTurn<'_> {
             .block_task()
             .await
             .map_err(Self::protocol)?;
+        shared
+            .steers
+            .store(CliInbox::offered(&init), Ordering::Relaxed);
         let cwd = self.scope.cwd().to_path_buf();
         let servers = self.mcp_servers(shared, init.agent_capabilities.mcp_capabilities.http);
         let (session, modes, model) = if let Some(id) = self.resume {
@@ -515,6 +596,7 @@ impl CliTurn<'_> {
         for event in events {
             shared.emit(event);
         }
+        shared.note_tools();
         if left {
             cx.send_notification(CancelNotification::new(notification.session_id))?;
         }
@@ -563,6 +645,7 @@ impl CliTurn<'_> {
                 mapper.announce(&id),
             )
         };
+        shared.note_tools();
         // The user sees the call before the question about it.
         if let Some(started) = started {
             shared.emit(started);
