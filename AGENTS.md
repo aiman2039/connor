@@ -335,7 +335,8 @@
 - Permissions (#848, docs/agent.md "Permissions"): the `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`, user-level sources only; `agent/toolbox/permissions.rs`).
   `auto`: a command, an MCP call or a write outside the scope runs without asking (`PermissionMode::allows`; the runner retries the call as approved, `RunLimits::permissions`);
   `ask`: each one stops and asks.
-  Always asked or refused, in both modes: plan mode, rule files (`.connor.md`, `.connor.jsonc`, the API snapshot, the local settings file, a test behind `holds`), the unsandboxed escalation, the turn-end gate, review fields.
+  Always asked or refused, in both modes: plan mode, rule files (`.connor.md`, `.connor.jsonc`, the API snapshot, the local settings file), the turn-end gate, review fields;
+  in `auto` a change to a test behind `holds` runs, and the unsandboxed escalation runs unless an `ask` rule names it.
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   `.cargo/config.toml` sets `CONNOR_PERMISSIONS=ask` for `cargo test` / `cargo run` (the tests check the prompts); `scripts/run_local.sh` sets `auto`.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).

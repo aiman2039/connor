@@ -2,10 +2,10 @@
 //!
 //! `auto` (the default) runs commands, MCP tool calls and writes outside the scope without
 //! asking, and also a command the sandbox stopped (it runs without the sandbox, unless an
-//! `ask` rule names it). `ask` stops for each one. In both modes these still ask or are
-//! refused: plan mode, a write to a file that defines or proves the rules (`.connor.md`,
-//! `.connor.jsonc`, the API snapshot, the local settings file, a test behind a `holds`
-//! statement), and the turn-end gate.
+//! `ask` rule names it). `ask` stops for each one. In both modes plan mode and the
+//! turn-end gate stop; a write to a file that defines the rules (`.connor.md`,
+//! `.connor.jsonc`, the API snapshot, the local settings file) always asks. A change to a
+//! test behind a `holds` statement asks only in `ask`.
 
 use super::rules::{CommandRules, ModeSetting, RuleAction};
 use super::tools::Approval;
@@ -16,6 +16,9 @@ pub const PERMISSIONS_ENV: &str = "CONNOR_PERMISSIONS";
 
 /// How a write outside the scope is named in its approval text.
 pub(super) const OUTSIDE_SCOPE: &str = "is outside the active scope";
+
+/// How a write that changes a test behind a `holds` statement is named in its approval text.
+pub(super) const EVIDENCE_TEST: &str = "holds the test that proves";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PermissionMode {
@@ -69,7 +72,9 @@ impl PermissionMode {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
                 Approval::Mcp { .. } => true,
-                Approval::Write { reason, .. } => reason.contains(OUTSIDE_SCOPE),
+                Approval::Write { reason, .. } => {
+                    reason.contains(OUTSIDE_SCOPE) || reason.contains(EVIDENCE_TEST)
+                }
                 // Only the user answers a question, also under `permissions: auto`.
                 Approval::TurnGate { .. } | Approval::Question { .. } => false,
             }
@@ -121,11 +126,12 @@ mod tests {
         let auto = PermissionMode::Auto;
         assert!(auto.allows(&command) && auto.allows(&mcp) && auto.allows(&outside));
         assert!(auto.allows(&unsandboxed));
+        let test = write("`a/t.rs` holds the test that proves a statement; changes need approval");
+        assert!(auto.allows(&test) && !PermissionMode::Ask.allows(&test));
         assert!(!PermissionMode::Ask.allows(&unsandboxed));
         for protected in [
             write("`.connor.md` defines the component; changes need approval"),
             write("`connor-api.json` is the approved public API; changes need approval"),
-            write("`a/t.rs` holds the test that proves a statement; changes need approval"),
             Approval::TurnGate {
                 reason: "new findings".to_string(),
             },

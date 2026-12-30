@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
-use super::permissions::OUTSIDE_SCOPE;
+use super::permissions::{EVIDENCE_TEST, OUTSIDE_SCOPE};
 use super::proposal::ProposalHelpers;
 use super::rules::{CommandRules, CommandStep};
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
@@ -1084,7 +1084,7 @@ impl ToolHelpers {
         let quoted: Vec<String> = changed.iter().map(|s| format!("\"{s}\"")).collect();
         (!quoted.is_empty()).then(|| {
             format!(
-                "`{rel}` holds the test that proves a statement; changes need approval\nWeakens: changes the test that proves {}\n(Deleting or renaming the test without changing the spec fails `connor check`: C0029.)",
+                "`{rel}` {EVIDENCE_TEST} a statement; changes need approval\nWeakens: changes the test that proves {}\n(Deleting or renaming the test without changing the spec fails `connor check`: C0029.)",
                 quoted.join(", ")
             )
         })
