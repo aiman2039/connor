@@ -235,6 +235,13 @@ impl CliThreadTurn<'_> {
     }
 }
 
+/// What a turn leaves in the thread log, in order.
+enum Said {
+    Text(Role, String),
+    /// A tool call or its result: shown when the thread opens again, never sent to a model.
+    Tool(AgentEvent),
+}
+
 /// One prompt to the agent in the thread's session.
 struct Pass<'p> {
     launch: &'p crate::llm::CliLaunch,
@@ -297,11 +304,14 @@ impl Pass<'_> {
             while let Some(event) = rx.recv().await {
                 match &event {
                     CliEvent::Agent(AgentEvent::Message { text }) => {
-                        said.push((Role::Assistant, text.clone()));
+                        said.push(Said::Text(Role::Assistant, text.clone()));
                     }
                     CliEvent::Agent(AgentEvent::UserMessage { text }) => {
-                        said.push((Role::User, text.clone()));
+                        said.push(Said::Text(Role::User, text.clone()));
                     }
+                    CliEvent::Agent(
+                        event @ (AgentEvent::ToolCall { .. } | AgentEvent::ToolResult { .. }),
+                    ) => said.push(Said::Tool(event.clone())),
                     CliEvent::Agent(AgentEvent::Usage { usage, millis }) => {
                         spent.push((*usage, *millis));
                     }
@@ -325,13 +335,16 @@ impl Pass<'_> {
         if let Some(context) = context {
             thread.context_tokens = context;
         }
-        thread
-            .messages
-            .extend(said.into_iter().map(|(role, text)| Message {
-                role,
-                content: vec![ContentBlock::Text { text }],
-                raw: None,
-            }));
+        for said in said {
+            match said {
+                Said::Text(role, text) => thread.messages.push(Message {
+                    role,
+                    content: vec![ContentBlock::Text { text }],
+                    raw: None,
+                }),
+                Said::Tool(event) => thread.note_tool(event),
+            }
+        }
         end
     }
 

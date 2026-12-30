@@ -86,6 +86,7 @@ fn thread_root(repo: &Path, session: &SessionId) -> PathBuf {
 
 fn server(client: ModelClient) -> AcpServer {
     AcpServer::new(AcpServerInput {
+        instance: None,
         client: Ok(client),
         settings: ModelSettings::new(
             Provider::Anthropic,
@@ -487,4 +488,179 @@ async fn cancel_while_asking_denies_and_stops_before_the_next_model_call() {
     );
     // The second recorded model call (the closing text) never ran.
     assert!(messages(&turn.seen.updates).is_empty());
+}
+
+// ---------------------------------------------------------------- CLI instances
+
+/// An executable that answers the version check and else plays the fake agent.
+fn adapter(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join("claude-agent-acp");
+    let exe = std::env::current_exe().unwrap();
+    let args = super::fake_acp::TestChild::agent_args().join("' '");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = \"--version\" ] && echo 99.0.0 && exit 0\nexec '{}' '{args}'\n",
+            exe.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+fn instance(dir: &Path, account: &str, scenario: &str) -> serde_json::Value {
+    let folder = dir.join(account);
+    std::fs::create_dir_all(&folder).unwrap();
+    json!({
+        "driver": "claude-cli",
+        "command": [adapter(dir).display().to_string()],
+        "env": {
+            "CLAUDE_CONFIG_DIR": folder.display().to_string(),
+            "CLAUDE_CODE_EXECUTABLE": "/bin/false",
+            super::fake_acp::SCENARIO_ENV: scenario
+        }
+    })
+}
+
+/// Without an API key a session runs on a CLI instance, `model` moves it to another one with
+/// the history handoff, and `session/load` shows the tool calls again.
+#[test]
+fn a_session_runs_on_cli_instances_and_moves_between_them() {
+    let dir = connor_backend::scope::TestRepo::new("acp-cli-cfg").canonical();
+    let providers = json!({ "instances": {
+        "one": instance(&dir, "one", "full"),
+        "two": instance(&dir, "two", "echo"),
+    } });
+    super::fake_acp::TestChild::run(
+        &dir,
+        (module_path!(), "cli_instances_inner"),
+        &providers,
+        &[("CONNOR_PERMISSIONS", "ask"), ("CONNOR_TRUST_REPO", "1")],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cli_instances_inner() {
+    use agent_client_protocol::schema::v1::{
+        PermissionOptionKind, SessionConfigKind, SetSessionConfigOptionRequest,
+    };
+    if !super::fake_acp::TestChild::is_child() {
+        return;
+    }
+    let server = || {
+        let settings = ModelSettings::new(Provider::Anthropic, None, "high").unwrap();
+        AcpServer::new(AcpServerInput {
+            instance: None,
+            client: settings.client(),
+            settings,
+            max_steps: 8,
+            compact_at_tokens: 0,
+        })
+    };
+    let repo = repo("cli");
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let current = |options: Option<Vec<agent_client_protocol::schema::v1::SessionConfigOption>>| {
+        let option = options.unwrap().remove(0);
+        assert_eq!(&*option.id.0, "model");
+        let SessionConfigKind::Select(select) = option.kind else {
+            panic!("not a select");
+        };
+        select.current_value.0.to_string()
+    };
+    let client = |seen: &Arc<Mutex<Seen>>| {
+        let (on_update, on_permission) = (seen.clone(), seen.clone());
+        Client
+            .builder()
+            .on_receive_notification(
+                async move |notification: SessionNotification, _cx| {
+                    on_update.lock().unwrap().updates.push(notification.update);
+                    Ok(())
+                },
+                agent_client_protocol::on_receive_notification!(),
+            )
+            .on_receive_request(
+                async move |request: RequestPermissionRequest,
+                            responder,
+                            _cx: ConnectionTo<Agent>| {
+                    on_permission.lock().unwrap().permissions.push(request);
+                    responder.respond(RequestPermissionResponse::new(
+                        RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                            "allow_once",
+                        )),
+                    ))
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+    };
+    let cwd = repo.join("a");
+    let session = client(&seen)
+        .connect_with(server().agent(), async |cx: ConnectionTo<Agent>| {
+            let created = cx
+                .send_request(NewSessionRequest::new(cwd.clone()))
+                .block_task()
+                .await?;
+            assert_eq!(current(created.config_options), "cli:one");
+            let id = created.session_id;
+            let prompt = |text: &'static str| {
+                cx.send_request(PromptRequest::new(
+                    id.clone(),
+                    vec![ContentBlock::from(text)],
+                ))
+                .block_task()
+            };
+            assert_eq!(prompt("go").await?.stop_reason, StopReason::EndTurn);
+            let moved = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    id.clone(),
+                    "model",
+                    "cli:two",
+                ))
+                .block_task()
+                .await?;
+            assert_eq!(current(Some(moved.config_options)), "cli:two");
+            let bad = SetSessionConfigOptionRequest::new(id.clone(), "model", "cli:none");
+            assert!(cx.send_request(bad).block_task().await.is_err());
+            prompt("and now").await?;
+            Ok(id)
+        })
+        .await
+        .unwrap();
+    {
+        let seen = seen.lock().unwrap();
+        assert!(!seen.permissions.is_empty());
+        assert!(
+            seen.permissions
+                .iter()
+                .flat_map(|p| &p.options)
+                .all(|o| o.kind != PermissionOptionKind::AllowAlways)
+        );
+        let said = messages(&seen.updates);
+        // The pieces go out as the CLI sent them.
+        assert_eq!(&said[..2], ["Hello ", "there."], "{said:?}");
+        let echo = said.last().unwrap();
+        assert!(
+            echo.contains("[handoff]") && echo.contains("Hello there."),
+            "{echo}"
+        );
+        assert!(echo.ends_with("and now"), "{echo}");
+    }
+    let replayed = Arc::new(Mutex::new(Seen::default()));
+    client(&replayed)
+        .connect_with(server().agent(), async |cx: ConnectionTo<Agent>| {
+            let loaded = cx
+                .send_request(LoadSessionRequest::new(session.clone(), cwd.clone()))
+                .block_task()
+                .await?;
+            assert_eq!(current(loaded.config_options), "cli:two");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let replayed = replayed.lock().unwrap();
+    let position = |wanted: fn(&SessionUpdate) -> bool| replayed.updates.iter().position(wanted);
+    let call = position(|u| matches!(u, SessionUpdate::ToolCall(_))).expect("no tool call");
+    let result = position(|u| matches!(u, SessionUpdate::ToolCallUpdate(_))).expect("no result");
+    assert!(call < result);
 }

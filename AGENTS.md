@@ -113,6 +113,7 @@
   runs until the user trusts it:
   a prompt once per repo in a terminal, saved in `~/.connor/trusted-repos.json`;
   `--trust` or `CONNOR_TRUST_REPO=1` for CI.
+  `connor acp` runs CLI instances too, and its `model` option moves a thread between them (`acp/models.rs`).
   `connor acp` cannot prompt, so it refuses `session/new` and `session/load` in an untrusted repo with an error that says how to trust it.
   Git calls go through `GitHelpers`, which turns off settings that run a program from the repo's config until it is trusted.
   `cargo run` and `cargo test` in this repo set the variable through `.cargo/config.toml`.

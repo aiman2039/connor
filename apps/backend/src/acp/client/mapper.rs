@@ -158,11 +158,19 @@ impl UpdateMapper {
         if let SessionUpdate::AgentMessageChunk(chunk) = &update {
             if let ContentBlock::Text(text) = &chunk.content {
                 self.text.push_str(&text.text);
+                return vec![AgentEvent::MessageDelta {
+                    text: text.text.clone(),
+                }];
             }
             return Vec::new();
         }
         let mut events: Vec<AgentEvent> = self.flush().into_iter().collect();
         match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => {
+                if let ContentBlock::Text(text) = chunk.content {
+                    events.push(AgentEvent::ReasoningDelta { text: text.text });
+                }
+            }
             SessionUpdate::ToolCall(call) => events.extend(self.tool_call(call)),
             SessionUpdate::ToolCallUpdate(update) => {
                 let id = update.tool_call_id.0.to_string();
@@ -470,10 +478,11 @@ mod tests {
             let text = ContentBlock::Text(TextContent::new(text));
             SessionUpdate::AgentMessageChunk(ContentChunk::new(text))
         };
-        assert_eq!(mapper.update(says("CHERRY ZE")), []);
+        let piece = |text: &str| [AgentEvent::MessageDelta { text: text.into() }];
+        assert_eq!(mapper.update(says("CHERRY ZE")), piece("CHERRY ZE"));
         let usage = SessionUpdate::UsageUpdate(UsageUpdate::new(1, 2));
         assert_eq!(mapper.update(usage), []);
-        assert_eq!(mapper.update(says("BRA")), []);
+        assert_eq!(mapper.update(says("BRA")), piece("BRA"));
         let text = "CHERRY ZEBRA".to_string();
         assert_eq!(mapper.flush(), Some(AgentEvent::Message { text }));
     }

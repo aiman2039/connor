@@ -78,7 +78,7 @@ use connor_backend::check::{
 };
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
-use connor_backend::llm::ModelSettings;
+use connor_backend::llm::{DefaultProvider, ModelSettings, Provider};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
 use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
@@ -447,8 +447,19 @@ impl AcpCommand {
             compact_at,
         } = args;
         AcpServer::init_stderr_logging();
-        let settings = ModelSettings::from_env().map_err(|err| err.to_string())?;
+        let var = |name: &str| connor_backend::config::LayeredSettings::var(name);
+        let default = DefaultProvider::from_vars(&var).map_err(|err| err.to_string())?;
+        let (instance, settings) = match default {
+            // The API model stays on offer when it has a key.
+            DefaultProvider::Cli(id) => (
+                Some(id),
+                ModelSettings::new(Provider::Anthropic, None, &ModelSettings::env_effort(&var)),
+            ),
+            DefaultProvider::Api(_) => (None, ModelSettings::from_env()),
+        };
+        let settings = settings.map_err(|err| err.to_string())?;
         let server = AcpServer::new(AcpServerInput {
+            instance,
             client: settings.client(),
             settings,
             max_steps: *max_steps,

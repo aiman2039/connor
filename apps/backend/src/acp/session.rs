@@ -3,21 +3,25 @@
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::schema::v1::{
-    McpServer, PromptResponse, RequestPermissionRequest, SessionId, SessionNotification,
-    SessionUpdate, StopReason as AcpStop, ToolCallUpdate, ToolCallUpdateFields,
+    McpServer, PermissionOption, PermissionOptionKind, PromptResponse, RequestPermissionRequest,
+    SessionId, SessionNotification, SessionUpdate, StopReason as AcpStop, ToolCallUpdate,
+    ToolCallUpdateFields,
 };
 use agent_client_protocol::{Client, ConnectionTo, Error};
 use serde_json::json;
+use tokio::sync::mpsc;
 
+use super::client::{CliAsk, CliEvent, CliThreadTurn};
 use super::events::{ChunkJoiner, EventMapper};
+use super::models::SessionModels;
 use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, DecideInput,
-    Decision, DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, RunLimits,
-    StoreError, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, CliStates,
+    DecideInput, Decision, DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd,
+    RunLimits, StoreError, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
 };
-use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
+use crate::llm::{ContentBlock as LlmBlock, Role, StopReason, SystemHost};
 use crate::scope::{RepoTrust, ScopeHelpers, UserState};
 
 /// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
@@ -74,6 +78,18 @@ impl SessionHelpers {
         let (root, scope) = Self::locate(cwd)?;
         Self::require_trust(&root)?;
         Self::prepare(&root);
+        let (provider, model) = match &shared.instance {
+            Some(id) => SessionModels::instance(id)?,
+            None if shared.has_client() => (
+                shared.settings.provider.as_str().to_string(),
+                shared.settings.model.clone(),
+            ),
+            None => match (SessionModels::first_instance(), shared.client()) {
+                (Some(found), _) => found,
+                (None, Err(no_key)) => return Err(no_key),
+                (None, Ok(_)) => return Err(Error::internal_error()),
+            },
+        };
         let id = crate::scope::NewId::next();
         let worktree = WorktreeHelpers::create(NewWorktree {
             root: &root,
@@ -85,8 +101,8 @@ impl SessionHelpers {
             title: None,
             id: id.clone(),
             goal: String::new(),
-            provider: shared.settings.provider.as_str().to_string(),
-            model: shared.settings.model.clone(),
+            provider,
+            model,
             effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -101,6 +117,11 @@ impl SessionHelpers {
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);
         store.create(&header, &thread).map_err(Self::internal)?;
+        if let Some(instance) = CliStates::instance_of(&header.provider) {
+            CliStates::new(&root)
+                .create(&header.id, instance)
+                .map_err(Self::internal)?;
+        }
         let _lock = store.lock(&header.id).map_err(Self::internal)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(Self::internal)?;
@@ -139,7 +160,12 @@ impl SessionHelpers {
             })?,
         };
         let (header, thread, saved) = store.load(id).map_err(not_found)?;
-        if header.provider != shared.settings.provider.as_str() {
+        if CliStates::instance_of(&header.provider).is_none() {
+            shared.client()?;
+        }
+        if CliStates::instance_of(&header.provider).is_none()
+            && header.provider != shared.settings.provider.as_str()
+        {
             return Err(Self::invalid(format!(
                 "thread `{id}` uses provider {}, but Connor runs {}",
                 header.provider,
@@ -330,6 +356,16 @@ impl UpdateStream {
         }
     }
 
+    /// An event of an agent CLI. It has no phases: a whole message ends its pieces.
+    fn cli_event(&mut self, event: AgentEvent) {
+        let ends = matches!(event, AgentEvent::Message { .. });
+        self.event(event);
+        if ends {
+            self.mapper.end_message();
+            self.joiner.end_stream();
+        }
+    }
+
     fn send(&mut self, update: SessionUpdate) {
         let update = self.joiner.join(update);
         self.notify(update);
@@ -347,7 +383,6 @@ impl UpdateStream {
 /// permission on the way.
 pub(super) struct PromptRun<'a> {
     pub shared: &'a Shared,
-    pub client: &'a ModelClient,
     pub slot: &'a SessionSlot,
     pub cx: ConnectionTo<Client>,
     pub session_id: SessionId,
@@ -370,15 +405,82 @@ impl PromptRun<'_> {
             joiner: ChunkJoiner::default(),
         };
         Self::announce(&mut state, &mut stream);
+        if CliStates::instance_of(&state.header.provider).is_some() {
+            Self::attach_images(&mut state, &input.images)?;
+            return self.run_cli(&mut state, &input.text, &mut stream).await;
+        }
+        self.shared.client()?;
         self.settle_pending(&mut state, &mut stream).await?;
         let end = if self.slot.cancelled() {
             RunEnd::Cancelled
         } else {
             Self::attach_images(&mut state, &input.images)?;
-            let first = self.send(&mut state, &input.text, &mut stream).await;
+            let first = self.send(&mut state, &input.text, &mut stream).await?;
             self.settle(&mut state, &mut stream, first).await?
         };
         Ok(PromptResponse::new(self.stop_reason(&end, &mut stream)))
+    }
+
+    /// One turn of the vendor's agent CLI of a CLI instance.
+    async fn run_cli(
+        &self,
+        state: &mut SessionState,
+        text: &str,
+        stream: &mut UpdateStream,
+    ) -> Result<PromptResponse, Error> {
+        let (events, mut inbox) = mpsc::unbounded_channel();
+        let turn = CliThreadTurn {
+            workspace_root: &state.root,
+            thread_root: &state.thread_root,
+            header: &state.header,
+            thread: &mut state.thread,
+            text,
+            cancel: Some(&self.slot.cancel),
+            host: &SystemHost,
+            mcp: None,
+            background: false,
+        }
+        .run(events);
+        let show = async {
+            while let Some(event) = inbox.recv().await {
+                match event {
+                    CliEvent::Agent(event) => stream.cli_event(event),
+                    CliEvent::Ask { ask, reply } => {
+                        let _ = reply.send(self.ask_cli(&ask, stream).await);
+                    }
+                    CliEvent::State(_) => {}
+                }
+            }
+        };
+        let (end, ()) = tokio::join!(turn, show);
+        Self::save(state)?;
+        let end = end.map_err(|err| {
+            let mut error = SessionHelpers::internal(&err);
+            error.message = err.to_string();
+            error
+        })?;
+        let stop = if end.cancelled || self.slot.cancelled() {
+            AcpStop::Cancelled
+        } else {
+            match end.stop {
+                StopReason::MaxTokens => AcpStop::MaxTokens,
+                StopReason::Refusal(_) => AcpStop::Refusal,
+                StopReason::EndTurn | StopReason::ToolUse => AcpStop::EndTurn,
+            }
+        };
+        Ok(PromptResponse::new(stop))
+    }
+
+    /// The agent CLI's permission request, asked of the editor. The CLI never gets "always",
+    /// so it is not offered.
+    async fn ask_cli(&self, ask: &CliAsk, stream: &mut UpdateStream) -> Decision {
+        let approval = ask.approval();
+        let options = PermissionView::options(&approval)
+            .into_iter()
+            .filter(|o| o.kind != PermissionOptionKind::AllowAlways)
+            .collect();
+        self.request(&ask.tool_call_id, &approval, options, stream)
+            .await
     }
 
     fn runner<'r>(
@@ -386,9 +488,9 @@ impl PromptRun<'_> {
         thread_root: &'r Path,
         model: &'r str,
         saver: &'r ThreadSaver,
-    ) -> AgentRunner<'r> {
-        AgentRunner {
-            client: self.client,
+    ) -> Result<AgentRunner<'r>, Error> {
+        Ok(AgentRunner {
+            client: self.shared.client()?,
             workspace_root: thread_root,
             config: &self.shared.config,
             model,
@@ -399,7 +501,7 @@ impl PromptRun<'_> {
             },
             saver: Some(saver),
             threads: None,
-        }
+        })
     }
 
     /// Says once per session where the thread works.
@@ -447,7 +549,7 @@ impl PromptRun<'_> {
         state: &mut SessionState,
         text: &str,
         stream: &mut UpdateStream,
-    ) -> Result<RunEnd, AgentError> {
+    ) -> Result<Result<RunEnd, AgentError>, Error> {
         let SessionState {
             thread_root,
             saver,
@@ -455,8 +557,8 @@ impl PromptRun<'_> {
             thread,
             ..
         } = state;
-        let runner = self.runner(thread_root, &header.model, saver);
-        runner.send(thread, text, &mut |e| stream.event(e)).await
+        let runner = self.runner(thread_root, &header.model, saver)?;
+        Ok(runner.send(thread, text, &mut |e| stream.event(e)).await)
     }
 
     /// A thread loaded while paused first needs the old permission answered.
@@ -495,7 +597,7 @@ impl PromptRun<'_> {
                 thread,
                 ..
             } = &mut *state;
-            let runner = self.runner(thread_root, &header.model, saver);
+            let runner = self.runner(thread_root, &header.model, saver)?;
             let input = DecideInput {
                 header,
                 thread,
@@ -518,13 +620,24 @@ impl PromptRun<'_> {
             .pending
             .as_ref()
             .map_or_default(|p| p.head().id.clone());
+        let options = PermissionView::options(approval);
+        self.request(&call_id, approval, options, stream).await
+    }
+
+    async fn request(
+        &self,
+        call_id: &str,
+        approval: &Approval,
+        options: Vec<PermissionOption>,
+        stream: &mut UpdateStream,
+    ) -> Decision {
         let request = RequestPermissionRequest::new(
             self.session_id.clone(),
             ToolCallUpdate::new(
-                call_id.clone(),
+                call_id.to_string(),
                 ToolCallUpdateFields::new().title(PermissionView::title(approval)),
             ),
-            PermissionView::options(approval),
+            options,
         );
         let response = self.cx.send_request(request).block_task().await;
         let decision = if self.slot.cancelled() {
@@ -533,7 +646,7 @@ impl PromptRun<'_> {
             PermissionView::decision(response)
         };
         if decision != Decision::Deny {
-            stream.send(EventMapper::started(&call_id));
+            stream.send(EventMapper::started(call_id));
         }
         decision
     }

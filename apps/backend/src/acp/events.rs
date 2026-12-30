@@ -49,6 +49,11 @@ impl EventMapper {
         }
     }
 
+    /// The pieces of a message are complete: the next message is a new one.
+    pub(super) fn end_message(&mut self) {
+        self.streamed = false;
+    }
+
     pub(super) fn map(&mut self, event: AgentEvent) -> Option<SessionUpdate> {
         match event {
             AgentEvent::Message { .. } if self.streamed => None,
@@ -177,7 +182,7 @@ impl EventMapper {
     fn tool_call(&mut self, id: &str, name: &str, input: Value) -> SessionUpdate {
         let path = ToolView::path(name, &input);
         if let Some(path) = &path
-            && matches!(name, "write_file" | "edit_file")
+            && matches!(name, "write_file" | "edit_file" | "Edit")
         {
             let old_text = if self.live { self.read(path) } else { None };
             self.edits.insert(
@@ -204,6 +209,7 @@ impl EventMapper {
         let mut items = Vec::new();
         if let Some(edit) = self.edits.remove(id)
             && !is_error
+            && self.live
             && let Some(diff) = self.diff(edit)
         {
             items.push(diff);
@@ -225,6 +231,9 @@ impl EventMapper {
     fn diff(&self, edit: FileEdit) -> Option<ToolCallContent> {
         let FileEdit { path, old_text } = edit;
         let new_text = self.read(&path)?;
+        if old_text.as_ref() == Some(&new_text) {
+            return None;
+        }
         let absolute = self.absolute(&path)?;
         Some(ToolCallContent::Diff(
             Diff::new(absolute, new_text).old_text(old_text),
@@ -327,11 +336,11 @@ pub(super) struct ToolView;
 impl ToolView {
     pub(super) fn kind(name: &str) -> ToolKind {
         match name {
-            "read_file" | "list_dir" | "load_rules" => ToolKind::Read,
-            "glob" | "grep" => ToolKind::Search,
+            "read_file" | "list_dir" | "load_rules" | "Read" => ToolKind::Read,
+            "glob" | "grep" | "Grep" => ToolKind::Search,
             "scip_query" => ToolKind::Search,
-            "write_file" | "edit_file" => ToolKind::Edit,
-            "run_command" => ToolKind::Execute,
+            "write_file" | "edit_file" | "Edit" => ToolKind::Edit,
+            "run_command" | "Bash" => ToolKind::Execute,
             _ if name.contains("fetch") => ToolKind::Fetch,
             _ => ToolKind::Other,
         }
@@ -340,12 +349,14 @@ impl ToolView {
     pub(super) fn title(name: &str, input: &Value) -> String {
         let path = Self::path(name, input).unwrap_or_default();
         match name {
-            "read_file" => format!("Read `{path}`"),
+            "read_file" | "Read" => format!("Read `{path}`"),
             "list_dir" => format!("List `{path}`"),
             "load_rules" => format!("Load rules of `{path}`"),
             "write_file" => format!("Write `{path}`"),
-            "edit_file" => format!("Edit `{path}`"),
+            "edit_file" | "Edit" => format!("Edit `{path}`"),
             "run_command" => format!("Run `{}`", Self::argv(input).join(" ")),
+            "Bash" => format!("Run `{}`", Self::text(input, "command")),
+            "Grep" => format!("Search `{}`", Self::text(input, "pattern")),
             _ => match name
                 .strip_prefix(MCP_PREFIX)
                 .and_then(|rest| rest.split_once("__"))
@@ -360,7 +371,7 @@ impl ToolView {
     fn path(name: &str, input: &Value) -> Option<String> {
         if !matches!(
             name,
-            "read_file" | "list_dir" | "load_rules" | "write_file" | "edit_file"
+            "read_file" | "list_dir" | "load_rules" | "write_file" | "edit_file" | "Read" | "Edit"
         ) {
             return None;
         }
@@ -368,6 +379,10 @@ impl ToolView {
             .get("path")
             .and_then(Value::as_str)
             .map(str::to_string)
+    }
+
+    fn text<'v>(input: &'v Value, key: &str) -> &'v str {
+        input.get(key).and_then(Value::as_str).unwrap_or_default()
     }
 
     fn argv(input: &Value) -> Vec<String> {
