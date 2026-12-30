@@ -4,12 +4,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use connor_backend::agent::ThreadStore;
+use connor_backend::agent::{PromptParts, ThreadStore};
 use connor_backend::llm::{ModelClient, ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::ContextAction;
 use crate::tui::controller::context_rows::ContextLines;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
@@ -94,31 +93,11 @@ fn sent(client: &ModelClient, n: usize) -> String {
     format!("{:?} {:?}", request.system, request.messages.last())
 }
 
-#[test]
-fn context_arguments_parse() {
-    for (arg, want) in [
-        (None, ContextAction::View),
-        (Some("  "), ContextAction::View),
-        (
-            Some("add  the API is v2 "),
-            ContextAction::Add(Some("the API is v2")),
-        ),
-        (Some("add"), ContextAction::Add(None)),
-        (Some("clear"), ContextAction::Clear),
-        (Some("pin @a/f.txt"), ContextAction::Pin("a/f.txt")),
-        (Some("unpin a/f.txt"), ContextAction::Unpin("a/f.txt")),
-        (
-            Some("off message prefix"),
-            ContextAction::Switch("message prefix", false),
-        ),
-        (Some("on goal"), ContextAction::Switch("goal", true)),
-        (Some("edit"), ContextAction::Edit),
-    ] {
-        assert_eq!(ContextAction::parse(arg), Ok(want));
-    }
-    for bad in ["clear all", "drop", "pin", "off", "edit x"] {
-        assert!(ContextAction::parse(Some(bad)).is_err(), "{bad}");
-    }
+/// Opens the list at the row `id`.
+async fn list(c: &mut Controller, id: &str) {
+    enter(c, "/context");
+    settle(c).await;
+    select(c, id);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -130,21 +109,31 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
     let first = sent(&client, 0);
     assert!(first.contains("BE KIND") && first.contains("BE SHORT"));
 
-    enter(&mut c, "/context");
-    settle(&mut c).await;
-    assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(true));
-    // Enter shows a text that cannot change; Esc comes back to the list.
+    list(&mut c, "parts").await;
+    let before = row(&c, "part:message prefix").unwrap();
+    assert_eq!(before.label, "Before: \"BE KIND\"");
+    // Connor's own prompt is a list of its own. Enter shows a text that cannot change; Esc
+    // goes back one step.
+    press(&mut c, KeyCode::Enter);
+    assert!(row(&c, "part:message prefix").is_none());
     select(&mut c, "part:instructions");
+    press(&mut c, KeyCode::Char(' '));
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(flash.contains("is always sent"), "{flash}");
     press(&mut c, KeyCode::Enter);
     let overlay = c.app.overlay.as_ref().unwrap();
     assert_eq!(overlay.title, "Connor's instructions · read only");
     press(&mut c, KeyCode::Esc);
-    assert!(c.app.overlay.is_none() && c.app.sheet.is_some());
-    // Space switches a part.
-    select(&mut c, "part:message prefix");
-    press(&mut c, KeyCode::Char(' '));
-    assert_eq!(row(&c, "part:message prefix").unwrap().on, Some(false));
     press(&mut c, KeyCode::Esc);
+    settle(&mut c).await;
+    // Space switches a part; x does not remove what every thread has.
+    select(&mut c, "part:message prefix");
+    press(&mut c, KeyCode::Char('x'));
+    assert_eq!(row(&c, "part:message prefix").unwrap(), before);
+    press(&mut c, KeyCode::Char(' '));
+    assert_eq!(row(&c, "part:message prefix").unwrap().value, "off");
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.sheet.is_none());
 
     enter(&mut c, "two");
     settle(&mut c).await;
@@ -152,21 +141,15 @@ async fn the_context_list_switches_the_text_around_messages_per_thread() {
     assert!(!second.contains("BE KIND"), "{second}");
     assert!(second.contains("BE SHORT"), "{second}");
 
-    // The switch is saved with the thread, and turns on again by name.
+    // The switch is saved with the thread, and Space turns it on again.
     let id = c.app.status.thread_id.clone().unwrap();
     let (_, saved, _) = ThreadStore::new(&root).load(&id).unwrap();
     assert!(saved.prompt_parts.off.contains("message prefix"));
-    enter(&mut c, "/context on message prefix");
+    list(&mut c, "part:message prefix").await;
+    press(&mut c, KeyCode::Char(' '));
     enter(&mut c, "three");
     settle(&mut c).await;
     assert!(sent(&client, 2).contains("BE KIND"));
-
-    enter(&mut c, "/context off instructions");
-    let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("is always sent"), "{flash}");
-    enter(&mut c, "/context off nothing");
-    let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("no part `nothing`"), "{flash}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -174,13 +157,13 @@ async fn the_list_opens_at_once_and_fills_when_the_code_index_is_read() {
     let root = repo();
     let (mut c, _) = controller(&root, 0);
     enter(&mut c, "/context");
-    let rows = c.app.sheet.as_ref().unwrap().rows.clone();
-    assert_eq!(rows, [SheetRow::Text("Reading the code index…".into())]);
+    assert_eq!(row(&c, "parts").unwrap().hint, "reading…");
+    assert!(row(&c, "new-text").is_some());
     settle(&mut c).await;
-    assert!(row(&c, "part:instructions").is_some());
+    assert_ne!(row(&c, "parts").unwrap().hint, "reading…");
     // From then on it is in memory: no second read.
     enter(&mut c, "/context");
-    assert!(row(&c, "part:instructions").is_some() && !c.reading_pack);
+    assert!(row(&c, "parts").unwrap().hint != "reading…" && !c.reading_pack);
     // A closed list stays closed when a read ends.
     let meta = root.join(".connor.jsonc");
     std::fs::write(&meta, META.replace("KIND", "CALM")).unwrap();
@@ -195,8 +178,9 @@ async fn the_list_opens_at_once_and_fills_when_the_code_index_is_read() {
 async fn choices_made_before_the_first_message_reach_the_new_thread() {
     let root = repo();
     let (mut c, client) = controller(&root, 1);
-    enter(&mut c, "/context off message suffix");
-    enter(&mut c, "/context pin a/f.txt");
+    list(&mut c, "part:message suffix").await;
+    press(&mut c, KeyCode::Char(' '));
+    c.pin("a/f.txt").unwrap();
     settle(&mut c).await;
     assert!(c.app.status.thread_id.is_none(), "no thread is started");
     assert!(row(&c, "part:pin: a/f.txt").is_some(), "{:?}", c.app.sheet);
@@ -210,21 +194,18 @@ async fn choices_made_before_the_first_message_reach_the_new_thread() {
         "{first}"
     );
 
-    // Space on a pinned file unpins it.
-    enter(&mut c, "/context");
-    settle(&mut c).await;
-    select(&mut c, "part:pin: a/f.txt");
-    press(&mut c, KeyCode::Char(' '));
+    // x removes a file from the thread.
+    list(&mut c, "part:pin: a/f.txt").await;
+    press(&mut c, KeyCode::Char('x'));
     assert!(row(&c, "part:pin: a/f.txt").is_none());
-    enter(&mut c, "/context unpin a/f.txt");
-    assert_eq!(c.app.flash.as_deref(), Some("`a/f.txt` is not pinned"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn editing_the_text_around_messages_saves_only_a_valid_file() {
     let root = repo();
     let (mut c, _) = controller(&root, 0);
-    enter(&mut c, "/context edit");
+    list(&mut c, "edit").await;
+    press(&mut c, KeyCode::Enter);
     let request = c.take_edit().unwrap();
     assert_eq!(request.target, EditTarget::Meta { folder: ".".into() });
     assert_eq!(request.text, META);
@@ -275,7 +256,10 @@ async fn the_conversation_is_edited_from_the_list_and_the_model_reads_the_change
     settle(&mut c).await;
     enter(&mut c, "/context");
     settle(&mut c).await;
-    assert_eq!(row(&c, "history").unwrap().label, "2 messages");
+    assert_eq!(
+        row(&c, "history").unwrap().label,
+        "Conversation: 2 messages"
+    );
     assert!(row(&c, "part:summary").is_none());
     select(&mut c, "history");
     press(&mut c, KeyCode::Enter);
@@ -321,13 +305,16 @@ async fn what_connor_adds_is_edited_from_the_list() {
     let root = repo();
     std::fs::write(root.join("AGENTS.md"), "RULE ONE\n").unwrap();
     let (mut c, client) = controller(&root, 1);
-    enter(&mut c, "/context pin a/f.txt");
+    enter(&mut c, "/context");
+    c.pin("a/f.txt").unwrap();
     settle(&mut c).await;
     // A pin takes the new text of its file.
     select(&mut c, "part:pin: a/f.txt");
     press(&mut c, KeyCode::Enter);
     edit(&mut c, "PINNED TEXT\n", "PINNED AGAIN");
     settle(&mut c).await;
+    select(&mut c, "parts");
+    press(&mut c, KeyCode::Enter);
     select(&mut c, "part:AGENTS.md");
     press(&mut c, KeyCode::Enter);
     edit(&mut c, "RULE ONE\n", "RULE TWO");
@@ -365,7 +352,7 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     select(&mut c, "new-note");
     press(&mut c, KeyCode::Enter);
     let title = |c: &Controller| c.app.sheet.as_ref().unwrap().title.clone();
-    assert_eq!(title(&c), "Add a note");
+    assert_eq!(title(&c), "Add text");
     press(&mut c, KeyCode::Esc);
     settle(&mut c).await;
     let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap().id;
@@ -375,7 +362,7 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     press(&mut c, KeyCode::Enter);
     press(&mut c, KeyCode::Enter);
     let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("write the note first"), "{flash}");
+    assert!(flash.contains("write the text first"), "{flash}");
     type_text(&mut c, "the API is v2");
     press(&mut c, KeyCode::Enter);
     settle(&mut c).await;
@@ -385,7 +372,7 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     // The file list narrows while the user types.
     select(&mut c, "new-pin");
     press(&mut c, KeyCode::Enter);
-    assert_eq!(title(&c), "Pin a file");
+    assert_eq!(title(&c), "Add a file");
     type_text(&mut c, "f.txt");
     assert_eq!(picked(&c), "a/f.txt");
     press(&mut c, KeyCode::Enter);
@@ -404,22 +391,78 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cli_thread_says_that_connor_adds_nothing() {
+async fn a_text_for_every_message_is_added_changed_and_removed() {
+    let root = repo();
+    std::fs::write(root.join("style.md"), "STYLE\n").unwrap();
+    let meta = META.replace(
+        "\"userPrefix\"",
+        "\"files\": [\"style.md\"], \"userPrefix\"",
+    );
+    std::fs::write(root.join(".connor.jsonc"), meta).unwrap();
+    let (mut c, client) = controller(&root, 3);
+    list(&mut c, "new-text").await;
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "Answer in short");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap();
+    assert_eq!(picked(&c).label, "Answer in short");
+    assert_eq!(row(&c, "part:file: style.md").unwrap().value, "file");
+    enter(&mut c, "one");
+    settle(&mut c).await;
+    enter(&mut c, "two");
+    settle(&mut c).await;
+    let second = sent(&client, 1);
+    assert!(
+        second.contains("Answer in short") && second.contains("STYLE"),
+        "{second}"
+    );
+
+    // Enter changes it at its place.
+    enter(&mut c, "/context");
+    settle(&mut c).await;
+    let id = PromptParts::text_source("Answer in short");
+    select(&mut c, &format!("part:{id}"));
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "Answer in short", "Answer in French");
+    settle(&mut c).await;
+    assert_eq!(picked(&c).label, "Answer in French");
+    press(&mut c, KeyCode::Char('x'));
+    assert_eq!(picked(&c).id, "new-text");
+    select(&mut c, "part:file: style.md");
+    press(&mut c, KeyCode::Char(' '));
+    enter(&mut c, "three");
+    settle(&mut c).await;
+    let third = sent(&client, 2);
+    assert!(
+        !third.contains("Answer in") && !third.contains("STYLE"),
+        "{third}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_of_an_agent_cli_has_the_same_list_without_connors_prompt() {
     let root = repo();
     let (mut c, _) = controller(&root, 0);
     enter(&mut c, "/new");
     c.open.as_mut().unwrap().header.provider = "cli:claude".to_string();
-    c.open.as_mut().unwrap().header.model = "claude".to_string();
     enter(&mut c, "/context");
-    let sheet = c.app.sheet.as_ref().unwrap();
-    let reason = SheetRow::Text(ContextLines::cli_reason("claude"));
-    assert!(sheet.rows.contains(&reason), "{:?}", sheet.rows);
-    assert!(row(&c, "part:message prefix").is_none());
-    enter(&mut c, "/context off message prefix");
+    assert!(!c.reading_pack, "it needs no code index");
+    assert!(row(&c, "parts").is_none());
+    select(&mut c, "part:message prefix");
+    press(&mut c, KeyCode::Char(' '));
+    assert_eq!(row(&c, "part:message prefix").unwrap().value, "off");
+    select(&mut c, "new-text");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "Answer in short");
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "Answer in short", "Answer in French");
+    press(&mut c, KeyCode::Char('x'));
     let flash = c.app.flash.clone().unwrap_or_default();
-    assert!(flash.contains("uses its own instructions"), "{flash}");
+    assert!(flash.contains("claude hears it"), "{flash}");
 
-    // Its conversation can be read, not changed; the notes can.
+    // Its conversation can be read, not changed.
     c.change_thread("test", |t| {
         t.messages.push(connor_backend::llm::Message {
             role: connor_backend::llm::Role::Assistant,
@@ -436,8 +479,6 @@ async fn a_cli_thread_says_that_connor_adds_nothing() {
     press(&mut c, KeyCode::Enter);
     assert!(c.take_edit().is_none());
     assert_eq!(c.app.overlay.take().unwrap().lines, ["a reply"]);
-    enter(&mut c, "/context add");
-    assert_eq!(c.take_edit().unwrap().target, EditTarget::Context);
 }
 
 #[test]

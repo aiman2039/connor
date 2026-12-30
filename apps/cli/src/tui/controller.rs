@@ -541,6 +541,7 @@ impl Controller {
             Action::SheetLeft => self.sheet_side(-1),
             Action::SheetRight => self.sheet_side(1),
             Action::SheetToggle => self.context_toggle()?,
+            Action::SheetRemove => self.context_remove()?,
             Action::SheetType(c) => self.sheet_type(Some(c)),
             Action::SheetErase => self.sheet_type(None),
             Action::Help => self.show_help(None)?,

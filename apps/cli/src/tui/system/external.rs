@@ -14,6 +14,8 @@ pub enum EditTarget {
     Summary,
     /// The `[context]` notes for the next message, all of them (empty removes them).
     Context,
+    /// One of the texts that go with every message of the thread, by its place.
+    Lasting { at: usize },
     /// One text of the open thread's conversation.
     History {
         place: HistoryPlace,
@@ -24,8 +26,8 @@ pub enum EditTarget {
     File { path: String },
     /// The `.connor.md` of this component folder (in the main tree).
     Spec { folder: String },
-    /// The `.connor.jsonc` of this folder of the thread's checkout: the text Connor puts
-    /// around messages (`/context edit`).
+    /// The `.connor.jsonc` of this folder of the thread's checkout: what goes
+    /// with every message of every thread.
     Meta { folder: String },
 }
 

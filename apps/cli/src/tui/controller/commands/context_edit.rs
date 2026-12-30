@@ -5,9 +5,7 @@
 //! What Connor cannot change (a tool call, its own instructions, a conversation that an
 //! agent CLI keeps) opens as text to read.
 
-use connor_backend::agent::{
-    HistoryPart, HistoryPlace, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
-};
+use connor_backend::agent::{HistoryPart, HistoryPlace, PromptParts};
 use connor_backend::llm::ContentBlock;
 
 use super::Controller;
@@ -26,17 +24,28 @@ impl Controller {
     /// Opens the text of a system prompt part, or the file it comes from; `false` when it
     /// can only be read.
     pub(super) fn edit_part(&mut self, source: &str) -> Result<bool, String> {
-        if self.context_locked().is_some() {
+        // What goes along is Connor's own, also in a thread of an agent CLI.
+        let project = source.strip_prefix("file: ");
+        let own = Self::around(source)
+            || project.is_some()
+            || source.starts_with("text: ")
+            || source.starts_with("pin: ");
+        if self.context_busy().is_some() || (!own && self.context_locked().is_some()) {
             return Ok(false);
         }
         let (thread, root) = self.context_thread()?;
-        let around = [
-            MESSAGE_PREFIX,
-            MESSAGE_SUFFIX,
-            "system prefix",
-            "system suffix",
-        ];
-        if around.contains(&source) {
+        let texts = &thread.prompt_parts.texts;
+        let at = texts
+            .iter()
+            .position(|t| PromptParts::text_source(t) == source);
+        if let Some(at) = at {
+            self.edit = Some(EditRequest {
+                target: EditTarget::Lasting { at },
+                text: texts[at].clone(),
+            });
+            return Ok(true);
+        }
+        if Self::around(source) || ["system prefix", "system suffix"].contains(&source) {
             self.edit_meta()?;
             return Ok(true);
         }
@@ -50,6 +59,8 @@ impl Controller {
         let path = if source == "pack: spec" {
             ContextText::in_folder(&thread.scope, SPEC_FILE)
         } else if let Some(path) = source.strip_prefix(&PromptParts::pin_source("")) {
+            path.to_string()
+        } else if let Some(path) = project {
             path.to_string()
         } else if let Some(folder) = source.strip_suffix(META_RULES) {
             let folder = Some(folder.trim_end_matches('/')).filter(|f| !f.is_empty());
@@ -78,7 +89,8 @@ impl Controller {
     fn context_locked(&self) -> Option<String> {
         let open = self.open.as_ref()?;
         if Self::is_cli(&open.header) {
-            return Some(format!("{} keeps this conversation", open.header.model));
+            let tool = self.context_tool().unwrap_or_default();
+            return Some(format!("{tool} keeps this conversation"));
         }
         self.context_busy().map(str::to_string)
     }
@@ -133,6 +145,29 @@ impl Controller {
             self.change_parts(|parts| *parts = next)?;
         }
         self.app.transcript.notice(said);
+        Ok(())
+    }
+
+    /// One text for every message of the thread as it is now, for the in-app editor.
+    pub(in crate::tui::controller) fn lasting_text(&self, at: usize) -> Result<String, String> {
+        let texts = self.context_thread()?.0.prompt_parts.texts;
+        Ok(texts
+            .get(at)
+            .ok_or("this text is not there any more")?
+            .clone())
+    }
+
+    pub(super) fn save_lasting(&mut self, at: usize, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Err("the text is empty: x in the list removes it".to_string());
+        }
+        let was = PromptParts::text_source(&self.lasting_text(at)?);
+        let mut parts = self.context_thread()?.0.prompt_parts;
+        parts.set_text(Some(&was), text)?;
+        self.change_parts(|old| *old = parts)?;
+        self.app
+            .transcript
+            .notice("saved: it goes with every message of this thread".to_string());
         Ok(())
     }
 
@@ -247,7 +282,7 @@ impl Controller {
     /// The editor closed over a list: the list shows what changed, at the same row.
     pub(in crate::tui::controller) fn context_edited(&mut self) -> Result<(), String> {
         match self.app.sheet.as_ref().map(|s| s.kind) {
-            Some(SheetKind::Context) => self.show_context(),
+            Some(SheetKind::Context | SheetKind::ContextOwn) => self.refill_context(),
             Some(SheetKind::ContextHistory) => {
                 let rows = ContextText::history_rows(&self.context_thread()?.0);
                 if let Some(sheet) = &mut self.app.sheet {

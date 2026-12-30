@@ -171,14 +171,13 @@ impl AgentRunner<'_> {
                 });
             }
         }
-        for pin in &thread.prompt_parts.pins {
-            parts.push(Part {
-                pin: true,
-                ..Part::plain(
-                    &PromptParts::pin_source(&pin.path),
-                    PromptParts::pin_text(pin),
-                )
-            });
+        for lasting in thread.prompt_parts.lasting(workspace_root, &wrap.files) {
+            if let Ok(text) = lasting.text {
+                parts.push(Part {
+                    pin: true,
+                    ..Part::plain(&lasting.source, text)
+                });
+            }
         }
         if !thread.goal.trim().is_empty() {
             parts.push(Part::plain("goal", format!("GOAL: {}", thread.goal.trim())));

@@ -70,6 +70,7 @@ pub enum Action {
     SheetLeft,
     SheetRight,
     SheetToggle,
+    SheetRemove,
     SheetType(char),
     SheetErase,
     /// `?` on an empty input: the keys.
@@ -312,6 +313,7 @@ impl KeyMap {
             KeyCode::Right => Some(Action::SheetRight),
             KeyCode::Backspace if ctx.sheet_filter => Some(Action::SheetErase),
             KeyCode::Char(' ') if !ctx.sheet_filter => Some(Action::SheetToggle),
+            KeyCode::Char('x') | KeyCode::Delete if !ctx.sheet_filter => Some(Action::SheetRemove),
             _ => Self::moves(key).or_else(|| {
                 Self::typed(key)
                     .filter(|_| ctx.sheet_filter)
@@ -595,6 +597,7 @@ mod tests {
         };
         assert_eq!(act(fixed, KeyCode::Char('g')), None);
         assert_eq!(act(fixed, KeyCode::Char(' ')), Some(Action::SheetToggle));
+        assert_eq!(act(fixed, KeyCode::Char('x')), Some(Action::SheetRemove));
         assert_eq!(act(fixed, KeyCode::Up), Some(Action::Up));
     }
 

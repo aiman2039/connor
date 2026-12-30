@@ -51,9 +51,13 @@ pub enum SheetRow {
 pub enum SheetKind {
     Models,
     Context,
-    /// "+ Add a note": the filter line is the note.
+    /// The parts of Connor's own prompt.
+    ContextOwn,
+    /// "+ Add text" for the next message: the filter line is the text.
     ContextNote,
-    /// "+ Pin a file": the rows are the files that match, best first.
+    /// "+ Add text" for every message of the thread.
+    ContextText,
+    /// "+ Add a file": the rows are the files that match, best first.
     ContextPin,
     /// The conversation: one row for each message, reply, call and result.
     ContextHistory,
@@ -101,7 +105,10 @@ impl Sheet {
     pub fn visible(&self) -> Vec<SheetRow> {
         if matches!(
             self.kind,
-            SheetKind::ContextNote | SheetKind::ContextPin | SheetKind::Ask
+            SheetKind::ContextNote
+                | SheetKind::ContextText
+                | SheetKind::ContextPin
+                | SheetKind::Ask
         ) {
             return self.rows.clone();
         }
@@ -154,7 +161,7 @@ impl Sheet {
             ),
         ])];
         let asks = match self.kind {
-            SheetKind::ContextNote => Some("Write the note"),
+            SheetKind::ContextNote | SheetKind::ContextText => Some("Write the text"),
             SheetKind::ContextPin => Some("Type to find a file"),
             SheetKind::Ask => self.ask.as_ref().map(|ask| ask.empty.as_str()),
             _ => None,
@@ -165,7 +172,11 @@ impl Sheet {
                 Span::styled(" › ", ACCENT),
                 Span::styled(asks.to_string(), DIM),
             ]));
-        } else if let (SheetKind::ContextNote | SheetKind::Ask, Some(note)) = (self.kind, typed) {
+        } else if let (
+            SheetKind::ContextNote | SheetKind::ContextText | SheetKind::Ask,
+            Some(note),
+        ) = (self.kind, typed)
+        {
             // The end of a long note stays on screen.
             let rows = LineHelpers::wrap(note, width.saturating_sub(4));
             let skip = rows.len().saturating_sub(height.saturating_sub(2).max(1));
@@ -311,6 +322,9 @@ impl SheetHelpers {
                     ));
                 }
                 SheetRow::Total(text, sum) => {
+                    // Words that do not fit whole are left out.
+                    let fits = text.chars().count() + sum.chars().count() + 4 <= width;
+                    let sum = if fits { sum.as_str() } else { "" };
                     if !lines.is_empty() {
                         lines.push(Line::raw(""));
                     }

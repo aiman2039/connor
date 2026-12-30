@@ -11,7 +11,9 @@ use agent_client_protocol::{Agent, ConnectionTo, UntypedMessage};
 use serde_json::json;
 use tokio::sync::watch;
 
+use super::lasting::LastingNote;
 use crate::agent::{QueuedFrom, QueuedMessage, ThreadQueue, ThreadStore};
+use crate::scope::PromptWrap;
 
 const METHOD: &str = "_session/steering";
 /// Time for the adapter to say whether it took the messages.
@@ -21,6 +23,8 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct CliInbox {
     store: ThreadStore,
     id: String,
+    /// The text around each message of the user.
+    wrap: PromptWrap,
 }
 
 impl CliInbox {
@@ -28,7 +32,18 @@ impl CliInbox {
         Self {
             store: ThreadStore::new(workspace_root),
             id: id.to_string(),
+            wrap: PromptWrap::default(),
         }
+    }
+
+    pub(super) fn with_wrap(self, wrap: PromptWrap) -> Self {
+        Self { wrap, ..self }
+    }
+
+    /// The messages as the agent gets them.
+    pub(super) fn worded(&self, items: &[QueuedMessage]) -> Vec<String> {
+        let text = |item: &QueuedMessage| LastingNote::around(&self.wrap, &item.text);
+        items.iter().map(text).collect()
     }
 
     /// The agent takes messages inside a turn.
@@ -93,9 +108,9 @@ impl CliInbox {
         session: &SessionId,
         items: &[QueuedMessage],
     ) -> bool {
-        let prompt: Vec<_> = items
-            .iter()
-            .map(|item| json!({ "type": "text", "text": item.text }))
+        let texts = self.worded(items).into_iter();
+        let prompt: Vec<_> = texts
+            .map(|text| json!({ "type": "text", "text": text }))
             .collect();
         // `promptRequired`: an agent whose turn ended starts no turn of its own, which
         // nobody would watch.
