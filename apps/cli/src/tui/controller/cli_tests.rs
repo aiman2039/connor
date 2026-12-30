@@ -473,7 +473,12 @@ async fn ask_inner() {
 
     // Another instance starts a new session; its first prompt carries the handoff.
     c.app.input.take();
+    let home = TestRepo::new("tui-cli-home");
+    c.settings_home = Some(home.to_path_buf());
     type_line(&mut c, "/model cli:echo");
+    // The next start is on it too.
+    let saved = std::fs::read_to_string(home.join(".connor/settings.jsonc")).unwrap();
+    assert!(saved.contains("\"cli:echo\""), "{saved}");
     assert!(
         said(&c).contains("Moved from cli:fake/claude-cli to cli:echo/claude-cli"),
         "{}",

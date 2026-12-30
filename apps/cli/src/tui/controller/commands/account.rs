@@ -130,8 +130,12 @@ impl Controller {
         // new thread starts on it instead of asking again for the default provider's key.
         if account.instance.is_none() && !self.models.has_key(self.defaults.settings.provider) {
             let provider = account.provider;
-            let model = provider.curated_models().first().copied().unwrap_or_default();
-            self.remember_choice(provider, model)?;
+            let model = provider
+                .curated_models()
+                .first()
+                .copied()
+                .unwrap_or_default();
+            self.remember_choice(&account, model)?;
             self.app.status = self.status();
             self.app
                 .transcript

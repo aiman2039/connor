@@ -1,15 +1,16 @@
 //! Model group (#266): `/model`, `/effort`, `/status`. Without an open thread, `/model`
-//! and `/effort` set what the next new thread starts with.
+//! and `/effort` set what the next new thread starts with. Both save the choice in the user
+//! settings file, so the next start of Connor has it too.
 
 use connor_backend::agent::{
     CLI_PROVIDER_PREFIX, CliStates, HandoffHelpers, StatusHelpers, StatusInput, ThreadHeader,
     ThreadStatus,
 };
 use connor_backend::commands::ParsedCommand;
-use connor_backend::config::LayeredSettings;
+use connor_backend::config::{LayeredSettings, SETTING_KEYS};
 use connor_backend::llm::{
-    AgentModels, ApiAccount, InstanceStatus, LlmError, ModelChoice, ModelSettings, PriceTable,
-    Provider, ProviderInstances, SystemHost,
+    AgentModels, ApiAccount, DefaultProvider, InstanceStatus, LlmError, ModelChoice, ModelSettings,
+    PriceTable, Provider, ProviderInstances, SystemHost,
 };
 
 use super::Controller;
@@ -43,15 +44,21 @@ impl Controller {
 
     /// The provider or the CLI instance that the open thread (or the next new one) runs on.
     fn in_use(&self) -> String {
-        self.open.as_ref().map_or_else(
-            || self.current_choice().account().label(),
-            |o| o.header.provider.clone(),
-        )
+        match (&self.open, &self.defaults.instance) {
+            (Some(open), _) => open.header.provider.clone(),
+            (None, Some(instance)) => instance.label(),
+            (None, None) => self.current_choice().account().label(),
+        }
     }
 
     /// The id of the row in use: `openai/gpt-5`, `cli:codex/<model>`, or `cli:codex` when the
     /// tool chooses the model.
     fn used_row(&self) -> String {
+        if let (None, Some(tool @ DefaultProvider::Cli(_))) = (&self.open, &self.defaults.instance)
+        {
+            let model = self.tool_model.as_ref();
+            return model.map_or_else(|| tool.label(), |m| format!("{}/{m}", tool.label()));
+        }
         let tool = self.open.as_ref().map(|o| &o.header);
         match tool.filter(|h| CliStates::instance_of(&h.provider).is_some()) {
             Some(header) => match Self::tool_model(header) {
@@ -350,7 +357,8 @@ impl Controller {
                 let own = (h.model == TOOL_DEFAULT).then_some(TOOL_DEFAULT);
                 Self::tool_model(h).or(own)
             })
-            .map(str::to_string);
+            .map(str::to_string)
+            .or_else(|| self.tool_model.clone().filter(|_| header.is_none()));
         // Another model was picked since: the agent takes it with the next message.
         let old = picked.is_some() && said.model != picked;
         let model = picked
@@ -405,7 +413,7 @@ impl Controller {
         let same = match &self.open {
             Some(_) if cli => self.used_row() == id,
             Some(open) => format!("{}/{}", open.header.provider, open.header.model) == id,
-            None => !cli && self.current_choice().label() == id,
+            None => self.used_row() == id,
         };
         if !same {
             self.switch_model(id)?;
@@ -440,7 +448,6 @@ impl Controller {
             .require_account_key(&account)
             .map_err(|err| Self::key_error(choice.provider, &err))?;
         let label = choice.label();
-        let provider = choice.provider;
         let model = choice.model.clone();
         if let Some(header) = self.open_header()? {
             let handoff = self.move_thread(ThreadHeader {
@@ -448,35 +455,85 @@ impl Controller {
                 model: choice.model,
                 ..header
             })?;
-            // The pick in this thread is also what new threads start on.
-            self.remember_choice(provider, &model)?;
             self.app.transcript.notice(
                 handoff
                     .unwrap_or_else(|| format!("now on {label}; the history goes to it as it is")),
             );
         } else if account.instance.is_some() {
-            // The defaults for new threads name a provider only: start the thread now.
             self.new_thread_on(None, None, (account.label(), choice.model, None), None)?;
             self.app
                 .transcript
                 .notice(format!("this thread runs on {label}"));
         } else {
-            self.remember_choice(choice.provider, &choice.model)?;
             self.app
                 .transcript
                 .notice(format!("new threads start on {label}"));
         }
+        // The pick is also what new threads start on, now and after a restart.
+        self.remember_choice(&account, &model)?;
+        self.save_defaults(&[
+            ("model.provider", Some(&account.label())),
+            ("model.name", Some(&model)),
+        ]);
         self.app.status = self.status();
         Ok(())
     }
 
-    /// The model a pick or an effort change in a thread leaves for new threads.
-    pub(super) fn remember_choice(&mut self, provider: Provider, model: &str) -> Result<(), String> {
+    /// The model that new threads of this process start on.
+    pub(super) fn remember_choice(
+        &mut self,
+        account: &ApiAccount,
+        model: &str,
+    ) -> Result<(), String> {
         let effort = self.defaults.settings.effort.clone();
-        self.defaults.settings = ModelSettings::new(provider, Some(model.to_string()), &effort)
-            .map_err(|err| err.to_string())?;
-        self.defaults.instance = None;
+        self.defaults.settings =
+            ModelSettings::new(account.provider, Some(model.to_string()), &effort)
+                .map_err(|err| err.to_string())?;
+        let named = account.instance.is_some();
+        self.defaults.instance = named.then(|| DefaultProvider::Api(account.clone()));
+        self.tool_model = None;
         Ok(())
+    }
+
+    /// New threads start on this CLI instance, now and after a restart.
+    fn remember_tool(&mut self, instance: &str, picked: Option<&str>) {
+        let model = picked.filter(|m| *m != TOOL_DEFAULT);
+        let tool = DefaultProvider::Cli(instance.to_string());
+        self.save_defaults(&[
+            ("model.provider", Some(&tool.label())),
+            ("model.name", model),
+        ]);
+        self.defaults.instance = Some(tool);
+        self.tool_model = model.map(str::to_string);
+    }
+
+    /// Saves `values` in the user settings file for the next start. The choice holds in this
+    /// process also when that fails; a notice says so, or what wins over the file.
+    fn save_defaults(&mut self, values: &[(&str, Option<&str>)]) {
+        let Some(home) = &self.settings_home else {
+            return;
+        };
+        let env = |name: &str| std::env::var(name).ok();
+        let saved = LayeredSettings::save_user(home, values)
+            .and_then(|()| LayeredSettings::load(Some(home), &self.root));
+        let notice = match saved {
+            Err(err) => Some(format!("not saved for the next start: {err}")),
+            Ok(settings) => SETTING_KEYS.iter().find_map(|key| {
+                let (_, wanted) = values.iter().find(|(name, _)| *name == key.key)?;
+                let next = settings.resolve(key, &env);
+                (next.value.as_deref() != *wanted).then(|| {
+                    format!(
+                        "the next start still uses {} = {} from {}",
+                        key.key,
+                        next.shown(),
+                        next.origin.source
+                    )
+                })
+            }),
+        };
+        if let Some(notice) = notice {
+            self.app.transcript.notice(notice);
+        }
     }
 
     /// The `(provider, model)` of a new thread on the CLI instance, after its
@@ -507,7 +564,9 @@ impl Controller {
         })?;
         match self.open_header()? {
             Some(header) if header.provider == provider => {
-                return self.switch_tool_model(header, picked, model);
+                self.switch_tool_model(header, picked, model)?;
+                self.remember_tool(instance, picked);
+                return Ok(());
             }
             Some(header) => {
                 let handoff = self.move_thread(ThreadHeader {
@@ -527,6 +586,7 @@ impl Controller {
             config.display_name(),
             picked.map_or_else(String::new, |m| format!(", {m}"))
         ));
+        self.remember_tool(instance, picked);
         self.app.status = self.status();
         Ok(())
     }
@@ -594,6 +654,7 @@ impl Controller {
                 .transcript
                 .notice(format!("effort {effort} for new threads"));
         }
+        self.save_defaults(&[("model.effort", Some(&effort))]);
         self.app.status = self.status();
         Ok(())
     }
@@ -659,7 +720,11 @@ impl Controller {
         });
         from_header.unwrap_or_else(|| {
             let settings = &self.defaults.settings;
-            ModelChoice::on(ApiAccount::of(settings.provider), settings.model.clone())
+            let account = match &self.defaults.instance {
+                Some(DefaultProvider::Api(account)) => account.clone(),
+                _ => ApiAccount::of(settings.provider),
+            };
+            ModelChoice::on(account, settings.model.clone())
         })
     }
 

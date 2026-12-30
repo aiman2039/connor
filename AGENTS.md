@@ -242,6 +242,7 @@
   root `.connor.jsonc` (not for per-machine keys: model, notify, worktrees),
   `~/.connor/settings.jsonc`,
   then the default.
+  `/model` and `/effort` save to the user file (`LayeredSettings::save_user`, comments stay); a file's `model.name` counts only with that file's `model.provider`.
   Read a variable through `LayeredSettings::var` / `EnvFlag::off`.
   No setting may run repo code or turn a safety check off (sandbox, turn gate, trust stay variables only); the one exception is `permissions` (#848: whether approvals ask, user-level sources only);
   the main checkout's `.connor/settings.local.jsonc` may set `copy`/`scripts`

@@ -23,6 +23,8 @@ pub(crate) struct InstanceChat<'a> {
     pub(crate) goal: &'a str,
     /// A new thread on this instance.
     pub(crate) instance: Option<&'a str>,
+    /// The model of a new thread; `None`: the tool chooses.
+    pub(crate) model: Option<String>,
     /// Or the CLI thread to continue.
     pub(crate) resume: Option<&'a str>,
     pub(crate) no_worktree: bool,
@@ -200,7 +202,10 @@ impl InstanceCommand {
             id: id.clone(),
             goal: input.goal.to_string(),
             provider: format!("{CLI_PROVIDER_PREFIX}{instance}"),
-            model: config.config.driver.as_str().to_string(),
+            model: input
+                .model
+                .clone()
+                .unwrap_or_else(|| config.config.driver.as_str().to_string()),
             effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

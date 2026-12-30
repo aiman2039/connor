@@ -314,6 +314,52 @@ impl LayeredSettings {
         }
     }
 
+    /// Writes `values` (dotted key, value) into the user file; `None` removes the key. The
+    /// rest of the file, comments too, stays. The settings of this process do not change.
+    pub fn save_user(home: &Path, values: &[(&str, Option<&str>)]) -> Result<(), String> {
+        use jsonc_parser::cst::{CstInputValue, CstRootNode};
+        let path = home.join(USER_FILE);
+        // The file can be a link into a dotfiles folder: the link stays.
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        let old = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => USER_TEMPLATE.to_string(),
+            Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
+        };
+        let root = CstRootNode::parse(&old, &Default::default())
+            .map_err(|err| format!("{} is not valid JSONC: {err}", path.display()))?;
+        let not_object = |what: &str| format!("{}: {what} is not an object", path.display());
+        let top = root
+            .object_value_or_create()
+            .ok_or_else(|| not_object("the file"))?;
+        for (key, value) in values {
+            let mut parts: Vec<&str> = key.split('.').collect();
+            let leaf = parts.pop().unwrap_or_default();
+            let mut object = top.clone();
+            for part in parts {
+                object = object
+                    .object_value_or_create(part)
+                    .ok_or_else(|| not_object(&format!("`{part}`")))?;
+            }
+            match (object.get(leaf), value) {
+                (Some(prop), Some(value)) => {
+                    prop.set_value(CstInputValue::String((*value).to_string()));
+                }
+                (None, Some(value)) => {
+                    object.append(leaf, CstInputValue::String((*value).to_string()));
+                }
+                (Some(prop), None) => prop.remove(),
+                (None, None) => {}
+            }
+        }
+        let new = root.to_string();
+        if new == old {
+            return Ok(());
+        }
+        crate::scope::AtomicFile::write(&path, new.as_bytes())
+            .map_err(|err| format!("cannot write {}: {err}", path.display()))
+    }
+
     /// The settings of this process; `None` before [`Self::init_global`] (tests).
     pub fn global() -> Option<&'static Self> {
         GLOBAL.get()
@@ -420,6 +466,11 @@ impl LayeredSettings {
         env: &dyn Fn(&str) -> Option<String>,
     ) -> ResolvedSetting {
         let mut found: Vec<(SettingOrigin, String)> = Vec::new();
+        let mut other_provider = Vec::new();
+        let provider = (key.key == "model.name")
+            .then(|| Self::key_of_env("CONNOR_PROVIDER"))
+            .flatten()
+            .and_then(|provider| self.resolve(provider, env).value);
         for file in &self.files {
             if let Some(value) = file
                 .value
@@ -430,7 +481,21 @@ impl LayeredSettings {
                     layer: file.layer,
                     source: file.path.display().to_string(),
                 };
-                found.push((origin, value));
+                // A model that a file names with its provider belongs to that provider only.
+                let own = file
+                    .value
+                    .as_ref()
+                    .filter(|_| provider.is_some() && file.layer != SettingsLayer::Shared)
+                    .and_then(|v| Self::lookup_key(v, "model.provider"))
+                    .filter(|own| Some(own) != provider.as_ref());
+                match own {
+                    Some(own) => other_provider.push(IgnoredSetting {
+                        origin,
+                        value,
+                        reason: format!("a model of `{own}`, which is not the provider in use"),
+                    }),
+                    None => found.push((origin, value)),
+                }
             }
         }
         if let Some(value) = env(key.env).filter(|v| !v.trim().is_empty()) {
@@ -445,7 +510,9 @@ impl LayeredSettings {
             };
             found.insert(at, (origin, value));
         }
-        Self::pick(key, found)
+        let mut resolved = Self::pick(key, found);
+        resolved.ignored.extend(other_provider);
+        resolved
     }
 
     /// The first usable value wins; the others are listed with the reason.

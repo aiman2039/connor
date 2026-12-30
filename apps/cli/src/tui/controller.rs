@@ -123,6 +123,10 @@ pub struct Controller {
     root: PathBuf,
     store: ThreadStore,
     defaults: NewThreadDefaults,
+    /// The model of the CLI instance in `defaults`; `None`: the tool chooses.
+    tool_model: Option<String>,
+    /// Where `/model` and `/effort` save the defaults for the next start; `None` in tests.
+    settings_home: Option<PathBuf>,
     /// Clients per provider and effort; its default effort is the one from the command line.
     models: Arc<ModelPool>,
     /// Runs lead threads' children in this process (#657).
@@ -247,6 +251,15 @@ impl Controller {
             threads: Arc::clone(&threads),
         });
         let unsaved = Unsaved::new(&root);
+        let tool_model = match &defaults.instance {
+            Some(connor_backend::llm::DefaultProvider::Cli(_)) => {
+                LayeredSettings::var("CONNOR_MODEL").filter(|model| !model.trim().is_empty())
+            }
+            _ => None,
+        };
+        let settings_home = LayeredSettings::global()
+            .and_then(LayeredSettings::home)
+            .map(std::path::Path::to_path_buf);
         let mut controller = Self {
             app: App {
                 transcript: Transcript {
@@ -261,6 +274,8 @@ impl Controller {
             store: ThreadStore::new(&root),
             root,
             defaults,
+            tool_model,
+            settings_home,
             models,
             threads,
             thread_changes,
@@ -1001,16 +1016,25 @@ impl Controller {
         item: Option<&ForgeItem>,
     ) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        let settings = &self.defaults.settings;
+        let effort = (settings.provider.supports_effort()
+            && settings.effort != self.models.default_effort())
+        .then(|| settings.effort.clone());
         match self.defaults.instance.clone() {
             Some(connor_backend::llm::DefaultProvider::Cli(id)) => {
-                let (provider, model) = Self::cli_thread_model(&id)?;
+                let (provider, driver) = Self::cli_thread_model(&id)?;
+                let model = self.tool_model.clone().unwrap_or(driver);
                 return self.new_thread_on(goal, item, (provider, model, None), None);
             }
             Some(connor_backend::llm::DefaultProvider::Api(account)) => {
                 self.models
                     .require_account_key(&account)
                     .map_err(|err| format!("{err}; set it or start with another --provider"))?;
-                let model = (account.label(), self.defaults.settings.model.clone(), None);
+                let model = (
+                    account.label(),
+                    self.defaults.settings.model.clone(),
+                    effort,
+                );
                 return self.new_thread_on(goal, item, model, None);
             }
             None => {}
@@ -1018,7 +1042,6 @@ impl Controller {
         self.models
             .require_key(self.defaults.settings.provider)
             .map_err(|err| format!("{err}; set it or start with another --provider"))?;
-        let effort = &self.defaults.settings.effort;
         let provider = self.defaults.settings.provider.as_str();
         let has_key = |p| self.models.has_key(p);
         let fallback = ModelFallback::new_thread(&self.root, provider, &has_key);
@@ -1027,7 +1050,7 @@ impl Controller {
             None => (
                 provider.to_string(),
                 self.defaults.settings.model.clone(),
-                (effort != self.models.default_effort()).then(|| effort.clone()),
+                effort,
             ),
         };
         self.new_thread_on(goal, item, model, fallback.as_ref())
