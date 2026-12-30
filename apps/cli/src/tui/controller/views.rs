@@ -556,7 +556,7 @@ impl Controller {
         let Some(sheet) = &self.app.sheet else {
             return Ok(());
         };
-        if sheet.kind == SheetKind::ContextNote {
+        if matches!(sheet.kind, SheetKind::ContextNote | SheetKind::ContextText) {
             return self.save_note();
         }
         if sheet.kind == SheetKind::Ask {
@@ -570,10 +570,10 @@ impl Controller {
         match sheet.kind {
             SheetKind::Models => self.pick_model(&item.id, extra.as_deref()),
             SheetKind::Permissions => self.set_permission_mode(&item.id),
-            SheetKind::Context => self.context_pick(),
+            SheetKind::Context | SheetKind::ContextOwn => self.context_pick(),
             SheetKind::ContextPin => self.pick_pin(&item.id),
             SheetKind::ContextHistory => self.pick_history(&item.id),
-            SheetKind::ContextNote | SheetKind::Ask => Ok(()),
+            SheetKind::ContextNote | SheetKind::ContextText | SheetKind::Ask => Ok(()),
         }
     }
 }

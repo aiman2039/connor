@@ -258,7 +258,7 @@ pub struct App {
     pub custom: CustomCommandSet,
     /// `/login` asks for a key: the input shows dots, keys go to the controller's buffer.
     pub secret: Option<SecretPrompt>,
-    /// The in-app vim editor, while `/spec edit` or `/context edit` is open.
+    /// The in-app vim editor, while a text of `/spec edit` or `/context` is open.
     pub embedded: Option<EmbeddedEditor>,
 }
 

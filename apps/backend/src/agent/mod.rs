@@ -12,7 +12,6 @@ mod grants;
 mod hooks;
 mod inputs;
 mod limits;
-mod prompt_parts;
 mod requests;
 mod run_phase;
 mod runner;
@@ -25,7 +24,7 @@ mod toolbox;
 mod turn_gate;
 mod worktrees;
 
-use inputs::{attachments, files, mentions};
+use inputs::{attachments, files, mentions, prompt_parts};
 use threads::{
     attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
     store, usage_report, wake,
@@ -69,7 +68,8 @@ pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{
-    MAX_PIN_BYTES, MAX_PINS, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile, PromptParts,
+    Lasting, LastingFrom, MAX_PIN_BYTES, MAX_PINS, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile,
+    PromptParts,
 };
 pub use proposal::{PlanLink, PlanPos, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
 pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};

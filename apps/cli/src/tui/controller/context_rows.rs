@@ -1,9 +1,12 @@
-//! Rows, names and texts of the `/context` lists: what the model reads, and the conversation.
+//! Rows, names and texts of the `/context` lists: what goes with the messages, what is
+//! there already, the parts of Connor's own prompt, and the conversation.
 
 use connor_backend::agent::{
-    AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, PromptParts, PromptPreview,
+    AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, Lasting, LastingFrom,
+    MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview,
 };
 use connor_backend::llm::{ContentBlock, Role};
+use connor_backend::scope::PromptWrap;
 
 use super::commands::StatusLines;
 use crate::tui::sheet::{SheetItem, SheetRow};
@@ -14,63 +17,120 @@ const META_FILE: &str = ".connor.jsonc";
 /// The most of a message that its row shows.
 const ROW_CHARS: usize = 100;
 
+/// What the context list shows.
+pub(super) struct ContextInput<'a> {
+    pub thread: &'a AgentThread,
+    /// What goes with every message.
+    pub lasting: &'a [Lasting],
+    /// The text around each message, the parts that are off too.
+    pub wrap: &'a PromptWrap,
+    pub model: ContextModel<'a>,
+}
+
+/// Who reads it.
+pub(super) enum ContextModel<'a> {
+    /// A model of Connor's own loop; `None` while the code index is read.
+    Api(Option<&'a PromptPreview>),
+    /// An agent CLI, with the size of its session.
+    Cli(Option<CliUse>),
+}
+
 /// Rows and names of the context list.
 pub(super) struct ContextLines;
 
 impl ContextLines {
-    /// The conversation, then what goes with every message (the biggest part of the cost),
-    /// then what the user can add.
-    pub fn rows(preview: &PromptPreview, thread: &AgentThread) -> Vec<SheetRow> {
-        let around: u64 = preview
-            .message
+    /// By how long it holds: the next message, this thread, every thread; then what is
+    /// there already.
+    pub fn rows(input: &ContextInput<'_>) -> Vec<SheetRow> {
+        let total = |title: &str, says: &str| SheetRow::Total(title.to_string(), says.to_string());
+        let mut rows = vec![total("NEXT MESSAGE ONLY", "then it is removed")];
+        if let Some(notes) = input.thread.pending_context() {
+            rows.push(SheetRow::Item(SheetItem {
+                id: "notes".to_string(),
+                label: Self::first_line(&notes),
+                hint: Self::tokens(Self::estimate(&notes)),
+                ..SheetItem::default()
+            }));
+        }
+        rows.push(Self::act("new-note", "+ Add text"));
+
+        rows.push(total("EVERY MESSAGE, THIS THREAD", "until you remove it"));
+        let (project, own): (Vec<&Lasting>, Vec<&Lasting>) = input
+            .lasting
             .iter()
-            .filter(|(item, _)| !item.off)
-            .map(|(item, _)| item.tokens)
-            .sum();
-        // The summary is sent there too, but it is a part of the conversation.
-        let summary = |item: &&ContextItem| item.source == "summary";
-        let summed: u64 = preview.items.iter().filter(summary).map(|i| i.tokens).sum();
-        let system = preview.total_tokens.saturating_sub(summed);
-        let mut rows = ContextText::group(thread, None);
-        rows.extend([
-            SheetRow::Total(
-                "What Connor adds".to_string(),
-                format!(
-                    "{} tokens",
-                    Self::tokens(system + preview.tools_tokens + around)
-                ),
-            ),
+            .partition(|part| part.from == LastingFrom::Project);
+        rows.extend(own.into_iter().map(Self::lasting));
+        rows.push(Self::act("new-text", "+ Add text"));
+        rows.push(Self::act("new-pin", "+ Add a file"));
+
+        rows.push(total("EVERY MESSAGE, EVERY THREAD", META_FILE));
+        for (source, says, text) in [
+            (MESSAGE_PREFIX, "Before", &input.wrap.user_prefix),
+            (MESSAGE_SUFFIX, "After", &input.wrap.user_suffix),
+        ] {
+            if !text.is_empty() {
+                rows.push(Self::switch(
+                    source,
+                    format!("{says}: \"{}\"", Self::first_line(text)),
+                    &Switch {
+                        value: "",
+                        hint: Self::tokens(Self::estimate(text)),
+                        off: input.thread.prompt_parts.off.contains(source),
+                    },
+                ));
+            }
+        }
+        rows.extend(project.into_iter().map(Self::lasting));
+        rows.push(Self::act("edit", "Edit .connor.jsonc"));
+
+        rows.push(SheetRow::Head("ALREADY THERE".to_string()));
+        let used = match &input.model {
+            ContextModel::Cli(used) => *used,
+            ContextModel::Api(_) => None,
+        };
+        rows.extend(ContextText::group(input.thread, used));
+        if let ContextModel::Api(preview) = &input.model {
+            rows.push(SheetRow::Item(SheetItem {
+                id: "parts".to_string(),
+                label: "Connor's instructions, rules and tools".to_string(),
+                hint: preview.map_or("reading…".to_string(), |p| {
+                    Self::tokens(Self::own_tokens(p))
+                }),
+                ..SheetItem::default()
+            }));
+        }
+        rows
+    }
+
+    /// What Connor's own prompt and tools take, without what the list shows elsewhere.
+    fn own_tokens(preview: &PromptPreview) -> u64 {
+        let parts = preview.items.iter().filter(|i| Self::own(i) && !i.off);
+        preview.tools_tokens + parts.map(|i| i.tokens).sum::<u64>()
+    }
+
+    fn own(item: &ContextItem) -> bool {
+        !item.pin && item.source != "summary"
+    }
+
+    /// The parts of Connor's own prompt, and its tools.
+    pub fn own_rows(preview: &PromptPreview) -> Vec<SheetRow> {
+        let mut rows = vec![
             SheetRow::Item(SheetItem {
                 id: "tools".to_string(),
                 label: format!("{} tools", preview.tools.len()),
                 hint: Self::tokens(preview.tools_tokens),
                 ..SheetItem::default()
             }),
-            Self::act("sent", "See it as the model gets it"),
-            SheetRow::Total("System prompt".to_string(), Self::tokens(system)),
-        ]);
-        let parts = preview.items.iter().filter(|i| !i.pin && !summary(i));
-        rows.extend(parts.map(Self::part));
-        rows.extend(preview.items.iter().filter(|i| i.pin).map(Self::part));
-        rows.push(Self::act("new-pin", "+ Pin a file"));
-        rows.push(SheetRow::Total(
-            "Around your message".to_string(),
-            if around == 0 {
-                String::new()
-            } else {
-                Self::tokens(around)
-            },
-        ));
-        rows.extend(preview.message.iter().map(|(item, _)| Self::part(item)));
-        rows.push(Self::act(
-            "edit",
-            if preview.message.is_empty() {
-                "+ Add text before or after"
-            } else {
-                "Edit this text"
-            },
-        ));
-        rows.extend(Self::notes(thread));
+            Self::act("sent", "See all of it as the model gets it"),
+            SheetRow::Head("System prompt".to_string()),
+        ];
+        rows.extend(
+            preview
+                .items
+                .iter()
+                .filter(|i| Self::own(i))
+                .map(Self::part),
+        );
         if !preview.prompt_hooks.is_empty() {
             rows.push(SheetRow::Text(format!(
                 "Hooks that run when you send: {}",
@@ -80,33 +140,39 @@ impl ContextLines {
         rows
     }
 
-    /// A thread whose agent is another command-line tool.
-    pub fn cli(tool: &str, thread: &AgentThread, used: Option<CliUse>) -> Vec<SheetRow> {
-        let mut rows = ContextText::group(thread, used);
-        rows.push(SheetRow::Head("What Connor adds".to_string()));
-        rows.push(SheetRow::Text(Self::cli_reason(tool)));
-        rows.extend(Self::notes(thread));
-        rows
+    fn first_line(text: &str) -> String {
+        let first = text.lines().find(|l| !l.trim().is_empty());
+        LineHelpers::cut(first.unwrap_or_default().trim(), ROW_CHARS)
     }
 
-    pub fn cli_reason(tool: &str) -> String {
-        format!(
-            "This thread runs in {tool}, which uses its own instructions and keeps the conversation. Connor sends it no system prompt, puts no text around your messages, and can show the conversation but not change it."
+    fn lasting(part: &Lasting) -> SheetRow {
+        let file = part.from != LastingFrom::Text;
+        let (value, hint) = match &part.text {
+            Ok(_) if !file => ("", Self::tokens(Self::estimate(&part.name))),
+            Ok(text) => ("file", Self::tokens(Self::estimate(text))),
+            Err(_) => ("cannot be read", String::new()),
+        };
+        Self::switch(
+            &part.source,
+            Self::first_line(&part.name),
+            &Switch {
+                value,
+                hint,
+                off: part.off,
+            },
         )
     }
 
-    pub fn notes(thread: &AgentThread) -> Vec<SheetRow> {
-        let mut rows = vec![SheetRow::Head("Only with your next message".to_string())];
-        if let Some(notes) = thread.pending_context() {
-            let first = notes.lines().find(|l| !l.trim().is_empty());
-            rows.push(SheetRow::Item(SheetItem {
-                id: "notes".to_string(),
-                label: LineHelpers::cut(first.unwrap_or_default(), 60),
-                ..SheetItem::default()
-            }));
-        }
-        rows.push(Self::act("new-note", "+ Add a note"));
-        rows
+    /// A row that Space turns on and off.
+    fn switch(source: &str, label: String, says: &Switch<'_>) -> SheetRow {
+        SheetRow::Item(SheetItem {
+            id: format!("part:{source}"),
+            label,
+            value: if says.off { "off" } else { says.value }.to_string(),
+            hint: says.hint.clone(),
+            dim: says.off,
+            ..SheetItem::default()
+        })
     }
 
     pub fn act(id: &str, label: &str) -> SheetRow {
@@ -118,16 +184,11 @@ impl ContextLines {
     }
 
     pub fn part(item: &ContextItem) -> SheetRow {
-        let fixed = !item.pin && !PromptParts::toggleable(item);
+        let fixed = !PromptParts::toggleable(item);
         SheetRow::Item(SheetItem {
             id: format!("part:{}", item.source),
             label: Self::label(item),
-            value: match (item.pin, fixed) {
-                (true, _) => "pinned",
-                (_, true) => "always on",
-                _ => "",
-            }
-            .to_string(),
+            value: if fixed { "always on" } else { "" }.to_string(),
             hint: Self::tokens(item.tokens),
             dim: item.off,
             on: Some(!item.off),
@@ -147,12 +208,7 @@ impl ContextLines {
 
     /// A part's name for people.
     pub fn label(item: &ContextItem) -> String {
-        if let Some(path) = item.source.strip_prefix(&PromptParts::pin_source("")) {
-            return path.to_string();
-        }
         let known = match item.source.as_str() {
-            "message prefix" => "Text before your message",
-            "message suffix" => "Text after your message",
             "system prefix" => "Text before the system prompt",
             "system suffix" => "Text after the system prompt",
             "instructions" => "Connor's instructions",
@@ -193,7 +249,7 @@ impl ContextLines {
         if text.contains("\"prompt\"") {
             return text.to_string();
         }
-        let prompt = "{\n  // Text Connor puts before and after every message you send.\n  \"prompt\": {\n    \"userPrefix\": \"\",\n    \"userSuffix\": \"\"\n  },";
+        let prompt = "{\n  // Goes with every message of every thread: text before and after it, and files.\n  \"prompt\": {\n    \"userPrefix\": \"\",\n    \"userSuffix\": \"\",\n    \"files\": []\n  },";
         // The first `{` that is not in a comment line.
         let mut at = 0;
         for line in text.split_inclusive('\n') {
@@ -209,39 +265,26 @@ impl ContextLines {
     }
 }
 
+/// What a [`ContextLines::switch`] row says at its right.
+struct Switch<'a> {
+    value: &'a str,
+    hint: String,
+    off: bool,
+}
+
 /// Rows and texts of the conversation.
 pub(super) struct ContextText;
 
 impl ContextText {
-    /// The group of the context list: the size of the conversation, and its summary.
+    /// The conversation as one row, and its summary. An agent CLI counts its own session.
     pub fn group(thread: &AgentThread, cli: Option<CliUse>) -> Vec<SheetRow> {
         let parts = thread.history();
-        let summary = thread.summary.as_deref().filter(|s| !s.trim().is_empty());
-        let summary = summary.map(ContextLines::estimate);
         let said: u64 = parts.iter().map(|p| p.tokens).sum();
         let sum = match cli {
-            Some(CliUse {
-                context, window, ..
-            }) if window > 0 => format!(
-                "{} of {} tokens",
-                ContextLines::tokens(context),
-                ContextLines::tokens(window)
-            ),
-            Some(cli) => format!("{} tokens", ContextLines::tokens(cli.context)),
-            None => format!(
-                "{} tokens",
-                ContextLines::tokens(said + summary.unwrap_or_default())
-            ),
+            Some(used) => ContextLines::tokens(used.context),
+            None => ContextLines::tokens(said),
         };
-        let mut rows = vec![SheetRow::Total("The conversation now".to_string(), sum)];
-        if let Some(tokens) = summary {
-            rows.push(SheetRow::Item(SheetItem {
-                id: "part:summary".to_string(),
-                label: "Summary of earlier messages".to_string(),
-                hint: ContextLines::tokens(tokens),
-                ..SheetItem::default()
-            }));
-        }
+        let mut rows = Vec::new();
         if parts.is_empty() {
             rows.push(SheetRow::Text("No messages yet".to_string()));
         } else {
@@ -252,17 +295,26 @@ impl ContextText {
             let steps = parts.len() - texts;
             let count =
                 |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+            let mut label = format!("Conversation: {}", count(texts, "message"));
+            if steps > 0 {
+                label.push_str(&format!(", {}", count(steps, "step")));
+            }
             rows.push(SheetRow::Item(SheetItem {
                 id: "history".to_string(),
-                label: if steps == 0 {
-                    count(texts, "message")
-                } else {
-                    format!("{}, {}", count(texts, "message"), count(steps, "tool step"))
-                },
-                hint: ContextLines::tokens(said),
+                label,
+                hint: sum,
                 ..SheetItem::default()
             }));
         }
+        let summary = thread.summary.as_deref().filter(|s| !s.trim().is_empty());
+        rows.extend(summary.map(|summary| {
+            SheetRow::Item(SheetItem {
+                id: "part:summary".to_string(),
+                label: "Summary of earlier messages".to_string(),
+                hint: ContextLines::tokens(ContextLines::estimate(summary)),
+                ..SheetItem::default()
+            })
+        }));
         rows
     }
 

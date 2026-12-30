@@ -42,6 +42,7 @@ impl Controller {
         let result = text.and_then(|text| match &request.target {
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.save_notes(&text),
+            EditTarget::Lasting { at } => self.save_lasting(*at, &text),
             EditTarget::History { place, .. } => self.save_history(*place, &text),
             EditTarget::File { path } => self.save_context_file(path, &text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),
@@ -463,53 +464,43 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn context_add_view_and_clear() {
+    async fn text_for_the_next_message_is_added_edited_and_removed() {
         let root = repo();
         let (mut c, _) = controller(&root, &["ok"]);
-        // No thread yet: `/context add` starts one, like sending does.
-        enter(&mut c, "/context add the API is v2");
-        enter(&mut c, "/context add keep it small");
+        // No thread yet: a note starts one, like sending does.
+        c.add_context("the API is v2").unwrap();
+        c.add_context("keep it small").unwrap();
         let id = open_id(&c);
-        let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
-        assert_eq!(
-            thread.pending_context().as_deref(),
-            Some("the API is v2\n\nkeep it small")
-        );
+        let notes = || {
+            let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+            thread.pending_context()
+        };
+        assert_eq!(notes().as_deref(), Some("the API is v2\n\nkeep it small"));
 
-        // `/context` shows the pending notes.
+        // Enter opens it; saving twice does not add twice.
         enter(&mut c, "/context");
-        while c.reading_pack {
-            assert!(c.next().await);
-        }
-        let view = format!("{:?}", c.app.sheet.take().unwrap().rows);
-        assert!(view.contains("the API is v2"), "{view}");
-
-        // `/context add` with no text opens the notes; saving twice does not add twice.
-        enter(&mut c, "/context add");
+        c.app.sheet.as_mut().unwrap().select("notes");
+        c.sheet_pick().unwrap();
         let request = c.take_edit().unwrap();
         assert_eq!(request.target, EditTarget::Context);
         assert_eq!(request.text, "the API is v2\n\nkeep it small");
         for _ in 0..2 {
             c.finish_edit(&request, Ok("the API is v3\n".into()));
         }
-        let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
-        assert_eq!(thread.pending_context().as_deref(), Some("the API is v3"));
-        c.finish_edit(&request, Ok("  ".into()));
+        assert_eq!(notes().as_deref(), Some("the API is v3"));
+
+        // x removes it.
+        enter(&mut c, "/context");
+        c.app.sheet.as_mut().unwrap().select("notes");
+        c.context_remove().unwrap();
+        assert_eq!(notes(), None);
         assert!(notices(&c).contains("no note goes with your next message"));
 
-        enter(&mut c, "/context clear");
-        let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
-        assert_eq!(thread.pending_context(), None);
-
-        // Wrong words stay in the input with a footer error.
-        enter(&mut c, "/context drop");
-        assert!(
-            c.app
-                .flash
-                .as_deref()
-                .is_some_and(|f| f.contains("/context clear"))
-        );
-        assert_eq!(c.app.input.text(), "/context drop");
+        // Words after the command open the list and are not lost.
+        enter(&mut c, "/context the API is v4");
+        assert!(c.app.sheet.is_some());
+        assert_eq!(c.app.input.text(), "the API is v4");
+        assert_eq!(notes(), None);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -531,13 +522,8 @@ mod tests {
             c.app.input.take();
         }
         // Read-only commands parse during a run; changes are refused.
-        enter(&mut c, "/context add x");
-        assert!(
-            c.app
-                .flash
-                .as_deref()
-                .is_some_and(|f| f.contains("during a run"))
-        );
+        let refused = c.add_context("x").unwrap_err();
+        assert!(refused.contains("during a run"), "{refused}");
         c.app.input.take();
         enter(&mut c, "/summary edit");
         assert!(c.take_edit().is_none());
