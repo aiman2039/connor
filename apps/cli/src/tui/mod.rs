@@ -51,13 +51,13 @@ use std::time::Duration;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
-use crossterm::event::{self, Event, KeyEventKind, MouseEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, MouseEventKind};
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
 use ending::{EndFlag, EndHeld, Ending};
-use keys::KeyMap;
+use keys::{Action, KeyMap};
 use system::external::ExternalEditor;
 use system::terminal::TerminalGuard;
 use view::render::Render;
@@ -211,22 +211,16 @@ impl TuiCommand {
             if !event::poll(TICK).map_err(io)? {
                 continue;
             }
-            match event::read().map_err(io)? {
-                Event::Key(key) if key.kind != KeyEventKind::Release => {
-                    if controller.embedded_open() {
-                        controller.embedded_key(key);
-                    } else if let Some(action) = KeyMap::action(controller.app.key_context(), key) {
-                        controller.dispatch(action);
-                    }
+            // Typed text that waits is read before the next draw: a terminal that sends a
+            // paste as keys would else cost one draw for each character.
+            let started = std::time::Instant::now();
+            loop {
+                let event = event::read().map_err(io)?;
+                let more = Self::types(controller, &event) && started.elapsed() < TICK;
+                Self::apply(controller, event);
+                if !more || !event::poll(Duration::ZERO).map_err(io)? {
+                    break;
                 }
-                Event::Mouse(mouse) => match mouse.kind {
-                    MouseEventKind::ScrollUp => controller.wheel(-1),
-                    MouseEventKind::ScrollDown => controller.wheel(1),
-                    _ => {}
-                },
-                Event::FocusGained => controller.set_focused(true),
-                Event::FocusLost => controller.set_focused(false),
-                _ => {}
             }
             if controller.take_redraw() {
                 guard.terminal.clear().map_err(io)?;
@@ -243,6 +237,40 @@ impl TuiCommand {
             }
         }
         Ok(UiEnd::Idle)
+    }
+
+    /// A character for a text, not a choice: what it does needs no look at the screen.
+    fn types(controller: &Controller, event: &Event) -> bool {
+        let Event::Key(key) = event else {
+            return false;
+        };
+        matches!(key.code, KeyCode::Char(_))
+            && !controller.embedded_open()
+            && matches!(
+                KeyMap::action(controller.app.key_context(), *key),
+                Some(Action::Insert(_) | Action::SheetType(_) | Action::SecretType(_))
+            )
+    }
+
+    fn apply(controller: &mut Controller, event: Event) {
+        match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if controller.embedded_open() {
+                    controller.embedded_key(key);
+                } else if let Some(action) = KeyMap::action(controller.app.key_context(), key) {
+                    controller.dispatch(action);
+                }
+            }
+            Event::Paste(text) => controller.paste(&text),
+            Event::Mouse(mouse) => match mouse.kind {
+                MouseEventKind::ScrollUp => controller.wheel(-1),
+                MouseEventKind::ScrollDown => controller.wheel(1),
+                _ => {}
+            },
+            Event::FocusGained => controller.set_focused(true),
+            Event::FocusLost => controller.set_focused(false),
+            _ => {}
+        }
     }
 
     /// Ctrl+Z: stops the process group like a shell's Ctrl+Z; `fg` continues it here.

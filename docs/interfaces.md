@@ -48,8 +48,12 @@ message answers a pending approval. See [agent.md](agent.md).
 the same agent loop and thread store as `connor chat`. It has three views at full width;
 `Tab` goes to the next one:
 
-- **Chat**: the conversation. Each step is one line that says what happened (`Edited
-  src/a.rs  +2 −1`; reads in a row are one line); `Ctrl+O` shows what the tools printed.
+- **Chat**: the conversation. What the agent only read or ran between two replies is one
+  line (`Looked at 14 things, ran 2 commands, 1 failed`); an edit and a step that waits for
+  you keep their own (`Edited src/a.rs  +2 −1`). `Ctrl+O` shows more: first a line for each
+  step, then also what each one printed, then the short view again. The `steps` setting
+  (`short`, `each` or `full`) says which one it starts with.
+  A [plan](#a-plan-of-the-agent) is a list of short steps.
   Below it the message being written, and what goes on (the current step of the todo list,
   the queue).
 - **Changes**: the files the open thread changed, with the diff of the chosen one. Enter
@@ -105,7 +109,8 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | / | Threads | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |
-| Ctrl+O | everywhere | show the full output of every step, or one line each |
+| Ctrl+O | everywhere | show the steps in short, one line each, or with their full output |
+| Paste | everywhere | the text goes into the message with its line breaks and is not sent; it never answers a question. In a field of one line the line breaks become blanks. A terminal without bracketed paste sends the text as keys, and there a line break is Enter |
 | Ctrl+C (Cmd+C where the terminal sends it) | everywhere | clear the message (↑ brings it back). With no message: stop the run; idle, press twice to quit |
 | Ctrl+Q | everywhere | quit (during a run: stop, then quit). A second Ctrl+Q, or 10 s, ends without waiting for the runs; no run starts after the first one. Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
@@ -119,6 +124,20 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Esc Esc | empty message, idle | go back to an earlier reply (same as `/rewind`) |
 | Ctrl+L | everywhere | draw the screen again |
 | Ctrl+Z | everywhere | suspend to the shell (Unix only); `fg` comes back |
+
+### A plan of the agent
+
+In plan mode the agent ends with a plan. The chat shows its title and short steps, and when
+the run ends it asks "Start this plan?":
+
+1. **Approve and start**: plan mode goes off, the steps become the to-do list, and the agent
+   starts.
+2. **Change something**: write what to change; plan mode stays on.
+3. **Show details**: the files of each step and how the plan is checked.
+4. **Keep planning** (Esc): the plan stays, nothing starts.
+
+A letter starts a message, as "Change something" does. `/plan approve` starts the plan later,
+also after you open the thread again.
 
 Requests: when the agent needs you, a panel opens under the transcript with the edit or
 the command and its options. "Allow every edit in `<folder>` from now on" names the folder
@@ -214,7 +233,7 @@ in progress".
 | `/copy [N]` | copy the Nth-latest finished reply (default 1): OSC 52 plus the first of `pbcopy`, `wl-copy` (Wayland) or `xclip` (X11) found; it says which worked. Also during a run |
 | `/export [file] [--force]` | the thread as Markdown: goal, scope, model, summary, then the messages; tool calls and `[context]` notes are collapsed `<details>` (tool results cut to 2000 chars). Writes `connor-thread-<id>.md` (or `file`; a folder gets the default name) in the current folder and refuses to overwrite without `--force` |
 | `/context [on\|off <part>]`, `/context pin\|unpin <path>`, `/context edit`, `/context add <text>`, `/context clear` | what the model reads: the conversation now, and what Connor adds (the text around each message, the system prompt parts, pinned files, notes for the next message). Enter opens a text in the in-app editor, Space switches a part (see [agent.md](agent.md#turn-parts-off-pin-files-728)). In the list, "+ Add a note" and "+ Pin a file" ask for the note or the file there; Esc goes back to the list |
-| `/plan [on\|off]` | plan mode: the agent reads and proposes; writes and commands that are not read-only are refused without asking (Shift+Tab) |
+| `/plan [on\|off\|approve]` | `approve` starts the agent's [plan](#a-plan-of-the-agent). Plan mode: the agent reads and proposes; writes and commands that are not read-only are refused without asking (Shift+Tab) |
 | `/permissions` | the `permissions` mode and where it comes from, and your command rules in order (first match wins); Enter picks the mode; from `~/.connor/permissions.jsonc` (see [agent.md](agent.md#command-rules)) |
 | `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back |
 | `/mcp [restart <name>]` | the thread's MCP servers (`.connor.jsonc` `mcp`, root → scope): command, state (running / starting / not started / failed with the last start error), the tools the model sees or the allowlist. `restart` stops the server and starts it again from the current config (waits for a run) |

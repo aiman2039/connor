@@ -378,7 +378,7 @@ impl App {
             view: self.view,
             panel: panel.is_some(),
             panel_ready: panel.is_none_or(Panel::ready),
-            panel_types: panel.is_some_and(|p| p.approval.is_some()),
+            panel_types: panel.is_some_and(|p| p.types),
             request: self.request.is_some(),
             overlay: matches!(focus, Focus::Overlay),
             sheet: matches!(focus, Focus::Sheet),

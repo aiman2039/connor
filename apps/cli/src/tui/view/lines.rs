@@ -4,10 +4,12 @@ use connor_backend::llm::ModelSpeed;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::fold::Fold;
 use super::palette::{ACCENT, BAD, CODE, DIM, GOOD, HEADING, THOUGHT, USER_ROW, WAITS};
+use super::plan_view::PlanView;
 use super::steps::Steps;
 use super::table::Table;
-use crate::tui::transcript::{Entry, ToolEntry, Transcript};
+use crate::tui::transcript::{Entry, StepView, ToolEntry, Transcript};
 
 /// Names longer than this are not a column: the text after them wraps to the left edge.
 const COLUMN: usize = 20;
@@ -25,14 +27,15 @@ enum Block {
 pub struct LineHelpers;
 
 impl LineHelpers {
-    /// The conversation: messages, one line per step (reads in a row fold), notices, and
+    /// The conversation: messages, the steps as [`StepView`] says, plans, notices, and
     /// the reply that streams now.
     pub fn layout(transcript: &Transcript, width: usize) -> Vec<Line<'static>> {
         let width = width.max(8);
-        let all = transcript.show_output;
+        let all = transcript.steps == StepView::Full;
+        let short = transcript.steps == StepView::Short;
         let mut lines = Vec::new();
         let mut last = None;
-        let mut reads: Vec<&ToolEntry> = Vec::new();
+        let mut folded: Vec<&ToolEntry> = Vec::new();
         let mut own_command = false;
         for entry in &transcript.entries {
             if let Entry::Tool(tool) = entry
@@ -41,17 +44,22 @@ impl LineHelpers {
                 continue;
             }
             if let Entry::Tool(tool) = entry
-                && Steps::folds(tool)
-                && !all
+                && !own_command
+                && if short {
+                    Fold::takes(tool)
+                } else {
+                    Steps::folds(tool) && !all
+                }
             {
-                reads.push(tool);
+                folded.push(tool);
                 continue;
             }
-            Self::flush_reads(&mut reads, &mut lines, &mut last, width);
+            Self::flush(&mut folded, &mut lines, &mut last, width);
             let (kind, block) = match entry {
                 Entry::User(text) => (Block::Text, Self::user(text, width)),
                 Entry::Assistant(text) => (Block::Text, Self::markdown(text, width)),
                 Entry::Notice(text) => (Block::Notice, Self::notice(text, width)),
+                Entry::Plan(plan) => (Block::Text, PlanView::lines(plan, width, all)),
                 // The output of a command the user typed belongs under it.
                 Entry::Tool(tool) if own_command => (Block::Text, Steps::output(tool, width, all)),
                 Entry::Tool(tool) => {
@@ -70,7 +78,7 @@ impl LineHelpers {
             }
             own_command = matches!(entry, Entry::User(text) if text.starts_with("! "));
         }
-        Self::flush_reads(&mut reads, &mut lines, &mut last, width);
+        Self::flush(&mut folded, &mut lines, &mut last, width);
         let live = Self::live(transcript, width);
         if !live.is_empty() {
             Self::add(&mut lines, &mut last, Block::Text, live);
@@ -91,16 +99,17 @@ impl LineHelpers {
         *last = Some(kind);
     }
 
-    fn flush_reads(
-        reads: &mut Vec<&ToolEntry>,
+    /// The steps that fold, as one line.
+    fn flush(
+        folded: &mut Vec<&ToolEntry>,
         lines: &mut Vec<Line<'static>>,
         last: &mut Option<Block>,
         width: usize,
     ) {
-        if !reads.is_empty() {
-            Self::add(lines, last, Block::Step, vec![Steps::reads(reads, width)]);
-            reads.clear();
+        if let Some(line) = Fold::line(folded, width) {
+            Self::add(lines, last, Block::Step, vec![line]);
         }
+        folded.clear();
     }
 
     /// The reply that streams now: the end of its reasoning, then its text so far. Not an
@@ -416,7 +425,13 @@ mod tests {
         t.push(tool("todo", "{}"));
         t.push(tool("read_file", r#"{"path":"a/y.rs"}"#));
         t.push(tool("run_command", r#"{"argv":["ls"]}"#));
+        t.push(tool("edit_file", r#"{"path":"a/x.rs"}"#));
         t.push(Entry::Assistant("Done with `x`.".into()));
+        assert_eq!(
+            plain(&t, 40)[2..4],
+            [" Looked at 3 things              Ctrl+O", " Edited a/x.rs"]
+        );
+        t.steps = StepView::Each;
         assert_eq!(
             plain(&t, 40),
             [
@@ -424,11 +439,12 @@ mod tests {
                 "",
                 " Read x.rs and y.rs",
                 " Ran ls",
+                " Edited a/x.rs",
                 "",
                 " Done with x."
             ]
         );
-        t.show_output = true;
+        t.steps = StepView::Full;
         let text = plain(&t, 40);
         assert_eq!(text[2..5], [" Read a/x.rs", "   out", " Read a/y.rs"]);
     }

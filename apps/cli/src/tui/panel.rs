@@ -51,6 +51,12 @@ pub enum PanelAct {
     Ask(AskInput),
     /// A message put in the input, for the user to finish.
     Draft(String),
+    /// Leaves plan mode and starts the plan.
+    ApprovePlan,
+    /// The plan in the conversation gets its files; the question stays.
+    PlanDetails,
+    /// The panel closes and the user writes what to change.
+    ChangePlan,
     /// Writes the `/init` proposal in the window above.
     WriteProposal,
     DropProposal,
@@ -161,6 +167,8 @@ pub struct Panel {
     pub attention: Attention,
     /// The panel belongs to the window above it: closing one closes the other.
     pub window: bool,
+    /// A letter closes the panel and starts a message.
+    pub types: bool,
     guard: Guard,
 }
 
@@ -187,6 +195,7 @@ impl Panel {
             danger: true,
             attention: Attention::Keys,
             window: false,
+            types: false,
             guard: Guard::Off,
         }
     }
@@ -204,6 +213,29 @@ impl Panel {
         Self {
             window: true,
             ..self
+        }
+    }
+
+    /// "Start this plan?" under the agent's plan.
+    pub fn plan(details: bool) -> Self {
+        let mut options = vec![
+            PanelOption::new("Approve and start", PanelAct::ApprovePlan)
+                .detail("plan mode goes off"),
+            PanelOption::new("Change something", PanelAct::ChangePlan)
+                .detail("write what to change"),
+        ];
+        if !details {
+            options.push(
+                PanelOption::new("Show details", PanelAct::PlanDetails).detail("files and checks"),
+            );
+        }
+        options.push(
+            PanelOption::new("Keep planning", PanelAct::Close)
+                .detail("/plan approve starts it later"),
+        );
+        Self {
+            types: true,
+            ..Self::menu("Start this plan?", Vec::new(), options)
         }
     }
 
@@ -253,6 +285,7 @@ impl Panel {
                 Attention::Later
             },
             window: false,
+            types: true,
             guard: Guard::Unseen,
         }
     }

@@ -382,9 +382,10 @@ impl KeyMap {
             KeyCode::PageUp => Some(Action::PageUp),
             KeyCode::PageDown => Some(Action::PageDown),
             KeyCode::Char(_) if ctrl => None,
-            KeyCode::Char(c @ '1'..='9') if ctx.panel_ready => {
-                Some(Action::PanelNumber(c as usize - '0' as usize))
-            }
+            // Too early for an answer: then it does nothing, it is not text for a message.
+            KeyCode::Char(c @ '1'..='9') => ctx
+                .panel_ready
+                .then_some(Action::PanelNumber(c as usize - '0' as usize)),
             KeyCode::Char(c) if ctx.panel_types => Some(Action::TypeInstead(c)),
             _ => None,
         }
@@ -494,13 +495,15 @@ mod tests {
         assert_eq!(act(panel, KeyCode::Enter), Some(Action::PanelPick));
         assert_eq!(act(panel, KeyCode::Char('2')), Some(Action::PanelNumber(2)));
         assert_eq!(act(panel, KeyCode::PageUp), Some(Action::PageUp));
-        // Just after it appeared, Enter does nothing and a number is typed text.
+        // Just after it appeared, Enter and a number do nothing.
         let new = KeyContext {
             panel_ready: false,
             ..panel
         };
         assert_eq!(act(new, KeyCode::Enter), None);
-        assert_eq!(act(new, KeyCode::Char('2')), Some(Action::TypeInstead('2')));
+        assert_eq!(act(new, KeyCode::Char('2')), None);
+        let letter = act(new, KeyCode::Char('o'));
+        assert_eq!(letter, Some(Action::TypeInstead('o')));
         // A confirmation ignores letters.
         let confirm = KeyContext {
             panel_types: false,

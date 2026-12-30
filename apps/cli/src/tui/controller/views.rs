@@ -167,9 +167,9 @@ impl Controller {
     pub(super) fn close_thread(&mut self) {
         self.end_session();
         self.open = None;
-        let show_output = self.app.transcript.show_output;
+        let steps = self.app.transcript.steps;
         self.app.transcript = Transcript {
-            show_output,
+            steps,
             ..Transcript::default()
         };
         self.app.request = None;

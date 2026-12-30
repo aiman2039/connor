@@ -215,11 +215,11 @@ impl ProposalHelpers {
     pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "propose_plan".to_string(),
-            description: "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the steps in the TUI plan list. A plan with no steps clears it.".to_string(),
+            description: "State your plan for the user to review: a title, the steps in order, and for each step the repo-relative files it touches and whether it edits, creates or deletes them. Send the full plan each time (it replaces the old one). The user sees the title and the step texts, and the files only on request, so keep each text short and plain. A plan with no steps clears it.".to_string(),
             input_schema: json!({ "type": "object", "properties": {
-                "title": { "type": "string", "description": "One line: what the plan achieves" },
+                "title": { "type": "string", "description": "What the plan achieves, in at most about 70 characters" },
                 "steps": { "type": "array", "items": { "type": "object", "properties": {
-                    "text": { "type": "string", "description": "One line: what the step does" },
+                    "text": { "type": "string", "description": "What the step does, in at most about 70 characters; no file names" },
                     "files": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative files the step touches" },
                     "kind": { "type": "string", "enum": ["edit", "create", "delete"] },
                     "after": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Optional: the earlier steps (1-based) this step waits for. Leave out to wait for the step before; [] starts at once. Steps that do not wait on each other may run in parallel." } },

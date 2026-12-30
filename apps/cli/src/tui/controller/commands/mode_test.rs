@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
-use crate::tui::transcript::{Entry, ToolStatus};
+use crate::tui::transcript::{Entry, StepView, ToolStatus};
 use crate::tui::{ScriptedTurn, TuiCommand};
 
 fn repo() -> connor_backend::scope::TestRepo {
@@ -63,6 +63,76 @@ fn saved_thread(root: &Path, c: &Controller) -> connor_backend::agent::AgentThre
     ThreadStore::new(root).load(&id).unwrap().1
 }
 
+fn plan_call() -> Value {
+    json!({ "content": [{ "type": "tool_use", "id": "p1", "name": "propose_plan", "input": {
+        "title": "Greet", "steps": [{ "text": "Say hi", "files": ["a/f.txt"] }] } }],
+        "stop": "tool_use" })
+}
+
+fn says(text: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }], "stop": "end_turn" })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_plan_asks_and_the_approval_starts_it() {
+    let root = repo();
+    let mut c = controller(&root, json!([plan_call(), says("a plan"), says("hi")]));
+    type_line(&mut c, "/plan on");
+    type_line(&mut c, "greet");
+    settle(&mut c).await;
+    let title = c.app.panel().map(|p| p.title.as_str());
+    assert_eq!(title, Some("Start this plan?"));
+    // The details keep the question open.
+    c.choose("Show details").unwrap();
+    assert!(
+        c.app
+            .transcript
+            .entries
+            .iter()
+            .any(|e| matches!(e, Entry::Plan(p) if p.details))
+    );
+    c.choose("Approve and start").unwrap();
+    settle(&mut c).await;
+    assert!(!c.app.status.plan && c.app.panel().is_none());
+    let thread = saved_thread(&root, &c);
+    assert!(!thread.plan);
+    assert_eq!(thread.todos[0].text, "Say hi");
+    assert_eq!(
+        c.app.transcript.entries.last(),
+        Some(&Entry::Assistant("hi".into()))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_under_a_plan_starts_a_message_and_the_plan_waits() {
+    let root = repo();
+    let turns = json!([plan_call(), says("a plan"), says("no change"), says("hi")]);
+    let mut c = controller(&root, turns);
+    type_line(&mut c, "/plan on");
+    type_line(&mut c, "greet");
+    settle(&mut c).await;
+    // A paste never answers the question, and its line breaks do not send it.
+    c.paste("use french\nand be short\n");
+    assert!(c.app.panel().is_none() && !c.app.status.running);
+    assert_eq!(c.app.input.text(), "use french\nand be short");
+    key(&mut c, KeyCode::Enter, KeyModifiers::NONE);
+    settle(&mut c).await;
+    assert!(c.app.panel().is_none(), "no new plan, no question");
+    // Opened again, the thread shows the plan that waits.
+    let id = c.app.status.thread_id.clone().unwrap();
+    c.open_thread(&id).unwrap();
+    assert!(
+        c.app
+            .transcript
+            .entries
+            .iter()
+            .any(|e| matches!(e, Entry::Plan(_)))
+    );
+    type_line(&mut c, "/plan approve");
+    settle(&mut c).await;
+    assert!(!saved_thread(&root, &c).plan);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     let root = repo();
@@ -87,7 +157,7 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     type_line(&mut c, "/plan maybe");
     assert_eq!(
         c.app.flash.as_deref(),
-        Some("`/plan maybe`: use /plan [on|off]")
+        Some("`/plan maybe`: use /plan [on|off|approve]")
     );
     c.app.input.take();
     type_line(&mut c, "/plan off");
@@ -216,11 +286,11 @@ async fn todo_tool_updates_the_checklist_and_reopening_keeps_it() {
     assert_eq!(c.app.todos[1].status, TodoStatus::InProgress);
     assert_eq!(saved_thread(&root, &c).todos, c.app.todos);
 
-    // Ctrl+O shows what the tools printed, and hides it again.
-    key(&mut c, KeyCode::Char('o'), KeyModifiers::CONTROL);
-    assert!(c.app.transcript.show_output);
-    key(&mut c, KeyCode::Char('o'), KeyModifiers::CONTROL);
-    assert!(!c.app.transcript.show_output);
+    // Ctrl+O shows each step, then what the tools printed, then the short view again.
+    for want in [StepView::Each, StepView::Full, StepView::Short] {
+        key(&mut c, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        assert_eq!(c.app.transcript.steps, want);
+    }
 
     // Reopening the thread shows its saved list.
     let id = c.app.status.thread_id.clone().unwrap();

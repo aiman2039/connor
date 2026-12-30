@@ -158,7 +158,8 @@ order. Other tools run one at a time, in order.
 
 ## Plan mode
 
-`/plan` (toggle), `/plan on`, `/plan off`; Shift+Tab in the terminal UI. Saved on
+`/plan` (toggle), `/plan on`, `/plan off`; Shift+Tab in the terminal UI. `/plan approve`
+starts the agent's plan (see [Plan proposal](#plan-proposal)). Saved on
 the thread (a fork keeps it; a new thread starts without it, unless it
 was turned on in the start screen of the TUI).
 While it is on:
@@ -231,11 +232,16 @@ sends the full plan and replaces the old one (at most 30 steps, 20 files per ste
 characters per text); a call with no steps clears it. It needs no approval, runs in plan
 mode, and is saved on the thread (a fork keeps it). A plan names files only: it does not
 read or change Connor rules, and `connor check` runs on the code as before. Each change is
-an `AgentEvent::Proposal { proposal }`. The TUI shows the plan as a notice, `connor chat`
-prints it, ACP shows it as a thought.
+an `AgentEvent::Proposal { proposal }`. `connor chat` prints it, ACP shows it as
+a thought. The tool asks the model for short steps (about 70 characters, no file names).
 
-In `connor tui` the plan shows above the composer with its steps and files. The user can
-edit the plan (add, edit, move or remove steps, and the title; `ProposalHelpers::parse_user`):
+In `connor tui` the plan is in the chat as its title and steps; the files and checks show on
+request. When the run ends in plan mode with a new plan, the TUI asks whether to start it:
+`ProposalHelpers::approve` turns plan mode off, makes the steps the todo list, and the agent
+gets a message to carry the plan out. The question does not open over a draft or a request;
+then a line names `/plan approve`. A read-only child of a lead cannot leave plan mode.
+
+A client of the library can let the user edit the plan (add, edit, move or remove steps, and the title; `ProposalHelpers::parse_user`):
 a user step may name no file yet, or a component folder; paths stay repo-relative (no
 absolute path, no `..`); no steps clears the plan. The saved plan has `edited_by_user`; the
 next message to the agent (in Connor's loop and on a CLI thread) starts with a `[plan]` note
@@ -1212,6 +1218,7 @@ first source that sets it, highest first:
 | `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only; the `mode` of `~/.connor/permissions.jsonc` comes after the variable and before `~/.connor/settings.jsonc` |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `steps` | `CONNOR_STEPS` | `short` (`each`: one line for each step; `full`: with its output; how the TUI shows the agent's steps at the start, Ctrl+O switches) | no |
 
 `model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):
 `openrouter:work` (an API instance, its own key only, with `model.name` or the provider's
