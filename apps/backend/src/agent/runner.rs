@@ -99,8 +99,9 @@ pub struct AgentRunner<'a> {
 /// Instructions for the summary that replaces compacted turns.
 const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engineer can continue the task without it. Keep: the goal, decisions and their reasons, files changed (paths), commands run and their results, open problems, and the next steps. Be specific and brief; use short bullet points. The system prompt (rules, the scope context pack and pinned files) stays as it is: do not repeat it.";
 /// Rule files above this many estimated tokens trigger a warning: rules are re-sent every
-/// turn and must leave room for the conversation.
-const RULES_BUDGET_TOKENS: u64 = 32_000;
+/// turn and must leave room for the conversation. `rules.budgetTokens`
+/// (`CONNOR_RULES_BUDGET_TOKENS`) sets another value.
+const DEFAULT_RULES_BUDGET_TOKENS: u64 = 128_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Added to the system prompt while the thread is in plan mode (`/plan`).

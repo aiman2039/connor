@@ -1057,6 +1057,36 @@
         "signature": "pub fn parse_context_window(raw: &str) -> Result<u64, String>"
       },
       {
+        "path": "connor_backend::agent::memory",
+        "kind": "Constant",
+        "name": "MEMORY_FILE",
+        "signature": "pub const MEMORY_FILE: &str"
+      },
+      {
+        "path": "connor_backend::agent::memory",
+        "kind": "Struct",
+        "name": "MemoryHelpers",
+        "signature": "pub struct MemoryHelpers"
+      },
+      {
+        "path": "connor_backend::agent::memory::MemoryHelpers",
+        "kind": "StaticMethod",
+        "name": "add",
+        "signature": "pub fn add(root: &Path, text: &str) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::agent::memory::MemoryHelpers",
+        "kind": "StaticMethod",
+        "name": "path",
+        "signature": "pub fn path(root: &Path) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::memory::MemoryHelpers",
+        "kind": "StaticMethod",
+        "name": "read",
+        "signature": "pub fn read(root: &Path) -> Option<String>"
+      },
+      {
         "path": "connor_backend::agent::requests",
         "kind": "Enum",
         "name": "RequestError",

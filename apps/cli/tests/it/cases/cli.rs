@@ -484,8 +484,11 @@ fn init_bootstraps_repo_and_check_passes() {
 #[test]
 fn init_auto_without_a_key_fails_before_writing() {
     let dir = fixture(&[("b/package.json", "{}")]);
+    // An empty home folder: no settings file picks another provider.
+    let home = fixture(&[]);
     let root = dir.to_str().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env("HOME", AsRef::<std::path::Path>::as_ref(&home))
         .env_remove("CONNOR_PROVIDER")
         .env_remove("CONNOR_MODEL")
         .env_remove("CONNOR_REPLAY")

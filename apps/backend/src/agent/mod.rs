@@ -12,6 +12,7 @@ mod grants;
 mod hooks;
 mod inputs;
 mod limits;
+mod memory;
 mod requests;
 mod run_phase;
 mod runner;
@@ -66,6 +67,7 @@ pub use kept::{KeptContext, KeptFor};
 pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
+pub use memory::{MEMORY_FILE, MemoryHelpers};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{
