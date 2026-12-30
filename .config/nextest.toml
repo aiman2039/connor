@@ -5,6 +5,36 @@
 # logging `rust-analyzer` shim first on PATH (2026-11-10). AGENTS.md "Testing" says how to
 # add a new indexer test.
 
+# A local run leaves the indexer tests out: they take most of the time. `--profile ci` runs
+# all tests. Keep this list equal to the `indexers` overrides below.
+[profile.default]
+default-filter = '''
+not (
+    (package(connor-backend) & kind(lib) & (
+        test(/real_index_/)
+        | test(/per_package_index_/)
+        | test(=check::tests::clean_repo_has_no_findings)
+        | test(/^api::tests::/)
+        | test(/^check::(coverage|drift|evidence|exposed)::tests::/)
+        | test(/^check::flows::generated_tests::/)
+        | test(/^fix::tests::/)
+        | test(/^init::tests::/)
+        | test(/^scip::(cache|no_build|worktree)::tests::/)
+    ))
+    | (binary_id(connor-cli::bin/connor) & test(/^auto::(repair|rules)_tests::/))
+    | (binary_id(connor-cli::it) & (
+        test(/^cases::init_auto::/)
+        | test(=cases::rust_src::an_index_made_with_the_sources_is_not_used_without_them)
+        | test(=cases::cli::api_snapshot_then_diff_json)
+        | test(=cases::cli::relative_root_indexes_from_another_directory)
+        | test(=cases::cli::trust_flag_runs_the_indexer)
+    ))
+)
+'''
+
+[profile.ci]
+default-filter = 'all()'
+
 [test-groups]
 indexers = { max-threads = 8 }
 

@@ -50,7 +50,7 @@ jobs:
         with:
           tool: cargo-nextest,cargo-mutants
       # nextest reads .config/nextest.toml: indexer tests run at most 3 at once.
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --profile ci --workspace
       - run: cargo test --workspace --doc
 
   rust-macos:
@@ -76,7 +76,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-mutants
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --profile ci --workspace
       - run: cargo test --workspace --doc
 
   rust-windows:
