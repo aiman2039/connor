@@ -258,6 +258,7 @@ impl Render {
                 width: width.min(RECENT_WIDTH),
                 height: room,
                 cut_names: false,
+                ahead: false,
             }));
         }
         lines
@@ -274,6 +275,7 @@ impl Render {
             width,
             height: height.saturating_sub(2),
             cut_names: false,
+            ahead: false,
         }));
         lines
     }
@@ -515,6 +517,7 @@ impl Render {
             width,
             height: shown,
             cut_names: true,
+            ahead: false,
         });
         if rows.is_empty() {
             lines.push(Line::styled("   Nothing matches", DIM));
@@ -823,10 +826,17 @@ impl Render {
                     "Enter use",
                     "Esc close",
                     "type to filter",
+                    "Tab next provider",
+                    "Ctrl+R reload",
                 ]),
-                SheetKind::Models => {
-                    hints(&["↑↓ model", "Enter use", "Esc close", "type to filter"])
-                }
+                SheetKind::Models => hints(&[
+                    "↑↓ model",
+                    "Enter use",
+                    "Esc close",
+                    "type to filter",
+                    "Tab next provider",
+                    "Ctrl+R reload",
+                ]),
                 SheetKind::Permissions => hints(&["↑↓ choose", "Enter use", "Esc close"]),
                 SheetKind::Context => hints(&[
                     "↑↓ choose",

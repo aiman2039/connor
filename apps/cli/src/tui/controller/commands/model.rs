@@ -20,6 +20,9 @@ use crate::tui::state::Overlay;
 /// The id of the row of a provider without a key: this and the provider's label.
 const KEY_ROW: &str = "key:";
 
+/// The model id with which an agent CLI offers its own choice (Claude).
+const TOOL_DEFAULT: &str = "default";
+
 impl Controller {
     pub(super) fn model_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match (cmd.name(), cmd.arg(0)) {
@@ -33,22 +36,51 @@ impl Controller {
         Ok(())
     }
 
-    /// The models that can be used now by provider, the one in use first; then what is not
-    /// set up; and the effort.
-    fn show_models(&mut self) {
+    /// The provider or the CLI instance that the open thread (or the next new one) runs on.
+    fn in_use(&self) -> String {
+        self.open.as_ref().map_or_else(
+            || self.current_choice().account().label(),
+            |o| o.header.provider.clone(),
+        )
+    }
+
+    /// The id of the row in use: `openai/gpt-5`, `cli:codex/<model>`, or `cli:codex` when the
+    /// tool chooses the model.
+    fn used_row(&self) -> String {
+        let tool = self.open.as_ref().map(|o| &o.header);
+        match tool.filter(|h| CliStates::instance_of(&h.provider).is_some()) {
+            Some(header) => match Self::tool_model(header) {
+                Some(model) => format!("{}/{model}", header.provider),
+                None => header.provider.clone(),
+            },
+            None => self.current_choice().label(),
+        }
+    }
+
+    /// The model picked for a thread on a CLI instance; its header holds the driver when none
+    /// was. `default` is the tool's own name for its choice.
+    fn tool_model(header: &ThreadHeader) -> Option<&str> {
+        let instance = CliStates::instance_of(&header.provider)?;
+        let instances = ProviderInstances::load().unwrap_or_default();
+        let driver = instances.get(instance).map(|c| c.config.driver.as_str());
+        let model = header.model.as_str();
+        (Some(model) != driver && model != TOOL_DEFAULT).then_some(model)
+    }
+
+    /// Every model that can be used now by provider and CLI instance, the one in use first;
+    /// then what is not set up.
+    pub(super) fn model_rows(&self) -> Vec<SheetRow> {
         let current = self.current_choice();
-        let in_use = self
-            .open
-            .as_ref()
-            .map_or_else(|| current.account().label(), |o| o.header.provider.clone());
+        let (in_use, used) = (self.in_use(), self.used_row());
         let default = ModelChoice::on(
             ApiAccount::of(self.defaults.settings.provider),
             self.defaults.settings.model.clone(),
         );
         let models = AgentModels::new(Some(default), self.models.available())
-            .with_api_instances(&self.models.available_instances());
+            .with_api_instances(&self.models.available_instances())
+            .with_lists(&self.lists.saved);
         let named = self.models.instance_keys().unwrap_or_default();
-        let mut groups: Vec<ModelGroup> = Provider::ALL
+        let (groups, no_key): (Vec<ModelGroup>, Vec<ModelGroup>) = Provider::ALL
             .into_iter()
             .map(|provider| ModelGroup {
                 label: provider.as_str().to_string(),
@@ -60,49 +92,109 @@ impl Controller {
                 available: k.available,
                 provider: k.provider,
             }))
-            .collect();
-        // Stable: the others keep their order.
-        groups.sort_by_key(|g| g.label != in_use);
-        let mut rows = Vec::new();
-        for group in groups.iter().filter(|g| g.available) {
-            let mut listed: Vec<&str> = models
+            .partition(|g| g.available);
+        let mut blocks = Vec::new();
+        for group in groups {
+            let mut listed: Vec<(&str, Option<&str>)> = models
                 .available
                 .iter()
                 .filter(|o| o.provider == group.label)
-                .map(|o| o.model.as_str())
+                .map(|o| (o.model.as_str(), o.name.as_deref()))
                 .collect();
-            if group.label == in_use && !listed.contains(&current.model.as_str()) {
-                listed.insert(0, &current.model);
+            if group.label == in_use && !listed.iter().any(|(m, _)| *m == current.model) {
+                listed.insert(0, (&current.model, None));
             }
-            let title = ModelText::provider(&group.label);
-            rows.push(if rows.is_empty() {
-                SheetRow::Total(title, "in / out per 1M tokens".to_string())
-            } else {
-                SheetRow::Head(title)
-            });
-            rows.extend(listed.into_iter().map(|model| {
-                let used = group.label == in_use && model == current.model;
-                group.item(model, used)
-            }));
+            let mut rows = vec![SheetRow::Total(
+                ModelText::provider(&group.label),
+                self.lists.note(&group.label, listed.len()),
+            )];
+            rows.extend(self.lists.failure(&group.label).map(SheetRow::Text));
+            rows.extend(
+                listed
+                    .into_iter()
+                    .map(|(model, name)| group.item(model, name, &used)),
+            );
+            blocks.push((group.label, rows));
+        }
+        // The first list with prices says what they are.
+        blocks.sort_by_key(|(label, _)| *label != in_use);
+        if let Some((_, rows)) = blocks.first_mut()
+            && let Some(SheetRow::Total(_, note)) = rows.first_mut()
+        {
+            note.push_str(", $ in / out per 1M tokens");
         }
         let (ready, missing): (Vec<_>, Vec<_>) =
             Self::cli_instances().into_iter().partition(|i| i.available);
-        if !ready.is_empty() {
-            rows.push(SheetRow::Head("Command-line tools".to_string()));
+        for tool in ready {
+            let label = format!("{CLI_PROVIDER_PREFIX}{}", tool.id);
+            blocks.push((label.clone(), self.tool_rows(&label, tool, &used)));
         }
-        rows.extend(ready.into_iter().map(|i| ModelText::tool(i, &in_use)));
-        let no_key: Vec<&ModelGroup> = groups.iter().filter(|g| !g.available).collect();
+        blocks.sort_by_key(|(label, _)| *label != in_use);
+        let mut rows: Vec<SheetRow> = blocks.into_iter().flat_map(|(_, rows)| rows).collect();
         if !no_key.is_empty() || !missing.is_empty() {
             rows.push(SheetRow::Head("Not set up".to_string()));
         }
-        rows.extend(no_key.into_iter().map(ModelGroup::without_key));
-        rows.extend(missing.into_iter().map(|i| ModelText::tool(i, &in_use)));
+        rows.extend(no_key.iter().map(ModelGroup::without_key));
+        rows.extend(missing.into_iter().map(ModelText::missing_tool));
         rows.extend(
             LayeredSettings::locks()
                 .into_iter()
                 .filter(|l| l.key.starts_with("model."))
                 .map(|l| SheetRow::Text(format!("{} = {}: {}", l.key, l.value, l.reason))),
         );
+        rows
+    }
+
+    /// A CLI instance: its own choice, then each model it offers.
+    fn tool_rows(&self, label: &str, tool: InstanceStatus, used: &str) -> Vec<SheetRow> {
+        let saved = self.lists.saved.get(label);
+        let mut listed: Vec<(&str, Option<&str>)> = saved
+            .into_iter()
+            .flat_map(|entry| &entry.models)
+            .filter(|m| m.id != TOOL_DEFAULT)
+            .map(|m| (m.id.as_str(), m.name.as_deref()))
+            .collect();
+        let picked = used.strip_prefix(label).and_then(|m| m.strip_prefix('/'));
+        if let Some(model) = picked.filter(|m| !listed.iter().any(|(id, _)| id == m)) {
+            listed.insert(0, (model, None));
+        }
+        let mut rows = vec![SheetRow::Total(
+            tool.display_name.clone(),
+            self.lists.note(label, listed.len()),
+        )];
+        rows.extend(self.lists.failure(label).map(SheetRow::Text));
+        let item = |id: String, name: &str, hint: &str, words: String| {
+            SheetRow::Item(SheetItem {
+                value: if id == used { "in use" } else { "" }.to_string(),
+                label: name.to_string(),
+                hint: hint.to_string(),
+                words,
+                no_choice: true,
+                id,
+                ..SheetItem::default()
+            })
+        };
+        let words = format!("cli {}", tool.display_name);
+        rows.push(item(
+            label.to_string(),
+            "Default",
+            "the tool chooses",
+            words.clone(),
+        ));
+        rows.extend(listed.into_iter().map(|(model, name)| {
+            // `opus` says little; `openai/gpt-5` says it all.
+            let hint = name.filter(|_| !model.contains('/')).unwrap_or_default();
+            let words = format!("{words} {}", name.unwrap_or_default());
+            item(format!("{label}/{model}"), model, hint, words)
+        }));
+        rows
+    }
+
+    /// The model list, with the effort below it.
+    fn show_models(&mut self) {
+        self.load_models(false);
+        let rows = self.model_rows();
+        let (in_use, used) = (self.in_use(), self.used_row());
         let choice = self.app.status.effort.as_ref().map(|effort| SheetChoice {
             label: "Effort".to_string(),
             options: ModelSettings::EFFORTS
@@ -129,11 +221,7 @@ impl Controller {
             choice,
             ask: None,
         };
-        for id in [
-            format!("{KEY_ROW}{in_use}"),
-            format!("{in_use}/{}", current.model),
-            in_use,
-        ] {
+        for id in [format!("{KEY_ROW}{in_use}"), used] {
             sheet.select(&id);
         }
         self.app.overlay = None;
@@ -184,22 +272,26 @@ impl Controller {
             .filter(|record| record.instance == instance)
             .and_then(|record| record.model)
             .unwrap_or_default();
-        // The header holds the driver when no model was picked.
-        let picked = || {
-            let driver = config.map(|c| c.config.driver.as_str());
-            header
-                .map(|h| h.model.clone())
-                .filter(|model| Some(model.as_str()) != driver)
-                .or_else(|| config?.config.model.clone())
-        };
+        let picked = header
+            .and_then(|h| {
+                let own = (h.model == TOOL_DEFAULT).then_some(TOOL_DEFAULT);
+                Self::tool_model(h).or(own)
+            })
+            .map(str::to_string);
+        // Another model was picked since: the agent takes it with the next message.
+        let old = picked.is_some() && said.model != picked;
+        let model = picked
+            .or(said.model)
+            .or_else(|| config?.config.model.clone());
         let named = |value: String, what: &str| match value.as_str() {
             "default" => format!("default {what}"),
             _ => value,
         };
         let mut parts = vec![name];
-        if let Some(model) = said.model.or_else(picked) {
+        if let Some(model) = model {
             parts.push(named(model, "model"));
-            parts.extend(said.effort.map(|effort| named(effort, "effort")));
+            let effort = said.effort.filter(|_| !old);
+            parts.extend(effort.map(|effort| named(effort, "effort")));
         }
         parts
     }
@@ -229,7 +321,7 @@ impl Controller {
         }
         let before = self.app.status.effort.clone();
         let same = match &self.open {
-            Some(open) if cli => open.header.provider == id,
+            Some(_) if cli => self.used_row() == id,
             Some(open) => format!("{}/{}", open.header.provider, open.header.model) == id,
             None => !cli && self.current_choice().label() == id,
         };
@@ -249,9 +341,14 @@ impl Controller {
     /// next new thread's. The provider must have a key.
     pub(super) fn switch_model(&mut self, raw: &str) -> Result<(), String> {
         self.not_running("switch the model")?;
-        if let Some(instance) = CliStates::instance_of(raw.trim()) {
-            Self::locked(Some(raw.trim()), None, None)?;
-            return self.switch_to_instance(instance);
+        if let Some(tool) = CliStates::instance_of(raw.trim()) {
+            let (instance, model) = match tool.split_once('/') {
+                Some((instance, model)) => (instance, Some(model).filter(|m| !m.is_empty())),
+                None => (tool, None),
+            };
+            let provider = format!("{CLI_PROVIDER_PREFIX}{instance}");
+            Self::locked(Some(&provider), model, None)?;
+            return self.switch_to_instance(instance, model);
         }
         let choice = ModelChoice::parse(raw, &self.current_choice().account())
             .map_err(|err| err.to_string())?;
@@ -307,15 +404,20 @@ impl Controller {
         Ok((provider, config.config.driver.as_str().to_string()))
     }
 
-    /// `/model cli:<instance>`: the open thread (a new agent session, seeded with the
-    /// history handoff) or a new thread runs on the CLI instance from now on.
-    fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
-        let (provider, model) = Self::cli_thread_model(instance)?;
+    /// `/model cli:<instance>[/<model>]`: the open thread (a new agent session, seeded with
+    /// the history handoff) or a new thread runs on the CLI instance from now on. On the
+    /// same instance the session goes on with the other model.
+    fn switch_to_instance(&mut self, instance: &str, picked: Option<&str>) -> Result<(), String> {
+        let (provider, driver) = Self::cli_thread_model(instance)?;
+        let model = picked.map_or(driver, str::to_string);
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
         let config = instances.get(instance).ok_or_else(|| {
             format!("no CLI instance `{instance}`; `connor providers` lists them")
         })?;
         match self.open_header()? {
+            Some(header) if header.provider == provider => {
+                return self.switch_tool_model(header, picked, model);
+            }
             Some(header) => {
                 let handoff = self.move_thread(ThreadHeader {
                     provider,
@@ -330,9 +432,42 @@ impl Controller {
             None => self.new_thread_on(None, None, (provider, model, None), None)?,
         }
         self.app.transcript.notice(format!(
-            "this thread runs on the CLI instance `{instance}` ({}): its agent asks before writes and commands",
-            config.display_name()
+            "this thread runs on the CLI instance `{instance}` ({}{}): its agent asks before writes and commands",
+            config.display_name(),
+            picked.map_or_else(String::new, |m| format!(", {m}"))
         ));
+        self.app.status = self.status();
+        Ok(())
+    }
+
+    /// Another model of the CLI instance the thread is on. `model` is the driver when the
+    /// tool chooses: a session that goes on then needs the tool's own name for that.
+    fn switch_tool_model(
+        &mut self,
+        header: ThreadHeader,
+        picked: Option<&str>,
+        model: String,
+    ) -> Result<(), String> {
+        let saved = self.lists.saved.get(&header.provider);
+        let by_name = saved.is_some_and(|e| e.models.iter().any(|m| m.id == TOOL_DEFAULT));
+        let had = Self::tool_model(&header).map(str::to_string);
+        let (model, notice) = match (picked, had) {
+            (Some(model), _) => (
+                model.to_string(),
+                format!("now on {model}, from the next message"),
+            ),
+            (None, Some(_)) if by_name => (
+                TOOL_DEFAULT.to_string(),
+                "the tool chooses the model, from the next message".to_string(),
+            ),
+            (None, Some(had)) => (
+                model,
+                format!("the tool chooses the model; its session can stay on {had}"),
+            ),
+            (None, None) => (model, "the tool chooses the model".to_string()),
+        };
+        self.move_thread(ThreadHeader { model, ..header })?;
+        self.app.transcript.notice(notice);
         self.app.status = self.status();
         Ok(())
     }
@@ -503,13 +638,14 @@ struct ModelGroup {
 }
 
 impl ModelGroup {
-    fn item(&self, model: &str, used: bool) -> SheetRow {
+    fn item(&self, model: &str, name: Option<&str>, used: &str) -> SheetRow {
+        let id = format!("{}/{model}", self.label);
         SheetRow::Item(SheetItem {
-            id: format!("{}/{model}", self.label),
+            value: if id == used { "in use" } else { "" }.to_string(),
+            id,
             label: model.to_string(),
-            value: if used { "in use" } else { "" }.to_string(),
             hint: ModelText::price(model),
-            words: self.label.clone(),
+            words: format!("{} {}", self.label, name.unwrap_or_default()),
             no_choice: !self.provider.supports_effort(),
             ..SheetItem::default()
         })
@@ -548,16 +684,15 @@ impl ModelText {
         })
     }
 
-    fn tool(tool: InstanceStatus, in_use: &str) -> SheetRow {
-        let id = format!("{CLI_PROVIDER_PREFIX}{}", tool.id);
+    /// A CLI instance that is not ready.
+    fn missing_tool(tool: InstanceStatus) -> SheetRow {
         SheetRow::Item(SheetItem {
-            value: if id == in_use { "in use" } else { "" }.to_string(),
-            hint: if tool.available { "" } else { "Enter says why" }.to_string(),
+            id: format!("{CLI_PROVIDER_PREFIX}{}", tool.id),
+            hint: "Enter says why".to_string(),
             label: tool.display_name,
             words: "cli".to_string(),
-            dim: !tool.available,
+            dim: true,
             no_choice: true,
-            id,
             ..SheetItem::default()
         })
     }

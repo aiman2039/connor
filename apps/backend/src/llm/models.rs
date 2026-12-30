@@ -1,9 +1,11 @@
 //! The model list shared by `connor tui` (`/model`): which providers,
 //! named API instances, models and CLI instances a thread can run on.
 
+use std::collections::{BTreeMap, HashSet};
+
 use serde::Serialize;
 
-use super::{ApiAccount, InstanceStatus, ModelChoice, Provider};
+use super::{ApiAccount, CatalogEntry, InstanceStatus, ModelChoice, Provider};
 use crate::config::{LayeredSettings, SettingLock};
 
 /// One entry of the model list.
@@ -13,6 +15,9 @@ pub struct AgentModelOption {
     pub provider: String,
     pub model: String,
     pub label: String,
+    /// The provider's display name, when its own list gives one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// What a thread can run on.
@@ -68,6 +73,36 @@ impl AgentModels {
         self
     }
 
+    /// Adds the other models of each listed provider's own list (`lists`, by label), after
+    /// the curated ones.
+    #[must_use]
+    pub fn with_lists(mut self, lists: &BTreeMap<String, CatalogEntry>) -> Self {
+        for (label, entry) in lists {
+            let names: BTreeMap<&str, &String> = entry
+                .models
+                .iter()
+                .filter_map(|m| Some((m.id.as_str(), m.name.as_ref()?)))
+                .collect();
+            let mut listed = HashSet::new();
+            for option in self.available.iter_mut().filter(|o| o.provider == *label) {
+                option.name = names.get(option.model.as_str()).map(|n| (*n).clone());
+                listed.insert(option.model.clone());
+            }
+            // Not a provider that can be used now.
+            if listed.is_empty() {
+                continue;
+            }
+            let others = entry.models.iter().filter(|m| !listed.contains(&m.id));
+            self.available.extend(others.map(|m| AgentModelOption {
+                provider: label.clone(),
+                model: m.id.clone(),
+                label: m.id.clone(),
+                name: m.name.clone(),
+            }));
+        }
+        self
+    }
+
     fn add_accounts(&mut self, accounts: &[ApiAccount]) {
         for account in accounts {
             let label = account.label();
@@ -97,8 +132,41 @@ impl AgentModels {
                         model.clone()
                     },
                     model,
+                    name: None,
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::CatalogModel;
+
+    #[test]
+    fn a_providers_own_list_follows_its_curated_models_once() {
+        let model = |id: &str| CatalogModel {
+            id: id.into(),
+            name: Some(format!("Name of {id}")),
+            context: None,
+        };
+        let entry = |models| CatalogEntry {
+            fetched_ms: 1,
+            models,
+        };
+        let lists = BTreeMap::from([
+            (
+                "openai".to_string(),
+                entry(vec![model("gpt-5"), model("new-1")]),
+            ),
+            // No key: its saved list is not shown.
+            ("openrouter".to_string(), entry(vec![model("a/b")])),
+        ]);
+        let models = AgentModels::new(None, vec![Provider::OpenAi]).with_lists(&lists);
+        let ids: Vec<&str> = models.available.iter().map(|o| o.model.as_str()).collect();
+        assert_eq!(ids, ["gpt-5", "gpt-5-mini", "gpt-5-nano", "new-1"]);
+        assert_eq!(models.available[0].name.as_deref(), Some("Name of gpt-5"));
+        assert_eq!(models.available[1].name, None);
     }
 }

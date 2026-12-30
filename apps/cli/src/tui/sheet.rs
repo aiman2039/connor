@@ -133,6 +133,33 @@ impl Sheet {
         self.selected = SheetHelpers::step(&self.visible(), self.selected, delta);
     }
 
+    /// The first item of the next group, or of the previous one (`forward` = false).
+    pub fn move_group(&mut self, forward: bool) {
+        let mut starts = Vec::new();
+        let (mut at, mut fresh) = (0, true);
+        for row in self.visible() {
+            match row {
+                SheetRow::Head(_) | SheetRow::Total(..) => fresh = true,
+                SheetRow::Text(_) => {}
+                SheetRow::Item(_) => {
+                    if std::mem::take(&mut fresh) {
+                        starts.push(at);
+                    }
+                    at += 1;
+                }
+            }
+        }
+        let next = if forward {
+            starts.into_iter().find(|start| *start > self.selected)
+        } else {
+            starts
+                .into_iter()
+                .rev()
+                .find(|start| *start < self.selected)
+        };
+        self.selected = next.unwrap_or(self.selected);
+    }
+
     /// ← →
     pub fn side(&mut self, delta: isize) {
         if let Some(choice) = &mut self.choice {
@@ -200,6 +227,7 @@ impl Sheet {
             width,
             height: room,
             cut_names: false,
+            ahead: self.kind == SheetKind::Models,
         }));
         if let Some(choice) = &self.choice {
             lines.push(Line::raw(""));
@@ -231,6 +259,8 @@ pub struct SheetLines<'a> {
     pub height: usize,
     /// A long name is cut before the value and the hint are.
     pub cut_names: bool,
+    /// Half of the height stays for what comes after the selected item (long lists).
+    pub ahead: bool,
 }
 
 /// How the rows of one list share the width.
@@ -299,6 +329,7 @@ impl SheetHelpers {
             width,
             height,
             cut_names,
+            ahead,
         } = *input;
         // Values end where the widest hint starts, so they form a column.
         let hints = Self::items(rows)
@@ -355,6 +386,13 @@ impl SheetHelpers {
                     at += 1;
                 }
             }
+        }
+        if ahead {
+            let end = (picked.end + height / 2).min(lines.len());
+            // The selected item itself stays on screen.
+            picked.end = end
+                .min(picked.start + height.saturating_sub(1))
+                .max(picked.end);
         }
         // The last row says that the list goes on.
         let skip = picked.end.saturating_sub(height);
@@ -497,6 +535,27 @@ mod tests {
         assert_eq!(s.picked().unwrap().id, "openai/other");
         s.kind = SheetKind::Context;
         assert_eq!(s.picked(), None);
+    }
+
+    #[test]
+    fn tab_goes_from_group_to_group_and_shows_what_follows() {
+        let mut s = sheet(SheetKind::Models);
+        s.rows.push(SheetRow::Head("Three".into()));
+        s.rows.extend((0..40).map(|n| item(&format!("n{n}"), "")));
+        let mut ids = Vec::new();
+        for forward in [true, true, true, false, false, false] {
+            s.move_group(forward);
+            ids.push(s.picked().unwrap().id);
+        }
+        assert_eq!(ids, ["b", "n0", "n0", "b", "a", "a"]);
+        s.select("n0");
+        let text: Vec<String> = s.lines(30, 12).iter().map(ToString::to_string).collect();
+        let at = text.iter().position(|l| l.contains("› Label n0")).unwrap();
+        assert!(text[at + 1].contains("Label n1"), "{text:#?}");
+        assert_eq!(text.len(), 12);
+        s.select("n39");
+        let text: Vec<String> = s.lines(30, 12).iter().map(ToString::to_string).collect();
+        assert!(text[11].contains("› Label n39"), "{text:#?}");
     }
 
     #[test]

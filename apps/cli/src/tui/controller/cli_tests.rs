@@ -238,6 +238,67 @@ async fn model_inner() {
     assert_eq!(c.app.status.runs_on, known);
 }
 
+/// `/model` lists what the agent CLI offers, without a prompt; a pick is kept on the thread
+/// and its session goes on with it.
+#[test]
+fn the_model_list_has_the_models_of_an_agent_cli() {
+    let dir = config_dir("model-list");
+    let mut fake = instance(&dir, "claude-fake", "options-model");
+    fake["displayName"] = json!("Claude (CLI)");
+    run_inner(&dir, "model_list_inner", &json!({ "fake": fake }), &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_list_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    let ids = |c: &Controller| -> Vec<String> {
+        let sheet = c.app.sheet.as_ref().unwrap();
+        crate::tui::sheet::SheetHelpers::items(&sheet.rows)
+            .filter(|item| item.id.starts_with("cli:"))
+            .map(|item| item.id.clone())
+            .collect()
+    };
+    type_line(&mut c, "/model");
+    assert_eq!(ids(&c), ["cli:fake"], "it opens at once");
+    until(&mut c, "the models are listed", |c| ids(c).len() == 3).await;
+    assert_eq!(ids(&c), ["cli:fake", "cli:fake/m1", "cli:fake/m2"]);
+    let picked = c.app.sheet.as_ref().unwrap().picked().unwrap();
+    assert_eq!(
+        (picked.id.as_str(), picked.value.as_str()),
+        ("cli:fake", "in use")
+    );
+
+    // The filter finds the name that the agent gives.
+    type_line(&mut c, "M2");
+    assert_eq!(c.app.sheet, None, "{:?}", c.app.flash);
+    let header = &c.open.as_ref().unwrap().header;
+    assert_eq!(
+        (header.provider.as_str(), header.model.as_str()),
+        ("cli:fake", "m2")
+    );
+    assert_eq!(c.app.status.runs_on, ["Claude (CLI)", "m2"]);
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert_eq!(
+        c.app.status.runs_on,
+        ["Claude (CLI)", "m2", "high"],
+        "{}",
+        said(&c)
+    );
+
+    // Saved: the next list has them at once.
+    drop(c);
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "/model");
+    assert_eq!(ids(&c).len(), 3);
+}
+
 /// The run stays open while the agent has a command in the background: messages go to it at
 /// once, it hears of the end, and Esc stops the command.
 #[test]

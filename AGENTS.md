@@ -201,7 +201,7 @@
 
 ## Models and settings
 
-- Model catalog (`llm/catalog.rs`): lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `~/.connor/repos/<repo>/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. A CLI instance can load models (`acp::client::CliModelProbe` runs `initialize` + `session/new`, reads the model selector, no prompt; saved as `cli:<id>`); a per-thread model (thread `model` ≠ driver name) sets the session's `model`.
+- Model catalog (`llm/catalog.rs`): lists every model of each keyed provider/instance from its own `GET <base>/models` (OpenAI: chat ids only), cached 24 h in `~/.connor/repos/<repo>/model-catalog.json`; a failed fetch falls back to the saved list, else the curated ids. A CLI instance's models come from `acp::client::CliModelProbe` (`initialize` + `session/new` in `model-probe/` beside the catalog, reads the model selector, no prompt; saved as `cli:<id>`); `/model` shows the saved lists and reads old ones again in the background (`tui/controller/commands/model_lists.rs`; never in a scripted run); a per-thread model (thread `model` ≠ driver name) sets the session's `model`.
 - Rate limits (#543, docs/agent.md "Rate limits and fallback"):
   an HTTP 429 or a rate-limit/quota error body (`llm::RateLimit`, reset from `retry-after` or the providers' reset headers)
   or a CLI adapter error / short reply that names a used-up limit

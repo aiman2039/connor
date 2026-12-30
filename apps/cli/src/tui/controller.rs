@@ -160,6 +160,8 @@ pub struct Controller {
     init: commands::InitState,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
+    /// Every model of each provider and agent CLI, for `/model`.
+    lists: commands::ModelLists,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
     history: InputHistory,
     /// ↑ ↓ browsing state.
@@ -224,6 +226,8 @@ impl Controller {
             },
         );
         let config = Arc::new(HarnessConfig::default());
+        // A scripted run asks no provider and starts no agent CLI.
+        let lists = commands::ModelLists::new(matches!(clients, ClientSource::Provider { .. }));
         let models = Arc::new(Self::pool(clients));
         let threads = Arc::new(TuiThreads::new(HostInput {
             handle: handle.clone(),
@@ -279,6 +283,7 @@ impl Controller {
             mcp_restart: None,
             init: commands::InitState::default(),
             review: commands::ReviewJobs::default(),
+            lists,
             after_run: None,
             edit: None,
             files: None,
@@ -403,6 +408,7 @@ impl Controller {
         self.poll_mcp_restart();
         self.poll_init();
         self.poll_review();
+        self.poll_models();
         self.poll_workers();
         let now = std::time::Instant::now();
         if let (Some(beat), Some(_)) = (self.heartbeat.as_mut(), &self.live_ask) {
@@ -544,6 +550,9 @@ impl Controller {
             Action::SheetRemove => self.context_remove()?,
             Action::SheetType(c) => self.sheet_type(Some(c)),
             Action::SheetErase => self.sheet_type(None),
+            Action::SheetNextGroup => self.sheet_group(true),
+            Action::SheetPrevGroup => self.sheet_group(false),
+            Action::SheetReload => self.reload_models(),
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
             Action::PopupDown => self.app.move_popup(1),
