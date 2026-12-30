@@ -22,6 +22,34 @@ impl RunLimits {
     /// No limit on model calls per message.
     pub const DEFAULT_MAX_STEPS: usize = 0;
     pub const DEFAULT_COMPACT_AT_TOKENS: u64 = 150_000;
+
+    /// Parses a context window size: `120000`, `120k`, `1m` or `off` (0 = no compaction).
+    ///
+    /// ```
+    /// use connor_backend::agent::RunLimits;
+    /// assert_eq!(RunLimits::parse_context_window("128k"), Ok(128_000));
+    /// assert_eq!(RunLimits::parse_context_window("1m"), Ok(1_000_000));
+    /// assert_eq!(RunLimits::parse_context_window("off"), Ok(0));
+    /// ```
+    pub fn parse_context_window(raw: &str) -> Result<u64, String> {
+        let text = raw.trim().to_ascii_lowercase();
+        if matches!(text.as_str(), "off" | "never") {
+            return Ok(0);
+        }
+        let cleaned: String = text.chars().filter(|c| *c != ',' && *c != '_').collect();
+        let (digits, scale) = if let Some(rest) = cleaned.strip_suffix('k') {
+            (rest, 1_000)
+        } else if let Some(rest) = cleaned.strip_suffix('m') {
+            (rest, 1_000_000)
+        } else {
+            (cleaned.as_str(), 1)
+        };
+        let n = digits
+            .parse::<u64>()
+            .map_err(|_| format!("`{raw}` is not a context window size (use 128000 or 128k)"))?;
+        n.checked_mul(scale)
+            .ok_or_else(|| format!("`{raw}` is not a context window size"))
+    }
 }
 
 impl Default for RunLimits {

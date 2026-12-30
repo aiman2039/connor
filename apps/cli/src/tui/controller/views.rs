@@ -371,7 +371,7 @@ impl Controller {
         let common = Status {
             gate_off,
             permission,
-            compact_at: self.compact_at_tokens,
+            compact_at: self.effective_compact_at(),
             title: self.title(),
             ..Status::default()
         };

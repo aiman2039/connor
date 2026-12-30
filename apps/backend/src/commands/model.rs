@@ -1,7 +1,7 @@
-//! Model group (#266): `/model`, `/effort`, `/status`.
+//! Model group (#266): `/model`, `/effort`, `/window`, `/status`.
 //!
-//! `/model` and `/effort` are read-only without an argument (they show the current value),
-//! so they also run during a run; with an argument the surface refuses during a run.
+//! `/model`, `/effort` and `/window` are read-only without an argument (they show the current
+//! value), so they also run during a run; with an argument the surface refuses during a run.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -24,6 +24,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[ArgSpec::optional("low|medium|high|xhigh|max", ArgKind::Text)])
     .details(
         "Saved on the thread; the default comes from CONNOR_EFFORT / --effort. Only Anthropic models use it. Without an argument it shows the current effort.",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "window",
+        CommandGroup::Model,
+        "Show or set Connor's context window, up to the model's limit",
+    )
+    .args(&[ArgSpec::optional("tokens|max", ArgKind::Text)])
+    .details(
+        "The token count at which Connor compacts older turns (default 150000; `off` = never). Accepts `128000`, `128k`, `1m` or `max`; it cannot be above the selected model's context window. Saved in the user settings as `context.window`. A CLI thread's agent sets its own window. Without an argument it shows the current value and the model's limit.",
     )
     .read_only(),
     CommandSpec::new(

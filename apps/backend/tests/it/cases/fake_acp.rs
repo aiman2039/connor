@@ -117,6 +117,7 @@ struct FakeAgent {
     scenario: String,
     mode: Mutex<String>,
     model: Mutex<String>,
+    effort: Mutex<String>,
     loaded: std::sync::atomic::AtomicBool,
     cwd: Mutex<PathBuf>,
     /// `session/cancel` arrived.
@@ -140,6 +141,7 @@ impl FakeAgent {
             scenario,
             mode: Mutex::new("auto".to_string()),
             model: Mutex::new("m1".to_string()),
+            effort: Mutex::new("low".to_string()),
             loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
             cancelled: tokio::sync::Notify::new(),
@@ -234,11 +236,16 @@ impl FakeAgent {
             .on_receive_request(
                 async move |request: SetSessionConfigOptionRequest, responder, _cx| {
                     if let Some(value) = request.value.as_value_id() {
-                        let slot = match &*request.config_id.0 {
-                            "mode" => &on_option.mode,
-                            _ => &on_option.model,
-                        };
-                        *slot.lock().unwrap() = value.0.to_string();
+                        let value = value.0.to_string();
+                        match &*request.config_id.0 {
+                            "mode" => *on_option.mode.lock().unwrap() = value,
+                            "effort" => *on_option.effort.lock().unwrap() = value,
+                            _ => {
+                                *on_option.effort.lock().unwrap() =
+                                    FakeAgent::effort_of(&value).to_string();
+                                *on_option.model.lock().unwrap() = value;
+                            }
+                        }
                     }
                     responder.respond(SetSessionConfigOptionResponse::new(on_option.options()))
                 },
@@ -552,7 +559,16 @@ impl FakeAgent {
         self.scenario.starts_with("options")
     }
 
-    /// A model selector and the mode selector, with the current mode.
+    /// Each model has its own effort.
+    fn effort_of(model: &str) -> &'static str {
+        match model {
+            "m2" => "high",
+            _ => "low",
+        }
+    }
+
+    /// A model selector and the mode selector, with the current mode; an `options-no-effort`
+    /// scenario has no effort selector.
     fn options(&self) -> Vec<SessionConfigOption> {
         let mode = SessionConfigOption::select(
             "mode",
@@ -574,22 +590,22 @@ impl FakeAgent {
             ],
         )
         .category(SessionConfigOptionCategory::Model);
-        // Each model has its own effort.
-        let level = match self.model.lock().unwrap().as_str() {
-            "m2" => "high",
-            _ => "low",
-        };
-        let effort = SessionConfigOption::select(
-            "effort",
-            "Effort",
-            level,
-            vec![
-                SessionConfigSelectOption::new("low", "Low"),
-                SessionConfigSelectOption::new("high", "High"),
-            ],
-        )
-        .category(SessionConfigOptionCategory::ThoughtLevel);
-        vec![model, mode, effort]
+        let mut options = vec![model, mode];
+        if self.scenario != "options-no-effort" {
+            options.push(
+                SessionConfigOption::select(
+                    "effort",
+                    "Effort",
+                    self.effort.lock().unwrap().clone(),
+                    vec![
+                        SessionConfigSelectOption::new("low", "Low"),
+                        SessionConfigSelectOption::new("high", "High"),
+                    ],
+                )
+                .category(SessionConfigOptionCategory::ThoughtLevel),
+            );
+        }
+        options
     }
 
     /// Scenario `echo`: says the prompt's text back.

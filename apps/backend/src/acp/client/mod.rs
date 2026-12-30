@@ -675,7 +675,7 @@ impl CliTurn<'_> {
         shared.images.store(images, Ordering::Relaxed);
         let cwd = self.scope.cwd().to_path_buf();
         let servers = self.mcp_servers(shared, init.agent_capabilities.mcp_capabilities.http);
-        let (session, modes, model) = if let Some(id) = self.resume {
+        let (session, modes, options) = if let Some(id) = self.resume {
             if !init.agent_capabilities.load_session {
                 return Err(CliError::Start {
                     reason: "the adapter cannot continue a session (no `loadSession`)".to_string(),
@@ -699,35 +699,36 @@ impl CliTurn<'_> {
             };
             shared.mapper().replaying = false;
             let loaded = loaded.map_err(Self::protocol)?;
-            shared
-                .mapper()
-                .note_options(loaded.config_options.as_deref().unwrap_or_default());
-            let model = loaded
-                .config_options
-                .as_deref()
-                .and_then(ModeState::model_from_options);
-            let modes = ModeState::from_reply(loaded.modes, loaded.config_options.as_deref());
-            (session, modes, model)
+            let options = loaded.config_options.unwrap_or_default();
+            shared.mapper().note_options(&options);
+            let modes = ModeState::from_reply(loaded.modes, Some(options.as_slice()));
+            (session, modes, options)
         } else {
             let created = cx
                 .send_request(NewSessionRequest::new(cwd).mcp_servers(servers))
                 .block_task()
                 .await
                 .map_err(Self::protocol)?;
-            shared
-                .mapper()
-                .note_options(created.config_options.as_deref().unwrap_or_default());
-            let model = created
-                .config_options
-                .as_deref()
-                .and_then(ModeState::model_from_options);
-            let modes = ModeState::from_reply(created.modes, created.config_options.as_deref());
-            (created.session_id, modes, model)
+            let options = created.config_options.unwrap_or_default();
+            shared.mapper().note_options(&options);
+            let modes = ModeState::from_reply(created.modes, Some(options.as_slice()));
+            (created.session_id, modes, options)
         };
         self.pin_mode(cx, &session, modes).await?;
-        if let Some(options) = self.pick_model(cx, &session, model).await? {
+        let mut options = options;
+        if let Some(next) = self
+            .pick_model(cx, &session, ModeState::model_from_options(&options))
+            .await?
+        {
             // Another model can have another effort.
-            shared.mapper().note_options(&options);
+            shared.mapper().note_options(&next);
+            options = next;
+        }
+        if let Some(next) = self
+            .pick_effort(cx, &session, ModeState::effort_from_options(&options))
+            .await?
+        {
+            shared.mapper().note_options(&next);
         }
         Ok(session)
     }
@@ -831,6 +832,44 @@ impl CliTurn<'_> {
         let Some(selector) = selector else {
             return Ok(None);
         };
+        let Some(id) = selector.config_id.filter(|_| selector.current != wanted) else {
+            return Ok(None);
+        };
+        cx.send_request(SetSessionConfigOptionRequest::new(
+            session.clone(),
+            id,
+            wanted,
+        ))
+        .block_task()
+        .await
+        .map(|set| Some(set.config_options))
+        .map_err(Self::protocol)
+    }
+
+    /// Selects the thread's effort through the session's effort selector: refused when the
+    /// agent has none or does not offer the level. Returns the session's options after a
+    /// change.
+    async fn pick_effort(
+        &self,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+        selector: Option<ModeState>,
+    ) -> Result<Option<Vec<SessionConfigOption>>, CliError> {
+        let start = |reason: String| CliError::Start { reason };
+        let Some(wanted) = self.launch.effort.as_deref() else {
+            return Ok(None);
+        };
+        let Some(selector) = selector else {
+            return Err(start(format!(
+                "the agent CLI has no effort setting, so effort `{wanted}` cannot be set; clear it with /effort or run on another provider"
+            )));
+        };
+        if !selector.offered.iter().any(|e| e == wanted) {
+            return Err(start(format!(
+                "the agent does not offer effort `{wanted}` (it offers {}); run /effort to pick a level",
+                selector.offered.join(", ")
+            )));
+        }
         let Some(id) = selector.config_id.filter(|_| selector.current != wanted) else {
             return Ok(None);
         };

@@ -1028,8 +1028,11 @@ gets no pack.
 
 ## Compaction and handoff
 
-Once a model call uses more tokens than `--compact-at` (default 150000; 0 = never),
-Connor makes the context smaller before the next call, in two steps:
+Once a model call uses more tokens than the context window (`--compact-at`, or `/window` in
+`connor tui`; default 150000; 0 = never), Connor makes the context smaller before the next
+call, in two steps. `/window <tokens|max>` saves `context.window` in the user settings and
+refuses a value above the selected model's context window (from the model catalog when the
+provider reports it; a CLI instance sets its own window).
 
 1. **Prune** (no model call). Connor shortens old tool results of the current turn,
    oldest first. The last 4 tool steps stay as they are. A result longer than 1500
@@ -1269,8 +1272,8 @@ behind the repo trust gate; `scripts` and `copy` may also be in the main checkou
 gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` are variables only.
 `connor init` adds `.connor/settings.local.jsonc` to `.gitignore`.
 
-`/model` and `/effort` in `connor tui` save the choice in `~/.connor/settings.jsonc`
-(`model.provider`, `model.name`, `model.effort`; comments stay), so the next start has it. The
+`/model`, `/effort` and `/window` in `connor tui` save the choice in `~/.connor/settings.jsonc`
+(`model.provider`, `model.name`, `model.effort`, `context.window`; comments stay), so the next start has it. The
 flags of one start are not saved. When a variable or a repo-local file wins over the saved
 value, a notice names it. A file's `model.name` counts only while the `model.provider` of the
 same file is the provider in use.

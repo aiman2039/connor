@@ -170,6 +170,7 @@ mod tests {
             mode: "default".to_string(),
             model: None,
             preferred_models: Vec::new(),
+            effort: None,
         };
         let started = std::time::Instant::now();
         let asker = CliOneShot::new(launch).with_timeout(Duration::from_secs(1));

@@ -5,6 +5,7 @@
 //! come from the environment, which a test may not change in its own process.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser as _;
@@ -12,7 +13,9 @@ use connor_backend::agent::{
     Approval, CliStates, NewQueued, QueuedFrom, ThreadQueue, ThreadRunStatus, ThreadStore,
     ThreadSummary, UsageReport,
 };
-use connor_backend::llm::{CliQuotas, DefaultProvider, ModelSettings, PriceTable, Provider};
+use connor_backend::llm::{
+    CatalogCache, CliQuotas, DefaultProvider, ModelSettings, PriceTable, Provider,
+};
 use connor_backend::queue::QueueStore;
 use connor_backend::scope::TestRepo;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -299,6 +302,129 @@ async fn model_list_inner() {
     type_line(&mut c, "/model");
     type_line(&mut c, "claude");
     assert_eq!(ids(&c).len(), 3);
+}
+
+/// #957: `/effort` on a CLI thread checks the levels its agent offers.
+#[test]
+fn a_cli_threads_effort_comes_from_its_agent() {
+    let dir = config_dir("effort");
+    let mut fake = instance(&dir, "claude-fake", "options-model");
+    fake["displayName"] = json!("Codex (CLI)");
+    let mut bare = instance(&dir, "claude-bare", "options-no-effort");
+    bare["displayName"] = json!("Bare (CLI)");
+    run_inner(
+        &dir,
+        "effort_inner",
+        &json!({ "fake": fake, "bare": bare }),
+        &[],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn effort_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    c.app.status = c.status();
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert_eq!(
+        c.app.status.runs_on,
+        ["Codex (CLI)", "m1", "low"],
+        "{}",
+        said(&c)
+    );
+    type_line(&mut c, "/effort high");
+    assert!(
+        said(&c).contains("effort high for this thread, from the next message"),
+        "{}",
+        said(&c)
+    );
+    assert_eq!(c.app.status.runs_on, ["Codex (CLI)", "m1", "high"]);
+    type_line(&mut c, "/effort max");
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(
+        flash.contains("Codex (CLI) offers effort low, high (not `max`)"),
+        "{flash}"
+    );
+    c.app.input.take();
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert_eq!(
+        c.app.status.runs_on,
+        ["Codex (CLI)", "m1", "high"],
+        "{}",
+        said(&c)
+    );
+    // Its agent has no effort selector.
+    c.app.input.take();
+    type_line(&mut c, "/model");
+    until(&mut c, "the bare list was probed", |_| {
+        CatalogCache::new(&root).read().contains_key("cli:bare")
+    })
+    .await;
+    c.app.sheet = None;
+    type_line(&mut c, "/model cli:bare");
+    type_line(&mut c, "/effort low");
+    let flash = c.app.flash.clone().unwrap_or_default();
+    assert!(
+        flash.contains("Bare (CLI) has no effort setting"),
+        "{flash}"
+    );
+}
+
+/// #957: an existing API thread moves to Codex and runs there.
+#[test]
+fn a_thread_switches_from_an_api_provider_to_codex() {
+    let dir = config_dir("switch");
+    let mut fake = instance(&dir, "claude-fake", "options-model");
+    fake["displayName"] = json!("Codex (CLI)");
+    run_inner(&dir, "switch_inner", &json!({ "fake": fake }), &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn switch_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults: NewThreadDefaults {
+            scope: "a".into(),
+            goal: "g".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
+            worktree: false,
+        },
+        clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),
+        max_steps: 10,
+        compact_at_tokens: 0,
+    });
+    c.app.status = c.status();
+    type_line(&mut c, "/new api thread");
+    let id = open_id(&c);
+    assert_eq!(c.open.as_ref().unwrap().header.provider, "anthropic");
+    type_line(&mut c, "/model cli:fake");
+    assert_eq!(open_id(&c), id, "the same thread");
+    let header = &c.open.as_ref().unwrap().header;
+    assert_eq!(
+        (header.provider.as_str(), header.model.as_str()),
+        ("cli:fake", "claude-cli")
+    );
+    assert_eq!(header.effort, None);
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert!(said(&c).contains("model=m1"), "{}", said(&c));
+    assert_eq!(
+        c.app.status.runs_on,
+        ["Codex (CLI)", "m1", "low"],
+        "{}",
+        said(&c)
+    );
 }
 
 /// The run stays open while the agent has a command in the background: messages go to it at

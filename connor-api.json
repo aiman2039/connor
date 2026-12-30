@@ -59,6 +59,12 @@
       {
         "path": "connor_backend::acp::server::AcpServerInput",
         "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: Option<String>"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServerInput",
+        "kind": "Field",
         "name": "max_steps",
         "signature": "pub max_steps: usize"
       },
@@ -417,6 +423,12 @@
         "kind": "StaticMethod",
         "name": "run",
         "signature": "pub async fn run(launch: &CliLaunch, cwd: &Path) -> Result<Vec<CatalogModel>, CliError>"
+      },
+      {
+        "path": "connor_backend::acp::client::probe::CliModelProbe",
+        "kind": "StaticMethod",
+        "name": "run_efforts",
+        "signature": "pub async fn run_efforts(launch: &CliLaunch, cwd: &Path) -> Result<(Vec<CatalogModel>, Vec<String>), CliError>"
       },
       {
         "path": "connor_backend::acp::client::steer",
@@ -1037,6 +1049,12 @@
         "kind": "Field",
         "name": "permissions",
         "signature": "pub permissions: PermissionMode"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "StaticMethod",
+        "name": "parse_context_window",
+        "signature": "pub fn parse_context_window(raw: &str) -> Result<u64, String>"
       },
       {
         "path": "connor_backend::agent::requests",
@@ -3293,6 +3311,12 @@
         "kind": "Method",
         "name": "note",
         "signature": "pub fn note(&mut self, event: &AgentEvent)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "note_tool",
+        "signature": "pub fn note_tool(&mut self, event: AgentEvent)"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -5913,6 +5937,12 @@
         "kind": "Field",
         "name": "effort",
         "signature": "pub effort: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliModel",
+        "kind": "Field",
+        "name": "efforts",
+        "signature": "pub efforts: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliModel",
@@ -12855,6 +12885,12 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "StaticMethod",
+        "name": "save_user",
+        "signature": "pub fn save_user(home: &Path, values: &[(&str, Option<&str>)]) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
         "name": "var",
         "signature": "pub fn var(name: &str) -> Option<String>"
       },
@@ -15013,6 +15049,12 @@
       {
         "path": "connor_backend::llm::catalog::CatalogCache",
         "kind": "Method",
+        "name": "probe_dir",
+        "signature": "pub fn probe_dir(&self) -> std::io::Result<PathBuf>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "Method",
         "name": "read",
         "signature": "pub fn read(&self) -> BTreeMap<String, CatalogEntry>"
       },
@@ -15039,6 +15081,12 @@
         "kind": "StaticMethod",
         "name": "now_ms",
         "signature": "pub fn now_ms() -> u64"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogEntry",
+        "kind": "Field",
+        "name": "efforts",
+        "signature": "pub efforts: Vec<String, Global>"
       },
       {
         "path": "connor_backend::llm::catalog::CatalogEntry",
@@ -15267,6 +15315,12 @@
         "kind": "Field",
         "name": "driver",
         "signature": "pub driver: InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
       },
       {
         "path": "connor_backend::llm::instances::CliLaunch",
@@ -15691,6 +15745,12 @@
       {
         "path": "connor_backend::llm::models::AgentModelOption",
         "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::models::AgentModelOption",
+        "kind": "Field",
         "name": "provider",
         "signature": "pub provider: String"
       },
@@ -15741,6 +15801,12 @@
         "kind": "Method",
         "name": "with_api_instances",
         "signature": "pub fn with_api_instances(self, accounts: &[ApiAccount]) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::models::AgentModels",
+        "kind": "Method",
+        "name": "with_lists",
+        "signature": "pub fn with_lists(self, lists: &BTreeMap<String, CatalogEntry>) -> Self"
       },
       {
         "path": "connor_backend::llm::models::AgentModels",

@@ -41,6 +41,9 @@ pub struct CliModel {
     /// `None` = the agent offers no effort for this model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The effort levels the agent offers for this model; empty = none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
 }
 
 /// The size and the cost of the agent's session, as the agent counts them.

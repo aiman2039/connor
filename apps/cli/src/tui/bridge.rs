@@ -115,6 +115,11 @@ impl Bridge {
         &self.shared.handle
     }
 
+    /// The context window used by the runs that start next.
+    pub fn set_compact_at(&mut self, tokens: u64) {
+        self.shared.compact_at_tokens = tokens;
+    }
+
     /// Reads the scope pack of `scope` into memory: decoding the code index takes seconds in
     /// a large repo. On a thread of its own, so quitting does not wait for it.
     pub fn read_pack(&self, root: PathBuf, scope: String) {

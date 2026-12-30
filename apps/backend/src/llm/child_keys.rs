@@ -92,6 +92,7 @@ mod tests {
             mode: "default".to_string(),
             model: model.map(str::to_string),
             preferred_models: recent.iter().map(ToString::to_string).collect(),
+            effort: None,
         }
     }
 

@@ -51,16 +51,22 @@ impl ModeState {
 
     /// The session's model and effort; `None` when it has neither selector.
     pub fn runs_on(options: &[SessionConfigOption]) -> Option<CliModel> {
-        let effort = Self::selector(
-            options,
-            &SessionConfigOptionCategory::ThoughtLevel,
-            "effort",
-        );
+        let effort = Self::effort_from_options(options);
         let model = Self::model_from_options(options);
         (model.is_some() || effort.is_some()).then(|| CliModel {
             model: model.map(|m| m.current),
-            effort: effort.map(|e| e.current),
+            effort: effort.as_ref().map(|e| e.current.clone()),
+            efforts: effort.map(|e| e.offered).unwrap_or_default(),
         })
+    }
+
+    /// The effort selector (category `thought_level`, or id `effort`).
+    pub fn effort_from_options(options: &[SessionConfigOption]) -> Option<Self> {
+        Self::selector(
+            options,
+            &SessionConfigOptionCategory::ThoughtLevel,
+            "effort",
+        )
     }
 
     fn selector(

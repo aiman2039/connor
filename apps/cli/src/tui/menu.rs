@@ -154,6 +154,7 @@ const ENTRIES: &[MenuEntry] = &[
     // Settings
     entry("model", "Model", "provider switch claude gpt cli"),
     entry("effort", "Effort", "thinking reasoning"),
+    entry("window", "Context window", "tokens compact size limit"),
     entry(
         "permissions",
         "What Connor may do without asking",

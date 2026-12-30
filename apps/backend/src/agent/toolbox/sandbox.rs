@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
 use crate::config::LOCAL_FILE;
-use crate::scope::{META_FILE, GitHelpers, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers, UserState};
+use crate::scope::{GitHelpers, META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers, UserState};
 use crate::spec::SPEC_FILE;
 
 /// Folders the protected-file scan does not enter: build output and dependencies.
@@ -234,8 +234,24 @@ impl Sandbox {
 /// one of these, a shell command that writes into `.git` and any command in `.git/hooks`
 /// or `.git/config` stay refused.
 const GIT_WRITES: [&str; 19] = [
-    "add", "branch", "checkout", "cherry-pick", "commit", "fetch", "merge", "mv", "pull",
-    "push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag",
+    "add",
+    "branch",
+    "checkout",
+    "cherry-pick",
+    "commit",
+    "fetch",
+    "merge",
+    "mv",
+    "pull",
+    "push",
+    "rebase",
+    "reset",
+    "restore",
+    "revert",
+    "rm",
+    "stash",
+    "switch",
+    "tag",
     "worktree",
 ];
 
@@ -268,10 +284,7 @@ fn git_writable(argv: &[String], root: &Path) -> Option<PathBuf> {
             index += 1;
             continue;
         }
-        return GIT_WRITES
-            .contains(&arg)
-            .then(|| git_dir(root))
-            .flatten();
+        return GIT_WRITES.contains(&arg).then(|| git_dir(root)).flatten();
     }
     None
 }
@@ -839,12 +852,19 @@ mod tests {
     fn git_writes_get_the_git_folder_but_not_its_hooks_or_config() {
         let root = git_repo("git-write");
         let policy = policy(&root, std::slice::from_ref(&root));
-        let real = |tail: &str| (root.join(".git").join(tail)).canonicalize().unwrap().display().to_string();
+        let real = |tail: &str| {
+            (root.join(".git").join(tail))
+                .canonicalize()
+                .unwrap()
+                .display()
+                .to_string()
+        };
         let git = real("");
         let hooks = real("hooks");
         let config = real("config");
         let has = |argv: &[String], kind: &str, path: &str| {
-            argv.windows(3).any(|w| w[0] == kind && w[1] == path && w[2] == path)
+            argv.windows(3)
+                .any(|w| w[0] == kind && w[1] == path && w[2] == path)
         };
         for argv in [
             vec!["git", "add", "a/x.txt"],
@@ -869,9 +889,18 @@ mod tests {
             assert!(has(&out, "--ro-bind", &git), "{argv:?}: {out:?}");
         }
         let rules = policy.seatbelt_rules(Some(Path::new(&git)));
-        assert!(rules.contains(&format!("(subpath {})", Sandbox::quote(&hooks))), "{rules}");
-        assert!(rules.contains(&format!("(literal {})", Sandbox::quote(&config))), "{rules}");
-        assert!(!rules.contains(&format!("(subpath {})", Sandbox::quote(&git))), "{rules}");
+        assert!(
+            rules.contains(&format!("(subpath {})", Sandbox::quote(&hooks))),
+            "{rules}"
+        );
+        assert!(
+            rules.contains(&format!("(literal {})", Sandbox::quote(&config))),
+            "{rules}"
+        );
+        assert!(
+            !rules.contains(&format!("(subpath {})", Sandbox::quote(&git))),
+            "{rules}"
+        );
     }
 
     /// In the OS sandbox, `git add` and `git commit` write the index and the objects; a
@@ -893,7 +922,12 @@ mod tests {
                 .output()
                 .unwrap()
         };
-        let argv = |parts: &[&str]| parts.iter().map(|p| (*p).to_string()).collect::<Vec<String>>();
+        let argv = |parts: &[&str]| {
+            parts
+                .iter()
+                .map(|p| (*p).to_string())
+                .collect::<Vec<String>>()
+        };
         let add = run(&argv(&["git", "add", "a/x.txt"]));
         assert!(add.status.success(), "{add:?}");
         let commit = run(&argv(&[
@@ -913,7 +947,11 @@ mod tests {
         assert!(!root.join(".git/x").exists());
         let shell = run(&argv(&["sh", "-c", "touch .git/x"]));
         assert!(!shell.status.success(), "{shell:?}");
-        let hook = run(&argv(&["sh", "-c", "echo 'exit 0' > .git/hooks/pre-commit"]));
+        let hook = run(&argv(&[
+            "sh",
+            "-c",
+            "echo 'exit 0' > .git/hooks/pre-commit",
+        ]));
         assert!(!hook.status.success(), "{hook:?}");
     }
 

@@ -359,6 +359,18 @@ mod tests {
         }
     }
 
+    /// Waits until the new thread opened: its worktree is made on a worker.
+    async fn opened(c: &mut Controller) {
+        for _ in 0..600 {
+            c.drain();
+            if c.app.status.thread_id.is_some() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the new thread did not open");
+    }
+
     /// Types `line` in the input, closes the popup and presses Enter.
     fn run(c: &mut Controller, line: &str) {
         c.app.input.take();
@@ -396,6 +408,7 @@ mod tests {
         let root = git_repo();
         let mut c = controller(&root, true);
         run(&mut c, "/new");
+        opened(&mut c).await;
         let dir = worktree_dir(&c, &root);
 
         run(&mut c, "/diff");
@@ -481,6 +494,7 @@ mod tests {
         let root = git_repo();
         let mut c = controller(&root, true);
         run(&mut c, "/new");
+        opened(&mut c).await;
         let id = c.app.status.thread_id.clone().unwrap();
         let dir = worktree_dir(&c, &root);
         std::fs::write(dir.join("b/new.txt"), "new\n").unwrap();
@@ -570,6 +584,7 @@ mod tests {
         let root = git_repo();
         let mut c = controller(&root, true);
         run(&mut c, "/new");
+        opened(&mut c).await;
         let dir = worktree_dir(&c, &root);
         commit(&dir, "b/new.txt", "new\n");
         let before = head(&root);
@@ -660,6 +675,7 @@ mod tests {
         git(&root, &["commit", "-qm", "run"]);
         let mut c = controller(&root, true);
         run(&mut c, "/new");
+        opened(&mut c).await;
         run(&mut c, "/run");
         let text = c.app.overlay.take().unwrap().lines.join("\n");
         assert!(text.contains("hi  idle"), "{text}");

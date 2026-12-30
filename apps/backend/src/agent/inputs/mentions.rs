@@ -207,12 +207,20 @@ impl MentionHelpers {
     /// Saves the mentioned image and adds it to the next message; the error is the skip
     /// reason.
     fn attach_image(thread: &mut AgentThread, root: &Path, rel: &str) -> Result<(), String> {
-        let real = Self::resolve(root, rel)?;
+        let path = Path::new(rel);
+        let real = if path.is_absolute() {
+            if !path.exists() {
+                return Err("not found".to_string());
+            }
+            path.to_path_buf()
+        } else {
+            Self::resolve(root, rel)?
+        };
         if real.is_dir() {
             return Err("a folder".to_string());
         }
         let bytes = std::fs::read(&real).map_err(|err| format!("cannot read: {err}"))?;
-        let name = Path::new(rel).file_name().and_then(|n| n.to_str());
+        let name = path.file_name().and_then(|n| n.to_str());
         AttachmentStore::new(root)
             .attach(
                 thread,
@@ -401,6 +409,25 @@ mod tests {
                 .unwrap()
                 .starts_with("attached: 1 image (shot.png)")
         );
+    }
+
+    #[test]
+    fn an_absolute_image_path_attaches_the_image() {
+        let root = repo();
+        let path = root.join("pasted.png");
+        std::fs::write(&path, crate::agent::attachments::tests::png()).unwrap();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        let text = format!("see @{}", path.display());
+        let report = MentionHelpers::attach(MentionInput {
+            thread: &mut thread,
+            thread_root: &root,
+            text: &text,
+        });
+        assert_eq!(report.images, [path.to_string_lossy().to_string()]);
+        assert!(matches!(
+            thread.messages[0].content[0],
+            crate::llm::ContentBlock::Image(_)
+        ));
     }
 
     #[test]

@@ -993,6 +993,8 @@ impl AgentRunner<'_> {
                 };
             }
             let cancel = thread.cancel.clone();
+            let thread_id = thread.id.clone();
+            let steered = thread.steered.clone();
             let mut gate = gate;
             let outcome = loop {
                 let ctx = ToolContext {
@@ -1007,8 +1009,27 @@ impl AgentRunner<'_> {
                         None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
                     }
                 };
-                let Some(outcome) = RunCancel::race(cancel.as_ref(), work).await else {
-                    break 'run (format!("not finished: {CANCELLED}"), true, true);
+                let cancelled = async {
+                    match cancel.as_ref() {
+                        Some(cancel) => cancel.cancelled().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let message = async {
+                    match self.saver {
+                        Some(saver) => saver.message_waits_for(&thread_id, &steered).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let outcome = tokio::select! {
+                    biased;
+                    () = cancelled => break 'run (format!("not finished: {CANCELLED}"), true, true),
+                    () = message => break 'run (
+                        "not finished: the user sent a new message, which is next".to_string(),
+                        true,
+                        true,
+                    ),
+                    outcome = work => outcome,
                 };
                 // `permissions: auto` (#848): the call runs as if the user allowed it once,
                 // and a command the sandbox then stops runs without the sandbox. A protected

@@ -245,6 +245,8 @@ pub struct CliLaunch {
     /// Without `model`: the first of these the session offers is selected (OpenCode's
     /// recent models); none offered keeps the agent's own.
     pub preferred_models: Vec<String>,
+    /// The effort level to select in each session; `None` keeps the agent's own.
+    pub effort: Option<String>,
 }
 
 /// An API instance from the file: one more account of `provider`. Holds the name of the
@@ -670,6 +672,7 @@ impl ProviderInstance {
             mode,
             model: self.config.model.clone(),
             preferred_models,
+            effort: None,
         })
     }
 
