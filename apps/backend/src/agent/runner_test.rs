@@ -1905,11 +1905,11 @@ async fn context_receipt_lists_prompt_parts_and_warns_over_budget() {
             .iter()
             .any(|e| matches!(e, AgentEvent::Notice { text } if text.contains("budget")))
     );
-    std::fs::write(f.root.join("AGENTS.md"), "x".repeat(200_000)).unwrap();
+    std::fs::write(f.root.join("AGENTS.md"), "x".repeat(600_000)).unwrap();
     f.events.clear();
     f.send("again").await;
     assert!(f.events.iter().any(
-        |e| matches!(e, AgentEvent::Notice { text } if text.contains("over the budget of 32000"))
+        |e| matches!(e, AgentEvent::Notice { text } if text.contains("over the budget of 128000"))
     ));
 }
 

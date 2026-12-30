@@ -252,6 +252,10 @@
   Tests use `LayeredSettings::load` with a TestRepo home, never the real one.
 - Prices: `prices` (no variable) overrides the built-in price table per model (docs/agent.md "Usage and cost");
   costs are estimates with the table's date, and CLI instances show tokens and cost as n/a.
+- Memory (`agent/memory.rs`, `MemoryHelpers`): `connor memory add "<text>"` appends one line to `MEMORY.md` at the repo root (`connor memory list` prints it);
+  every thread of the repo gets it in its system prompt as a part that is not a rule file (not in the rules budget),
+  and a CLI thread gets it in its `[context]` note (`PromptParts::lasting`).
+- Rules budget: rule files over `rules.budgetTokens` (`CONNOR_RULES_BUDGET_TOKENS`, default 128000) estimated tokens give one notice.
 - Pinned ACP adapters (docs/agent.md "CLI instances"): `claude-agent-acp` 0.103.0 and `codex-acp` 2.6.0 are `BunPackage`s (`CLAUDE_AGENT_ACP_BUN`, `CODEX_ACP_BUN` in `scip/bun.rs`, locks in `scip/bun_locks/`, `skip_optional`: `--omit optional`, so no vendor CLI binary), fetched only by `connor tools install <adapter>` or the `connor init` question (`AgentSetup`; npm only with `tools.fetch: off` or no Bun build).
   Adapter order (`ProviderInstance::adapter_argv`): `command`, then `InstanceHost::pinned_adapter` (`ScipTools::present`: bundled, then `~/.connor/tools`; never fetches), then `PATH`; the version check applies to each.
   The pinned `codex-acp` gets `CODEX_PATH` = the user's `codex`; `claude` is detected by `claude` alone, `codex` by `codex` or `codex-acp`.

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::kept::{KeptContext, KeptFor};
-use crate::agent::ContextItem;
+use crate::agent::{ContextItem, MEMORY_FILE, MemoryHelpers};
 use crate::scope::{PromptWrap, ScopeHelpers};
 
 /// At most this many pinned files, and this many lasting texts, per thread.
@@ -288,6 +288,18 @@ impl PromptParts {
             };
             let source = Self::file_source(name);
             all.push(part(LastingFrom::Project, source, name, text));
+        }
+        // The repo's memory file holds for every thread of the repo, as `.connor.jsonc`
+        // `prompt.files` do; an agent CLI reads no rules by itself, so it goes with them.
+        let source = Self::file_source(MEMORY_FILE);
+        if !all.iter().any(|p| p.source == source)
+            && let Some(text) = MemoryHelpers::read(root)
+        {
+            let sent = format!(
+                "REPO MEMORY (`{MEMORY_FILE}`, `connor memory add`):\n{}",
+                text.trim_end()
+            );
+            all.push(part(LastingFrom::Project, source, MEMORY_FILE, Ok(sent)));
         }
         all
     }

@@ -18,13 +18,14 @@ impl AgentRunner<'_> {
             .filter(|i| i.rule && !i.off)
             .map(|i| i.tokens)
             .sum();
-        if rules > RULES_BUDGET_TOKENS {
+        let budget = Self::rules_budget_tokens();
+        if rules > budget {
             Self::emit(
                 thread,
                 on_event,
                 AgentEvent::Notice {
                     text: format!(
-                        "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / {META_FILE} rules"
+                        "rules use about {rules} tokens, over the budget of {budget}; they are re-sent every turn — shorten AGENTS.md / {META_FILE} rules (or raise rules.budgetTokens)"
                     ),
                 },
             );
@@ -34,6 +35,14 @@ impl AgentRunner<'_> {
             items,
             total_tokens,
         });
+    }
+
+    /// Tokens the rule files may use before the warning: `rules.budgetTokens`
+    /// (`CONNOR_RULES_BUDGET_TOKENS`), else the built-in default.
+    fn rules_budget_tokens() -> u64 {
+        crate::config::LayeredSettings::var("CONNOR_RULES_BUDGET_TOKENS")
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(DEFAULT_RULES_BUDGET_TOKENS)
     }
 
     /// Tokens of the parts sent (not turned off).
@@ -156,6 +165,12 @@ impl AgentRunner<'_> {
         }
         for (path, content, _) in &chain {
             parts.push(Part::rule(path, format!("## {path}\n{}", content.trim())));
+        }
+        if let Some(memory) = crate::agent::MemoryHelpers::read(workspace_root) {
+            parts.push(Part::plain(
+                crate::agent::MEMORY_FILE,
+                format!("## {}\n{}", crate::agent::MEMORY_FILE, memory.trim()),
+            ));
         }
         if let Some(statements) =
             crate::spec::StatementPrompt::collect(workspace_root, &thread.scope)

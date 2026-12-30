@@ -64,7 +64,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 14] = [
+pub const SETTING_KEYS: [SettingKey; 15] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -148,6 +148,13 @@ pub const SETTING_KEYS: [SettingKey; 14] = [
         default: "auto",
         personal: true,
         user_only: true,
+    },
+    SettingKey {
+        key: "rules.budgetTokens",
+        env: "CONNOR_RULES_BUDGET_TOKENS",
+        default: "128000",
+        personal: false,
+        user_only: false,
     },
     SettingKey {
         key: "threads.costCap",

@@ -962,6 +962,18 @@ Every model call gets, rebuilt each time:
 Rules of folders below the scope are not loaded up front; the model loads them with
 `load_rules` before it works there.
 
+Rule files over `rules.budgetTokens` estimated tokens (default 128000:
+`CONNOR_RULES_BUDGET_TOKENS`) give one notice: they are re-sent every turn.
+
+### Memory (`connor memory`)
+
+`MEMORY.md` at the repo root holds one line for each thing the agent must keep,
+`connor memory add "<text>"` appends one and `connor memory list` prints them.
+Every thread of the repo gets the file in its system prompt, as a part that is not a rule
+file: it does not count against the rules budget.
+A CLI thread (an agent CLI with its own prompt) gets it in the `[context]` note
+(`PromptParts::lasting`), so it reads no rules by itself.
+
 ## Scope context pack (#724)
 
 Each thread also gets a scope context pack in its system prompt, after the rules and
@@ -1251,6 +1263,7 @@ first source that sets it, highest first:
 | `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only; the `mode` of `~/.connor/permissions.jsonc` comes after the variable and before `~/.connor/settings.jsonc` |
 | `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `rules.budgetTokens` | `CONNOR_RULES_BUDGET_TOKENS` | `128000` (estimated tokens of the rule files before the warning that they are re-sent every turn; see [Rules](#rules)) | yes |
 | `steps` | `CONNOR_STEPS` | `short` (`each`: one line for each step; `full`: with its output; how the TUI shows the agent's steps at the start, Ctrl+O switches) | no |
 
 `model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):

@@ -47,6 +47,7 @@ mod doctor;
 mod hooks;
 mod init_auto;
 mod instance;
+mod memory;
 mod model;
 mod mutants;
 mod notify;
@@ -85,6 +86,7 @@ use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
 use context::{ContextArgs, ContextCommand};
 use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
+use memory::{MemoryCommand, MemoryCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
 use state::{SessionData, StateCommand, StateCommands};
@@ -173,6 +175,10 @@ enum Commands {
     /// `~/.connor/repos`: list it, or remove what a deleted repo left.
     #[command(subcommand)]
     State(StateCommands),
+    /// The repo's memories (`MEMORY.md` at the repo root), which every agent thread gets in
+    /// its system prompt: add one, or list them.
+    #[command(subcommand)]
+    Memory(MemoryCommands),
     /// Report what Connor needs from this machine and repo, with the fix for each
     /// problem: indexers, OS sandbox, git, gh, repo trust, settings, API keys and CLI
     /// instances. Changes nothing. Exits 1 when a needed capability is missing.
@@ -433,6 +439,7 @@ impl Commands {
             Commands::Hooks(command) => HooksCommand::execute(&command),
             Commands::Usage(args) => UsageCommand::execute(&args),
             Commands::State(command) => StateCommand::execute(&command),
+            Commands::Memory(command) => MemoryCommand::execute(&command),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
             Commands::Tools(command) => tools::ToolsCommand::execute(&command),
         }
