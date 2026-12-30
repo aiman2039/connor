@@ -422,7 +422,7 @@ impl Controller {
     }
 
     /// The instance's display name, e.g. `Codex (CLI)`.
-    fn cli_name(&self, instance: &str) -> String {
+    fn cli_name(instance: &str) -> String {
         ProviderInstances::load()
             .unwrap_or_default()
             .get(instance)
@@ -456,8 +456,8 @@ impl Controller {
         header: Option<ThreadHeader>,
         raw: &str,
     ) -> Result<(), String> {
-        let name = self.cli_name(instance);
-        let model = header.as_ref().map(|h| h.model.clone()).unwrap_or_default();
+        let name = Self::cli_name(instance);
+        let model = header.as_ref().map_or_default(|h| h.model.clone());
         let for_model = if model.is_empty() {
             String::new()
         } else {
@@ -772,7 +772,7 @@ impl Controller {
         if let Some(header) = self.open_header()?
             && let Some(instance) = CliStates::instance_of(&header.provider)
         {
-            let name = self.cli_name(instance);
+            let name = Self::cli_name(instance);
             let Some(offered) = self.cli_efforts(instance) else {
                 return Err(format!(
                     "{name} has not reported its effort levels yet; send a message or open /model first"
@@ -790,7 +790,7 @@ impl Controller {
         if self.open.is_none()
             && let Some(DefaultProvider::Cli(instance)) = self.defaults.instance.clone()
         {
-            let name = self.cli_name(&instance);
+            let name = Self::cli_name(&instance);
             let Some(offered) = self.cli_efforts(&instance) else {
                 return Err(format!(
                     "{name} has not reported its effort levels yet; send a message or open /model first"
@@ -861,12 +861,11 @@ impl Controller {
         let account = self.current_choice().account();
         let label = account.label();
         let cache;
-        let entry = match self.lists.saved.get(&label) {
-            Some(entry) => entry,
-            None => {
-                cache = CatalogCache::new(&self.root).read();
-                cache.get(&label)?
-            }
+        let entry = if let Some(entry) = self.lists.saved.get(&label) {
+            entry
+        } else {
+            cache = CatalogCache::new(&self.root).read();
+            cache.get(&label)?
         };
         let model = self.current_choice().model;
         entry

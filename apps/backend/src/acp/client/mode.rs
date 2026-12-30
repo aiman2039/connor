@@ -56,7 +56,7 @@ impl ModeState {
         (model.is_some() || effort.is_some()).then(|| CliModel {
             model: model.map(|m| m.current),
             effort: effort.as_ref().map(|e| e.current.clone()),
-            efforts: effort.map(|e| e.offered).unwrap_or_default(),
+            efforts: effort.map_or_default(|e| e.offered),
         })
     }
 

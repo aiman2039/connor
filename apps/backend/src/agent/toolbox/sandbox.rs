@@ -368,9 +368,8 @@ impl WritePolicy {
     /// The protected paths that exist today, for read-only binds. With `git`, the git
     /// folder is writable: its `hooks` and `config` are bound read-only instead.
     fn read_only_paths(&self, git: Option<&Path>) -> Vec<String> {
-        let git_denied: Vec<PathBuf> = git
-            .map(|dir| vec![dir.join("hooks"), dir.join("config")])
-            .unwrap_or_default();
+        let git_denied: Vec<PathBuf> =
+            git.map_or_default(|dir| vec![dir.join("hooks"), dir.join("config")]);
         PROTECTED_DIRS
             .into_iter()
             .filter(|name| !(git.is_some() && *name == ".git"))
@@ -491,7 +490,7 @@ impl WritePolicy {
                     .map(|dir| format!("(subpath {})", Sandbox::quote(&dir.display().to_string()))),
             )
             .collect();
-        let git_denied: String = git.map(Self::git_denied_rules).unwrap_or_default();
+        let git_denied: String = git.map_or_default(Self::git_denied_rules);
         let secrets = self.secret_regex();
         format!(
             "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}))(allow file-write* {})(deny file-write* {}) (deny file-read-data file-write-unlink (regex #\"{secrets}\"))",

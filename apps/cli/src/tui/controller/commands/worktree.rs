@@ -368,7 +368,10 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        panic!("the new thread did not open");
+        assert!(
+            c.app.status.thread_id.is_some(),
+            "the new thread did not open"
+        );
     }
 
     /// Types `line` in the input, closes the popup and presses Enter.
