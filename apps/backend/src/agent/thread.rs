@@ -217,6 +217,47 @@ impl AgentThread {
         }
     }
 
+    /// Keeps a tool call (or result) of an agent CLI for the thread log, cut to a size that
+    /// a list can show. The calls stay in the CLI's own session: no model gets these.
+    pub fn note_tool(&mut self, event: AgentEvent) {
+        let event = match event {
+            AgentEvent::ToolCall { id, name, input } => AgentEvent::ToolCall {
+                id,
+                name,
+                input: Self::short_input(input),
+            },
+            AgentEvent::ToolResult {
+                id,
+                content,
+                is_error,
+            } => AgentEvent::ToolResult {
+                id,
+                content: content.chars().take(LOGGED_TOOL_CHARS).collect(),
+                is_error,
+            },
+            _ => return,
+        };
+        self.notices.push(ThreadNotice {
+            at: self.compacted_messages + self.messages.len(),
+            event,
+        });
+    }
+
+    /// The fields of a tool input that name what it is about, when the whole is long.
+    fn short_input(input: serde_json::Value) -> serde_json::Value {
+        if input.to_string().len() <= LOGGED_TOOL_CHARS {
+            return input;
+        }
+        let kept = ["path", "command", "pattern"]
+            .into_iter()
+            .filter_map(|key| {
+                let text = input.get(key)?.as_str()?;
+                let text: String = text.chars().take(LOGGED_TOOL_CHARS / 2).collect();
+                Some((key.to_string(), text.into()))
+            });
+        serde_json::Value::Object(kept.collect())
+    }
+
     /// Starts a turn: call it before the user's prompt is added.
     pub(crate) fn begin_turn(&mut self) {
         let unchecked = self.turn.as_ref().is_some_and(|turn| turn.unchecked);
@@ -474,6 +515,9 @@ pub struct ParkedWait {
     /// The `timeout_secs` the call asked for (for the result text).
     pub timeout_secs: u64,
 }
+
+/// Most characters of a tool input or result that [`AgentThread::note_tool`] keeps.
+const LOGGED_TOOL_CHARS: usize = 4_000;
 
 /// A run event kept in the thread log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

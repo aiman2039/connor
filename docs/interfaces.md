@@ -380,6 +380,13 @@ Custom Agent):
 
 - A new thread in the editor is a Connor thread. The repo root is the git top-level of the
   project folder; the scope is that folder (the whole repo when you open the root).
+- The editor's model selector (ACP config option `model`) lists the API model Connor started
+  with and each CLI instance that is ready (`cli:claude`, `cli:codex`, …; with its models once
+  `connor tui` saved their list). A pick moves the thread from the next prompt on; another
+  provider gets the [history handoff](agent.md#history-handoff-544). Without an API key a new
+  session starts on the first CLI instance that is ready, and `CONNOR_PROVIDER=cli:<id>` names one.
+- A thread on a CLI instance streams the agent's text, tool calls and permission requests
+  ("always" is not offered). It has no `delegate` tool here.
 - `connor acp` cannot show the trust prompt. In a repo that is not trusted, `session/new`
   and `session/load` return an error and nothing from the repo runs. To trust the repo, run
   `connor check` in it in a terminal, add `--trust` to `args`, or set

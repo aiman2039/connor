@@ -1498,7 +1498,7 @@ Each one is one account with its own config folder:
   turn in the agent's own session (`session/load`), also after a restart. `connor chat`
   turns get no `delegate`; `connor tui` CLI turns get `delegate`, `propose_plan` and
   `todo` over the turn's MCP server (see below). The thread log keeps the user and agent
-  text; tool calls stay in the agent's session.
+  text, and tool calls (cut to 4,000 characters) for display only: no model gets them.
 - One-shot structured asks (#671): `/review`, `/init`, `/bisect` in `connor tui` on a
   CLI thread, and `connor init --auto --instance <id>` ask the instance with a read-only
   one-shot turn
@@ -1558,7 +1558,7 @@ Each one is one account with its own config folder:
   and the caller's next turn starts with the interrupted result.
   A lead on a CLI instance also gets the lead tools from this server (#783; see "Lead
   threads", "CLI leads").
-  `connor acp` (Connor as an editor's agent) does not run CLI threads.
+  `connor acp` (Connor as an editor's agent) runs CLI threads without this server.
 - Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
 
 #### OpenCode (`opencode-cli`)
