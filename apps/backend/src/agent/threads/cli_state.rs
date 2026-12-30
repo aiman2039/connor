@@ -7,6 +7,7 @@
 //! or `blocked` from the report only while a process holds the thread's writer lock: a
 //! crashed run does not stay `working`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -149,6 +150,10 @@ pub struct CliThreadRecord {
     /// The agent takes messages inside a turn, as it said when its last turn started.
     #[serde(default)]
     pub steers: bool,
+    /// What the session has of the lasting context (`acp::client::lasting`): a mark
+    /// for each part's source.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lasting: BTreeMap<String, String>,
 }
 
 impl CliThreadRecord {
@@ -164,6 +169,7 @@ impl CliThreadRecord {
         if self.session_id.as_deref().is_some_and(|id| id != session) {
             self.earlier_micro_usd = self.micro_usd().unwrap_or_default();
             self.usage = None;
+            self.lasting.clear();
         }
         self.session_id = Some(session.to_string());
     }
@@ -211,6 +217,13 @@ impl CliStates {
                 ..CliThreadRecord::default()
             },
         )
+    }
+
+    /// Saves what the thread's session has of the lasting context now.
+    pub fn set_lasting(&self, id: &str, sent: BTreeMap<String, String>) -> std::io::Result<()> {
+        let mut record = self.load(id).unwrap_or_default();
+        record.lasting = sent;
+        self.write(id, &record)
     }
 
     /// Applies `report` unless an equal or newer one was applied. `Ok(false)` = dropped.

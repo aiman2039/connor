@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::{AgentRunner, AgentThread};
+use crate::agent::{AgentRunner, AgentThread, ContextItem};
 use crate::llm::Role;
 use crate::scope::{META_FILE, PromptWrap, TestRepo};
 use crate::spec::SPEC_FILE;
@@ -172,4 +172,64 @@ fn the_message_prefix_and_suffix_can_be_turned_off_one_by_one() {
         .prompt_parts
         .message_wrap(PromptWrap::collect(&dir, "a"));
     assert!(wrap.user_prefix.is_empty() && wrap.user_suffix == "RUN_TESTS");
+}
+
+#[test]
+fn texts_and_project_files_go_with_every_message_until_they_are_off_or_gone() {
+    let dir = repo("prompt-parts-lasting");
+    let meta =
+        r#"{ "title": "T", "prompt": { "files": ["style.md", "../out.md", "a/notes.txt"] } }"#;
+    std::fs::write(dir.join(META_FILE), meta).unwrap();
+    std::fs::write(dir.join("style.md"), "STYLE_ONE").unwrap();
+    let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+    let parts = &mut thread.prompt_parts;
+    parts.set_text(None, " BE_SHORT ").unwrap();
+    parts.set_text(None, "SECOND").unwrap();
+    assert!(parts.set_text(None, "BE_SHORT").is_err(), "not twice");
+    assert!(parts.set_text(None, "  ").is_err());
+    *parts = parts
+        .update(&dir, BTreeSet::new(), &["a/notes.txt".into()])
+        .unwrap();
+    let (prompt, items) = system(&dir, &mut thread);
+    for text in ["BE_SHORT", "SECOND", "PINNED_NOTES", "STYLE_ONE"] {
+        assert_eq!(prompt.matches(text).count(), 1, "{text}: {prompt}");
+    }
+    let short = PromptParts::text_source("BE_SHORT");
+    assert!(items.iter().any(|i| i.source == short && i.pin));
+
+    // The list names a file that cannot be read, with the reason.
+    let wrap = PromptWrap::collect(&dir, "a");
+    let all = thread.prompt_parts.lasting(&dir, &wrap.files);
+    let names: Vec<_> = all
+        .iter()
+        .map(|p| (p.name.as_str(), p.text.is_ok()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("BE_SHORT", true),
+            ("SECOND", true),
+            ("a/notes.txt", true),
+            ("style.md", true),
+            ("../out.md", false)
+        ]
+    );
+
+    // Off, changed, removed; a project file is read again.
+    std::fs::write(dir.join("style.md"), "STYLE_TWO").unwrap();
+    let parts = &mut thread.prompt_parts;
+    parts.off.insert(short.clone());
+    parts.off.insert("pin: a/notes.txt".into());
+    let second = PromptParts::text_source("SECOND");
+    parts.set_text(Some(&second), "THIRD").unwrap();
+    let (prompt, _) = system(&dir, &mut thread);
+    assert!(prompt.contains("THIRD") && prompt.contains("STYLE_TWO"));
+    for text in ["BE_SHORT", "SECOND", "PINNED_NOTES", "STYLE_ONE"] {
+        assert!(!prompt.contains(text), "{text}: {prompt}");
+    }
+    let parts = &mut thread.prompt_parts;
+    parts.set_text(Some(&short), "").unwrap();
+    assert_eq!(parts.texts, ["THIRD"]);
+    assert!(!parts.off.contains(&short));
+    assert!(parts.set_text(Some(&short), "x").is_err());
 }

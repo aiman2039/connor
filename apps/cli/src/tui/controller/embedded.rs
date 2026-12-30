@@ -111,6 +111,7 @@ impl Controller {
             EditTarget::Meta { folder } => self.meta_file_text(folder),
             EditTarget::File { path } => self.context_file_text(path),
             EditTarget::History { place, .. } => self.conversation_text(*place),
+            EditTarget::Lasting { at } => self.lasting_text(*at),
             EditTarget::Summary => Ok(self.context_thread()?.0.summary.unwrap_or_default()),
             EditTarget::Context => Ok(self
                 .context_thread()?
@@ -121,7 +122,7 @@ impl Controller {
     }
 
     /// Save the buffer through [`Controller::finish_edit`] and show its notice; false
-    /// and a message in the editor when the write fails, `/context edit` rejects the
+    /// and a message in the editor when the write fails, the `.connor.jsonc` check rejects the
     /// text, or (without `force`) the file changed on disk since the editor read it.
     fn save_embedded(&mut self, ed: &mut EmbeddedEditor, force: bool) -> bool {
         if !force && self.embedded_file(&ed.request).ok() != ed.on_disk {

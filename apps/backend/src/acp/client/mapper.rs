@@ -146,6 +146,15 @@ impl UpdateMapper {
                     .map(|cost| (cost.amount * 1_000_000.0).round() as u64),
             });
         }
+        // These come in the middle of a reply: they do not end it.
+        if matches!(
+            update,
+            SessionUpdate::UsageUpdate(_)
+                | SessionUpdate::AvailableCommandsUpdate(_)
+                | SessionUpdate::SessionInfoUpdate(_)
+        ) {
+            return Vec::new();
+        }
         if let SessionUpdate::AgentMessageChunk(chunk) = &update {
             if let ContentBlock::Text(text) = &chunk.content {
                 self.text.push_str(&text.text);
@@ -451,6 +460,22 @@ mod tests {
         clock.tool_ends("b", at(900));
         clock.tool_ends("b", at(950));
         assert_eq!(clock.stop(at(1_000)), 200);
+    }
+
+    #[test]
+    fn a_usage_update_does_not_cut_a_reply_in_two() {
+        use agent_client_protocol::schema::v1::{ContentChunk, UsageUpdate};
+        let mut mapper = UpdateMapper::new("default", Path::new("/repo"));
+        let says = |text: &str| {
+            let text = ContentBlock::Text(TextContent::new(text));
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(text))
+        };
+        assert_eq!(mapper.update(says("CHERRY ZE")), []);
+        let usage = SessionUpdate::UsageUpdate(UsageUpdate::new(1, 2));
+        assert_eq!(mapper.update(usage), []);
+        assert_eq!(mapper.update(says("BRA")), []);
+        let text = "CHERRY ZEBRA".to_string();
+        assert_eq!(mapper.flush(), Some(AgentEvent::Message { text }));
     }
 
     #[test]

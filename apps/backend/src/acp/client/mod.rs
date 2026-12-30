@@ -17,6 +17,7 @@
 
 mod background;
 mod gate;
+mod lasting;
 mod mapper;
 mod mode;
 mod one_shot;
@@ -31,11 +32,11 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ClientCapabilities, ContentBlock, HttpHeader, Implementation,
-    InitializeRequest, LoadSessionRequest, McpServer, McpServerHttp, NewSessionRequest,
-    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionConfigOption, SessionId, SessionNotification, SessionUpdate,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, ContentBlock, HttpHeader,
+    Implementation, InitializeRequest, LoadSessionRequest, McpServer, McpServerHttp,
+    NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SelectedPermissionOutcome, SessionConfigOption, SessionId, SessionNotification, SessionUpdate,
     SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason as AcpStop, TextContent,
     Usage as AcpUsage,
 };
@@ -60,6 +61,11 @@ use crate::llm::{CliLaunch, StopReason, Usage};
 
 /// Time for the adapter to start a session.
 const START_TIMEOUT: Duration = Duration::from_mins(1);
+/// How often and after what time a session that is still in use is asked for again.
+const BUSY_TRIES: u32 = 20;
+const BUSY_WAIT: Duration = Duration::from_millis(500);
+/// Time for the agent to close its session at the end of a turn.
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 /// What a CLI turn reports while it runs.
 #[derive(Debug)]
@@ -141,6 +147,8 @@ struct Shared {
     state: Mutex<CliRunState>,
     /// The agent takes messages inside a turn.
     steers: AtomicBool,
+    /// The agent can close a session.
+    closes: AtomicBool,
     /// A tool call runs or waits for an answer.
     in_tool: watch::Sender<bool>,
     /// What the agent says while it takes a message: it shows after that message.
@@ -267,6 +275,7 @@ impl CliTurn<'_> {
             asking: tokio::sync::Mutex::new(()),
             state: Mutex::new(CliRunState::Working),
             steers: AtomicBool::new(false),
+            closes: AtomicBool::new(false),
             in_tool: watch::Sender::new(false),
             held: Mutex::new(None),
             work: self.background.then(Mutex::default),
@@ -354,7 +363,7 @@ impl CliTurn<'_> {
         // An agent that takes no messages inside a turn gets one message per turn.
         let mut inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
         let waiting = inbox.map_or_default(CliInbox::waiting);
-        let texts = std::iter::once(self.prompt).chain(waiting.iter().map(|q| q.text.as_str()));
+        let texts = std::iter::once(self.prompt.to_string()).chain(self.worded(&waiting));
         let mut prompt = Self::prompt_of(&session, texts);
         if let Some(inbox) = inbox.filter(|_| !waiting.is_empty()) {
             inbox.taken(&waiting);
@@ -376,8 +385,7 @@ impl CliTurn<'_> {
                 break ended;
             };
             inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
-            let texts = note.iter().map(String::as_str);
-            let texts = texts.chain(items.iter().map(|item| item.text.as_str()));
+            let texts = note.into_iter().chain(self.worded(&items));
             prompt = Self::prompt_of(&session, texts);
             if let Some(inbox) = self.inbox.filter(|_| !items.is_empty()) {
                 inbox.taken(&items);
@@ -385,6 +393,7 @@ impl CliTurn<'_> {
             }
         };
         self.stop_work(shared, cx, &session).await;
+        Self::close(shared, cx, &session).await;
         shared.report(CliRunState::Idle, Some(session.0.to_string()));
         shared.emit(AgentEvent::Done { stop: stop.clone() });
         Ok(CliTurnEnd {
@@ -394,7 +403,26 @@ impl CliTurn<'_> {
         })
     }
 
-    fn prompt_of<'t>(session: &SessionId, texts: impl Iterator<Item = &'t str>) -> PromptRequest {
+    /// The user's queued messages as the agent gets them.
+    fn worded(&self, items: &[QueuedMessage]) -> Vec<String> {
+        self.inbox.map_or_default(|inbox| inbox.worded(items))
+    }
+
+    /// Tells the agent that this process is done with the session, so that the next turn can
+    /// load it at once: the process of Codex lives on for a while and would keep it.
+    async fn close(shared: &Shared, cx: &ConnectionTo<Agent>, session: &SessionId) {
+        if !shared.closes.load(Ordering::Relaxed) {
+            return;
+        }
+        let closed = cx.send_request(CloseSessionRequest::new(session.clone()));
+        match tokio::time::timeout(CLOSE_WAIT, closed.block_task()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => tracing::warn!("the agent did not close its session: {err}"),
+            Err(_) => tracing::warn!("the agent did not close its session in time"),
+        }
+    }
+
+    fn prompt_of(session: &SessionId, texts: impl Iterator<Item = String>) -> PromptRequest {
         let blocks = texts.map(|text| ContentBlock::Text(TextContent::new(text)));
         PromptRequest::new(session.clone(), blocks.collect::<Vec<_>>())
     }
@@ -619,6 +647,8 @@ impl CliTurn<'_> {
         shared
             .steers
             .store(CliInbox::offered(&init), Ordering::Relaxed);
+        let closes = init.agent_capabilities.session_capabilities.close.is_some();
+        shared.closes.store(closes, Ordering::Relaxed);
         let cwd = self.scope.cwd().to_path_buf();
         let servers = self.mcp_servers(shared, init.agent_capabilities.mcp_capabilities.http);
         let (session, modes, model) = if let Some(id) = self.resume {
@@ -629,10 +659,20 @@ impl CliTurn<'_> {
             }
             let session = SessionId::new(id);
             shared.mapper().replaying = true;
-            let loaded = cx
-                .send_request(LoadSessionRequest::new(session.clone(), cwd).mcp_servers(servers))
-                .block_task()
-                .await;
+            let request = LoadSessionRequest::new(session.clone(), cwd).mcp_servers(servers);
+            let mut tries = 0;
+            let loaded = loop {
+                let loaded = cx.send_request(request.clone()).block_task().await;
+                // The Codex process of the turn before can need a moment to end.
+                let busy = |err: &agent_client_protocol::Error| {
+                    format!("{err:?}").contains("thread_active_writer")
+                };
+                if tries == BUSY_TRIES || !loaded.as_ref().is_err_and(busy) {
+                    break loaded;
+                }
+                tries += 1;
+                tokio::time::sleep(BUSY_WAIT).await;
+            };
             shared.mapper().replaying = false;
             let loaded = loaded.map_err(Self::protocol)?;
             shared

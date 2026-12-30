@@ -939,7 +939,8 @@ your messages:
 }
 ```
 
-Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`. Values from the root
+Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`, and `files` (see
+[What goes with your messages](#what-goes-with-your-messages-context)). Values from the root
 down to the scope are joined, root first. With the example above, the message "hello" is
 sent as:
 
@@ -1101,57 +1102,66 @@ Before you send, see exactly what the model gets:
 
       ≡ context ~225 tokens: instructions 119, AGENTS.md 412, ...
 
-- TUI: `/context` lists everything Connor adds to what you write: the text around each
-  message, the parts of the system prompt with token estimates (instructions, rules, pack
-  sections, pinned files), the notes for the next message and the tools (each with its
-  description and token estimate; MCP tools are added once their servers start). "See it as
-  the model gets it" shows the whole text. The pack comes from the code index, which takes
-  a moment to read in a large repo: `connor tui` reads it in the background when it starts,
-  and the list says so while it waits. A thread on a CLI instance gets none of it from
-  Connor except the notes: its agent has its own system prompt.
+- TUI: `/context` (see below). "Connor's instructions, rules and tools" lists the parts of
+  the system prompt with token estimates and the tools (MCP tools are added once their
+  servers start); "See all of it as the model gets it" shows the whole text. The pack comes
+  from the code index, which takes a moment to read in a large repo: `connor tui` reads it in
+  the background when it starts.
 - `connor context <folder>` prints the pack of a component folder.
 
-### Turn parts off, pin files (#728)
+### What goes with your messages (`/context`)
 
-A thread records `prompt_parts` in its state record: rule parts (AGENTS.md files, the
-prefix and suffix, component statements) and pack sections can be off for this thread,
-and up to 8 pinned files of up to 16 KB add a repo file to the system prompt after the
-pack (never a `.env*`, `.git` or outside path). The pinned text is the file as it was
-when pinned, so the system prompt (and the prompt cache) changes only when a switch or a
-pin changes. The instructions, plan mode, goal and summary cannot be turned off. A part
-turned off is listed with `off` and its size, and is not counted in the totals.
+`/context` in `connor tui` lists what the agent reads besides your message, by how long it
+holds. It is for the open thread or, before the first message, for the next one.
 
-The text around each message (`prompt.userPrefix` and `prompt.userSuffix`) has two switches
-of its own, `message prefix` and `message suffix`. They are added when the thread is
-sent and are not saved in it, so a switch counts for the whole conversation from the next
-message on.
+| Group | Holds | Where it is saved |
+| --- | --- | --- |
+| Next message only | then it is removed | the thread |
+| Every message, this thread | until you remove it: texts, and files of the repo | the thread (`prompt_parts`) |
+| Every message, every thread | text before and after each message, and files | `prompt` in `.connor.jsonc` |
+| Already there | the conversation; for a model of Connor's own loop also Connor's instructions, rules and tools | |
 
-In `connor tui`, `/context` lists what the model reads, for the open thread or, before the
-first message, for the next one: the conversation as it is now, then what Connor adds.
+Enter opens the text in Connor's own vim editor (`:w` saves, `:q` goes back to the list),
+Space turns it off or on for this thread, `x` removes it. "+ Add text" and "+ Add a file" ask
+in a small list. Words after `/context` open the list and stay in the message box; it has no
+subcommands. Nothing can change while a run is in progress or a request waits.
 
-Enter opens a text in Connor's own vim editor (`:w` saves, `:q` goes back to the list):
+    // .connor.jsonc
+    "prompt": {
+      "userPrefix": "Be brief.",
+      "userSuffix": "Run the tests before you finish.",
+      "files": ["docs/style.md"]
+    }
 
-- **The conversation**: the summary, and every message, reply and tool result. The model
-  reads the new text from the next message on. A tool call can only be read, because its result
-  answers exactly that call. An emptied text becomes `[removed by the user]`. The thread log
-  keeps the old text and adds the change (`rewritten_messages`); the chat on screen keeps
-  the old text until the thread is opened again. The next call costs more once, because the
-  prompt cache starts again at the changed place.
-- **What Connor adds**: rule files (`AGENTS.md`, …), the scope's `.connor.md`, pinned files (the pin
-  takes the new text), the text around messages and the notes that wait. A file is changed in the
-  thread's own checkout.
-- Connor's instructions, the tools and what it reads from the code index can only be read, and
-  so can everything while a run is in progress or a request waits.
-- **A Claude or Codex thread**: the agent keeps the conversation, so Connor shows it but cannot
-  change it. The notes can be changed.
+Limits: 8 texts and 8 files per thread, 8 files in `.connor.jsonc` (root to scope), 16 KB
+each; never a `.env*`, `.git` or outside path. A file of the thread is sent as it was when you
+added it or changed it in the list; a file of `.connor.jsonc` is read again each time. A file
+that cannot be read shows so in the list and is left out.
 
-| Command | Does |
-| --- | --- |
-| `/context` | The list, with the tokens of each part. Enter opens the text, Space turns a part on or off (or unpins a file). |
-| `/context on <part>`, `/context off <part>` | The same by name, e.g. `/context off message prefix`. |
-| `/context pin <path>`, `/context unpin <path>` | Pin a file, or drop it. |
-| `/context edit` | Opens the `.connor.jsonc` that sets the text around messages in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). It is saved only when Connor can read it. |
-| `/context add <text>`, `/context clear` | A note that goes with the next message only, or none. Without text, `add` opens the waiting notes in the editor. |
+**How it is sent.** A model of Connor's own loop gets texts and files in the system prompt
+after the pack, so the prompt cache holds until something changes. Claude, Codex and OpenCode
+have their own system prompt and keep the conversation, so Connor sends them the texts and files
+with your next message, and after that only what changed (`acp/client/lasting.rs`; the thread's
+state record says what the session has). Limits there:
+
+- When you remove a text, the agent is told so, but it can still remember it.
+- When the agent shortens its conversation, it can lose a text. Change it to send it again.
+
+The text before and after goes around each message for every agent. A command of the agent CLI
+(`/compact`) goes alone.
+
+**Parts of Connor's prompt** (rule files, component statements, pack sections) have the same
+switch in their own list, under "Connor's instructions, rules and tools". The instructions,
+plan mode, goal and summary cannot be turned off. A part that is off is listed with its size
+and is not counted.
+
+**The conversation**: the summary, and every message, reply and tool result. The model reads
+the new text from the next message on. A tool call can only be read, because its result
+answers exactly that call. An emptied text becomes `[removed by the user]`. The thread log
+keeps the old text and adds the change (`rewritten_messages`); the chat on screen keeps the
+old text until the thread is opened again. The next call costs more once, because the prompt
+cache starts again at the changed place. Claude, Codex and OpenCode keep the conversation
+themselves, so there it can only be read.
 
 ### Context across fork, compact and handoff (#728)
 
@@ -1161,8 +1171,9 @@ Enter opens a text in Connor's own vim editor (`:w` saves, `:q` goes back to the
 - **Compact** summarises only the messages. The summary prompt says the system prompt
   (rules, pack, pins) stays and must not be repeated.
 - **Handoff** to an API model: the pack and pins stay in the system prompt. To a CLI
-  instance: the first prompt of its new session gets the pack sections that are on and the
-  pinned files as they are (not summarised), within a quarter of the handoff budget.
+  instance: the first prompt of its new session gets the pack sections that are on as they are
+  (not summarised), within a quarter of the handoff budget, and the texts and files for every
+  message.
 - An accepted **change request** (`request_change`) starts a thread on the target
   component, so its pack has the target's spec. The `[context]` note adds the code edges
   between the requester's component and the target, both ways, with one `file:line` each,

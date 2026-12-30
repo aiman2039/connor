@@ -36,11 +36,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "context",
         CommandGroup::History,
-        "Show and edit what the model reads: the conversation, and what Connor adds",
+        "Show and edit what goes with your messages, and the conversation",
     )
-    .args(&[ArgSpec::optional("add <text> | clear | pin <path> | unpin <path> | on <part> | off <part> | edit", ArgKind::Text)])
+    .args(&[ArgSpec::optional("text", ArgKind::Text)])
     .details(
-        "`/context` lists what the model reads: the conversation now (its summary, and every message, reply, tool call and result), and what Connor adds to it: the text around each message, the parts of the system prompt, pinned files, and notes that wait for your next message. Enter opens a text in Connor's own vim editor (`:w` saves, `:q` goes back to the list), or shows it when it cannot change. Space turns a part off or on for this thread. `/context off <part>` and `/context on <part>` do the same by name. `/context pin <path>` adds a file to the system prompt (at most 8, 16 KB each), `/context unpin <path>` removes it. `/context edit` opens the `.connor.jsonc` that holds the prefixes and suffixes in Connor's own vim editor (`:w` saves, `:q` quits, `:wq` does both). `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens the waiting notes in the editor. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
+        "`/context` opens a list of what the agent reads besides your message: what goes with the next message only, with every message of this thread, and with every message of every thread (from `.connor.jsonc`); then the conversation and, for a model of Connor's own loop, Connor's instructions, rules and tools. \"+ Add text\" and \"+ Add a file\" add something there. Enter edits it, Space turns it off or on for this thread, x removes it. It works the same for Claude, Codex and OpenCode: they get it with your next message, and again only when it changes. Words after `/context` stay in the message box. Changes wait for a run to end.",
     )
     .read_only(),
     CommandSpec::new(
