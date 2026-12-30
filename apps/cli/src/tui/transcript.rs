@@ -7,6 +7,8 @@ use connor_backend::agent::{
 };
 use connor_backend::llm::{ContentBlock, ImageRef, ModelSpeed, Provider, Role, StopReason, Usage};
 
+use super::view::laid::Laid;
+
 /// Where a tool call is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStatus {
@@ -121,6 +123,8 @@ pub struct Transcript {
     /// The reply of the model call in progress, as it streams. Shown under the entries;
     /// the full message replaces it.
     pub live: LiveReply,
+    /// The layout of its texts from the last draw.
+    pub laid: Laid,
 }
 
 /// The text and reasoning of a model call that streams, so far.

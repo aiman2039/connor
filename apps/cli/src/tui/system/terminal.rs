@@ -55,11 +55,13 @@ impl TerminalGuard {
     }
 
     /// Enters the full screen again after a panic of a background task left it.
-    pub fn recover(&mut self) -> Result<(), String> {
-        if self.left.swap(false, Ordering::Relaxed) {
+    /// True when it did: the screen is empty then.
+    pub fn recover(&mut self) -> Result<bool, String> {
+        let left = self.left.swap(false, Ordering::Relaxed);
+        if left {
             self.resume()?;
         }
-        Ok(())
+        Ok(left)
     }
 
     /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again.

@@ -3,6 +3,7 @@
 
 mod editor_view;
 mod fold;
+pub mod laid;
 pub mod lines;
 pub mod palette;
 mod panel_view;

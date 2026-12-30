@@ -33,6 +33,7 @@ impl LineHelpers {
         let width = width.max(8);
         let all = transcript.steps == StepView::Full;
         let short = transcript.steps == StepView::Short;
+        let mut laid = transcript.laid.pass(width);
         let mut lines = Vec::new();
         let mut last = None;
         let mut folded: Vec<&ToolEntry> = Vec::new();
@@ -56,9 +57,9 @@ impl LineHelpers {
             }
             Self::flush(&mut folded, &mut lines, &mut last, width);
             let (kind, block) = match entry {
-                Entry::User(text) => (Block::Text, Self::user(text, width)),
-                Entry::Assistant(text) => (Block::Text, Self::markdown(text, width)),
-                Entry::Notice(text) => (Block::Notice, Self::notice(text, width)),
+                Entry::User(text) => (Block::Text, laid.lines("user", text, Self::user)),
+                Entry::Assistant(text) => (Block::Text, laid.lines("reply", text, Self::markdown)),
+                Entry::Notice(text) => (Block::Notice, laid.lines("notice", text, Self::notice)),
                 Entry::Plan(plan) => (Block::Text, PlanView::lines(plan, width, all)),
                 // The output of a command the user typed belongs under it.
                 Entry::Tool(tool) if own_command => (Block::Text, Steps::output(tool, width, all)),

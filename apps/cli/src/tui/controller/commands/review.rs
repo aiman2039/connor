@@ -109,6 +109,12 @@ struct ModelPlace {
     model: String,
 }
 
+impl ReviewJobs {
+    pub fn busy(&self) -> bool {
+        self.review.is_some() || self.queue_job.is_some()
+    }
+}
+
 impl Controller {
     pub(super) fn review_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         let (action, rest) = Self::split_action(cmd.arg(0));
