@@ -6,12 +6,17 @@ use std::path::PathBuf;
 
 use connor_backend::agent::{
     AgentThread, FILE_SEARCH_LIMIT, FileQuery, FileSearch, MentionHelpers, MentionInput,
+    PromptParts,
 };
 use connor_backend::llm::{ContentBlock, ImageRef, Role};
 
 use super::Controller;
 use crate::tui::mention::MentionPicker;
+use crate::tui::sheet::{SheetItem, SheetRow};
 use crate::tui::transcript::{Entry, Transcript};
+
+/// At most this many names of a folder; the user types more of the name for the rest.
+const MAX_ENTRIES: usize = 200;
 
 impl Controller {
     /// Opens, updates or closes the picker for the word at the cursor. Called after
@@ -138,6 +143,33 @@ impl Controller {
                 limit: FILE_SEARCH_LIMIT,
             },
         )
+    }
+
+    /// The folders and files of the folder in `query` whose names start with its last part.
+    pub(super) fn folder_rows(&self, query: &str) -> Vec<SheetRow> {
+        let typed = match query {
+            "~" | ".." => format!("{query}/"),
+            _ => query.to_string(),
+        };
+        let (folder, start) = typed.split_at(typed.rfind('/').map_or(0, |at| at + 1));
+        let root = self.search_root();
+        let found = FileSearch::in_folder(&PromptParts::expand(&root, folder), start);
+        let mut names = match found {
+            Ok(names) => names,
+            Err(err) => return vec![SheetRow::Text(format!("Cannot read {folder}: {err}"))],
+        };
+        if names.is_empty() {
+            return vec![SheetRow::Text("No file matches".to_string())];
+        }
+        names.truncate(MAX_ENTRIES);
+        let item = |name: String| {
+            SheetRow::Item(SheetItem {
+                id: format!("{folder}{name}"),
+                label: name,
+                ..SheetItem::default()
+            })
+        };
+        names.into_iter().map(item).collect()
     }
 
     fn search_root(&self) -> PathBuf {

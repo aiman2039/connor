@@ -120,6 +120,7 @@ async fn turn_on(
         scope: &scope,
         resume,
         prompt: "go",
+        images: &[],
         cancel: None,
         quota_root: Some(root),
         mcp: None,
@@ -229,6 +230,7 @@ async fn parallel_asks(root: &Path, cancel: &RunCancel, first: Decision) -> (Vec
         scope: &scope,
         resume: None,
         prompt: "go",
+        images: &[],
         cancel: Some(cancel),
         quota_root: None,
         mcp: None,
@@ -463,6 +465,56 @@ async fn leaving_a_config_option_mode_stops_the_turn_and_denies() {
     assert!(messages(&out.events).contains(&"after leaving: reject".to_string()));
 }
 
+/// An image goes after the message; an agent that takes none gets its name.
+#[tokio::test]
+async fn an_attached_image_goes_with_the_prompt() {
+    let repo = repo("images");
+    let scope = CliScope::new(&repo.root, "a").unwrap();
+    let image: connor_backend::llm::ImageRef = serde_json::from_value(serde_json::json!({
+        "media_type": "image/png", "path": "x", "sha256": "y", "name": "pic.png" }))
+    .unwrap();
+    let images = [connor_backend::llm::ImageRef {
+        data: Some("QUJD".into()),
+        ..image
+    }];
+    for (scenario, heard) in [
+        ("echo", "echo: look <image/png QUJD>"),
+        (
+            "background",
+            "heard: look + [context] The user attached the image `pic.png`",
+        ),
+    ] {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let launch = launch(scenario);
+        let run = CliTurn {
+            launch: &launch,
+            scope: &scope,
+            resume: None,
+            prompt: "look",
+            images: &images,
+            cancel: None,
+            quota_root: None,
+            mcp: None,
+            inbox: None,
+            background: scenario == "background",
+        }
+        .run(tx);
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(event) = rx.recv().await {
+                if let CliEvent::Agent(event) = event {
+                    events.push(event);
+                }
+            }
+            events
+        };
+        let (end, events) = tokio::join!(run, collect);
+        end.unwrap();
+        let said = messages(&events).join("");
+        assert!(said.contains(heard), "{scenario}: {said}");
+    }
+}
+
 #[tokio::test]
 async fn a_missing_adapter_is_a_start_error() {
     let repo = repo("missing");
@@ -475,6 +527,7 @@ async fn a_missing_adapter_is_a_start_error() {
         scope: &scope,
         resume: None,
         prompt: "go",
+        images: &[],
         cancel: None,
         quota_root: None,
         mcp: None,

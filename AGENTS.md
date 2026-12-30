@@ -304,6 +304,7 @@
   Preview before Start, toggles and re-send on change: #728.
 - Context before Start and per-thread prompt parts (#728, docs/agent.md "Context preview"):
   `AgentThread.prompt_parts` (`agent/prompt_parts.rs`) turns rule and pack parts off and pins files (text read at pin time, so the prompt changes only on a user change).
+  The user may pin a file outside the repo (`pin_path`, kept as an absolute path); `prompt.files` may not name one.
   The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
 - Context transfer (#728, docs/agent.md "Context across fork, compact and handoff"): a fork keeps `prompt_parts` (and the pack on the same scope); the compaction summary leaves the system prompt out; a CLI handoff seed carries the pack sections that are on and the pins.
   An accepted change request's note adds the code edges between the two components (`ScopePack::boundary`).
@@ -459,6 +460,8 @@
   the loop reads all keys that wait before it draws.
 - TUI focus (`tui/state.rs`, `App::focus`): one function says which window has the keys; drawing and the key map both read it, and a new window goes there.
   The guard time of a request starts when it is first drawn with the keys.
+- In-app editor keys (`tui/embedded.rs`, `map_keys`): Alt+key is Esc, then the key (a terminal sends them so); a paste is text in every mode;
+  Ctrl+G opens the text in `$VISUAL` / `$EDITOR` and saves what came back. No other Connor key works there.
 - Unsaved text of the in-app editor (`tui/system/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; its first line names the edited file; the next start and the next edit of that file say where it is.
 - A run task of the TUI that panics (`Bridge::watch`) ends its run with an error, and the thread comes back from its log.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it (`/wake on|off` in `connor tui`), never a tool.

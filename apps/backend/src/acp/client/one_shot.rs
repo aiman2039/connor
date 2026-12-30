@@ -84,6 +84,7 @@ impl CliOneShot {
             scope: &scope,
             resume: None,
             prompt,
+            images: &[],
             cancel: None,
             // A scratch session: no repo to keep the quota in.
             quota_root: None,

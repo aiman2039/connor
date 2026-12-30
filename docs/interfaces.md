@@ -119,7 +119,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | ? | empty message | help: every key and command |
 | Enter | message, during a run | send the message: Connor reads it after its current step. An agent CLI other than Claude or Codex may not take it: then it starts when the run ends done |
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |
-| Ctrl+G | message | write in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the message |
+| Ctrl+G | message, in-app editor | write in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the text. From the in-app editor, a changed text is saved |
 | Ctrl+S | message | put the draft aside; on an empty message, bring it back |
 | Esc Esc | empty message, idle | go back to an earlier reply (same as `/rewind`) |
 | Ctrl+L | everywhere | draw the screen again |

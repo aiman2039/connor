@@ -3,7 +3,7 @@
 //! (`_session/steering`, which `claude-agent-acp` and `codex-acp` offer). A message leaves
 //! the queue only when the agent took it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{InitializeResponse, SessionId};
@@ -12,7 +12,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use super::lasting::LastingNote;
-use crate::agent::{QueuedFrom, QueuedMessage, ThreadQueue, ThreadStore};
+use crate::agent::{MentionHelpers, QueuedFrom, QueuedMessage, ThreadQueue, ThreadStore};
 use crate::scope::PromptWrap;
 
 const METHOD: &str = "_session/steering";
@@ -25,6 +25,8 @@ pub struct CliInbox {
     id: String,
     /// The text around each message of the user.
     wrap: PromptWrap,
+    /// Where the files are that a message names with `@path`.
+    thread_root: PathBuf,
 }
 
 impl CliInbox {
@@ -33,6 +35,7 @@ impl CliInbox {
             store: ThreadStore::new(workspace_root),
             id: id.to_string(),
             wrap: PromptWrap::default(),
+            thread_root: workspace_root.to_path_buf(),
         }
     }
 
@@ -40,9 +43,23 @@ impl CliInbox {
         Self { wrap, ..self }
     }
 
+    pub(super) fn with_files(self, thread_root: &Path) -> Self {
+        let thread_root = thread_root.to_path_buf();
+        Self {
+            thread_root,
+            ..self
+        }
+    }
+
     /// The messages as the agent gets them.
     pub(super) fn worded(&self, items: &[QueuedMessage]) -> Vec<String> {
-        let text = |item: &QueuedMessage| LastingNote::around(&self.wrap, &item.text);
+        let text = |item: &QueuedMessage| {
+            if LastingNote::is_command(&item.text) {
+                return item.text.clone();
+            }
+            let text = MentionHelpers::inline(&self.thread_root, &item.text);
+            LastingNote::around(&self.wrap, &text)
+        };
         items.iter().map(text).collect()
     }
 
@@ -174,6 +191,15 @@ mod tests {
         let wait = Duration::from_millis(100);
         assert!(tokio::time::timeout(wait, &mut next).await.is_err());
         in_tool.send_replace(false);
-        assert_eq!(next.await[0].text, "also this");
+        let mut items = next.await;
+        assert_eq!(items[0].text, "also this");
+
+        // A file that it names goes with it, as in a message that starts a run.
+        std::fs::write(root.join("f.md"), "FILE TEXT").unwrap();
+        items[0].text = "see @f.md and @gone.md".into();
+        assert_eq!(
+            inbox.worded(&items),
+            ["[context] [file f.md]\nFILE TEXT\n\nsee @f.md and @gone.md"]
+        );
     }
 }

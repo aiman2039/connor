@@ -26,6 +26,25 @@ pub struct FileQuery<'a> {
 pub struct FileSearch;
 
 impl FileSearch {
+    /// The names in `folder` that start with `start` (any case), sorted; a folder ends with
+    /// `/`. Hidden names only when `start` begins with a dot. For a folder outside the repo.
+    pub fn in_folder(folder: &Path, start: &str) -> std::io::Result<Vec<String>> {
+        let start = start.to_lowercase();
+        let mut names: Vec<String> = std::fs::read_dir(folder)?
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let hidden = name.starts_with('.') && !start.starts_with('.');
+                let shown = !hidden && name.to_lowercase().starts_with(&start);
+                // `is_dir` of the path follows a link.
+                let end = if entry.path().is_dir() { "/" } else { "" };
+                shown.then(|| format!("{name}{end}"))
+            })
+            .collect();
+        names.sort_unstable_by_key(|name| name.to_lowercase());
+        Ok(names)
+    }
+
     /// The best files under `root` for `query`.
     pub fn search(root: &Path, query: &FileQuery<'_>) -> Vec<String> {
         Self::rank(&Self::list(root), query)

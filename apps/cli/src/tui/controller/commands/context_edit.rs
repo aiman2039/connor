@@ -118,18 +118,27 @@ impl Controller {
         Self::checkout_text(&self.context_thread()?.1, path)
     }
 
-    /// Saves a rule file, a `.connor.md` or a pinned file; a pin takes the new text.
+    /// Saves a rule file, a `.connor.md` or a pinned file (maybe outside the repo); a pin takes the new text.
     pub(super) fn save_context_file(&mut self, path: &str, text: &str) -> Result<(), String> {
         let (thread, root) = self.context_thread()?;
-        std::fs::write(root.join(path), text)
+        let file = root.join(path);
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
+        // The editor gives the text without its final newline; a file that had one keeps it.
+        let end = match old.ends_with('\n') && !text.is_empty() {
+            true if old.ends_with("\r\n") => "\r\n",
+            true => "\n",
+            false => "",
+        };
+        std::fs::write(&file, format!("{text}{end}"))
             .map_err(|err| format!("cannot write `{path}`: {err}"))?;
-        let copy = if root == self.root {
+        let outside = std::path::Path::new(path).is_absolute();
+        let copy = if outside || root == self.root {
             ""
         } else {
             " in this thread's own copy of the repo"
         };
         let mut said = format!("saved `{path}`{copy}, for the next message on");
-        if let Some(folder) = path.strip_suffix(SPEC_FILE) {
+        if let Some(folder) = path.strip_suffix(SPEC_FILE).filter(|_| !outside) {
             let folder = Some(folder.trim_end_matches('/')).filter(|f| !f.is_empty());
             said.push_str(&Self::spec_problems(&root, folder.unwrap_or("."))?);
         }

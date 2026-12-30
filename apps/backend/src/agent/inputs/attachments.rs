@@ -93,14 +93,19 @@ impl AttachmentStore {
     /// Fills `data` of every image that has none. A missing file leaves it empty; the
     /// adapter then sends a note instead.
     pub fn hydrate(&self, messages: &mut [Message]) {
-        for block in messages.iter_mut().flat_map(|m| m.content.iter_mut()) {
-            if let ContentBlock::Image(image) = block
-                && image.data.is_none()
-            {
-                image.data = self
-                    .read(image)
-                    .map(|bytes| Arc::from(AttachmentHelpers::encode(&bytes)));
-            }
+        let blocks = messages.iter_mut().flat_map(|m| m.content.iter_mut());
+        self.fill(blocks.filter_map(|block| match block {
+            ContentBlock::Image(image) => Some(image),
+            _ => None,
+        }));
+    }
+
+    /// [`Self::hydrate`] for images alone.
+    pub fn fill<'i>(&self, images: impl IntoIterator<Item = &'i mut ImageRef>) {
+        for image in images.into_iter().filter(|image| image.data.is_none()) {
+            image.data = self
+                .read(image)
+                .map(|bytes| Arc::from(AttachmentHelpers::encode(&bytes)));
         }
     }
 
