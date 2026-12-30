@@ -389,12 +389,16 @@ impl Controller {
     }
 
     /// Applies every bridge message that arrived.
-    pub fn drain(&mut self) {
+    /// True when the screen can have changed.
+    pub fn drain(&mut self) -> bool {
+        let working = self.working();
         // What the run says does not move the lines that the user scrolled up to.
         let mut held = None;
+        let mut changed = false;
         while let Some(msg) = self.bridge.try_recv() {
             held = held.or_else(|| self.app.held_line());
             self.handle(msg);
+            changed = true;
         }
         if let Some(line) = held {
             self.app.hold_line(line);
@@ -422,7 +426,21 @@ impl Controller {
                 self.refresh_changes();
             }
             self.maybe_wake();
+            changed = true;
         }
+        changed || working != self.working()
+    }
+
+    /// Something works that can change the screen without a key: a run, or a task whose
+    /// result is polled.
+    pub fn working(&self) -> bool {
+        self.app.status.running
+            || self.threads.running() > 0
+            || self.check.is_some()
+            || self.mcp_restart.is_some()
+            || self.counting.is_some()
+            || matches!(self.init, commands::InitState::Asking(_))
+            || self.review.busy()
     }
 
     /// Waits for one bridge message and applies it (tests).

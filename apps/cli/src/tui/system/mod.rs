@@ -3,6 +3,7 @@
 
 pub mod clipboard;
 pub mod external;
+pub mod pace;
 pub mod recovery;
 pub mod terminal;
 pub mod terminal_setup;

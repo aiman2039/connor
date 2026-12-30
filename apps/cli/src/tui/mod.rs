@@ -58,7 +58,9 @@ use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults, UiEnd};
 use ending::{EndFlag, EndHeld, Ending};
 use keys::{Action, KeyMap};
+
 use system::external::ExternalEditor;
+use system::pace::Pace;
 use system::terminal::TerminalGuard;
 use view::render::Render;
 
@@ -193,24 +195,35 @@ impl TuiCommand {
         open: &OpenId,
     ) -> Result<UiEnd, String> {
         let io = |err: std::io::Error| format!("terminal: {err}");
+        let mut pace = Pace::default();
         while !end.is_set() {
             open.set(controller.app.status.thread_id.as_deref());
             if let Some(ended) = controller.ended() {
                 return Ok(ended);
             }
-            guard.recover()?;
+            if guard.recover()? {
+                pace.changed();
+            }
             let size = guard.terminal.size().map_err(io)?;
-            controller.app.size = (size.width, size.height);
-            controller.embedded_resize();
-            guard
-                .terminal
-                .draw(|frame| Render::draw(frame, &controller.app))
-                .map_err(io)?;
-            controller.app.drawn(std::time::Instant::now());
-            controller.drain();
+            if controller.app.size != (size.width, size.height) {
+                controller.app.size = (size.width, size.height);
+                pace.changed();
+            }
+            if pace.due(std::time::Instant::now(), controller.working()) {
+                controller.embedded_resize();
+                guard
+                    .terminal
+                    .draw(|frame| Render::draw(frame, &controller.app))
+                    .map_err(io)?;
+                controller.app.drawn(std::time::Instant::now());
+            }
+            if controller.drain() {
+                pace.changed();
+            }
             if !event::poll(TICK).map_err(io)? {
                 continue;
             }
+            pace.changed();
             // Typed text that waits is read before the next draw: a terminal that sends a
             // paste as keys would else cost one draw for each character.
             let started = std::time::Instant::now();
