@@ -1339,18 +1339,18 @@ Without `--model`, OpenAI and OpenRouter fail:
 
 `/providers` lists each provider: where its key comes from (the environment variable, a
 `/login` key, or none), its curated models, and which one has the default model. The
-model picker in `connor tui` asks for the provider first, each named with how it bills (an
-API key per token, or a CLI instance's own login or subscription), so the same model is
-not run through the wrong account by mistake (an API provider without a key is listed
-too, off: selecting it says which variable to set, or to enter a key with `/login`);
-then it lists every model that provider offers, from the provider's own `GET /models`,
-cached a day in `~/.connor/repos/<repo>/model-catalog.json` (refreshing fetches again; a failed
-fetch keeps the last list, else the curated ids). A CLI instance's models are read only on
-request: **Load models** starts its adapter once, opens a session in the repo root, reads
-the session's model selector and stops the adapter; no prompt is sent (saved as `cli:<id>`
-in the same file). A model picked from that list is kept on the thread and selected in
-each of its sessions (the instance's `model` setting is the default; **CLI default** keeps
-the CLI's own).
+model picker (`/model`) lists every model of each provider with a key, from the provider's own
+`GET /models` (the curated ids first), and of each agent CLI that is ready. To read a CLI's
+models Connor starts its adapter once in an empty folder of its own, opens a session, reads the
+model selector and stops the adapter; no prompt is sent. The saved lists show at once
+(`~/.connor/repos/<repo>/model-catalog.json`, CLIs as `cli:<id>`); one older than a day is read
+again in the background when the picker opens. A list that does not load says why, and the
+last list (else the curated ids) stays.
+
+Type to filter by id or name, Tab / Shift+Tab goes to the next / previous provider, Ctrl+R reads
+all lists again. A CLI's model (`/model cli:codex/<model>`) is kept on the thread and selected in
+each of its sessions; **Default** leaves the choice to the instance's `model` setting, else the
+CLI's own. A provider without a key is one row: Enter asks for the key.
 
 `/login <provider>` sets an API key for the running Connor process only. The terminal UI
 asks in a masked prompt.

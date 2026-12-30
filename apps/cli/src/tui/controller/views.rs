@@ -130,6 +130,12 @@ impl Controller {
 
     // ----- the thread list -----
 
+    pub(super) fn sheet_group(&mut self, forward: bool) {
+        if let Some(sheet) = &mut self.app.sheet {
+            sheet.move_group(forward);
+        }
+    }
+
     /// A typed character (`Some`) or Backspace (`None`) in the thread list.
     pub(super) fn filter_threads(&mut self, c: Option<char>) {
         match c {

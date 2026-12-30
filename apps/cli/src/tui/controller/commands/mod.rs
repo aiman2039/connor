@@ -13,6 +13,7 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod model_lists;
 mod plan;
 mod review;
 mod run_actions;
@@ -25,6 +26,7 @@ pub(super) use account::SecretInput;
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
 pub(super) use model::StatusLines;
+pub(super) use model_lists::ModelLists;
 pub(super) use review::ReviewJobs;
 pub(super) use setup::InitState;
 

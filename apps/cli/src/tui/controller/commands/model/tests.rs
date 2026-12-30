@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
 use connor_backend::llm::{
-    ContentBlock, Message, ModelClient, ModelPool, ModelResponse, ModelSettings, Provider, Role,
-    ScriptedClient, StopReason, Usage,
+    CatalogCache, CatalogEntry, CatalogModel, ContentBlock, Message, ModelClient, ModelPool,
+    ModelResponse, ModelSettings, Provider, Role, ScriptedClient, StopReason, Usage,
 };
 
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
@@ -168,6 +168,31 @@ async fn a_provider_without_a_key_is_one_row_below_the_models() {
         c.app.status.model, "claude-opus-5-5",
         "nothing is chosen yet"
     );
+}
+
+/// Every model of the provider's own list is in the picker, after the curated ones, and found
+/// by the provider's name for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_has_every_model_the_provider_offers() {
+    let root = repo();
+    let models = vec![CatalogModel {
+        id: "moonshot/k9".into(),
+        name: Some("Kimi K9".into()),
+        context: None,
+    }];
+    let fetched_ms = CatalogCache::now_ms();
+    let entry = CatalogEntry { fetched_ms, models };
+    CatalogCache::new(&root).save("openrouter", entry).unwrap();
+    let mut c = controller(&root);
+    submit(&mut c, "/model");
+    let listed = rows(&c);
+    let at = |id: &str| listed.iter().position(|r| r.id == id);
+    assert!(at("openrouter/moonshot/k9") > at("openrouter/openai/gpt-5-nano"));
+    "kimi"
+        .chars()
+        .for_each(|ch| c.dispatch(Action::SheetType(ch)));
+    c.dispatch(Action::SheetPick);
+    assert_eq!(c.app.status.model, "moonshot/k9");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -113,6 +113,14 @@ impl CatalogCache {
         }
     }
 
+    /// An empty folder of Connor's own, made when it is missing: a CLI adapter that is asked
+    /// for its models runs there, so no hook or setting of the repo takes part.
+    pub fn probe_dir(&self) -> std::io::Result<PathBuf> {
+        let dir = self.path.with_file_name("model-probe");
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
     pub fn now_ms() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

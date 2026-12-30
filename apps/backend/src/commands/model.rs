@@ -13,7 +13,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("provider/model", ArgKind::Model)])
     .details(
-        "Without an argument: the models of each provider with a key. `/model openai/gpt-5` switches this thread (saved on the thread; the history goes to the new model as it is). A bare model id keeps the provider. The provider needs its API key. In the terminal UI, before a thread exists, it sets the model of the next new thread.",
+        "Without an argument: every model of each provider with a key and of each agent CLI; type to filter, Tab goes to the next provider, Ctrl+R reads the lists again. `/model cli:codex/<model>` picks a CLI's model. `/model openai/gpt-5` switches this thread (saved on the thread; the history goes to the new model as it is). A bare model id keeps the provider. The provider needs its API key. In the terminal UI, before a thread exists, it sets the model of the next new thread.",
     )
     .read_only(),
     CommandSpec::new(
