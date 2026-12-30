@@ -70,7 +70,7 @@ const ENTRIES: &[MenuEntry] = &[
     ),
     entry("copy", "Copy the last reply", "clipboard"),
     entry("export", "Save the thread as Markdown", "file write"),
-    entry("clear", "Clear the screen", "hide messages empty"),
+    entry("clear", "Clear the context", "context messages empty"),
     entry("editor", "Write in your editor", "vim external"),
     // Changes
     entry(

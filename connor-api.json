@@ -2329,6 +2329,12 @@
         "signature": "pub fn inputs(workspace_root: &Path, scope: &str) -> String"
       },
       {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "local_rules",
+        "signature": "pub fn local_rules(workspace_root: &Path, scope: &str, rel: &str) -> Option<(String, String)>"
+      },
+      {
         "path": "connor_backend::agent::status",
         "kind": "Struct",
         "name": "StatusHelpers",
@@ -3123,6 +3129,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "loaded_components",
+        "signature": "pub loaded_components: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "messages",
         "signature": "pub messages: Vec<Message, Global>"
       },
@@ -3293,6 +3305,12 @@
         "kind": "Method",
         "name": "carry_context_from",
         "signature": "pub fn carry_context_from(&mut self, source: &Self)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "clear_context",
+        "signature": "pub fn clear_context(&mut self)"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -6037,6 +6055,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
         "kind": "Method",
+        "name": "clear_session",
+        "signature": "pub fn clear_session(&self, id: &str) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
         "name": "cli_runs",
         "signature": "pub fn cli_runs(&self, lead: &str) -> u32"
       },
@@ -8639,6 +8663,12 @@
         "kind": "StaticMethod",
         "name": "preview_write",
         "signature": "pub fn preview_write(workspace_root: &Path, name: &str, input: &Value) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "repo_rel",
+        "signature": "pub fn repo_rel(workspace_root: &Path, raw: &str) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::ToolHelpers",

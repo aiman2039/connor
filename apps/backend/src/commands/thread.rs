@@ -70,12 +70,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "clear",
         CommandGroup::Thread,
-        "Clear the visible transcript (history is kept)",
+        "Clear the context the model sees and the view",
     )
     .details(
-        "Only the view is cleared. The thread, its history and what the model sees do not change. Open the thread again to see all of it.",
-    )
-    .read_only(),
+        "Drops the messages, the summary and the turn state the next call sends, and starts a new session for an agent CLI. The thread log keeps the old messages; the view is emptied too.",
+    ),
     CommandSpec::new(
         "threads",
         CommandGroup::Thread,

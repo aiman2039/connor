@@ -217,7 +217,7 @@ in progress".
 | `/new [goal]` | new thread in the current scope with an optional goal |
 | `/orchestrate [goal]` | new lead thread (#657) in the current scope (in `connor tui` its threads run in the terminal's process); it may start and follow threads (`spawn_thread`, `prompt_thread`, …; docs/agent.md "Lead threads"). Its menu in the Threads view stops the threads it started, or the lead too; the lead itself can `stop_thread` its own children |
 | `/fork` | fork the open thread after its last finished reply |
-| `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
+| `/clear` | clear the context the model sees (messages, summary, CLI session) and the view; the thread log keeps the old messages |
 | `/threads` (`/resume`) | the Threads view |
 | `/quit` (`/exit`) | quit (same as Ctrl+Q) |
 | `/diff [path]` | the thread's worktree diff against its base: the Changes view, with +/- counts per file; `path` chooses a file; also during a run |

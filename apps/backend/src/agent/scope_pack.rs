@@ -25,7 +25,7 @@ use serde_json::Value;
 use crate::check::{CheckHelpers, CheckTarget, CodeEdge};
 use crate::scip::ScipIndex;
 use crate::scope::{META_FILE, ScopeHelpers};
-use crate::spec::SPEC_FILE;
+use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// `.connor.jsonc` keys the pack leaves out: `rules` and `prompt` are in the system prompt
 /// already; `hooks`, `checks`, `mcp`, `scripts` and `copy` hold commands, environments
@@ -47,6 +47,9 @@ const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// asks for it on every keystroke).
 const MEMO_TTL: Duration = Duration::from_secs(30);
 const MEMO_KEEP: usize = 8;
+/// Token budget of the rules [`ScopePack::local_rules`] adds for one component below the
+/// thread's scope.
+const LOCAL_RULES_TOKENS: u64 = 1_500;
 
 /// Checkout root, scope, [`ScopePack::inputs`], when it was built, the pack.
 type Memo = (PathBuf, String, String, Instant, Option<ScopePack>);
@@ -230,6 +233,108 @@ impl ScopePack {
             sections,
             inputs: String::new(),
         })
+    }
+
+    /// The rules of the component that holds `rel` when it is below the thread's `scope`
+    /// and not one of its ancestors (#960): its `AGENTS.md` (or other rule files),
+    /// `.connor.jsonc` metadata, `.connor.md` spec and the statements it must keep, under
+    /// [`LOCAL_RULES_TOKENS`]. `None` when the scope's prompt already has them (an
+    /// ancestor component) or the repo has no component there. Reads only files inside the
+    /// repo, never a secret path, never through a symlink out of it.
+    pub fn local_rules(workspace_root: &Path, scope: &str, rel: &str) -> Option<(String, String)> {
+        let root = workspace_root.canonicalize().ok()?;
+        let declared = CheckHelpers::declared(&root).ok()?;
+        if declared.is_empty() {
+            return None;
+        }
+        let folders: Vec<&str> = declared.iter().map(|(f, _)| f.as_str()).collect();
+        let rel = ScopeHelpers::normalize_rel_folder(rel);
+        let component = Self::holder(&folders, &rel);
+        let scope = ScopeHelpers::normalize_rel_folder(scope);
+        // Ancestors of the scope and the scope's own component are in the prompt already.
+        if component == "."
+            || Self::inside(&scope, &component)
+            || component.split('/').any(ScopeHelpers::secret_name)
+        {
+            return None;
+        }
+        let mut out = Budgeted::new(LOCAL_RULES_TOKENS);
+        for (label, text) in ScopeHelpers::folder_rules(&root, &component) {
+            out.push_if_fits(&format!("### {label}"));
+            for line in text.trim_end().lines() {
+                if !out.push_if_fits(line) {
+                    break;
+                }
+            }
+        }
+        for (name, raw_spec) in [(META_FILE, false), (SPEC_FILE, true)] {
+            let text = match Self::read_in_repo(&root, &component, name) {
+                Ok(Some(raw)) if raw_spec => Some(raw),
+                Ok(Some(raw)) => Self::meta_text(&raw),
+                _ => None,
+            };
+            let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
+                continue;
+            };
+            if !out.push_if_fits(&format!("### {component}/{name}")) {
+                continue;
+            }
+            for line in text.trim_end().lines() {
+                if !out.push_if_fits(line) {
+                    break;
+                }
+            }
+        }
+        let text = format!(
+            "LOCAL RULES for component `{component}` (the folder of `{rel}` is inside it; it is below the thread scope `{scope}`). Keep them before you change code there:\n{}",
+            out.finish_with("lines", "`read_file` on its `.connor.md` and `AGENTS.md`")
+        );
+        Some((component, text))
+    }
+
+    /// The dependency restrictions of a child component's spec, one line (`uses`/`never`
+    /// folders, packages, effects and `forbid`).
+    fn restrictions(spec: &Spec) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let folders = |word: &str, refs: &[crate::spec::FolderRef], direct: bool| {
+            let list: Vec<String> = refs
+                .iter()
+                .filter(|f| f.direct == direct)
+                .map(|f| format!("`{}`", f.folder))
+                .collect();
+            (!list.is_empty()).then(|| format!("{word} {}", list.join(", ")))
+        };
+        parts.extend(folders("uses", &spec.uses, false));
+        parts.extend(folders("never", &spec.never, false));
+        parts.extend(folders("never direct", &spec.never, true));
+        for p in &spec.packages.uses {
+            parts.push(format!("uses {}", p.text()));
+        }
+        for p in &spec.packages.never {
+            parts.push(format!("never {}", p.text()));
+        }
+        if let Some(effects) = &spec.packages.effects {
+            let list = effects.allowed.join(", ");
+            parts.push(format!(
+                "effects {}",
+                if list.is_empty() {
+                    "none".to_string()
+                } else {
+                    list
+                }
+            ));
+        }
+        for e in &spec.packages.never_effects {
+            parts.push(format!("never effect {}", e.name));
+        }
+        if !spec.forbids.is_empty() {
+            let rules: Vec<&str> = spec.forbids.iter().map(|f| f.rule.text()).collect();
+            parts.push(format!("forbid {}", rules.join(", ")));
+        }
+        if parts.is_empty() {
+            return String::new();
+        }
+        format!(" (must keep: {})", parts.join("; "))
     }
 
     /// The code edges between the component that holds `from_scope` and the component
@@ -491,7 +596,12 @@ impl ScopePack {
                 ("", o) => format!(": {o}"),
                 (t, o) => format!(": {t}: {o}"),
             };
-            out.push_if_fits(&format!("- `{folder}`{what}"));
+            let rules = Self::read_in_repo(root, folder, SPEC_FILE)
+                .ok()
+                .flatten()
+                .and_then(|raw| SpecParser::parse(&raw, folder).ok())
+                .map_or_default(|spec| Self::restrictions(&spec));
+            out.push_if_fits(&format!("- `{folder}`{what}{rules}"));
         }
         format!(
             "CHILD COMPONENTS ({}):\n{}",

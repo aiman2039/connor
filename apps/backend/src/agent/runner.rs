@@ -1075,6 +1075,7 @@ impl AgentRunner<'_> {
         };
         JobTools::report(thread, &call.name, on_event);
         if !blocked {
+            Self::note_local_rules(self.workspace_root, thread, call, &mut content, is_error);
             self.after_call(thread, hooks, call, (&mut content, is_error), on_event)
                 .await;
         }

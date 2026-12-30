@@ -584,8 +584,17 @@ async fn a_thread_of_an_agent_cli_has_the_same_list_without_connors_prompt() {
     enter(&mut c, "/new");
     c.open.as_mut().unwrap().header.provider = "cli:claude".to_string();
     enter(&mut c, "/context");
-    assert!(!c.reading_pack, "it needs no code index");
+    assert!(
+        c.reading_pack,
+        "the scope context pack needs the code index"
+    );
+    settle(&mut c).await;
     assert!(row(&c, "parts").is_none());
+    assert!(
+        row(&c, "part:pack: spec").is_some(),
+        "Connor's pack is sent"
+    );
+    assert!(row(&c, "part:pack: children").is_some());
     select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Char(' '));
     assert_eq!(row(&c, "part:message prefix").unwrap().value, "off");

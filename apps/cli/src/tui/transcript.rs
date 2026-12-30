@@ -392,12 +392,12 @@ impl Transcript {
         self.push(Entry::Notice(text));
     }
 
-    /// `/clear`: empties the view only. The thread and its history stay as they are;
-    /// opening the thread again shows all of it.
+    /// `/clear`: empties the view after the context was cleared. The thread log keeps the
+    /// old messages.
     pub fn clear_view(&mut self) {
         self.entries.clear();
         self.scroll = 0;
-        self.notice("view cleared; the history is kept (open the thread again to see it)".into());
+        self.notice("context cleared; the thread log keeps the old messages".into());
     }
 
     /// The user answered the request: an allowed call runs now. A denied one ends with its

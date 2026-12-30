@@ -222,6 +222,19 @@ impl CliStates {
         )
     }
 
+    /// Drops the agent's session so the next turn starts a new one (`/clear`); the cost so
+    /// far stays in the record.
+    pub fn clear_session(&self, id: &str) -> std::io::Result<()> {
+        let Some(mut record) = self.load(id) else {
+            return Ok(());
+        };
+        record.earlier_micro_usd = record.micro_usd().unwrap_or(record.earlier_micro_usd);
+        record.usage = None;
+        record.session_id = None;
+        record.lasting.clear();
+        self.write(id, &record)
+    }
+
     /// Saves what the thread's session has of the lasting context now.
     pub fn set_lasting(&self, id: &str, sent: BTreeMap<String, String>) -> std::io::Result<()> {
         let mut record = self.load(id).unwrap_or_default();
