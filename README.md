@@ -92,6 +92,12 @@ Project rules for contributors and agents: `AGENTS.md`, `rust.md`.
 
 ### Release
 
+One command, from a clean `master`: `scripts/release-all.sh` (`--bump minor`, `--bump major`,
+`--dry-run`, or an explicit version such as `scripts/release-all.sh 0.2.0`).
+It sets the version, commits `Release v<version>`, tags and pushes; the pushed tag does the rest.
+
+By hand:
+
 1. Set `version` in `[workspace.package]` of `Cargo.toml` (e.g. `0.1.1`) and of
    `connor-backend` in `[workspace.dependencies]`, run
    `cargo check` to update `Cargo.lock`, and merge that to master.
