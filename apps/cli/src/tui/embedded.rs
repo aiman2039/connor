@@ -182,6 +182,16 @@ impl EmbeddedEditor {
         effects
     }
 
+    /// Pasted text is typed text: Insert mode takes it, another mode says how to get there.
+    pub fn paste(&mut self, text: &str) {
+        if self.engine.mode() == Mode::Insert {
+            self.engine.type_text(&mut self.doc, text);
+            self.refresh_dirty();
+        } else {
+            self.set_message("press i first, then paste");
+        }
+    }
+
     /// Apply a scroll request, keep the cursor in view, and refresh highlighting.
     pub fn after_key(&mut self, screen: Screen) {
         let rows = screen.body_rows();

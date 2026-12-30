@@ -191,7 +191,7 @@ impl Steps {
     }
 
     /// The exit code of a command that failed.
-    fn exit_code(tool: &ToolEntry) -> Option<&str> {
+    pub fn exit_code(tool: &ToolEntry) -> Option<&str> {
         let result = tool.result.as_deref()?;
         let code = result.lines().find_map(|l| l.strip_prefix("exit "));
         code.filter(|code| *code != "0")

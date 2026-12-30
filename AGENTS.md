@@ -340,7 +340,8 @@
   saves the model's plan on the thread (`AgentThread::proposal`, replace semantics, no steps = clear; `AgentEvent::Proposal`; thread view `proposal`).
   It runs in plan mode without approval, and the plan-mode prompt asks for it.
   A plan names files only: it never reads or changes Connor rules.
-  The TUI shows the plan above the composer: steps with their files; a user edits the plan (add, edit, move, remove steps, title);
+  The TUI shows the plan in the chat (`view/plan_view.rs`), files and checks on request, and asks to start it when a run in plan mode ends with a new one (`controller/commands/plan.rs`, `/plan approve`, `ProposalHelpers::approve`);
+  a client can let the user edit the plan (add, edit, move, remove steps, title);
   the next message (`launch_run`, Connor's loop and CLI threads) starts with a `[plan]` note of the plan (`ProposalHelpers::take_user_note`).
   CLI threads: plan mode applies through the permission gate (`CliScope::in_plan_mode`: reads and one read-only command of `PLAN_COMMANDS` with no shell operator run,
   `propose_plan` runs, every other request is refused without asking) and a `[plan mode]` note at the start of the prompt;
@@ -450,6 +451,9 @@
   quitting stops the children and waits until they saved;
   SIGHUP and SIGTERM do the same within a time limit (`tui/ending.rs`, #905): the UI loop has its own thread, since crossterm's `poll` never returns once the terminal is gone;
   a second Ctrl+Q or 10 s (`controller/run_state.rs`, `Quit`) ends through the same path without waiting, and no run starts while a quit waits.
+- TUI steps: `StepView` (`tui/transcript.rs`; Ctrl+O, setting `steps`) is short (`view/fold.rs`: what only read or ran between two replies is one line; edits and waiting steps keep theirs), each, or full.
+- TUI paste (`tui/controller/paste.rs`): bracketed paste is one event; it goes where typing goes and never sends, answers or picks;
+  the loop reads all keys that wait before it draws.
 - TUI focus (`tui/state.rs`, `App::focus`): one function says which window has the keys; drawing and the key map both read it, and a new window goes there.
   The guard time of a request starts when it is first drawn with the keys.
 - Unsaved text of the in-app editor (`tui/system/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; its first line names the edited file; the next start and the next edit of that file say where it is.

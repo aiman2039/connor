@@ -13,6 +13,7 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod plan;
 mod review;
 mod run_actions;
 mod setup;

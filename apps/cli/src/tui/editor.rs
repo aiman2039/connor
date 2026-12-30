@@ -30,6 +30,11 @@ impl Editor {
         self.cursor += c.len_utf8();
     }
 
+    pub fn insert_text(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
+        self.cursor += text.len();
+    }
+
     pub fn backspace(&mut self) {
         if let Some(c) = self.text[..self.cursor].chars().next_back() {
             self.cursor -= c.len_utf8();

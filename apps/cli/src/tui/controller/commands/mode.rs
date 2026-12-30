@@ -14,7 +14,10 @@ impl Controller {
                     None | Some("") => None,
                     Some("on") => Some(true),
                     Some("off") => Some(false),
-                    Some(other) => return Err(format!("`/plan {other}`: use /plan [on|off]")),
+                    Some("approve") => return self.approve_plan(),
+                    Some(other) => {
+                        return Err(format!("`/plan {other}`: use /plan [on|off|approve]"));
+                    }
                 };
                 self.set_plan(on)
             }
@@ -95,5 +98,5 @@ impl Controller {
 }
 
 #[cfg(test)]
-#[path = "mode_tests.rs"]
+#[path = "mode_test.rs"]
 mod tests;

@@ -2,9 +2,11 @@
 //! choice panel.
 
 mod editor_view;
+mod fold;
 pub mod lines;
 pub mod palette;
 mod panel_view;
+mod plan_view;
 pub mod render;
 pub mod steps;
 mod table;

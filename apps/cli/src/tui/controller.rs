@@ -9,6 +9,7 @@ mod embedded;
 mod input;
 mod mention;
 mod panel;
+mod paste;
 #[cfg(test)]
 mod reopen_tests;
 mod run_state;
@@ -29,7 +30,7 @@ use connor_backend::agent::{
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
-use connor_backend::config::HarnessConfig;
+use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{
     ApiAccount, ModelClient, ModelPool, ModelSettings, Provider, SystemHost,
 };
@@ -47,7 +48,7 @@ use super::swarm::activity::WorkerBeat;
 use super::system::clipboard::{ClipboardBackend, SystemClipboard};
 use super::system::external::EditRequest;
 use super::system::recovery::Unsaved;
-use super::transcript::{Entry, TokenUse, Transcript};
+use super::transcript::{Entry, StepView, TokenUse, Transcript};
 use crate::notify::TerminalNotify;
 use run_state::{CancelCause, Quit, RunState};
 
@@ -134,6 +135,8 @@ pub struct Controller {
     held: Option<(View, String)>,
     /// What the next new thread leaves out of its context, and its pinned files.
     draft_parts: PromptParts,
+    /// The run in progress stated a new plan.
+    new_plan: bool,
     /// The context list waits for [`BridgeMsg::PackRead`].
     reading_pack: bool,
     /// What a blocked thread waits for, by its id and the time it was saved.
@@ -242,7 +245,13 @@ impl Controller {
         });
         let unsaved = Unsaved::new(&root);
         let mut controller = Self {
-            app: App::default(),
+            app: App {
+                transcript: Transcript {
+                    steps: StepView::parse(LayeredSettings::var("CONNOR_STEPS").as_deref()),
+                    ..Transcript::default()
+                },
+                ..App::default()
+            },
             history: InputHistory::load(&root),
             recall: None,
             editor_request: None,
@@ -254,6 +263,7 @@ impl Controller {
             thread_changes,
             orchestrate_next: false,
             held: None,
+            new_plan: false,
             draft_parts: PromptParts::default(),
             reading_pack: false,
             waits: HashMap::new(),
@@ -435,6 +445,9 @@ impl Controller {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => {
                 self.app.transcript.apply(&event);
+                if let AgentEvent::Proposal { proposal } = &event {
+                    self.new_plan = proposal.is_some();
+                }
                 // The run took a queued message, or a hook dropped it.
                 if matches!(
                     event,
@@ -493,8 +506,9 @@ impl Controller {
             Action::Back => self.back(),
             Action::TogglePlan => self.toggle_plan()?,
             Action::ToggleOutput => {
-                let shown = !self.app.transcript.show_output;
-                self.app.transcript.show_output = shown;
+                let steps = self.app.transcript.steps.next();
+                self.app.transcript.steps = steps;
+                self.app.flash = Some(steps.says().to_string());
             }
             Action::Up => self.app.move_cursor(-1),
             Action::Down => self.app.move_cursor(1),
@@ -906,6 +920,9 @@ impl Controller {
         self.notify_user(&result);
         self.after_history_job(outcome);
         self.after_run(outcome);
+        if std::mem::take(&mut self.new_plan) && outcome == RunOutcome::Ended {
+            self.offer_plan();
+        }
     }
 
     /// The terminal gained or lost focus.
@@ -1161,7 +1178,7 @@ impl Controller {
                 wait.ids.len()
             ));
         }
-        transcript.show_output = self.app.transcript.show_output;
+        transcript.steps = self.app.transcript.steps;
         self.app.transcript = transcript;
         let pending = thread.pending.as_ref().map(|p| p.approval().clone());
         self.app.choice = None;
@@ -1184,6 +1201,8 @@ impl Controller {
         self.set_request(pending);
         // A kept queue never starts by itself on open (also after a restart): the user acts.
         self.reload_queue();
+        self.new_plan = false;
+        self.show_saved_plan();
         if !self.app.queue.is_empty() {
             self.app.transcript.notice(format!(
                 "{} queued message(s) wait: /queue send starts the first, a new message runs first and the queue follows it, /queue drop <n> drops one",

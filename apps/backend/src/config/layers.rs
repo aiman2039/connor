@@ -42,6 +42,7 @@ const USER_TEMPLATE: &str = r#"// Your Connor settings, for every repo. Remove `
   // "model": { "provider": "anthropic", "effort": "high" },
   // "permissions": "auto", // "ask": stop before each call that needs approval
   // "notify": true,
+  // "steps": "short", // the agent's steps in the chat: "each" (one line each), "full"
   // "worktrees": true,
   // "threads": { "costCap": 10, "cliRuns": 10 } // of one lead: USD, and CLI runs
 }
@@ -63,7 +64,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 12] = [
+pub const SETTING_KEYS: [SettingKey; 13] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -96,6 +97,13 @@ pub const SETTING_KEYS: [SettingKey; 12] = [
         key: "notify",
         env: "CONNOR_NOTIFY",
         default: "on",
+        personal: true,
+        user_only: false,
+    },
+    SettingKey {
+        key: "steps",
+        env: "CONNOR_STEPS",
+        default: "short",
         personal: true,
         user_only: false,
     },

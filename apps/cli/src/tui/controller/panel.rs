@@ -106,6 +106,15 @@ impl Controller {
                 self.draft_line(&line);
                 Ok(())
             }
+            PanelAct::ApprovePlan => self.approve_plan(),
+            PanelAct::PlanDetails => {
+                self.plan_details();
+                Ok(())
+            }
+            PanelAct::ChangePlan => {
+                self.app.flash = Some("Write what to change in the plan".to_string());
+                Ok(())
+            }
             PanelAct::WriteProposal => self.write_proposal(),
             PanelAct::DropProposal => {
                 self.drop_proposal();
