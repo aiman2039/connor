@@ -125,13 +125,16 @@ impl Drop for OpenRun {
 #[derive(Clone)]
 pub struct TuiThreads {
     input: Arc<HostInput>,
+    compact_at: Arc<std::sync::atomic::AtomicU64>,
     runs: Arc<HostRuns>,
 }
 
 impl TuiThreads {
     pub fn new(input: HostInput) -> Self {
+        let compact_at = Arc::new(std::sync::atomic::AtomicU64::new(input.compact_at_tokens));
         Self {
             input: Arc::new(input),
+            compact_at,
             runs: Arc::new(HostRuns {
                 runs: Mutex::default(),
                 asks: Mutex::default(),
@@ -140,6 +143,12 @@ impl TuiThreads {
                 wakes: Mutex::default(),
             }),
         }
+    }
+
+    /// The context window used by the runs that start next.
+    pub fn set_compact_at(&self, tokens: u64) {
+        self.compact_at
+            .store(tokens, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The shared host of one turn's `delegate` and lead tools.
@@ -332,7 +341,7 @@ impl TuiThreads {
         let config = Arc::clone(&self.input.config);
         let limits = RunLimits {
             max_steps: self.input.max_steps,
-            compact_at_tokens: self.input.compact_at_tokens,
+            compact_at_tokens: self.compact_at.load(std::sync::atomic::Ordering::Relaxed),
             ..RunLimits::default()
         };
         let task = self.input.handle.spawn(async move {
@@ -1046,7 +1055,7 @@ mod tests {
         models.insert(Provider::Anthropic, Arc::new(ModelClient::OneShot(ask)));
         let input = Arc::get_mut(&mut host.input).unwrap();
         input.models = Arc::new(models);
-        input.compact_at_tokens = 1;
+        host.set_compact_at(1);
         let store = host.store();
         let mut lead = row("lead", ThreadOrigin::Root).header;
         lead.orchestrate = true;

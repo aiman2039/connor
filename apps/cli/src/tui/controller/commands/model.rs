@@ -1,16 +1,16 @@
-//! Model group (#266): `/model`, `/effort`, `/status`. Without an open thread, `/model`
-//! and `/effort` set what the next new thread starts with. Both save the choice in the user
-//! settings file, so the next start of Connor has it too.
+//! Model group (#266): `/model`, `/effort`, `/window`, `/status`. Without an open thread,
+//! `/model`, `/effort` and `/window` set what the next new thread starts with. They save the
+//! choice in the user settings file, so the next start of Connor has it too.
 
 use connor_backend::agent::{
-    CLI_PROVIDER_PREFIX, CliStates, HandoffHelpers, StatusHelpers, StatusInput, ThreadHeader,
-    ThreadStatus,
+    CLI_PROVIDER_PREFIX, CliStates, HandoffHelpers, RunLimits, StatusHelpers, StatusInput,
+    ThreadHeader, ThreadStatus,
 };
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::{LayeredSettings, SETTING_KEYS};
 use connor_backend::llm::{
-    AgentModels, ApiAccount, DefaultProvider, InstanceStatus, LlmError, ModelChoice, ModelSettings,
-    PriceTable, Provider, ProviderInstances, SystemHost,
+    AgentModels, ApiAccount, CatalogCache, DefaultProvider, InstanceStatus, LlmError, ModelChoice,
+    ModelSettings, PriceTable, Provider, ProviderInstances, SystemHost,
 };
 
 use super::Controller;
@@ -36,6 +36,8 @@ impl Controller {
             ("model", Some(raw)) => self.switch_model(raw)?,
             ("effort", None) => self.show_effort()?,
             ("effort", Some(raw)) => self.set_effort(raw)?,
+            ("window", None) => self.show_window()?,
+            ("window", Some(raw)) => self.set_window(raw)?,
             ("status", _) => self.show_status()?,
             _ => return Err(Self::not_wired(cmd)),
         }
@@ -269,17 +271,37 @@ impl Controller {
         };
         let used = self.used_row();
         self.open_model_sheet(SheetKind::Models, title, rows);
-        let choice = self.app.status.effort.as_ref().map(|effort| SheetChoice {
-            label: "Effort".to_string(),
-            options: ModelSettings::EFFORTS
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            selected: ModelSettings::EFFORTS
-                .iter()
-                .position(|e| e == effort)
-                .unwrap_or(0),
-        });
+        let choice = match CliStates::instance_of(label) {
+            Some(instance) => {
+                let offered = self.cli_efforts(instance).unwrap_or_default();
+                let current = self.cli_effort(label, instance);
+                (!offered.is_empty()).then(|| {
+                    let selected = current
+                        .and_then(|effort| {
+                            offered
+                                .iter()
+                                .position(|level| level.eq_ignore_ascii_case(&effort))
+                        })
+                        .unwrap_or(0);
+                    SheetChoice {
+                        label: "Effort".to_string(),
+                        options: offered,
+                        selected,
+                    }
+                })
+            }
+            None => self.app.status.effort.as_ref().map(|effort| SheetChoice {
+                label: "Effort".to_string(),
+                options: ModelSettings::EFFORTS
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                selected: ModelSettings::EFFORTS
+                    .iter()
+                    .position(|e| e == effort)
+                    .unwrap_or(0),
+            }),
+        };
         if let Some(sheet) = &mut self.app.sheet {
             sheet.choice = choice;
             sheet.select(&used);
@@ -371,10 +393,119 @@ impl Controller {
         let mut parts = vec![name];
         if let Some(model) = model {
             parts.push(named(model, "model"));
-            let effort = said.effort.filter(|_| !old);
+            // `/effort` on the thread shows at once; else what the agent reported.
+            let picked_effort = header.and_then(|h| h.effort.clone());
+            let effort = picked_effort.or_else(|| said.effort.filter(|_| !old));
             parts.extend(effort.map(|effort| named(effort, "effort")));
         }
         parts
+    }
+
+    /// The effort levels the CLI instance offers: the open thread's agent report (for its
+    /// model), else the instance's saved probe list; `None` when not known yet.
+    fn cli_efforts(&self, instance: &str) -> Option<Vec<String>> {
+        let label = format!("{CLI_PROVIDER_PREFIX}{instance}");
+        if let Some(model) = self
+            .open
+            .as_ref()
+            .filter(|o| o.header.provider == label)
+            .and_then(|o| CliStates::new(&self.root).load(&o.header.id))
+            .filter(|record| record.instance == instance)
+            .and_then(|record| record.model)
+        {
+            return Some(model.efforts);
+        }
+        CatalogCache::new(&self.root)
+            .read()
+            .get(&label)
+            .map(|entry| entry.efforts.clone())
+    }
+
+    /// The instance's display name, e.g. `Codex (CLI)`.
+    fn cli_name(&self, instance: &str) -> String {
+        ProviderInstances::load()
+            .unwrap_or_default()
+            .get(instance)
+            .map_or_else(|| instance.to_string(), |config| config.display_name())
+    }
+
+    /// The effort the open CLI thread uses: the level `/effort` set, else what its agent
+    /// reported for the session; for the next new thread, what `/effort` chose.
+    fn cli_effort(&self, label: &str, instance: &str) -> Option<String> {
+        let Some(open) = self.open.as_ref().filter(|o| o.header.provider == label) else {
+            return matches!(
+                &self.defaults.instance,
+                Some(DefaultProvider::Cli(id)) if id == instance
+            )
+            .then(|| self.tool_effort.clone())
+            .flatten();
+        };
+        open.header.effort.clone().or_else(|| {
+            CliStates::new(&self.root)
+                .load(&open.header.id)
+                .filter(|record| record.instance == instance)
+                .and_then(|record| record.model)
+                .and_then(|model| model.effort)
+        })
+    }
+
+    /// `/effort` on a CLI thread: a level its agent offers, applied from the next message.
+    fn set_cli_effort(
+        &mut self,
+        instance: &str,
+        header: Option<ThreadHeader>,
+        raw: &str,
+    ) -> Result<(), String> {
+        let name = self.cli_name(instance);
+        let model = header.as_ref().map(|h| h.model.clone()).unwrap_or_default();
+        let for_model = if model.is_empty() {
+            String::new()
+        } else {
+            format!(" for `{model}`")
+        };
+        let Some(offered) = self.cli_efforts(instance) else {
+            return Err(format!(
+                "{name} has not reported its effort levels yet; send a message or open /model first"
+            ));
+        };
+        if offered.is_empty() {
+            return Err(format!(
+                "{name} has no effort setting{for_model}: its agent CLI offers no effort selector"
+            ));
+        }
+        let raw = raw.trim();
+        let Some(effort) = offered
+            .iter()
+            .find(|level| level.eq_ignore_ascii_case(raw))
+            .cloned()
+        else {
+            return Err(format!(
+                "{name} offers effort {} (not `{raw}`)",
+                offered.join(", ")
+            ));
+        };
+        Self::locked(None, None, Some(&effort))?;
+        let notice = match header {
+            Some(header) => {
+                self.save_header(ThreadHeader {
+                    effort: Some(effort.clone()),
+                    ..header
+                })?;
+                format!("effort {effort} for this thread, from the next message")
+            }
+            None => {
+                if let Some(starting) = &mut self.starting {
+                    starting.effort = Some(effort.clone());
+                    format!("effort {effort} for this thread, from the next message")
+                } else {
+                    self.tool_effort = Some(effort.clone());
+                    format!("effort {effort} for new threads")
+                }
+            }
+        };
+        self.app.transcript.notice(notice);
+        self.app.status = self.status();
+        Ok(())
     }
 
     fn cli_instances() -> Vec<InstanceStatus> {
@@ -409,7 +540,13 @@ impl Controller {
                 return self.login(&account.label(), Some(AfterKey::Model(id.to_string())));
             }
         }
-        let before = self.app.status.effort.clone();
+        let before = match &self.open {
+            Some(open) if let Some(instance) = CliStates::instance_of(&open.header.provider) => {
+                let label = open.header.provider.clone();
+                self.cli_effort(&label, instance)
+            }
+            _ => self.app.status.effort.clone(),
+        };
         let same = match &self.open {
             Some(_) if cli => self.used_row() == id,
             Some(open) => format!("{}/{}", open.header.provider, open.header.model) == id,
@@ -419,8 +556,14 @@ impl Controller {
             self.switch_model(id)?;
         }
         // Another provider can have no effort setting.
-        let changed = effort.filter(|e| before.as_deref() != Some(e));
-        if let Some(effort) = changed.filter(|_| self.app.status.effort.is_some()) {
+        let cli_now = self
+            .open
+            .as_ref()
+            .is_some_and(|o| CliStates::instance_of(&o.header.provider).is_some())
+            || (self.starting.is_some()
+                && matches!(self.defaults.instance, Some(DefaultProvider::Cli(_))));
+        let changed = effort.filter(|e| before.as_deref() != Some(*e));
+        if let Some(effort) = changed.filter(|_| self.app.status.effort.is_some() || cli_now) {
             self.set_effort(effort)?;
         }
         self.app.sheet = None;
@@ -505,6 +648,7 @@ impl Controller {
         ]);
         self.defaults.instance = Some(tool);
         self.tool_model = model.map(str::to_string);
+        self.tool_effort = None;
     }
 
     /// Saves `values` in the user settings file for the next start. The choice holds in this
@@ -625,6 +769,41 @@ impl Controller {
 
     /// `/effort`: the models of the provider in use, which sets the effort with ← →.
     fn show_effort(&mut self) -> Result<(), String> {
+        if let Some(header) = self.open_header()?
+            && let Some(instance) = CliStates::instance_of(&header.provider)
+        {
+            let name = self.cli_name(instance);
+            let Some(offered) = self.cli_efforts(instance) else {
+                return Err(format!(
+                    "{name} has not reported its effort levels yet; send a message or open /model first"
+                ));
+            };
+            if offered.is_empty() {
+                return Err(format!(
+                    "{name} has no effort setting for `{}`: its agent CLI offers no effort selector",
+                    header.model
+                ));
+            }
+            self.show_models_of(&header.provider);
+            return Ok(());
+        }
+        if self.open.is_none()
+            && let Some(DefaultProvider::Cli(instance)) = self.defaults.instance.clone()
+        {
+            let name = self.cli_name(&instance);
+            let Some(offered) = self.cli_efforts(&instance) else {
+                return Err(format!(
+                    "{name} has not reported its effort levels yet; send a message or open /model first"
+                ));
+            };
+            if offered.is_empty() {
+                return Err(format!(
+                    "{name} has no effort setting: its agent CLI offers no effort selector"
+                ));
+            }
+            self.show_models_of(&format!("{CLI_PROVIDER_PREFIX}{instance}"));
+            return Ok(());
+        }
         if self.app.status.effort.is_none() {
             return Err(format!("{} has no effort setting", self.app.status.model));
         }
@@ -635,6 +814,13 @@ impl Controller {
     /// `/effort <level>`: saved on the open thread, or used for the next new thread.
     fn set_effort(&mut self, raw: &str) -> Result<(), String> {
         self.not_running("change the effort")?;
+        if let Some(header) = self.open_header()? {
+            if let Some(instance) = CliStates::instance_of(&header.provider).map(str::to_string) {
+                return self.set_cli_effort(&instance, Some(header), raw);
+            }
+        } else if let Some(DefaultProvider::Cli(instance)) = self.defaults.instance.clone() {
+            return self.set_cli_effort(&instance, None, raw);
+        }
         let provider = self.current_choice().provider;
         let effort = ModelSettings::check_effort(provider, raw).map_err(|err| err.to_string())?;
         Self::locked(None, None, Some(&effort))?;
@@ -655,6 +841,111 @@ impl Controller {
                 .notice(format!("effort {effort} for new threads"));
         }
         self.save_defaults(&[("model.effort", Some(&effort))]);
+        self.app.status = self.status();
+        Ok(())
+    }
+
+    /// `true` when the open thread, or the next new thread, runs on an agent CLI.
+    fn cli_chosen(&self) -> bool {
+        match &self.open {
+            Some(open) => CliStates::instance_of(&open.header.provider).is_some(),
+            None => matches!(self.defaults.instance, Some(DefaultProvider::Cli(_))),
+        }
+    }
+
+    /// The context window of the model in use, when its catalog gives one.
+    fn model_context_limit(&self) -> Option<u64> {
+        if self.cli_chosen() {
+            return None;
+        }
+        let account = self.current_choice().account();
+        let label = account.label();
+        let cache;
+        let entry = match self.lists.saved.get(&label) {
+            Some(entry) => entry,
+            None => {
+                cache = CatalogCache::new(&self.root).read();
+                cache.get(&label)?
+            }
+        };
+        let model = self.current_choice().model;
+        entry
+            .models
+            .iter()
+            .find(|m| m.id == model)
+            .and_then(|m| m.context)
+    }
+
+    /// The context window the next run uses: the selected value, limited by the model.
+    pub(in crate::tui::controller) fn effective_compact_at(&self) -> u64 {
+        match self.model_context_limit() {
+            Some(limit) if self.compact_at_tokens > limit => limit,
+            _ => self.compact_at_tokens,
+        }
+    }
+
+    /// `/window`: Connor's context window and the selected model's limit.
+    fn show_window(&mut self) -> Result<(), String> {
+        if self.cli_chosen() {
+            return Err("a CLI instance sets its own context window".to_string());
+        }
+        let compact = self.effective_compact_at();
+        let text = match self.model_context_limit() {
+            Some(limit) => format!(
+                "context window {} (model limit {})",
+                StatusLines::tokens(compact),
+                StatusLines::tokens(limit)
+            ),
+            None => format!(
+                "context window {} (model limit unknown)",
+                StatusLines::tokens(compact)
+            ),
+        };
+        self.app.transcript.notice(text);
+        Ok(())
+    }
+
+    /// `/window <tokens|max>`: saved for this process and the next start; limited by the
+    /// selected model's context window.
+    fn set_window(&mut self, raw: &str) -> Result<(), String> {
+        self.not_running("change the context window")?;
+        if self.cli_chosen() {
+            return Err("a CLI instance sets its own context window".to_string());
+        }
+        let limit = self.model_context_limit();
+        let tokens = if raw.eq_ignore_ascii_case("max") {
+            limit.ok_or_else(|| {
+                "the model's context limit is unknown; give a token count".to_string()
+            })?
+        } else {
+            RunLimits::parse_context_window(raw)?
+        };
+        if let Some(limit) = limit
+            && tokens > limit
+        {
+            return Err(format!(
+                "context window {} is above the model's limit {}",
+                StatusLines::tokens(tokens),
+                StatusLines::tokens(limit)
+            ));
+        }
+        self.compact_at_tokens = tokens;
+        self.bridge.set_compact_at(tokens);
+        self.threads.set_compact_at(tokens);
+        let notice = if tokens == 0 {
+            "automatic compaction off".to_string()
+        } else {
+            match limit {
+                Some(limit) => format!(
+                    "context window set to {} (model limit {})",
+                    StatusLines::tokens(tokens),
+                    StatusLines::tokens(limit)
+                ),
+                None => format!("context window set to {}", StatusLines::tokens(tokens)),
+            }
+        };
+        self.app.transcript.notice(notice);
+        self.save_defaults(&[("context.window", Some(&tokens.to_string()))]);
         self.app.status = self.status();
         Ok(())
     }
@@ -682,7 +973,7 @@ impl Controller {
                     header: &open.header,
                     thread,
                     default_effort: self.models.default_effort(),
-                    compact_at_tokens: self.compact_at_tokens,
+                    compact_at_tokens: self.effective_compact_at(),
                     has_key,
                 });
                 StatusLines::thread(&status, &self.runs_on(status.effort.as_deref()))

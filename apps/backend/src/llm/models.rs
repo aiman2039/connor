@@ -154,6 +154,7 @@ mod tests {
         let entry = |models| CatalogEntry {
             fetched_ms: 1,
             models,
+            efforts: Vec::new(),
         };
         let lists = BTreeMap::from([
             (

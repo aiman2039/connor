@@ -203,7 +203,11 @@ async fn the_list_has_every_model_the_provider_offers() {
         context: None,
     }];
     let fetched_ms = CatalogCache::now_ms();
-    let entry = CatalogEntry { fetched_ms, models };
+    let entry = CatalogEntry {
+        fetched_ms,
+        models,
+        efforts: Vec::new(),
+    };
     CatalogCache::new(&root).save("openrouter", entry).unwrap();
     let mut c = controller(&root);
     submit(&mut c, "/model");
@@ -396,6 +400,53 @@ async fn status_shows_the_thread_and_works_during_a_run() {
     assert!(text.contains("in 2,000 (cache read 10"), "{text}");
     let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
     assert_eq!(thread.usage.output_tokens, 40);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_window_is_limited_by_the_models_context() {
+    let root = repo();
+    let model = ModelSettings::new(Provider::Anthropic, None, "high")
+        .unwrap()
+        .model;
+    CatalogCache::new(&root)
+        .save(
+            "anthropic",
+            CatalogEntry {
+                fetched_ms: CatalogCache::now_ms(),
+                models: vec![CatalogModel {
+                    id: model,
+                    name: None,
+                    context: Some(128_000),
+                }],
+                efforts: Vec::new(),
+            },
+        )
+        .unwrap();
+    let mut c = controller(&root);
+    submit(&mut c, "/window");
+    assert_eq!(
+        last_notice(&c),
+        "context window 128,000 (model limit 128,000)"
+    );
+    submit(&mut c, "/window 200k");
+    assert!(
+        c.app
+            .flash
+            .as_deref()
+            .unwrap_or_default()
+            .contains("context window 200,000 is above the model's limit 128,000"),
+        "{:?}",
+        c.app.flash
+    );
+    submit(&mut c, "/window 100k");
+    assert_eq!(
+        last_notice(&c),
+        "context window set to 100,000 (model limit 128,000)"
+    );
+    assert_eq!(c.compact_at_tokens, 100_000);
+    assert_eq!(c.app.status.compact_at, 100_000);
+    submit(&mut c, "/window max");
+    assert_eq!(c.compact_at_tokens, 128_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]

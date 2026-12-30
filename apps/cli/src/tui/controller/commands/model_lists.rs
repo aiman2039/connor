@@ -14,8 +14,9 @@ use connor_backend::llm::{
 use super::Controller;
 use crate::tui::sheet::SheetKind;
 
-/// A provider's label (`openrouter:work`, `cli:codex`) and what it answered.
-type Answer = (String, Result<Vec<CatalogModel>, String>);
+/// A provider's label (`openrouter:work`, `cli:codex`) and what it answered: its models and,
+/// for an agent CLI, the effort levels its session offers.
+type Answer = (String, Result<(Vec<CatalogModel>, Vec<String>), String>);
 
 pub(in crate::tui::controller) struct ModelLists {
     /// Providers and agent CLIs may be asked.
@@ -96,8 +97,10 @@ impl Controller {
             let tx = self.lists.tx.clone();
             self.bridge.handle().spawn(async move {
                 let answer = match ModelCatalog::fetch(&client).await {
-                    Some(answer) => answer.map_err(|err| err.to_string()),
-                    None => Ok(Vec::new()),
+                    Some(answer) => answer
+                        .map(|models| (models, Vec::new()))
+                        .map_err(|err| err.to_string()),
+                    None => Ok((Vec::new(), Vec::new())),
                 };
                 let _ = tx.send((label, answer));
             });
@@ -119,7 +122,7 @@ impl Controller {
             let tx = self.lists.tx.clone();
             self.bridge.handle().spawn(async move {
                 let answer = match dir {
-                    Ok(dir) => CliModelProbe::run(&launch, &dir)
+                    Ok(dir) => CliModelProbe::run_efforts(&launch, &dir)
                         .await
                         .map_err(|err| err.to_string()),
                     Err(err) => Err(err.to_string()),
@@ -147,10 +150,11 @@ impl Controller {
         for (label, answer) in answers {
             self.lists.loading.remove(&label);
             match answer {
-                Ok(models) => {
+                Ok((models, efforts)) => {
                     let entry = CatalogEntry {
                         fetched_ms: CatalogCache::now_ms(),
                         models,
+                        efforts,
                     };
                     // Not saved: the next `/model` asks again.
                     let _ = cache.save(&label, entry.clone());

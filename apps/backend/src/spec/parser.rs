@@ -1390,12 +1390,9 @@ flow chat
                 "$id"
             ]
         );
-        let spec = SpecParser::parse_dsl("component a\nflow f\n  a -> web/app/[...slug]\n", "a")
-            .unwrap();
-        assert_eq!(
-            spec.flows[0].steps[0].to.folder,
-            "web/app/[...slug]"
-        );
+        let spec =
+            SpecParser::parse_dsl("component a\nflow f\n  a -> web/app/[...slug]\n", "a").unwrap();
+        assert_eq!(spec.flows[0].steps[0].to.folder, "web/app/[...slug]");
     }
 
     const MACHINE: &str = "component a\nmachine run\n  enum a.Phase\n  table a.TABLE\n  initial idle\n  terminal done\n  idle -> busy on send\n  busy -> done on finish\n  invariant idle -> done via busy\n  invariant never done -> idle\nflow f\n  a -> a\n";

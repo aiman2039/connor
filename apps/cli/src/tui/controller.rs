@@ -107,6 +107,15 @@ struct ShowThread {
     saved: usize,
 }
 
+/// A new thread whose worktree is made on a worker, so the TUI stays responsive.
+struct Starting {
+    rx: std::sync::mpsc::Receiver<Result<ShowThread, String>>,
+    /// The transcript entries at the start: later notices move into the new thread.
+    notes_from: usize,
+    /// The effort `/effort` set while the thread was starting.
+    effort: Option<String>,
+}
+
 /// The thread on screen; [`RunState`] says whether a run holds it.
 struct OpenThread {
     /// Keeps other processes from writing this thread while it is open here.
@@ -125,6 +134,8 @@ pub struct Controller {
     defaults: NewThreadDefaults,
     /// The model of the CLI instance in `defaults`; `None`: the tool chooses.
     tool_model: Option<String>,
+    /// The effort `/effort` chose for the next new thread on a CLI instance.
+    tool_effort: Option<String>,
     /// Where `/model` and `/effort` save the defaults for the next start; `None` in tests.
     settings_home: Option<PathBuf>,
     /// Clients per provider and effort; its default effort is the one from the command line.
@@ -206,6 +217,8 @@ pub struct Controller {
     heartbeat: Option<WorkerBeat>,
     /// `/worktree apply`: the thread and the preview that `/worktree apply confirm` applies.
     apply_preview: Option<(String, connor_backend::agent::ApplyPreview)>,
+    /// A new thread being set up on a worker.
+    starting: Option<Starting>,
 }
 
 /// How often the thread list is read again without a change here.
@@ -275,6 +288,7 @@ impl Controller {
             root,
             defaults,
             tool_model,
+            tool_effort: None,
             settings_home,
             models,
             threads,
@@ -304,6 +318,7 @@ impl Controller {
             stash: Vec::new(),
             esc_armed: false,
             apply_preview: None,
+            starting: None,
             redraw: false,
             suspend: false,
             clipboard: Box::new(SystemClipboard),
@@ -424,6 +439,7 @@ impl Controller {
         self.poll_check();
         self.poll_mcp_restart();
         self.poll_init();
+        self.poll_start();
         self.poll_review();
         self.poll_models();
         self.poll_workers();
@@ -460,6 +476,56 @@ impl Controller {
             || self.counting.is_some()
             || matches!(self.init, commands::InitState::Asking(_))
             || self.review.busy()
+            || self.starting.is_some()
+    }
+
+    /// Opens a new thread once its worktree is ready.
+    fn poll_start(&mut self) {
+        let Some(starting) = &self.starting else {
+            return;
+        };
+        let result = match starting.rx.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err("the thread setup stopped before it ended".to_string())
+            }
+        };
+        let Starting {
+            notes_from, effort, ..
+        } = self.starting.take().expect("checked above");
+        let carried: Vec<Entry> = self
+            .app
+            .transcript
+            .entries
+            .get(notes_from..)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter(|entry| matches!(entry, Entry::Notice(_)))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.app.flash = None;
+        match result {
+            Ok(mut input) => {
+                if let Some(effort) = effort {
+                    input.header.effort = Some(effort);
+                }
+                if let Err(err) = self.show(input) {
+                    self.app.transcript.notice(err);
+                    return;
+                }
+                for entry in carried {
+                    self.app.transcript.push(entry);
+                }
+            }
+            Err(err) => self
+                .app
+                .transcript
+                .notice(format!("cannot start the thread: {err}")),
+        }
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -847,6 +913,9 @@ impl Controller {
         let model = open.header.model.clone();
         let header = open.header.clone();
         self.sync_run_flags();
+        let compact_at = self.effective_compact_at();
+        self.bridge.set_compact_at(compact_at);
+        self.threads.set_compact_at(compact_at);
         self.bridge.start(RunInput {
             client,
             thread,
@@ -886,6 +955,9 @@ impl Controller {
             cancel: self.cancel.clone(),
         };
         self.sync_run_flags();
+        let compact_at = self.effective_compact_at();
+        self.bridge.set_compact_at(compact_at);
+        self.threads.set_compact_at(compact_at);
         self.bridge.start_cli(run);
         Ok(())
     }
@@ -1024,7 +1096,8 @@ impl Controller {
             Some(connor_backend::llm::DefaultProvider::Cli(id)) => {
                 let (provider, driver) = Self::cli_thread_model(&id)?;
                 let model = self.tool_model.clone().unwrap_or(driver);
-                return self.new_thread_on(goal, item, (provider, model, None), None);
+                let effort = self.tool_effort.clone();
+                return self.new_thread_on(goal, item, (provider, model, effort), None);
             }
             Some(connor_backend::llm::DefaultProvider::Api(account)) => {
                 self.models
@@ -1065,15 +1138,20 @@ impl Controller {
         (provider, model, effort): (String, String, Option<String>),
         fallback: Option<&FallbackChoice>,
     ) -> Result<(), String> {
+        if self.starting.is_some() {
+            return Err("a new thread is still starting; wait for it to open".to_string());
+        }
         // Every root thread is a lead (#657): it may start child threads on components.
         let orchestrate = true;
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
+        let defer = item.is_none() && self.defaults.worktree;
         let worktree = match item {
             _ if !self.defaults.worktree => None,
             Some(item) => {
                 ForgeStart::worktree(&self.root, &id, item).map_err(|err| err.to_string())?
             }
+            None if defer => None,
             None => WorktreeHelpers::create(NewWorktree {
                 root: &self.root,
                 thread_id: &id,
@@ -1107,6 +1185,9 @@ impl Controller {
         if let Some(fallback) = fallback {
             fallback.note(&mut thread);
         }
+        if defer {
+            return self.start_on_worker(header, thread);
+        }
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
@@ -1122,6 +1203,55 @@ impl Controller {
             thread,
             saved: 0,
         })
+    }
+
+    /// Creates the new thread's worktree and record on a worker: the TUI stays responsive
+    /// and shows progress until the thread opens.
+    fn start_on_worker(
+        &mut self,
+        header: ThreadHeader,
+        mut thread: AgentThread,
+    ) -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = self.root.clone();
+        let label = header.provider.clone();
+        self.bridge.handle().spawn(async move {
+            let done = tokio::task::spawn_blocking(move || -> Result<ShowThread, String> {
+                let worktree = WorktreeHelpers::create(NewWorktree {
+                    root: &root,
+                    thread_id: &header.id,
+                    from: None,
+                })
+                .map_err(|err| err.to_string())?;
+                let header = ThreadHeader { worktree, ..header };
+                let store = ThreadStore::new(&root);
+                store
+                    .create(&header, &thread)
+                    .map_err(|err| err.to_string())?;
+                thread.notices_saved = thread.notices.len();
+                let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
+                Ok(ShowThread {
+                    lock,
+                    header,
+                    thread,
+                    saved: 0,
+                })
+            });
+            let result = match done.await {
+                Ok(result) => result,
+                Err(err) => Err(err.to_string()),
+            };
+            let _ = tx.send(result);
+        });
+        let progress = format!("setting up a new thread on {label}…");
+        self.app.transcript.notice(progress.clone());
+        self.app.flash = Some(progress);
+        self.starting = Some(Starting {
+            rx,
+            notes_from: self.app.transcript.entries.len(),
+            effort: None,
+        });
+        Ok(())
     }
 
     /// A new thread from the open thread's last finished reply, on a branch from its tip.

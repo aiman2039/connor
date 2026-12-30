@@ -1,6 +1,9 @@
 //! Text pasted in one piece: it goes where typing goes, and it never answers, sends or picks
 //! anything.
 
+use std::path::Path;
+
+use connor_backend::agent::AttachmentHelpers;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::Controller;
@@ -24,6 +27,7 @@ impl Controller {
             self.app.flash = None;
             self.app.quit_armed = false;
             self.app.view = View::Chat;
+            let text = Self::pasted_image_mention(&text).unwrap_or(text);
             self.app.input.insert_text(&text);
             self.app.recent_cursor = None;
             self.reopen_popup();
@@ -53,6 +57,18 @@ impl Controller {
         }
         let field = ctx.secret || ctx.overlay || ctx.sheet || ctx.search;
         !field && ctx.view != View::Threads
+    }
+
+    /// A terminal that pastes a clipboard image as the path of a temp file (Terminator):
+    /// make it an `@` mention so sending attaches the image.
+    fn pasted_image_mention(text: &str) -> Option<String> {
+        if text.contains('\n') {
+            return None;
+        }
+        let path = text.trim();
+        let file = Path::new(path);
+        (file.is_absolute() && AttachmentHelpers::is_image_path(path) && file.is_file())
+            .then(|| format!("@{path} "))
     }
 
     /// One kind of line break, blanks for tabs, no other control characters, and no line
@@ -87,6 +103,21 @@ mod tests {
             Controller::pasted_text("a\r\nb\rc\td\u{1b}[0m\n\n"),
             "a\nb\nc    d[0m"
         );
+    }
+
+    #[test]
+    fn a_pasted_absolute_image_path_becomes_a_mention() {
+        let path =
+            std::env::temp_dir().join(format!("connor-paste-test-{}.png", std::process::id()));
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let text = path.to_string_lossy().to_string();
+        assert_eq!(
+            Controller::pasted_image_mention(&text),
+            Some(format!("@{text} "))
+        );
+        assert_eq!(Controller::pasted_image_mention("shot.png"), None);
+        assert_eq!(Controller::pasted_image_mention("/no/such.png"), None);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

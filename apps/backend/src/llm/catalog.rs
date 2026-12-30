@@ -22,7 +22,7 @@ pub struct CatalogModel {
     /// The provider's display name, when it gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Context window in tokens, when the provider gives it (OpenRouter).
+    /// Context window in tokens, when the provider gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<u64>,
 }
@@ -32,6 +32,9 @@ pub struct CatalogModel {
 pub struct CatalogEntry {
     pub fetched_ms: u64,
     pub models: Vec<CatalogModel>,
+    /// Effort levels of an agent CLI's session, when it has an effort selector.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
 }
 
 pub struct ModelCatalog;
@@ -73,7 +76,9 @@ impl ModelCatalog {
                     .find_map(|k| m.get(*k).and_then(Value::as_str))
                     .filter(|n| *n != id)
                     .map(str::to_string);
-                let context = m.get("context_length").and_then(Value::as_u64);
+                let context = ["context_length", "context_window", "max_input_tokens"]
+                    .iter()
+                    .find_map(|k| m.get(*k).and_then(Value::as_u64));
                 Some(CatalogModel { id, name, context })
             })
             .filter(|m| provider != Provider::OpenAi || Self::is_chat(&m.id))
@@ -162,6 +167,7 @@ mod tests {
         let openrouter = json!({ "data": [
             { "id": "z/b", "name": "Z B", "context_length": 128_000 },
             { "id": "a/a", "name": "a/a" },
+            { "id": "c/c", "name": "C C", "max_input_tokens": 200_000 },
         ]});
         assert_eq!(
             ModelCatalog::parse(&openrouter, Provider::OpenRouter),
@@ -170,6 +176,11 @@ mod tests {
                     id: "a/a".into(),
                     name: None,
                     context: None
+                },
+                CatalogModel {
+                    id: "c/c".into(),
+                    name: Some("C C".into()),
+                    context: Some(200_000)
                 },
                 CatalogModel {
                     id: "z/b".into(),
@@ -204,6 +215,7 @@ mod tests {
                 name: None,
                 context: None,
             }],
+            efforts: Vec::new(),
         };
         cache.save("openai", entry(1)).unwrap();
         cache.save("openrouter", entry(2)).unwrap();

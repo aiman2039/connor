@@ -20,6 +20,14 @@ impl CliModelProbe {
     /// The models of `launch`'s model selector, the current one first. Empty when the
     /// adapter has no model selector.
     pub async fn run(launch: &CliLaunch, cwd: &Path) -> Result<Vec<CatalogModel>, CliError> {
+        Ok(Self::run_efforts(launch, cwd).await?.0)
+    }
+
+    /// The models of `launch`'s model selector, and the effort levels of its effort selector.
+    pub async fn run_efforts(
+        launch: &CliLaunch,
+        cwd: &Path,
+    ) -> Result<(Vec<CatalogModel>, Vec<String>), CliError> {
         let (process, lines) = AdapterProcess::spawn(launch, cwd)?;
         let cwd = cwd.to_path_buf();
         let result = Client
@@ -43,9 +51,8 @@ impl CliModelProbe {
                         .block_task()
                         .await
                         .map_err(CliTurn::protocol)?;
-                    Ok::<_, CliError>(Self::models(
-                        created.config_options.as_deref().unwrap_or_default(),
-                    ))
+                    let options = created.config_options.as_deref().unwrap_or_default();
+                    Ok::<_, CliError>((Self::models(options), Self::efforts(options)))
                 };
                 Ok(tokio::time::timeout(START_TIMEOUT, ask)
                     .await
@@ -65,6 +72,11 @@ impl CliModelProbe {
             }),
         };
         models.map_err(|err| CliTurn::with_stderr(err, &process))
+    }
+
+    /// The offered levels of the effort selector (category `thought_level`, or id `effort`).
+    fn efforts(options: &[SessionConfigOption]) -> Vec<String> {
+        super::ModeState::effort_from_options(options).map_or_default(|e| e.offered)
     }
 
     /// The options of the model selector (category `model`, or id `model`).

@@ -10,6 +10,7 @@
 //! queue waits until the user acts (sends a message, sends the queue, or drops items), as
 //! an interrupted wait waits for Resume.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -276,6 +277,29 @@ impl ThreadSaver {
             .unwrap_or_default()
             .into_iter()
             .find(|q| q.from == QueuedFrom::User && !thread.steered.contains(&q.id))
+    }
+
+    /// Returns once a message of the user waits for `id`, ignoring `steered` ids.
+    pub(in crate::agent) async fn message_waits_for(&self, id: &str, steered: &BTreeSet<u64>) {
+        let Some(store) = self.steers() else {
+            std::future::pending::<()>().await;
+            return;
+        };
+        let mut queued = QUEUED.subscribe();
+        queued.borrow_and_update();
+        loop {
+            if queued.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            let waiting = ThreadQueue::open(store)
+                .items(id)
+                .unwrap_or_default()
+                .into_iter()
+                .any(|q| q.from == QueuedFrom::User && !steered.contains(&q.id));
+            if waiting {
+                return;
+            }
+        }
     }
 
     /// Returns once a message of the user waits for `thread`.

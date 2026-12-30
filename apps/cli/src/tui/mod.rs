@@ -48,6 +48,8 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use connor_backend::agent::RunLimits;
+use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
@@ -88,9 +90,9 @@ pub struct TuiArgs {
     #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
-    /// (0 = never).
-    #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_COMPACT_AT_TOKENS)]
-    compact_at: u64,
+    /// (0 = never; default: the `context.window` setting).
+    #[arg(long)]
+    compact_at: Option<u64>,
     /// Run new threads in the main tree instead of their own git worktree and branch.
     #[arg(long)]
     no_worktree: bool,
@@ -136,6 +138,7 @@ impl TuiCommand {
         crate::state::SessionData::prepare(&root);
         let defaults = Self::defaults(args, &root)?;
         let clients = Self::clients(args)?;
+        let compact_at_tokens = Self::compact_at(args)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -146,7 +149,7 @@ impl TuiCommand {
             defaults,
             clients,
             max_steps: args.max_steps,
-            compact_at_tokens: args.compact_at,
+            compact_at_tokens,
         });
         if let Some(id) = &args.resume {
             controller.open_thread(id)?;
@@ -311,6 +314,18 @@ impl TuiCommand {
         guard.resume()?;
         controller.editor_finished(result);
         Ok(())
+    }
+
+    fn compact_at(args: &TuiArgs) -> Result<u64, String> {
+        if let Some(tokens) = args.compact_at {
+            return Ok(tokens);
+        }
+        let raw = LayeredSettings::var("CONNOR_CONTEXT_WINDOW");
+        match raw {
+            Some(raw) => RunLimits::parse_context_window(&raw)
+                .map_err(|err| format!("context.window: {err}")),
+            None => Ok(RunLimits::DEFAULT_COMPACT_AT_TOKENS),
+        }
     }
 
     fn defaults(args: &TuiArgs, root: &std::path::Path) -> Result<NewThreadDefaults, String> {

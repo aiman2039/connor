@@ -53,6 +53,7 @@ fn launch(scenario: &str) -> CliLaunch {
         mode: "default".to_string(),
         model: None,
         preferred_models: Vec::new(),
+        effort: None,
     }
 }
 
@@ -444,6 +445,40 @@ async fn the_instance_model_is_selected_or_refused() {
         .end
         .unwrap_err();
     assert!(err.to_string().contains("no model selector"), "{err}");
+}
+
+/// #957: the thread's effort is selected through the session's effort selector; absent or
+/// unoffered levels are refused.
+#[tokio::test]
+async fn the_thread_effort_is_selected_or_refused() {
+    let repo = repo("options-effort");
+    let mut chosen = launch("options-model");
+    chosen.effort = Some("high".to_string());
+    let out = turn_on(&repo.root, &chosen, None, Answer::Drop, None).await;
+    out.end.unwrap();
+    let running = out.states[0].model.clone().unwrap();
+    assert_eq!(
+        (running.model.as_deref(), running.effort.as_deref()),
+        (Some("m1"), Some("high"))
+    );
+    assert_eq!(running.efforts, ["low", "high"]);
+    chosen.effort = Some("max".to_string());
+    let err = turn_on(&repo.root, &chosen, None, Answer::Drop, None)
+        .await
+        .end
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("does not offer effort `max` (it offers low, high)"),
+        "{err}"
+    );
+    let mut bare = launch("options-no-effort");
+    bare.effort = Some("high".to_string());
+    let err = turn_on(&repo.root, &bare, None, Answer::Drop, None)
+        .await
+        .end
+        .unwrap_err();
+    assert!(err.to_string().contains("has no effort setting"), "{err}");
 }
 
 #[tokio::test]

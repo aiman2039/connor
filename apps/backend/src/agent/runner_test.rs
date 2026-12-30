@@ -3294,6 +3294,42 @@ mod steering {
     }
 
     #[tokio::test]
+    async fn a_message_interrupts_a_running_command() {
+        let script = "sleep 60 & echo $! > pid; wait";
+        let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
+        let (mut f, _) = saved(vec![
+            call("c1", "run_command", json!({ "argv": argv })),
+            text("done"),
+        ]);
+        f.thread.allowed_commands.insert(argv);
+        let root = f.root.clone();
+        let queued = tokio::spawn(async move {
+            let pid = root.join("pid");
+            while !pid.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let store = ThreadStore::new(&root);
+            ThreadQueue::open(&store)
+                .push("t1", NewQueued::new("stop and do this", QueuedFrom::User))
+                .unwrap();
+        });
+        let started = std::time::Instant::now();
+        let end = send(&mut f, "go", |_| {}).await;
+        queued.await.unwrap();
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(process_ends(&f.root.join("pid")).await);
+        let last = &f.requests()[1].messages;
+        assert_valid_history(last);
+        assert!(matches!(
+            last[2].content.first(),
+            Some(ContentBlock::ToolResult { content, is_error: true, .. })
+                if content.contains("the user sent a new message")
+        ));
+        assert_eq!(texts(&last[2]), ["stop and do this"]);
+    }
+
+    #[tokio::test]
     async fn a_run_that_makes_no_step_leaves_the_queue_for_the_next_run() {
         let (mut f, store) = saved(vec![text("done")]);
         push(&store, QueuedFrom::User, "kept");

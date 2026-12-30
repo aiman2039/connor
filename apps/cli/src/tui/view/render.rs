@@ -621,7 +621,9 @@ impl Render {
     fn progress(app: &App, width: usize) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
         lines.extend(Self::activity(app, width));
-        if let Some((step, text)) = Self::step(app) {
+        if app.status.running
+            && let Some((step, text)) = Self::step(app)
+        {
             let used = step.chars().count() + 3;
             lines.push(Line::from(vec![
                 Span::raw(format!(" {step}  ")),
@@ -1450,6 +1452,10 @@ mod tests {
         let text = screen(&app);
         assert!(text.contains("Stopping after this step"), "{text}");
         assert!(!text.contains("Step 3"), "{text}");
+        // A step left in progress by a run that ended is not shown when no run goes on.
+        app.status.running = false;
+        app.todos[1].status = TodoStatus::InProgress;
+        assert!(!screen(&app).contains("Step 2"), "{text}");
     }
 
     #[test]

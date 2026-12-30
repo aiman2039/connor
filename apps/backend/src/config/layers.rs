@@ -64,7 +64,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 13] = [
+pub const SETTING_KEYS: [SettingKey; 14] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -90,6 +90,13 @@ pub const SETTING_KEYS: [SettingKey; 13] = [
         key: "model.fallback",
         env: "CONNOR_FALLBACK",
         default: "off",
+        personal: true,
+        user_only: false,
+    },
+    SettingKey {
+        key: "context.window",
+        env: "CONNOR_CONTEXT_WINDOW",
+        default: "150000",
         personal: true,
         user_only: false,
     },

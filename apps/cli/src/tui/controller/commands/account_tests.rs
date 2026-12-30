@@ -207,11 +207,24 @@ async fn login_cancel_keeps_nothing_and_bad_providers_are_refused() {
     assert!(notices(&c).contains("key is empty"), "{}", notices(&c));
 }
 
+/// Waits until the new thread opened: its worktree is made on a worker.
+async fn opened(c: &mut Controller) {
+    for _ in 0..600 {
+        c.drain();
+        if c.app.status.thread_id.is_some() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the new thread did not open");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn delete_asks_first_refuses_dirty_worktrees_and_keeps_the_branch() {
     let root = repo(true);
     let mut c = controller(&root, true);
     type_line(&mut c, "/new to delete");
+    opened(&mut c).await;
     let id = c.app.status.thread_id.clone().unwrap();
     let header = ThreadStore::new(&root).header(&id).unwrap();
     let worktree = header.worktree.unwrap();
