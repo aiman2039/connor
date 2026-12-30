@@ -24,10 +24,8 @@ impl Controller {
             "help" => self.show_help(cmd.arg(0))?,
             "new" => self.new_thread(cmd.arg(0))?,
             "orchestrate" => {
-                self.orchestrate_next = true;
-                let made = self.new_thread(cmd.arg(0));
-                self.orchestrate_next = false;
-                made?;
+                // Every root thread is a lead now; the command keeps its notice.
+                self.new_thread(cmd.arg(0))?;
                 self.app.transcript.notice(
                     "Lead thread: it may start threads on components (spawn_thread), each in its own worktree, running in this process. Their permission requests come to you in Threads (Tab); quitting stops them.".to_string(),
                 );

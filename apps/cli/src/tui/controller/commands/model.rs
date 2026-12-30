@@ -440,12 +440,16 @@ impl Controller {
             .require_account_key(&account)
             .map_err(|err| Self::key_error(choice.provider, &err))?;
         let label = choice.label();
+        let provider = choice.provider;
+        let model = choice.model.clone();
         if let Some(header) = self.open_header()? {
             let handoff = self.move_thread(ThreadHeader {
                 provider: account.label(),
                 model: choice.model,
                 ..header
             })?;
+            // The pick in this thread is also what new threads start on.
+            self.remember_choice(provider, &model)?;
             self.app.transcript.notice(
                 handoff
                     .unwrap_or_else(|| format!("now on {label}; the history goes to it as it is")),
@@ -457,16 +461,21 @@ impl Controller {
                 .transcript
                 .notice(format!("this thread runs on {label}"));
         } else {
-            let effort = self.defaults.settings.effort.clone();
-            self.defaults.settings =
-                ModelSettings::new(choice.provider, Some(choice.model), &effort)
-                    .map_err(|err| err.to_string())?;
-            self.defaults.instance = None;
+            self.remember_choice(choice.provider, &choice.model)?;
             self.app
                 .transcript
                 .notice(format!("new threads start on {label}"));
         }
         self.app.status = self.status();
+        Ok(())
+    }
+
+    /// The model a pick or an effort change in a thread leaves for new threads.
+    pub(super) fn remember_choice(&mut self, provider: Provider, model: &str) -> Result<(), String> {
+        let effort = self.defaults.settings.effort.clone();
+        self.defaults.settings = ModelSettings::new(provider, Some(model.to_string()), &effort)
+            .map_err(|err| err.to_string())?;
+        self.defaults.instance = None;
         Ok(())
     }
 
@@ -574,9 +583,11 @@ impl Controller {
                 effort: Some(effort.clone()),
                 ..header
             })?;
+            // The effort in this thread is also what new threads start on.
+            self.defaults.settings.effort.clone_from(&effort);
             self.app
                 .transcript
-                .notice(format!("effort {effort} for this thread"));
+                .notice(format!("effort {effort} for this thread and new threads"));
         } else {
             self.defaults.settings.effort.clone_from(&effort);
             self.app

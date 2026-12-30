@@ -49,7 +49,9 @@ default-features = false
 
 [workspace.dependencies.reqwest]
 version = "=0.13.5"
-features = ["rustls", "json", "stream"]
+# `gzip`: send `Accept-Encoding: gzip` and decode the answer (OpenRouter and the other
+# API providers compress: model lists, JSON bodies and SSE streams).
+features = ["rustls", "json", "stream", "gzip"]
 default-features = false
 
 [workspace.dependencies.serde]

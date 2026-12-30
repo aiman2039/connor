@@ -534,8 +534,9 @@ async fn delegate_inner() {
     allow_child(&mut c, &root, &child);
     ended(&mut c).await;
     let text = said(&c);
+    // A root thread is a lead, so its turn's server carries the lead tools too.
     assert!(
-        text.contains("tools=delegate,propose_plan,todo error=false"),
+        text.contains("tools=delegate,propose_plan,todo,spawn_thread"),
         "{text}"
     );
     assert!(text.contains("child wrote=allow"), "{text}");

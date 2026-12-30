@@ -126,6 +126,17 @@ impl Controller {
         saved.map_err(|err| err.to_string())?;
         self.refresh_client();
         let name = account.label();
+        // A key for the provider the defaults cannot use yet makes it the default: the next
+        // new thread starts on it instead of asking again for the default provider's key.
+        if account.instance.is_none() && !self.models.has_key(self.defaults.settings.provider) {
+            let provider = account.provider;
+            let model = provider.curated_models().first().copied().unwrap_or_default();
+            self.remember_choice(provider, model)?;
+            self.app.status = self.status();
+            self.app
+                .transcript
+                .notice(format!("new threads now start on {name}/{model}"));
+        }
         self.app.transcript.notice(format!(
             "{name} key set for this Connor process. It is kept in memory only: never written to disk, logged or shown, and gone when Connor stops. /logout {name} forgets it."
         ));

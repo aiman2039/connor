@@ -129,8 +129,6 @@ pub struct Controller {
     threads: Arc<TuiThreads>,
     /// Changes when a child run here starts or ends; the thread list is read again.
     thread_changes: tokio::sync::watch::Receiver<u64>,
-    /// `/orchestrate`: the next new thread is a lead.
-    orchestrate_next: bool,
     /// The view and the draft a command line took the place of (`/` in Changes, "Rename");
     /// they come back when it is run or dropped.
     held: Option<(View, String)>,
@@ -266,7 +264,6 @@ impl Controller {
             models,
             threads,
             thread_changes,
-            orchestrate_next: false,
             held: None,
             new_plan: false,
             draft_parts: PromptParts::default(),
@@ -1045,7 +1042,8 @@ impl Controller {
         (provider, model, effort): (String, String, Option<String>),
         fallback: Option<&FallbackChoice>,
     ) -> Result<(), String> {
-        let orchestrate = std::mem::take(&mut self.orchestrate_next);
+        // Every root thread is a lead (#657): it may start child threads on components.
+        let orchestrate = true;
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = match item {
