@@ -46,7 +46,8 @@ pub struct ChatArgs {
     issue: Option<String>,
     #[command(flatten)]
     llm: ModelArgs,
-    /// Model calls per message before Connor stops and asks you to continue.
+    /// Model calls per message before Connor stops and asks you to continue (0 = no
+    /// limit).
     #[arg(long, default_value_t = RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this

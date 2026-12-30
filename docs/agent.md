@@ -38,12 +38,13 @@ The `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`; see [Settings](
 decides what happens to a call that needs approval:
 
 - `auto`: commands, MCP tool calls and writes outside the scope run as if you allowed
-  them once. Commands still run in the OS sandbox.
+  them once. Commands still run in the OS sandbox; a command the sandbox stops runs
+  without the sandbox, unless an `ask` rule matches it.
 - `ask`: each one stops and asks, as in the table below.
 
-These hold in both modes: plan mode stays read-only; the rule files above ask; a command
-the sandbox stopped asks before it runs without the sandbox; the turn-end gate holds the
-turn; agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
+These hold in both modes: plan mode stays read-only; the rule files above ask; an `ask`
+rule stops its command also without the sandbox; the turn-end gate holds the turn;
+agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
 runs. The setting is read from the managed file, the variable, `~/.connor/permissions.jsonc`
 and `~/.connor/settings.jsonc` only, so a repo cannot give itself `auto`.
 

@@ -476,7 +476,7 @@ impl PermissionsView {
         ));
         out.push(format!("file: {}", self.file));
         out.push(
-            "Always asked or refused: plan mode, rule files (.connor.md, .connor.jsonc, API snapshots), a command without the sandbox, the turn-end gate.".to_string(),
+            "Always asked or refused: plan mode, rule files (.connor.md, .connor.jsonc, API snapshots), the turn-end gate.".to_string(),
         );
         out.push("Edit `~/.connor/permissions.jsonc` to change them.".to_string());
         out

@@ -8,6 +8,7 @@ pub struct RunLimits {
     /// Output tokens of one model call.
     pub max_tokens: u32,
     /// Model calls per `send`/`resume` before the run stops with [`super::RunEnd::StepLimit`].
+    /// `0` = no limit.
     pub max_steps: usize,
     /// Compact the history before a model call once the previous call used more tokens
     /// than this. `0` = never compact automatically.
@@ -18,7 +19,8 @@ pub struct RunLimits {
 
 impl RunLimits {
     pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
-    pub const DEFAULT_MAX_STEPS: usize = 50;
+    /// No limit on model calls per message.
+    pub const DEFAULT_MAX_STEPS: usize = 0;
     pub const DEFAULT_COMPACT_AT_TOKENS: u64 = 150_000;
 }
 

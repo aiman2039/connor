@@ -1,11 +1,11 @@
 //! The `permissions` setting (#848): whether a call that needs approval asks the user.
 //!
 //! `auto` (the default) runs commands, MCP tool calls and writes outside the scope without
-//! asking. `ask` stops for each one. In both modes these still ask or are refused: plan
-//! mode, a write to a file that defines or proves the rules (`.connor.md`, `.connor.jsonc`,
-//! the API snapshot, the local settings file, a test behind a `holds`
-//! statement), a command the sandbox stopped (it would run without the sandbox), and the
-//! turn-end gate.
+//! asking, and also a command the sandbox stopped (it runs without the sandbox, unless an
+//! `ask` rule names it). `ask` stops for each one. In both modes these still ask or are
+//! refused: plan mode, a write to a file that defines or proves the rules (`.connor.md`,
+//! `.connor.jsonc`, the API snapshot, the local settings file, a test behind a `holds`
+//! statement), and the turn-end gate.
 
 use super::rules::{CommandRules, ModeSetting, RuleAction};
 use super::tools::Approval;
@@ -55,8 +55,8 @@ impl PermissionMode {
     }
 
     /// `true` when `approval` runs without asking: in `Auto`, a command no `ask` rule
-    /// matches, an MCP tool call or a write whose only reason is that the file is outside
-    /// the scope.
+    /// matches (also its unsandboxed escalation), an MCP tool call or a write whose only
+    /// reason is that the file is outside the scope.
     pub fn allows(self, approval: &Approval) -> bool {
         self.allows_with(approval, CommandRules::current)
     }
@@ -65,15 +65,13 @@ impl PermissionMode {
     fn allows_with(self, approval: &Approval, rules: impl FnOnce() -> CommandRules) -> bool {
         self == Self::Auto
             && match approval {
-                Approval::Command { argv } => {
+                Approval::Command { argv } | Approval::Unsandboxed { argv, .. } => {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
                 Approval::Mcp { .. } => true,
                 Approval::Write { reason, .. } => reason.contains(OUTSIDE_SCOPE),
                 // Only the user answers a question, also under `permissions: auto`.
-                Approval::Unsandboxed { .. }
-                | Approval::TurnGate { .. }
-                | Approval::Question { .. } => false,
+                Approval::TurnGate { .. } | Approval::Question { .. } => false,
             }
     }
 }
@@ -116,16 +114,18 @@ mod tests {
             input: json!({}),
         };
         let outside = write("`b/x.rs` is outside the active scope `a`");
+        let unsandboxed = Approval::Unsandboxed {
+            argv: vec!["make".to_string()],
+            output: String::new(),
+        };
         let auto = PermissionMode::Auto;
         assert!(auto.allows(&command) && auto.allows(&mcp) && auto.allows(&outside));
+        assert!(auto.allows(&unsandboxed));
+        assert!(!PermissionMode::Ask.allows(&unsandboxed));
         for protected in [
             write("`.connor.md` defines the component; changes need approval"),
             write("`connor-api.json` is the approved public API; changes need approval"),
             write("`a/t.rs` holds the test that proves a statement; changes need approval"),
-            Approval::Unsandboxed {
-                argv: vec!["make".to_string()],
-                output: String::new(),
-            },
             Approval::TurnGate {
                 reason: "new findings".to_string(),
             },
@@ -157,5 +157,10 @@ mod tests {
         let auto = PermissionMode::Auto;
         assert!(!auto.allows_with(&command(&["git", "push", "origin"]), rules));
         assert!(auto.allows_with(&command(&["git", "fetch"]), rules));
+        let unsandboxed = Approval::Unsandboxed {
+            argv: vec!["git".to_string(), "push".to_string(), "origin".to_string()],
+            output: String::new(),
+        };
+        assert!(!auto.allows_with(&unsandboxed, rules));
     }
 }

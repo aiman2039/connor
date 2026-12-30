@@ -647,7 +647,7 @@ impl AgentRunner<'_> {
         let cancel = thread.cancel.clone();
         let mut steps = 0;
         let mut first = true;
-        while steps < self.limits.max_steps {
+        while self.limits.max_steps == 0 || steps < self.limits.max_steps {
             let step = usize::from(!std::mem::take(&mut first));
             steps += 1;
             if thread.cancel_requested() {
@@ -1010,13 +1010,23 @@ impl AgentRunner<'_> {
                 let Some(outcome) = RunCancel::race(cancel.as_ref(), work).await else {
                     break 'run (format!("not finished: {CANCELLED}"), true, true);
                 };
-                // `permissions: auto` (#848): the call runs as if the user allowed it once.
-                // A protected write, or a command the sandbox then stops, still asks.
+                // `permissions: auto` (#848): the call runs as if the user allowed it once,
+                // and a command the sandbox then stops runs without the sandbox. A protected
+                // write still asks.
                 let ToolOutcome::NeedsApproval(approval) = &outcome else {
                     break outcome;
                 };
-                if gate == Gate::Check && self.limits.permissions.allows(approval) {
-                    gate = Gate::Approved;
+                let retry = match (approval, gate) {
+                    (Approval::Unsandboxed { .. }, Gate::Check | Gate::Approved) => {
+                        Some(Gate::Unsandboxed)
+                    }
+                    (_, Gate::Check) => Some(Gate::Approved),
+                    _ => None,
+                };
+                if let Some(next) = retry
+                    && self.limits.permissions.allows(approval)
+                {
+                    gate = next;
                     continue;
                 }
                 let asked = HookedCall {

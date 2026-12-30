@@ -310,7 +310,8 @@ struct FixRun<'a> {
 
 #[derive(clap::Args)]
 struct AcpArgs {
-    /// Model calls per prompt before Connor stops and asks the editor to continue.
+    /// Model calls per prompt before Connor stops and asks the editor to continue (0 = no
+    /// limit).
     #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
