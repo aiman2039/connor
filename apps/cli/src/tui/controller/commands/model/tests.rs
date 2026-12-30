@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
+use connor_backend::config::{LayeredSettings, SETTING_KEYS};
 use connor_backend::llm::{
     CatalogCache, CatalogEntry, CatalogModel, ContentBlock, Message, ModelClient, ModelPool,
     ModelResponse, ModelSettings, Provider, Role, ScriptedClient, StopReason, Usage,
@@ -395,4 +396,42 @@ async fn status_shows_the_thread_and_works_during_a_run() {
     assert!(text.contains("in 2,000 (cache read 10"), "{text}");
     let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
     assert_eq!(thread.usage.output_tokens, 40);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_is_saved_for_the_next_start() {
+    let root = repo();
+    let home = connor_backend::scope::TestRepo::new("tui-model-home");
+    let saved = |name: &str| {
+        let settings = LayeredSettings::load(Some(&home), &root).unwrap();
+        let key = SETTING_KEYS.iter().find(|k| k.key == name).unwrap();
+        settings.resolve(key, &|_| None).value
+    };
+    let mut c = controller(&root);
+    c.settings_home = Some(home.to_path_buf());
+
+    // Before a thread, and in an open one.
+    submit(&mut c, "/effort low");
+    assert_eq!(saved("model.effort").as_deref(), Some("low"));
+    assert_eq!(saved("model.provider"), None);
+    submit(&mut c, "/model openai/gpt-5-mini");
+    assert_eq!(saved("model.provider").as_deref(), Some("openai"));
+    assert_eq!(saved("model.name").as_deref(), Some("gpt-5-mini"));
+    submit(&mut c, "hello");
+    settle(&mut c).await;
+    submit(&mut c, "/model anthropic/claude-sonnet-5-5");
+    assert_eq!(saved("model.provider").as_deref(), Some("anthropic"));
+    assert_eq!(saved("model.name").as_deref(), Some("claude-sonnet-5-5"));
+
+    // What wins over the user file is named.
+    let local = root.join(".connor/settings.local.jsonc");
+    std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+    std::fs::write(&local, r#"{ "model": { "effort": "high" } }"#).unwrap();
+    submit(&mut c, "/effort max");
+    let notice = last_notice(&c);
+    assert!(
+        notice.contains("still uses model.effort = high from")
+            && notice.contains("settings.local.jsonc"),
+        "{notice}"
+    );
 }

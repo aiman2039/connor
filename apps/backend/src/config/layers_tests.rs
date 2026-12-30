@@ -313,3 +313,60 @@ fn the_first_start_makes_a_settings_file_that_sets_nothing() {
     assert!(!LayeredSettings::create_user_file(&home).unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
 }
+
+#[test]
+fn saving_user_values_keeps_the_rest_of_the_file() {
+    let text = "// mine\n{\n  \"notify\": false, // quiet\n  \"model\": { \"name\": \"old\" }\n}\n";
+    let (home, repo) = setup(&[(USER_FILE, text)], &[]);
+    let path = home.join(USER_FILE);
+    let value = |name: &str| {
+        let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+        settings.resolve(key(name), &no_env).value
+    };
+    let save = |values: &[(&str, Option<&str>)]| LayeredSettings::save_user(&home, values);
+    save(&[
+        ("model.provider", Some("openai")),
+        ("model.name", Some("gpt-5")),
+    ])
+    .unwrap();
+    assert_eq!(value("model.provider").as_deref(), Some("openai"));
+    assert_eq!(value("model.name").as_deref(), Some("gpt-5"));
+    assert_eq!(value("notify").as_deref(), Some("off"));
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        saved.contains("// mine") && saved.contains("// quiet"),
+        "{saved}"
+    );
+    save(&[("model.name", None)]).unwrap();
+    assert_eq!(value("model.name"), None);
+
+    // The file of the first start, and no file at all.
+    for exists in [true, false] {
+        std::fs::remove_file(&path).unwrap();
+        if exists {
+            LayeredSettings::create_user_file(&home).unwrap();
+        }
+        save(&[("model.effort", Some("low"))]).unwrap();
+        assert_eq!(value("model.effort").as_deref(), Some("low"));
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("// \"notify\": true"), "{saved}");
+    }
+
+    // A broken file is not replaced.
+    std::fs::write(&path, "{ nope").unwrap();
+    assert!(save(&[("model.effort", Some("max"))]).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ nope");
+}
+
+#[test]
+fn a_model_name_counts_only_with_the_provider_of_its_file() {
+    let user = r#"{ "model": { "provider": "openai", "name": "gpt-5" } }"#;
+    let (home, repo) = setup(&[(USER_FILE, user)], &[]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let name = |env: &dyn Fn(&str) -> Option<String>| settings.resolve(key("model.name"), env);
+    assert_eq!(name(&no_env).value.as_deref(), Some("gpt-5"));
+    let other = |var: &str| (var == "CONNOR_PROVIDER").then(|| "anthropic".to_string());
+    let resolved = name(&other);
+    assert_eq!(resolved.value, None);
+    assert!(resolved.ignored[0].reason.contains("a model of `openai`"));
+}

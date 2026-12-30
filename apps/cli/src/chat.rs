@@ -123,6 +123,7 @@ impl ChatCommand {
                 scope: &args.scope,
                 goal: &args.goal,
                 instance: instance.as_deref(),
+                model: Self::default_model(args),
                 resume: args.resume.as_deref(),
                 no_worktree: args.no_worktree,
                 message,
@@ -218,6 +219,14 @@ impl ChatCommand {
         }))
     }
 
+    /// `model.name`, which goes with `model.provider`: not with an `--instance`.
+    fn default_model(args: &ChatArgs) -> Option<String> {
+        let named = args.instance.is_some();
+        (!named)
+            .then(|| ModelSettings::env_model(&ModelHelpers::env))
+            .flatten()
+    }
+
     /// The named API instance `id` names (`None` for a CLI instance or none).
     fn api_instance(id: Option<&str>) -> Option<ApiInstance> {
         ProviderInstances::load().ok()?.get(id?)?.api()
@@ -302,7 +311,9 @@ impl ChatCommand {
             // A named API instance: `--model` (required for OpenAI and OpenRouter) on its key.
             Some(api) => {
                 let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);
-                let settings = ModelSettings::new(api.provider, args.llm.model.clone(), &effort)
+                let model = args.llm.model.clone();
+                let model = model.or_else(|| Self::default_model(args));
+                let settings = ModelSettings::new(api.provider, model, &effort)
                     .map_err(|err| format!("{err} (use --model)"))?;
                 (settings, ApiAccount::parse(&api.label()))
             }

@@ -1241,7 +1241,7 @@ first source that sets it, highest first:
 `model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):
 `openrouter:work` (an API instance, its own key only, with `model.name` or the provider's
 first curated model) or `cli:claude-work` (a CLI instance). New threads with no provider
-then start on it: `connor chat` without `--provider` / `--instance`, and `connor tui`
+then start on it (`model.name` is then the tool's model): `connor chat` without `--provider` / `--instance`, and `connor tui`
 until `/model` picks another default. `--provider` still picks a provider's own key. An
 instance that is not in the providers file (or has the other kind) is an error that names
 the setting: a new thread without a provider is refused with it, and `connor chat` /
@@ -1267,6 +1267,12 @@ behind the repo trust gate; `scripts` and `copy` may also be in the main checkou
 `.connor/settings.local.jsonc` (see "Setup and archive scripts, ports"), behind the same
 gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` are variables only.
 `connor init` adds `.connor/settings.local.jsonc` to `.gitignore`.
+
+`/model` and `/effort` in `connor tui` save the choice in `~/.connor/settings.jsonc`
+(`model.provider`, `model.name`, `model.effort`; comments stay), so the next start has it. The
+flags of one start are not saved. When a variable or a repo-local file wins over the saved
+value, a notice names it. A file's `model.name` counts only while the `model.provider` of the
+same file is the provider in use.
 
 A locked model key also holds in the TUI (`/model`, `/effort`): the model picker shows
 each locked key with its reason and disables the choices it refuses. A managed, local or
