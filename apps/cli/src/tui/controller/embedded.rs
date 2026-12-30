@@ -152,7 +152,7 @@ impl Controller {
             EditTarget::Meta { folder } => self.meta_file_text(folder),
             EditTarget::File { path } => self.context_file_text(path),
             EditTarget::History { place, .. } => self.conversation_text(*place),
-            EditTarget::Lasting { at } => self.lasting_text(*at),
+            EditTarget::Lasting { at, kept } => self.lasting_text(*at, *kept),
             EditTarget::Summary => Ok(self.context_thread()?.0.summary.unwrap_or_default()),
             EditTarget::Context => Ok(self
                 .context_thread()?

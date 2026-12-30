@@ -1,8 +1,9 @@
 //! `/context` (#267, #728): what the model reads besides the message, by how long it holds:
-//! with the next message only, with every message of this thread, with every message of
-//! every thread (`.connor.jsonc`); then what is there already, the conversation and Connor's
-//! own prompt. Enter opens a text in the in-app editor (`context_edit`), Space turns it off
-//! and on, `x` removes it.
+//! the next message, this thread, every thread of the project or of all projects (only this
+//! user's), every thread for everyone (`.connor.jsonc`); then what is there already, the
+//! conversation and Connor's own prompt. Enter opens a text in the in-app editor
+//! (`context_edit`), Space turns it off and on, `x` removes it, ← → changes how long it holds
+//! (`context_kept`).
 //!
 //! The same for a thread on an agent CLI: Connor sends it the lasting texts and files with a
 //! message, and it gets no prompt of Connor's own.
@@ -34,7 +35,6 @@ enum ContextRow<'a> {
     Part(&'a str),
     NewPin,
     Notes,
-    NewNote,
     NewText,
     Tools,
     Sent,
@@ -50,7 +50,6 @@ impl<'a> ContextRow<'a> {
             "history" => Self::History,
             "new-pin" => Self::NewPin,
             "notes" => Self::Notes,
-            "new-note" => Self::NewNote,
             "new-text" => Self::NewText,
             "parts" => Self::Own,
             "tools" => Self::Tools,
@@ -255,9 +254,8 @@ impl Controller {
         let (title, text) = match row {
             ContextRow::History => return self.open_history(),
             ContextRow::Notes if self.context_busy().is_none() => return self.edit_notes(),
-            ContextRow::NewPin => return self.open_pin(),
-            ContextRow::NewNote => return self.open_note(SheetKind::ContextNote),
-            ContextRow::NewText => return self.open_note(SheetKind::ContextText),
+            ContextRow::NewPin => return self.open_add(SheetKind::ContextPin),
+            ContextRow::NewText => return self.open_add(SheetKind::ContextText),
             ContextRow::Own => return self.show_own(),
             ContextRow::Edit => return self.edit_meta(),
             ContextRow::Notes => {
@@ -331,6 +329,17 @@ impl Controller {
         }
     }
 
+    /// ← →: the text or file holds for fewer or more threads.
+    pub(in crate::tui::controller) fn context_side(&mut self, delta: isize) -> Result<(), String> {
+        let Some(id) = self.context_row() else {
+            return Ok(());
+        };
+        match ContextRow::of(&id) {
+            Some(ContextRow::Part(source)) => self.move_kept(source, delta),
+            _ => Ok(()),
+        }
+    }
+
     /// `x`: the text or file goes away.
     pub(in crate::tui::controller) fn context_remove(&mut self) -> Result<(), String> {
         let Some(id) = self.context_row() else {
@@ -344,23 +353,16 @@ impl Controller {
             Some(ContextRow::Part(source)) => source,
             _ => return Ok(()),
         };
-        let mut removed = Ok(());
-        if let Some(path) = source.strip_prefix(&PromptParts::pin_source("")) {
-            self.change_paths(|paths| paths.retain(|p| p != path))?;
-            let source = source.to_string();
-            self.change_parts(|parts| {
-                parts.off.remove(&source);
-            })?;
-        } else if source.starts_with("text: ") {
-            self.change_parts(|parts| removed = parts.set_text(Some(source), ""))?;
+        if let Some((part, holds)) = self.kept_part(source)? {
+            self.not_running("change the context")?;
+            self.unkeep(&part, holds)?;
         } else if source.starts_with("file: ") || Self::around(source) {
             return Err(
-                "Every thread has it: Enter changes the file, Space turns it off here".to_string(),
+                "It is in .connor.jsonc: Enter changes it, Space turns it off here".to_string(),
             );
         } else {
             return Err("this cannot be removed".to_string());
         }
-        removed?;
         self.app.flash = Some(match self.context_tool() {
             Some(tool) if self.open.is_some() => {
                 format!("Removed; {tool} hears it with your next message")
@@ -407,14 +409,10 @@ impl Controller {
         Ok(())
     }
 
-    pub(super) fn pin(&mut self, path: &str) -> Result<(), String> {
-        self.change_paths(|paths| paths.push(path.to_string()))?;
-        self.show_context()?;
-        self.app.flash = Some(format!("Added {path}: it goes with every message"));
-        Ok(())
-    }
-
-    fn change_paths(&mut self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
+    pub(in crate::tui::controller) fn change_paths(
+        &mut self,
+        change: impl FnOnce(&mut Vec<String>),
+    ) -> Result<(), String> {
         let (thread, root) = self.context_thread()?;
         let parts = thread.prompt_parts;
         let mut paths: Vec<String> = parts.pins.iter().map(|p| p.path.clone()).collect();
@@ -424,7 +422,7 @@ impl Controller {
     }
 
     /// Changes the open thread's parts, or those of the next new thread.
-    pub(super) fn change_parts(
+    pub(in crate::tui::controller) fn change_parts(
         &mut self,
         change: impl FnOnce(&mut PromptParts),
     ) -> Result<(), String> {
@@ -441,7 +439,7 @@ impl Controller {
 
     /// Adds a `[context]` note to the next message (after any note already there).
     /// Starts a thread when none is open, as sending does.
-    pub(super) fn add_context(&mut self, text: &str) -> Result<(), String> {
+    pub(in crate::tui::controller) fn add_context(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("no context added: the text is empty".to_string());
@@ -529,5 +527,5 @@ impl Controller {
 }
 
 #[cfg(test)]
-#[path = "context_tests.rs"]
+#[path = "context_test.rs"]
 mod tests;

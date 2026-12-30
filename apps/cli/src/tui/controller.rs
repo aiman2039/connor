@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod cli_tests;
 mod commands;
+mod context_kept;
 mod context_rows;
 mod embedded;
 mod input;
@@ -556,8 +557,8 @@ impl Controller {
             Action::OverlayPick => self.overlay_pick()?,
             Action::SheetClose => self.sheet_close()?,
             Action::SheetPick => self.sheet_pick()?,
-            Action::SheetLeft => self.sheet_side(-1),
-            Action::SheetRight => self.sheet_side(1),
+            Action::SheetLeft => self.sheet_side(-1)?,
+            Action::SheetRight => self.sheet_side(1)?,
             Action::SheetToggle => self.context_toggle()?,
             Action::SheetRemove => self.context_remove()?,
             Action::SheetType(c) => self.sheet_type(Some(c)),

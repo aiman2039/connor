@@ -16,6 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::kept::{KeptContext, KeptFor};
 use crate::agent::ContextItem;
 use crate::scope::{PromptWrap, ScopeHelpers};
 
@@ -27,6 +28,8 @@ pub const MAX_PIN_BYTES: u64 = 16 * 1024;
 pub const MESSAGE_PREFIX: &str = "message prefix";
 /// The source of the text after each user message (`prompt.userSuffix`).
 pub const MESSAGE_SUFFIX: &str = "message suffix";
+/// How the source of a text starts.
+const TEXT: &str = "text: ";
 /// At most this many parts turned off.
 const MAX_OFF: usize = 128;
 
@@ -51,6 +54,8 @@ pub enum LastingFrom {
     Text,
     /// A file pinned in this thread.
     Pin,
+    /// A text or file that the user keeps for every thread.
+    Kept(KeptFor),
     /// A file of `prompt.files`, for every thread.
     Project,
 }
@@ -67,6 +72,12 @@ pub struct Lasting {
     pub text: Result<String, String>,
     /// The user turned it off for this thread.
     pub off: bool,
+}
+
+impl Lasting {
+    pub fn is_file(&self) -> bool {
+        !self.source.starts_with(TEXT)
+    }
 }
 
 /// A file pinned into the system prompt, with its text as it was when pinned.
@@ -104,6 +115,11 @@ impl PromptParts {
             user_suffix: keep(MESSAGE_SUFFIX, wrap.user_suffix),
             ..wrap
         }
+    }
+
+    /// The source of a file that is read each time.
+    pub fn file_source(path: &str) -> String {
+        format!("file: {path}")
     }
 
     /// The source of a pin's part in the context receipt.
@@ -156,7 +172,7 @@ impl PromptParts {
 
     /// The source of a text's part: it follows the text, so a changed text is a new part.
     pub fn text_source(text: &str) -> String {
-        format!("text: {}", Self::digest(text))
+        format!("{TEXT}{}", Self::digest(text))
     }
 
     /// Short and stable, to see a change.
@@ -209,8 +225,8 @@ impl PromptParts {
         Ok(())
     }
 
-    /// Everything that holds for every message: the thread's texts and pins, then the
-    /// `files` of `.connor.jsonc` that are not pinned, read from `root` now.
+    /// Everything that holds for every message: the thread's texts and pins, what the user
+    /// keeps for every thread of the project and of all projects, then the `files` of `.connor.jsonc` that are not pinned, read from `root` now.
     pub fn lasting(&self, root: &Path, files: &[String]) -> Vec<Lasting> {
         let part = |from, source: String, name: &str, text| Lasting {
             from,
@@ -219,22 +235,46 @@ impl PromptParts {
             name: name.to_string(),
             text,
         };
-        let texts = self.texts.iter().map(|text| {
+        let say = |from, text: &String| {
             let sent = format!("THE USER SAYS, for every message of this thread:\n{text}");
-            part(LastingFrom::Text, Self::text_source(text), text, Ok(sent))
-        });
+            part(from, Self::text_source(text), text, Ok(sent))
+        };
+        let texts = self.texts.iter().map(|text| say(LastingFrom::Text, text));
         let pins = self.pins.iter().map(|pin| {
             let source = Self::pin_source(&pin.path);
             part(LastingFrom::Pin, source, &pin.path, Ok(Self::pin_text(pin)))
         });
         let mut all: Vec<Lasting> = texts.chain(pins).collect();
+        for kept in [KeptFor::Project, KeptFor::Everywhere] {
+            let from = LastingFrom::Kept(kept);
+            let context = match KeptContext::load(root, kept) {
+                Ok(context) => context,
+                Err(err) => {
+                    let name = "context.json";
+                    all.push(part(from, format!("{name} {kept:?}"), name, Err(err)));
+                    continue;
+                }
+            };
+            // What the thread has already goes along once.
+            for text in &context.texts {
+                if !all.iter().any(|p| p.source == Self::text_source(text)) {
+                    all.push(say(from, text));
+                }
+            }
+            for path in &context.files {
+                if !all.iter().any(|p| p.is_file() && p.name == *path) {
+                    let text = Self::pin_path(root, path).and_then(|_| {
+                        let text = Self::read_pin(root, path)?;
+                        Ok(format!("FILE OF THE USER `{path}`:\n{}", text.trim_end()))
+                    });
+                    all.push(part(from, Self::file_source(path), path, text));
+                }
+            }
+        }
         for raw in files {
             let path = Self::clean_path(raw);
             let name = path.as_deref().unwrap_or(raw);
-            if all
-                .iter()
-                .any(|p| p.name == name && p.from != LastingFrom::Text)
-            {
+            if all.iter().any(|p| p.name == name && p.is_file()) {
                 continue;
             }
             let count = all.iter().filter(|p| p.from == LastingFrom::Project);
@@ -246,7 +286,7 @@ impl PromptParts {
                     Ok(format!("PROJECT FILE `{path}`:\n{}", text.trim_end()))
                 })
             };
-            let source = format!("file: {name}");
+            let source = Self::file_source(name);
             all.push(part(LastingFrom::Project, source, name, text));
         }
         all
@@ -255,7 +295,7 @@ impl PromptParts {
     /// The path of a file the user pins: repo-relative inside the repo; `/…`, `~/…` and
     /// `../…` may name a file outside it, kept as its absolute real path. Only the user
     /// pins, so a repo cannot reach these files (`prompt.files` stays inside the repo).
-    fn pin_path(root: &Path, raw: &str) -> Result<String, String> {
+    pub(super) fn pin_path(root: &Path, raw: &str) -> Result<String, String> {
         let raw = raw.trim();
         if !Self::names_outside(raw) {
             return Self::clean_path(raw);
@@ -328,7 +368,7 @@ impl PromptParts {
 
     /// Reads a file to pin: a regular UTF-8 file, at most [`MAX_PIN_BYTES`]. A repo-relative
     /// path must stay inside the repo (no symlink out of it).
-    fn read_pin(root: &Path, path: &str) -> Result<String, String> {
+    pub(super) fn read_pin(root: &Path, path: &str) -> Result<String, String> {
         let root = root
             .canonicalize()
             .map_err(|e| format!("cannot read the repo root: {e}"))?;

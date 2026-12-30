@@ -3,5 +3,6 @@
 
 pub(in crate::agent) mod attachments;
 pub(in crate::agent) mod files;
+pub(in crate::agent) mod kept;
 pub(in crate::agent) mod mentions;
 pub(in crate::agent) mod prompt_parts;

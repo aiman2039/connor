@@ -1,46 +1,31 @@
 //! "+ Add text" and "+ Add a file" of the `/context` list: a small list of its own over it,
-//! where the user types the text or finds the file. Enter does it, Esc goes back.
+//! where the user types the text or finds the file. ← → chooses how long it holds, Enter adds
+//! it, Esc goes back.
 
 use connor_backend::agent::PromptParts;
 
 use super::Controller;
+use crate::tui::controller::context_kept::Holds;
 use crate::tui::sheet::{Sheet, SheetItem, SheetKind, SheetRow};
 
 impl Controller {
-    /// For the next message (`ContextNote`), or for every message (`ContextText`).
-    pub(super) fn open_note(&mut self, kind: SheetKind) -> Result<(), String> {
+    /// "Add text" and "Add a file", with the choice how long it holds.
+    pub(super) fn open_add(&mut self, kind: SheetKind) -> Result<(), String> {
         // Said before the user writes, not after.
-        self.not_running("add text")?;
-        let holds = if kind == SheetKind::ContextNote {
-            "goes with your next message only"
-        } else {
-            "goes with every message of this thread"
-        };
-        self.app.sheet = Some(Sheet {
+        self.not_running("add to the context")?;
+        let file = kind == SheetKind::ContextPin;
+        let mut sheet = Sheet {
             kind,
-            title: "Add text".to_string(),
-            subtitle: holds.to_string(),
-            rows: Vec::new(),
+            title: if file { "Add a file" } else { "Add text" }.to_string(),
+            subtitle: String::new(),
+            rows: if file { self.pin_rows("") } else { Vec::new() },
             query: Some(String::new()),
             selected: 0,
-            choice: None,
+            choice: Some(Holds::choice(kind)),
             ask: None,
-        });
-        Ok(())
-    }
-
-    pub(super) fn open_pin(&mut self) -> Result<(), String> {
-        self.not_running("add a file")?;
-        self.app.sheet = Some(Sheet {
-            kind: SheetKind::ContextPin,
-            title: "Add a file".to_string(),
-            subtitle: "for every message; ~/ or / for other folders".to_string(),
-            rows: self.pin_rows(""),
-            query: Some(String::new()),
-            selected: 0,
-            choice: None,
-            ask: None,
-        });
+        };
+        sheet.subtitle = Holds::chosen(&sheet).says().to_string();
+        self.app.sheet = Some(sheet);
         Ok(())
     }
 
@@ -69,24 +54,19 @@ impl Controller {
         let Some(sheet) = self.app.sheet.as_ref() else {
             return Ok(());
         };
-        let next_only = sheet.kind == SheetKind::ContextNote;
+        let holds = Holds::chosen(sheet);
         let text = sheet.query.clone().unwrap_or_default().trim().to_string();
         if text.is_empty() {
             return Err("write the text first, or Esc to go back".to_string());
         }
-        if next_only {
-            self.add_context(&text)?;
-            self.back_to_context("notes")?;
-            self.app.flash = Some("Added: it goes with your next message".to_string());
-            return Ok(());
-        }
-        // Said here, with what the user wrote still on screen.
-        let mut parts = self.context_thread()?.0.prompt_parts;
-        parts.set_text(None, &text)?;
-        self.app.sheet = None;
-        self.change_parts(|old| *old = parts)?;
-        self.back_to_context(&format!("part:{}", PromptParts::text_source(&text)))?;
-        self.app.flash = Some("Added: it goes with every message of this thread".to_string());
+        // A refusal leaves what the user wrote on screen.
+        let source = self.keep_text(holds, &text)?;
+        let row = match holds {
+            Holds::Next => source,
+            _ => format!("part:{source}"),
+        };
+        self.back_to_context(&row)?;
+        self.app.flash = Some(format!("Added: {}", holds.says()));
         Ok(())
     }
 
@@ -100,20 +80,16 @@ impl Controller {
             }
             return Ok(());
         }
-        self.pin(path)?;
-        // A file outside the repo is kept under its real path.
-        let pins = self.context_thread()?.0.prompt_parts.pins;
-        let same = pins.iter().find(|p| p.path == path);
-        if let Some(pin) = same.or(pins.last()) {
-            self.select_context(&format!("part:{}", PromptParts::pin_source(&pin.path)));
-        }
+        let holds = self.app.sheet.as_ref().map_or(Holds::Thread, Holds::chosen);
+        let source = self.keep_file(holds, path)?;
+        self.back_to_context(&format!("part:{source}"))?;
+        self.app.flash = Some(format!("Added: {}", holds.says()));
         Ok(())
     }
 
     /// Esc in a list: from a note or a file back to the context list, else closed.
     pub(in crate::tui::controller) fn sheet_close(&mut self) -> Result<(), String> {
         match self.app.sheet.as_ref().map(|s| s.kind) {
-            Some(SheetKind::ContextNote) => self.back_to_context("new-note"),
             Some(SheetKind::ContextText) => self.back_to_context("new-text"),
             Some(SheetKind::ContextOwn) => self.back_to_context("parts"),
             Some(SheetKind::ContextPin) => self.back_to_context("new-pin"),
@@ -128,13 +104,9 @@ impl Controller {
 
     fn back_to_context(&mut self, row: &str) -> Result<(), String> {
         self.show_context()?;
-        self.select_context(row);
-        Ok(())
-    }
-
-    fn select_context(&mut self, row: &str) {
         if let Some(sheet) = &mut self.app.sheet {
             sheet.select(row);
         }
+        Ok(())
     }
 }

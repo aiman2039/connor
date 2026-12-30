@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::agent::{AgentThread, LastingFrom, PromptParts};
+use crate::agent::{AgentThread, PromptParts};
 use crate::scope::PromptWrap;
 
 const FIRST: &str =
@@ -33,10 +33,12 @@ impl LastingNote {
         let all = thread.prompt_parts.lasting(thread_root, &wrap.files);
         let parts = all.into_iter().filter(|part| !part.off);
         let parts = parts.filter_map(|part| {
+            let file = part.is_file();
             let text = part.text.ok()?;
-            let mark = match part.from {
-                LastingFrom::Text => part.name.chars().take(MARK_CHARS).collect(),
-                LastingFrom::Pin | LastingFrom::Project => PromptParts::digest(&text),
+            let mark = if file {
+                PromptParts::digest(&text)
+            } else {
+                part.name.chars().take(MARK_CHARS).collect()
             };
             Some((part.source, mark, text))
         });
@@ -68,9 +70,16 @@ impl LastingNote {
             .filter(|(source, ..)| before.get(source) != now.get(source))
             .map(|(.., text)| text.as_str())
             .collect();
+        // A file that now holds for other threads too has another source, not another path.
+        let path = |source: &str| {
+            let (kind, path) = source.split_once(": ")?;
+            (kind != "text").then(|| path.to_string())
+        };
+        let files: Vec<String> = now.keys().filter_map(|source| path(source)).collect();
+        let still = |source: &str| path(source).is_some_and(|path| files.contains(&path));
         let gone: Vec<String> = before
             .iter()
-            .filter(|(source, _)| !now.contains_key(*source))
+            .filter(|(source, _)| !now.contains_key(*source) && !still(source))
             .map(|(source, mark)| match source.split_once(": ") {
                 Some(("text", _)) => format!("- the text that starts with: {mark}"),
                 Some((_, path)) => format!("- the file `{path}`"),
@@ -111,6 +120,7 @@ impl LastingNote {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::{KeptContext, KeptFor};
     use crate::scope::{META_FILE, TestRepo};
 
     fn repo() -> TestRepo {
@@ -152,14 +162,29 @@ mod tests {
         assert!(news.starts_with(MORE) && news.contains("STYLE_TWO"));
         assert!(!news.contains("API_TEXT"), "{news}");
 
+        // A file that now holds for every thread is not gone.
+        let had = next.sent();
+        thread.prompt_parts.pins.clear();
+        KeptContext::change(&root, KeptFor::Project, |all| {
+            all.add_file(&root, KeptFor::Project, "api.md").map(|_| ())
+        })
+        .unwrap();
+        let next = LastingNote::of(&root, &thread);
+        let news = next.news(&had).unwrap();
+        assert!(!news.contains(GONE) && news.contains("API_TEXT"), "{news}");
+
         // Off or removed: the agent is told.
         let had = next.sent();
         thread.prompt_parts.off.insert("file: style.md".into());
-        thread.prompt_parts.pins.clear();
+        KeptContext::change(&root, KeptFor::Project, |all| {
+            all.files.clear();
+            Ok(())
+        })
+        .unwrap();
         let news = LastingNote::of(&root, &thread).news(&had).unwrap();
         assert_eq!(
             news,
-            format!("{GONE}\n- the file `style.md`\n- the file `api.md`")
+            format!("{GONE}\n- the file `api.md`\n- the file `style.md`")
         );
     }
 

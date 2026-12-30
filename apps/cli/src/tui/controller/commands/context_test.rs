@@ -4,11 +4,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use connor_backend::agent::{PromptParts, ThreadStore};
+use connor_backend::agent::{KeptContext, KeptFor, PromptParts, ThreadStore};
 use connor_backend::llm::{ModelClient, ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
+use crate::tui::controller::context_kept::Holds;
 use crate::tui::controller::context_rows::ContextLines;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
@@ -82,6 +83,19 @@ fn row(c: &Controller, id: &str) -> Option<SheetItem> {
 fn select(c: &mut Controller, id: &str) {
     let sheet = c.app.sheet.as_mut().unwrap();
     sheet.selected = SheetHelpers::position(&sheet.rows, id).unwrap();
+}
+
+/// Chooses how long what is added holds.
+fn hold(c: &mut Controller, name: &str) {
+    for _ in 0..4 {
+        press(c, KeyCode::Left);
+    }
+    let options = |c: &Controller| c.app.sheet.as_ref().unwrap().choice.clone().unwrap();
+    let at = options(c).options.iter().position(|o| o == name).unwrap();
+    for _ in 0..at {
+        press(c, KeyCode::Right);
+    }
+    assert_eq!(options(c).selected, at);
 }
 
 /// The system prompt and the messages of request `n`.
@@ -180,7 +194,7 @@ async fn choices_made_before_the_first_message_reach_the_new_thread() {
     let (mut c, client) = controller(&root, 1);
     list(&mut c, "part:message suffix").await;
     press(&mut c, KeyCode::Char(' '));
-    c.pin("a/f.txt").unwrap();
+    c.keep_file(Holds::Thread, "a/f.txt").unwrap();
     settle(&mut c).await;
     assert!(c.app.status.thread_id.is_none(), "no thread is started");
     assert!(row(&c, "part:pin: a/f.txt").is_some(), "{:?}", c.app.sheet);
@@ -306,7 +320,7 @@ async fn what_connor_adds_is_edited_from_the_list() {
     std::fs::write(root.join("AGENTS.md"), "RULE ONE\n").unwrap();
     let (mut c, client) = controller(&root, 1);
     enter(&mut c, "/context");
-    c.pin("a/f.txt").unwrap();
+    c.keep_file(Holds::Thread, "a/f.txt").unwrap();
     settle(&mut c).await;
     // A pin takes the new text of its file.
     select(&mut c, "part:pin: a/f.txt");
@@ -349,14 +363,14 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     settle(&mut c).await;
 
     // Esc goes back one step, to the same row.
-    select(&mut c, "new-note");
+    select(&mut c, "new-text");
     press(&mut c, KeyCode::Enter);
     let title = |c: &Controller| c.app.sheet.as_ref().unwrap().title.clone();
     assert_eq!(title(&c), "Add text");
     press(&mut c, KeyCode::Esc);
     settle(&mut c).await;
     let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap().id;
-    assert_eq!(picked(&c), "new-note");
+    assert_eq!(picked(&c), "new-text");
 
     // An empty note is not added; a typed one is, and the list shows it.
     press(&mut c, KeyCode::Enter);
@@ -364,6 +378,7 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     let flash = c.app.flash.clone().unwrap_or_default();
     assert!(flash.contains("write the text first"), "{flash}");
     type_text(&mut c, "the API is v2");
+    hold(&mut c, "next");
     press(&mut c, KeyCode::Enter);
     settle(&mut c).await;
     assert_eq!(row(&c, "notes").unwrap().label, "the API is v2");
@@ -374,6 +389,7 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
     press(&mut c, KeyCode::Enter);
     assert_eq!(title(&c), "Add a file");
     type_text(&mut c, "f.txt");
+    hold(&mut c, "thread");
     assert_eq!(picked(&c), "a/f.txt");
     press(&mut c, KeyCode::Enter);
     settle(&mut c).await;
@@ -406,6 +422,7 @@ async fn a_file_outside_the_repo_is_found_added_and_edited() {
     let sheet = c.app.sheet.as_ref().unwrap();
     assert_eq!(sheet.query, Some(format!("{}/Docs/", other.display())));
     assert_eq!(sheet.rows.len(), 1, "{:?}", sheet.rows);
+    hold(&mut c, "thread");
     press(&mut c, KeyCode::Enter);
     settle(&mut c).await;
     let picked = c.app.sheet.as_ref().unwrap().picked().unwrap().id;
@@ -435,6 +452,7 @@ async fn a_text_for_every_message_is_added_changed_and_removed() {
     list(&mut c, "new-text").await;
     press(&mut c, KeyCode::Enter);
     type_text(&mut c, "Answer in short");
+    hold(&mut c, "thread");
     press(&mut c, KeyCode::Enter);
     settle(&mut c).await;
     let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap();
@@ -460,7 +478,13 @@ async fn a_text_for_every_message_is_added_changed_and_removed() {
     settle(&mut c).await;
     assert_eq!(picked(&c).label, "Answer in French");
     press(&mut c, KeyCode::Char('x'));
-    assert_eq!(picked(&c).id, "new-text");
+    assert!(
+        row(
+            &c,
+            &format!("part:{}", PromptParts::text_source("Answer in French"))
+        )
+        .is_none()
+    );
     select(&mut c, "part:file: style.md");
     press(&mut c, KeyCode::Char(' '));
     enter(&mut c, "three");
@@ -470,6 +494,87 @@ async fn a_text_for_every_message_is_added_changed_and_removed() {
         !third.contains("Answer in") && !third.contains("STYLE"),
         "{third}"
     );
+}
+
+/// What the user adds is there in the next thread and after a restart, until it is removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_kept_for_every_thread_outlives_the_thread_and_connor() {
+    let root = repo();
+    let (mut c, _) = controller(&root, 0);
+    list(&mut c, "new-pin").await;
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "f.txt");
+    // For this project, when nothing else is chosen.
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    list(&mut c, "new-text").await;
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "Answer in short");
+    hold(&mut c, "everywhere");
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+
+    let (mut c, client) = controller(&root, 2);
+    enter(&mut c, "one");
+    settle(&mut c).await;
+    let first = sent(&client, 0);
+    assert!(
+        first.contains("PINNED TEXT") && first.contains("Answer in short"),
+        "{first}"
+    );
+
+    // Space turns it off in this thread only.
+    list(&mut c, "part:file: a/f.txt").await;
+    press(&mut c, KeyCode::Char(' '));
+    assert_eq!(row(&c, "part:file: a/f.txt").unwrap().value, "off");
+    enter(&mut c, "/new");
+    list(&mut c, "part:file: a/f.txt").await;
+    assert_eq!(row(&c, "part:file: a/f.txt").unwrap().value, "file");
+
+    // Enter changes the text where it is kept; x removes it from every thread.
+    let text = |text: &str| format!("part:{}", PromptParts::text_source(text));
+    select(&mut c, &text("Answer in short"));
+    press(&mut c, KeyCode::Enter);
+    edit(&mut c, "Answer in short", "Answer in French");
+    settle(&mut c).await;
+    let everywhere = |root: &Path| KeptContext::load(root, KeptFor::Everywhere).unwrap();
+    assert_eq!(everywhere(&root).texts, ["Answer in French"]);
+    select(&mut c, &text("Answer in French"));
+    press(&mut c, KeyCode::Char('x'));
+    assert_eq!(everywhere(&root), KeptContext::default());
+    assert!(row(&c, &text("Answer in French")).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn left_and_right_change_how_long_a_file_holds() {
+    let root = repo();
+    let (mut c, _) = controller(&root, 0);
+    enter(&mut c, "/context");
+    settle(&mut c).await;
+    c.keep_file(Holds::Thread, "a/f.txt").unwrap();
+    select(&mut c, "part:pin: a/f.txt");
+    let picked = |c: &Controller| c.app.sheet.as_ref().unwrap().picked().unwrap().id;
+    let kept = |kept| KeptContext::load(&root, kept).unwrap().files;
+    press(&mut c, KeyCode::Left);
+    assert_eq!(picked(&c), "part:pin: a/f.txt");
+    press(&mut c, KeyCode::Right);
+    settle(&mut c).await;
+    assert_eq!(picked(&c), "part:file: a/f.txt");
+    assert_eq!(kept(KeptFor::Project), ["a/f.txt"]);
+    assert!(c.draft_parts.pins.is_empty());
+    press(&mut c, KeyCode::Right);
+    settle(&mut c).await;
+    // Another project needs the whole path.
+    let whole = root.join("a/f.txt").display().to_string();
+    assert_eq!(picked(&c), format!("part:file: {whole}"));
+    assert_eq!(kept(KeptFor::Everywhere), [whole]);
+    assert!(kept(KeptFor::Project).is_empty());
+    for _ in 0..2 {
+        press(&mut c, KeyCode::Left);
+        settle(&mut c).await;
+    }
+    assert_eq!(picked(&c), "part:pin: a/f.txt");
+    assert!(kept(KeptFor::Everywhere).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -487,6 +592,7 @@ async fn a_thread_of_an_agent_cli_has_the_same_list_without_connors_prompt() {
     select(&mut c, "new-text");
     press(&mut c, KeyCode::Enter);
     type_text(&mut c, "Answer in short");
+    hold(&mut c, "thread");
     press(&mut c, KeyCode::Enter);
     press(&mut c, KeyCode::Enter);
     edit(&mut c, "Answer in short", "Answer in French");

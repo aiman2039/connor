@@ -1118,14 +1118,17 @@ holds. It is for the open thread or, before the first message, for the next one.
 | Group | Holds | Where it is saved |
 | --- | --- | --- |
 | Next message only | then it is removed | the thread |
-| Every message, this thread | until you remove it: texts, and files (of the repo or elsewhere) | the thread (`prompt_parts`) |
-| Every message, every thread | text before and after each message, and files | `prompt` in `.connor.jsonc` |
+| This thread | until you remove it | the thread (`prompt_parts`) |
+| Every thread, this project | until you remove it; only you have it | `~/.connor/repos/<repo>/context.json` |
+| Every project | until you remove it; only you have it | `~/.connor/context.json` |
+| Everyone in the repo | text before and after each message, and files | `prompt` in `.connor.jsonc` |
 | Already there | the conversation; for a model of Connor's own loop also Connor's instructions, rules and tools | |
 
 Enter opens the text in Connor's own vim editor (`:w` saves, `:q` goes back to the list),
 Ctrl+G opens it in `$VISUAL` / `$EDITOR` instead, and saves what you saved there. Space turns
-it off or on for this thread, `x` removes it. "+ Add text" and "+ Add a file" ask in a small
-list. For a file outside the repo type (or paste) a path that starts with `~/`, `/` or `../`:
+it off or on for this thread, `x` removes it, ← → makes it hold for fewer or more threads.
+"+ Add text" and "+ Add a file" ask in a small list, where ← → chooses for how long: `next`
+(text only), `thread`, `project` (the first choice) or `everywhere`. For a file outside the repo type (or paste) a path that starts with `~/`, `/` or `../`:
 the list shows that folder, and Enter opens a folder or adds a file. Words after `/context` open the list and stay in the message box; it has no
 subcommands. Nothing can change while a run is in progress or a request waits.
 
@@ -1136,10 +1139,10 @@ subcommands. Nothing can change while a run is in progress or a request waits.
       "files": ["docs/style.md"]
     }
 
-Limits: 8 texts and 8 files per thread, 8 files in `.connor.jsonc` (root to scope), 16 KB
+Limits: 8 texts and 8 files for each group, 8 files in `.connor.jsonc` (root to scope), 16 KB
 each; never a `.env*`, `.git`, `.ssh` or `.gnupg` path. `prompt.files` cannot name a file
 outside the repo: only you can add one, so a repo cannot read your files. A file of the thread is sent as it was when you
-added it or changed it in the list; a file of `.connor.jsonc` is read again each time. A file
+added it or changed it in the list; a file of another group is read again each time. A file
 that cannot be read shows so in the list and is left out.
 
 **How it is sent.** A model of Connor's own loop gets texts and files in the system prompt
