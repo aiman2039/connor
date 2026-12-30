@@ -75,7 +75,9 @@ impl EmbeddedEditor {
         let language = match &request.target {
             EditTarget::Spec { .. } => Language::Markdown,
             EditTarget::Meta { .. } => Language::Json,
-            EditTarget::Summary | EditTarget::Context => Language::Markdown,
+            EditTarget::Summary | EditTarget::Context | EditTarget::Lasting { .. } => {
+                Language::Markdown
+            }
             EditTarget::History { markdown: true, .. } => Language::Markdown,
             EditTarget::History { .. } => Language::Plain,
             EditTarget::File { path } => highlight::language_for_path(path),
@@ -107,7 +109,8 @@ impl EmbeddedEditor {
             EditTarget::Meta { folder } if folder == "." => ".connor.jsonc".to_string(),
             EditTarget::Meta { folder } => format!("{folder}/.connor.jsonc"),
             EditTarget::Summary => "summary".to_string(),
-            EditTarget::Context => "notes for the next message".to_string(),
+            EditTarget::Context => "text for the next message".to_string(),
+            EditTarget::Lasting { .. } => "text for every message".to_string(),
             EditTarget::History { place, .. } => format!("message {}", place.message + 1),
             EditTarget::File { path } => path.clone(),
         }

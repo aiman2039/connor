@@ -6,9 +6,7 @@
 use std::path::Path;
 
 use crate::agent::thread::{AgentEvent, AgentThread};
-use crate::agent::{
-    AgentRunner, CliStates, PromptParts, RunLimits, ScopePack, StoreError, ThreadHeader,
-};
+use crate::agent::{AgentRunner, CliStates, RunLimits, ScopePack, StoreError, ThreadHeader};
 use crate::llm::{ApiAccount, Message, Role};
 use crate::text::{Clip, Limit, TextHelpers};
 
@@ -200,29 +198,29 @@ impl HandoffHelpers {
         let tokens = AgentRunner::estimate_tokens(&seed);
         thread.handoff_seed = Some(seed);
         format!(
-            "Moved from {} to {}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list, the pending context, and the scope context pack and pinned files as they are. The full transcript stays in the thread log",
+            "Moved from {} to {}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list, the pending context, and the scope context pack as it is. The full transcript stays in the thread log",
             input.from,
             input.to,
             body.len()
         )
     }
 
-    /// The scope context pack sections the user left on and the pinned files, as the system
-    /// prompt of an API model holds them (#728): a CLI instance has its own system prompt,
-    /// so they go over as text, not summarised. Clipped to `tokens`; `None` when empty.
+    /// The scope context pack sections the user left on, as the system prompt of an API model
+    /// holds them (#728): a CLI instance has its own system prompt, so they go over as text,
+    /// not summarised. The texts and files for every message go with its first message anyway
+    /// (`acp::client::lasting`). Clipped to `tokens`; `None` when empty.
     fn system_context(thread: &AgentThread, tokens: u64) -> Option<String> {
         let off = &thread.prompt_parts.off;
-        let mut parts: Vec<String> = thread
+        let parts: Vec<String> = thread
             .scope_pack
             .iter()
             .flat_map(ScopePack::parts)
             .filter(|(source, _)| !off.contains(source))
             .map(|(_, text)| text)
             .collect();
-        parts.extend(thread.prompt_parts.pins.iter().map(PromptParts::pin_text));
         (!parts.is_empty()).then(|| {
             format!(
-                "Context the thread keeps in its system prompt (scope context pack and pinned files):\n{}",
+                "Context the thread keeps in its system prompt (scope context pack):\n{}",
                 Self::clip_head(&parts.join("\n\n"), tokens)
             )
         })
@@ -413,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cli_seed_carries_the_pack_sections_left_on_and_the_pins() {
+    fn a_cli_seed_carries_the_pack_sections_left_on() {
         let mut t = thread(1, 10);
         t.scope_pack = Some(ScopePack {
             scope: "a".into(),
@@ -431,8 +429,9 @@ mod tests {
         });
         HandoffHelpers::apply(&mut t, &input("cli:claude", 100_000)).unwrap();
         let seed = t.handoff_seed.clone().unwrap();
+        // The pin goes with the first message to every agent CLI.
         assert!(
-            seed.contains("PACK_HEADER") && seed.contains("PIN_TEXT"),
+            seed.contains("PACK_HEADER") && !seed.contains("PIN_TEXT"),
             "{seed}"
         );
         assert!(

@@ -1033,102 +1033,6 @@
         "signature": "pub permissions: PermissionMode"
       },
       {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Constant",
-        "name": "MAX_PINS",
-        "signature": "pub const MAX_PINS: usize"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Constant",
-        "name": "MAX_PIN_BYTES",
-        "signature": "pub const MAX_PIN_BYTES: u64"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Constant",
-        "name": "MESSAGE_PREFIX",
-        "signature": "pub const MESSAGE_PREFIX: &str"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Constant",
-        "name": "MESSAGE_SUFFIX",
-        "signature": "pub const MESSAGE_SUFFIX: &str"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Struct",
-        "name": "PinnedFile",
-        "signature": "pub struct PinnedFile"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts",
-        "kind": "Struct",
-        "name": "PromptParts",
-        "signature": "pub struct PromptParts"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PinnedFile",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PinnedFile",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "Field",
-        "name": "off",
-        "signature": "pub off: BTreeSet<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "Field",
-        "name": "pins",
-        "signature": "pub pins: Vec<PinnedFile, Global>"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "Method",
-        "name": "is_empty",
-        "signature": "pub fn is_empty(&self) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "Method",
-        "name": "message_wrap",
-        "signature": "pub fn message_wrap(&self, wrap: PromptWrap) -> PromptWrap"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "Method",
-        "name": "update",
-        "signature": "pub fn update(&self, root: &Path, off: BTreeSet<String>, paths: &[String]) -> Result<Self, String>"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "StaticMethod",
-        "name": "pin_source",
-        "signature": "pub fn pin_source(path: &str) -> String"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "StaticMethod",
-        "name": "pin_text",
-        "signature": "pub fn pin_text(pin: &PinnedFile) -> String"
-      },
-      {
-        "path": "connor_backend::agent::prompt_parts::PromptParts",
-        "kind": "StaticMethod",
-        "name": "toggleable",
-        "signature": "pub fn toggleable(item: &ContextItem) -> bool"
-      },
-      {
         "path": "connor_backend::agent::requests",
         "kind": "Enum",
         "name": "RequestError",
@@ -5491,6 +5395,192 @@
         "kind": "Field",
         "name": "paths",
         "signature": "pub paths: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Constant",
+        "name": "MAX_PINS",
+        "signature": "pub const MAX_PINS: usize"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Constant",
+        "name": "MAX_PIN_BYTES",
+        "signature": "pub const MAX_PIN_BYTES: u64"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Constant",
+        "name": "MESSAGE_PREFIX",
+        "signature": "pub const MESSAGE_PREFIX: &str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Constant",
+        "name": "MESSAGE_SUFFIX",
+        "signature": "pub const MESSAGE_SUFFIX: &str"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Enum",
+        "name": "LastingFrom",
+        "signature": "pub enum LastingFrom"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Struct",
+        "name": "Lasting",
+        "signature": "pub struct Lasting"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Struct",
+        "name": "PinnedFile",
+        "signature": "pub struct PinnedFile"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts",
+        "kind": "Struct",
+        "name": "PromptParts",
+        "signature": "pub struct PromptParts"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::Lasting",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: LastingFrom"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::Lasting",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::Lasting",
+        "kind": "Field",
+        "name": "off",
+        "signature": "pub off: bool"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::Lasting",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::Lasting",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: Result<String, String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::LastingFrom",
+        "kind": "EnumMember",
+        "name": "Pin",
+        "signature": "Pin"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::LastingFrom",
+        "kind": "EnumMember",
+        "name": "Project",
+        "signature": "Project"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::LastingFrom",
+        "kind": "EnumMember",
+        "name": "Text",
+        "signature": "Text"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PinnedFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PinnedFile",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Field",
+        "name": "off",
+        "signature": "pub off: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Field",
+        "name": "pins",
+        "signature": "pub pins: Vec<PinnedFile, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Field",
+        "name": "texts",
+        "signature": "pub texts: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "lasting",
+        "signature": "pub fn lasting(&self, root: &Path, files: &[String]) -> Vec<Lasting>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "message_wrap",
+        "signature": "pub fn message_wrap(&self, wrap: PromptWrap) -> PromptWrap"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "set_text",
+        "signature": "pub fn set_text(&mut self, old: Option<&str>, text: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "Method",
+        "name": "update",
+        "signature": "pub fn update(&self, root: &Path, off: BTreeSet<String>, paths: &[String]) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "digest",
+        "signature": "pub fn digest(text: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "pin_source",
+        "signature": "pub fn pin_source(path: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "pin_text",
+        "signature": "pub fn pin_text(pin: &PinnedFile) -> String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "text_source",
+        "signature": "pub fn text_source(text: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
+        "kind": "StaticMethod",
+        "name": "toggleable",
+        "signature": "pub fn toggleable(item: &ContextItem) -> bool"
       }
     ],
     "apps/backend/src/agent/threads": [
@@ -5821,6 +5911,12 @@
       {
         "path": "connor_backend::agent::threads::cli_state::CliStates",
         "kind": "Method",
+        "name": "set_lasting",
+        "signature": "pub fn set_lasting(&self, id: &str, sent: BTreeMap<String, String>) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
         "name": "set_lead_wait",
         "signature": "pub fn set_lead_wait(&self, id: &str, threads: &[String]) -> std::io::Result<()>"
       },
@@ -5865,6 +5961,12 @@
         "kind": "Field",
         "name": "instance",
         "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "lasting",
+        "signature": "pub lasting: BTreeMap<String, String, Global>"
       },
       {
         "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
@@ -19641,6 +19743,12 @@
         "kind": "Field",
         "name": "tools",
         "signature": "pub tools: Option<Vec<String, Global>>"
+      },
+      {
+        "path": "connor_backend::scope::PromptWrap",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
       },
       {
         "path": "connor_backend::scope::PromptWrap",

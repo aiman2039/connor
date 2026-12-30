@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
+use super::lasting::LastingNote;
 use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
     AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, PermissionMode, RunCancel,
@@ -106,6 +107,8 @@ impl CliThreadTurn<'_> {
             .apply(RunEvent::Send)
             .map_err(|err| start(err.to_string()))?;
         self.thread.begin_turn();
+        // The notes for this message only (`/context`, `@path` files, review comments).
+        let notes = self.thread.pending_context();
         self.thread.messages.push(Message {
             role: Role::User,
             content: vec![ContentBlock::Text {
@@ -129,16 +132,26 @@ impl CliThreadTurn<'_> {
             events: &events,
             mcp: self.mcp,
             background: self.background,
+            lasting: LastingNote::of(self.thread_root, self.thread),
         };
         // A thread that moved here with history (#544): the new session's first prompt
         // starts with the handoff. It stays for the next turn when no session started.
-        let seed = self.thread.handoff_seed.take();
-        let prompt = match &seed {
-            Some(seed) => format!("{seed}\n\n{}", self.text),
-            None => self.text.to_string(),
-        };
+        // A command of the agent CLI goes alone; what else waits goes with the next message.
+        let command = LastingNote::is_command(self.text);
+        let seed = self.thread.handoff_seed.take_if(|_| !command);
+        let mut parts: Vec<String> = Vec::new();
+        parts.extend(seed.clone());
+        if !command {
+            parts.extend(pass.news());
+            // A handoff holds the notes that waited then.
+            let known = |note: &String| seed.as_ref().is_some_and(|s| s.contains(note.as_str()));
+            let new = notes.as_ref().filter(|note| !known(note));
+            parts.extend(new.map(|note| format!("[context] {note}")));
+        }
+        parts.push(LastingNote::around(pass.lasting.wrap(), self.text));
+        let prompt = parts.join("\n\n");
         // Plan mode: the gate refuses changes, and the agent is told what to do instead.
-        let prompt = if self.thread.plan {
+        let prompt = if self.thread.plan && !command {
             let finish = if self.mcp.is_some() {
                 PLAN_WITH_TOOL
             } else {
@@ -150,7 +163,12 @@ impl CliThreadTurn<'_> {
         };
         let mut end = pass.run(self.thread, &prompt).await;
         if end.is_err() {
-            self.thread.handoff_seed = seed;
+            self.thread.handoff_seed = seed.or(self.thread.handoff_seed.take());
+        } else if !command {
+            pass.keep_sent();
+        }
+        if let Some(notes) = notes.filter(|_| end.is_err() || command) {
+            self.thread.add_context(&notes);
         }
         if let (Ok(first), Some(baseline)) = (&end, baseline)
             && !first.cancelled
@@ -220,13 +238,26 @@ struct Pass<'p> {
     events: &'p mpsc::UnboundedSender<CliEvent>,
     mcp: Option<&'p CliMcp>,
     background: bool,
+    lasting: LastingNote,
 }
 
 impl Pass<'_> {
+    /// The lasting context that the agent's session does not have yet.
+    fn news(&self) -> Option<String> {
+        let record = self.states.load(self.id).unwrap_or_default();
+        self.lasting.news(&record.lasting)
+    }
+
+    fn keep_sent(&self) {
+        if let Err(err) = self.states.set_lasting(self.id, self.lasting.sent()) {
+            tracing::warn!("cannot save the CLI state of {}: {err}", self.id);
+        }
+    }
+
     /// Sends `prompt`; forwards events, saves state reports and keeps the agent's text.
     async fn run(&self, thread: &mut AgentThread, prompt: &str) -> Result<CliTurnEnd, CliError> {
         let session = self.states.load(self.id).and_then(|r| r.session_id);
-        let inbox = CliInbox::new(self.quota_root, self.id);
+        let inbox = CliInbox::new(self.quota_root, self.id).with_wrap(self.lasting.wrap().clone());
         let (tx, mut rx) = mpsc::unbounded_channel();
         let turn = CliTurn {
             launch: self.launch,

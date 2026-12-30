@@ -828,16 +828,25 @@ impl Render {
                     hints(&["↑↓ model", "Enter use", "Esc close", "type to filter"])
                 }
                 SheetKind::Permissions => hints(&["↑↓ choose", "Enter use", "Esc close"]),
-                SheetKind::Context => {
-                    hints(&["↑↓ choose", "Space on or off", "Enter open", "Esc close"])
+                SheetKind::Context => hints(&[
+                    "↑↓ choose",
+                    "Enter edit",
+                    "Space on/off",
+                    "x remove",
+                    "Esc close",
+                ]),
+                SheetKind::ContextOwn => {
+                    hints(&["↑↓ choose", "Enter open", "Space on/off", "Esc back"])
                 }
                 SheetKind::ContextHistory => {
                     hints(&["↑↓ choose", "Enter open", "Esc back", "type to filter"])
                 }
-                SheetKind::ContextNote => hints(&["Enter add", "Esc back"]),
+                SheetKind::ContextNote | SheetKind::ContextText => {
+                    hints(&["Enter add", "Esc back"])
+                }
                 SheetKind::Ask => hints(&["Enter do it", "Esc back"]),
                 SheetKind::ContextPin => {
-                    hints(&["↑↓ choose", "Enter pin", "Esc back", "type to find"])
+                    hints(&["↑↓ choose", "Enter add", "Esc back", "type to find"])
                 }
             };
         }

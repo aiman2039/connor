@@ -198,6 +198,9 @@ pub struct PromptWrap {
     pub user_prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub user_suffix: String,
+    /// Repo-relative files whose text goes with every message of every thread.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 impl PromptWrap {
@@ -206,7 +209,7 @@ impl PromptWrap {
     }
 
     /// Merges the wraps of every folder root → `scope`: each field joins the non-empty
-    /// values with a blank line, root first.
+    /// values with a blank line, root first; the files are in one list.
     pub fn collect(workspace_root: &Path, scope: &str) -> Self {
         let wraps: Vec<Self> = ScopeHelpers::folder_chain(scope)
             .iter()
@@ -226,11 +229,18 @@ impl PromptWrap {
                 .collect::<Vec<_>>()
                 .join("\n\n")
         };
+        let mut files: Vec<String> = Vec::new();
+        for file in wraps.iter().flat_map(|w| &w.files) {
+            if !files.contains(file) {
+                files.push(file.clone());
+            }
+        }
         Self {
             system_prefix: join(|w| &w.system_prefix),
             system_suffix: join(|w| &w.system_suffix),
             user_prefix: join(|w| &w.user_prefix),
             user_suffix: join(|w| &w.user_suffix),
+            files,
         }
     }
 
@@ -1095,7 +1105,7 @@ mod tests {
         write(
             &root,
             ".connor.jsonc",
-            r#"{ "prompt": { "userPrefix": " root pre ", "systemSuffix": "root sys" } }"#,
+            r#"{ "prompt": { "userPrefix": " root pre ", "systemSuffix": "root sys", "files": ["root.md"] } }"#,
         );
         write(
             &root,
@@ -1105,7 +1115,7 @@ mod tests {
         write(
             &root,
             "a/b/.connor.jsonc",
-            r#"{ "prompt": { "userSuffix": "b post" } }"#,
+            r#"{ "prompt": { "userSuffix": "b post", "files": ["b.md", "root.md"] } }"#,
         );
         let wrap = PromptWrap::collect(&root, "a/b");
         assert_eq!(
@@ -1115,6 +1125,7 @@ mod tests {
                 system_suffix: "root sys".to_string(),
                 user_prefix: "root pre\n\na pre".to_string(),
                 user_suffix: "b post".to_string(),
+                files: vec!["root.md".to_string(), "b.md".to_string()],
             }
         );
         assert_eq!(wrap.wrap_user("hi"), "root pre\n\na pre\n\nhi\n\nb post");

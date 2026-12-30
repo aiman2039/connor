@@ -1,70 +1,41 @@
-//! `/context` (#267, #728): what the model reads. First the conversation as it is now, then
-//! everything Connor adds, with its switches: the text around each message, the parts of the
-//! system prompt, pinned files, and the notes that wait for the next message. Enter opens a
-//! text in the in-app editor (`context_edit`).
+//! `/context` (#267, #728): what the model reads besides the message, by how long it holds:
+//! with the next message only, with every message of this thread, with every message of
+//! every thread (`.connor.jsonc`); then what is there already, the conversation and Connor's
+//! own prompt. Enter opens a text in the in-app editor (`context_edit`), Space turns it off
+//! and on, `x` removes it.
 //!
-//! A thread on a CLI instance gets only the waiting notes, and its conversation is only
-//! shown: its agent has its own system prompt and keeps the conversation.
+//! The same for a thread on an agent CLI: Connor sends it the lasting texts and files with a
+//! message, and it gets no prompt of Connor's own.
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, CliStates, PromptParts, PromptPreview, ScopePack, ThreadStore,
+    AgentRunner, AgentThread, CliStates, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
+    PromptPreview, ScopePack, ThreadStore,
 };
-use connor_backend::scope::ScopeHelpers;
+use connor_backend::llm::DefaultProvider;
+use connor_backend::scope::{PromptWrap, ScopeHelpers};
 
 use super::Controller;
-use crate::tui::controller::context_rows::ContextLines;
+use crate::tui::controller::context_rows::{ContextInput, ContextLines, ContextModel};
 use crate::tui::sheet::{Sheet, SheetKind, SheetRow};
 use crate::tui::state::Overlay;
 use crate::tui::system::external::{EditRequest, EditTarget};
 
 const META_FILE: &str = ".connor.jsonc";
-const USAGE: &str = "use `/context`, `/context add <text>`, `/context clear`, `/context pin <path>`, `/context unpin <path>`, `/context on <part>`, `/context off <part>` or `/context edit`";
-
-/// What `/context …` asks for.
-#[derive(Debug, PartialEq, Eq)]
-enum ContextAction<'a> {
-    View,
-    /// `None`: no text given; the in-app editor opens on the notes that wait.
-    Add(Option<&'a str>),
-    Clear,
-    Pin(&'a str),
-    Unpin(&'a str),
-    /// A part by its name, on or off.
-    Switch(&'a str, bool),
-    Edit,
-}
-
-impl<'a> ContextAction<'a> {
-    fn parse(arg: Option<&'a str>) -> Result<Self, String> {
-        let arg = arg.map_or("", str::trim);
-        let (word, rest) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
-        let rest = rest.trim();
-        // The `@` of a picked file.
-        let path = rest.trim_start_matches('@');
-        match word {
-            "" => Ok(Self::View),
-            "add" => Ok(Self::Add((!rest.is_empty()).then_some(rest))),
-            "clear" if rest.is_empty() => Ok(Self::Clear),
-            "pin" if !path.is_empty() => Ok(Self::Pin(path)),
-            "unpin" if !path.is_empty() => Ok(Self::Unpin(path)),
-            "on" if !rest.is_empty() => Ok(Self::Switch(rest, true)),
-            "off" if !rest.is_empty() => Ok(Self::Switch(rest, false)),
-            "edit" if rest.is_empty() => Ok(Self::Edit),
-            _ => Err(format!("`/context {arg}`: {USAGE}")),
-        }
-    }
-}
 
 /// What a row of the context list is, from its id.
 #[derive(Debug, PartialEq, Eq)]
 enum ContextRow<'a> {
     /// The conversation, as a list of its own.
     History,
-    /// A part of the system prompt, or the prefix or suffix, by its source.
+    /// The parts of Connor's own prompt, as a list of its own.
+    Own,
+    /// A text or file that goes with every message, or a part of the system prompt, by its
+    /// source.
     Part(&'a str),
     NewPin,
     Notes,
     NewNote,
+    NewText,
     Tools,
     Sent,
     Edit,
@@ -80,6 +51,8 @@ impl<'a> ContextRow<'a> {
             "new-pin" => Self::NewPin,
             "notes" => Self::Notes,
             "new-note" => Self::NewNote,
+            "new-text" => Self::NewText,
+            "parts" => Self::Own,
             "tools" => Self::Tools,
             "sent" => Self::Sent,
             "edit" => Self::Edit,
@@ -89,75 +62,98 @@ impl<'a> ContextRow<'a> {
 }
 
 impl Controller {
+    /// `/context`; words after it stay in the message box.
     pub(super) fn context_command(&mut self, arg: Option<&str>) -> Result<(), String> {
-        match ContextAction::parse(arg)? {
-            ContextAction::View => {
-                self.app.overlay = None;
-                self.show_context()
-            }
-            ContextAction::Add(Some(text)) => self.add_context(text),
-            ContextAction::Add(None) => {
-                self.not_running("add context")?;
-                self.edit_notes()
-            }
-            ContextAction::Clear => {
-                self.change_thread("clear the context", |t| t.replace_context(""))?;
-                self.app
-                    .transcript
-                    .notice("pending context removed".to_string());
-                Ok(())
-            }
-            ContextAction::Pin(path) => self.pin(path),
-            ContextAction::Unpin(path) => self.unpin(path),
-            ContextAction::Switch(name, on) => self.switch_part(name, on),
-            ContextAction::Edit => self.edit_meta(),
+        self.app.overlay = None;
+        self.app.sheet = None;
+        self.show_context()?;
+        if let Some(words) = arg.map(str::trim).filter(|a| !a.is_empty()) {
+            self.app.input.restore(words.to_string());
+            self.app.flash = Some("Choose where it goes; your words are in the message box".into());
         }
+        Ok(())
     }
 
     // ----- the list -----
 
+    /// The agent CLI that runs the open thread, or the next new one.
+    pub(super) fn context_tool(&self) -> Option<String> {
+        match (&self.open, &self.defaults.instance) {
+            (Some(open), _) => {
+                let instance = CliStates::instance_of(&open.header.provider)?;
+                Some(instance.to_string())
+            }
+            (None, Some(DefaultProvider::Cli(id))) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
     /// Opens the list, or fills it again at the same row.
     pub(super) fn show_context(&mut self) -> Result<(), String> {
         let (mut thread, root) = self.context_thread()?;
-        let cli = self.open.as_ref().and_then(|o| {
-            CliStates::instance_of(&o.header.provider)?;
-            Some(o.header.model.clone())
-        });
-        let rows = match cli {
-            Some(tool) => ContextLines::cli(
-                &tool,
-                &thread,
-                self.app.status.cli.as_ref().and_then(|c| c.usage),
-            ),
-            None if self.pack_ready(&root, &mut thread) => {
-                ContextLines::rows(&AgentRunner::preview(&root, &thread, ""), &thread)
-            }
-            None => vec![SheetRow::Text("Reading the code index…".to_string())],
-        };
-        let at = self
-            .app
-            .sheet
-            .as_ref()
-            .filter(|s| s.kind == SheetKind::Context)
-            .map_or(0, |s| s.selected);
-        let mut sheet = Sheet {
-            kind: SheetKind::Context,
-            title: "What the model reads".to_string(),
-            subtitle: if self.open.is_some() {
-                "in this thread"
+        let wrap = PromptWrap::collect(&root, &thread.scope);
+        let lasting = thread.prompt_parts.lasting(&root, &wrap.files);
+        let cli = self.context_tool().is_some();
+        let ready = !cli && self.pack_ready(&root, &mut thread);
+        let preview = ready.then(|| AgentRunner::preview(&root, &thread, ""));
+        let rows = ContextLines::rows(&ContextInput {
+            thread: &thread,
+            lasting: &lasting,
+            wrap: &wrap,
+            model: if cli {
+                ContextModel::Cli(self.app.status.cli.as_ref().and_then(|c| c.usage))
             } else {
-                "in the next new thread"
-            }
-            .to_string(),
+                ContextModel::Api(preview.as_ref())
+            },
+        });
+        let subtitle = if self.open.is_some() {
+            "in this thread"
+        } else {
+            "in the next new thread"
+        };
+        self.open_context_sheet(SheetKind::Context, ("Context", subtitle), rows);
+        Ok(())
+    }
+
+    /// The parts of Connor's own prompt, each with its switch.
+    fn show_own(&mut self) -> Result<(), String> {
+        let (mut thread, root) = self.context_thread()?;
+        if !self.pack_ready(&root, &mut thread) {
+            return Err("still reading the code index".to_string());
+        }
+        let rows = ContextLines::own_rows(&AgentRunner::preview(&root, &thread, ""));
+        let title = ("What Connor adds", "to every message");
+        self.open_context_sheet(SheetKind::ContextOwn, title, rows);
+        Ok(())
+    }
+
+    fn open_context_sheet(
+        &mut self,
+        kind: SheetKind,
+        (title, subtitle): (&str, &str),
+        rows: Vec<SheetRow>,
+    ) {
+        let open = self.app.sheet.as_ref().filter(|s| s.kind == kind);
+        let mut sheet = Sheet {
+            kind,
+            title: title.to_string(),
+            subtitle: subtitle.to_string(),
             rows,
             query: None,
-            selected: at,
+            selected: open.map_or(0, |s| s.selected),
             choice: None,
             ask: None,
         };
         sheet.move_by(0);
         self.app.sheet = Some(sheet);
-        Ok(())
+    }
+
+    /// Fills the open one of the two lists again.
+    pub(super) fn refill_context(&mut self) -> Result<(), String> {
+        match self.app.sheet.as_ref().map(|s| s.kind) {
+            Some(SheetKind::ContextOwn) => self.show_own(),
+            _ => self.show_context(),
+        }
     }
 
     /// Puts the scope pack into `thread` (a copy) when it is in memory. Else a background
@@ -228,8 +224,8 @@ impl Controller {
     /// The selected row's id in the open context list.
     fn context_row(&self) -> Option<String> {
         let sheet = self.app.sheet.as_ref()?;
-        let sheet = Some(sheet).filter(|s| s.kind == SheetKind::Context)?;
-        sheet.picked().map(|item| item.id)
+        let list = matches!(sheet.kind, SheetKind::Context | SheetKind::ContextOwn);
+        list.then(|| sheet.picked())?.map(|item| item.id)
     }
 
     /// The notes that wait for the next message, in the in-app editor.
@@ -260,12 +256,14 @@ impl Controller {
             ContextRow::History => return self.open_history(),
             ContextRow::Notes if self.context_busy().is_none() => return self.edit_notes(),
             ContextRow::NewPin => return self.open_pin(),
-            ContextRow::NewNote => return self.open_note(),
+            ContextRow::NewNote => return self.open_note(SheetKind::ContextNote),
+            ContextRow::NewText => return self.open_note(SheetKind::ContextText),
+            ContextRow::Own => return self.show_own(),
             ContextRow::Edit => return self.edit_meta(),
             ContextRow::Notes => {
                 let (thread, _) = self.context_thread()?;
                 let notes = thread.pending_context().unwrap_or_default();
-                ("With your next message".to_string(), notes)
+                ("With your next message · read only".to_string(), notes)
             }
             ContextRow::Tools => {
                 let tools = self.context_preview()?.tools.into_iter().map(|t| {
@@ -295,6 +293,15 @@ impl Controller {
                     self.app.overlay = Some(Overlay::new("Summary · read only", lines));
                     return Ok(());
                 }
+                let (thread, root) = self.context_thread()?;
+                let wrap = PromptWrap::collect(&root, &thread.scope);
+                let lasting = thread.prompt_parts.lasting(&root, &wrap.files);
+                if let Some(part) = lasting.into_iter().find(|p| p.source == source) {
+                    let text = part.text.map_err(|why| why.clone())?;
+                    let lines = text.lines().map(str::to_string).collect();
+                    self.app.overlay = Some(Overlay::new("Goes along · read only", lines));
+                    return Ok(());
+                }
                 let preview = self.context_preview()?;
                 let found = preview
                     .message
@@ -311,96 +318,100 @@ impl Controller {
         Ok(())
     }
 
-    /// Space: the part on or off; a pinned file is unpinned.
+    /// Space: the text, file or part off or on again.
     pub(in crate::tui::controller) fn context_toggle(&mut self) -> Result<(), String> {
         let Some(id) = self.context_row() else {
             return Ok(());
         };
         match ContextRow::of(&id) {
-            Some(ContextRow::Part(source)) => {
-                if let Some(path) = source.strip_prefix(&PromptParts::pin_source("")) {
-                    return self.unpin(path);
-                }
-                let (thread, _) = self.context_thread()?;
-                let on = thread.prompt_parts.off.contains(source);
-                self.switch_part(source, on)
-            }
-            Some(ContextRow::Notes) => {
-                Err("`/context clear` removes the notes that wait".to_string())
-            }
+            Some(ContextRow::Part("summary")) => Err("the summary is always sent".to_string()),
+            Some(ContextRow::Part(source)) => self.switch_part(source),
+            Some(ContextRow::Notes) => Err("x removes it".to_string()),
             _ => Ok(()),
         }
     }
 
+    /// `x`: the text or file goes away.
+    pub(in crate::tui::controller) fn context_remove(&mut self) -> Result<(), String> {
+        let Some(id) = self.context_row() else {
+            return Ok(());
+        };
+        let source = match ContextRow::of(&id) {
+            Some(ContextRow::Notes) => {
+                self.save_notes("")?;
+                return self.show_context();
+            }
+            Some(ContextRow::Part(source)) => source,
+            _ => return Ok(()),
+        };
+        let mut removed = Ok(());
+        if let Some(path) = source.strip_prefix(&PromptParts::pin_source("")) {
+            self.change_paths(|paths| paths.retain(|p| p != path))?;
+            let source = source.to_string();
+            self.change_parts(|parts| {
+                parts.off.remove(&source);
+            })?;
+        } else if source.starts_with("text: ") {
+            self.change_parts(|parts| removed = parts.set_text(Some(source), ""))?;
+        } else if source.starts_with("file: ") || Self::around(source) {
+            return Err(
+                "Every thread has it: Enter changes the file, Space turns it off here".to_string(),
+            );
+        } else {
+            return Err("this cannot be removed".to_string());
+        }
+        removed?;
+        self.app.flash = Some(match self.context_tool() {
+            Some(tool) if self.open.is_some() => {
+                format!("Removed; {tool} hears it with your next message")
+            }
+            _ => "Removed".to_string(),
+        });
+        Ok(())
+    }
+
     // ----- changing it -----
 
-    /// Turns a part on or off by its source or by the name in the list.
-    fn switch_part(&mut self, name: &str, on: bool) -> Result<(), String> {
-        self.not_cli()?;
-        let preview = self.context_preview()?;
-        let items = preview
-            .message
-            .iter()
-            .map(|(item, _)| item)
-            .chain(&preview.items);
-        let found = items.clone().find(|item| {
-            item.source.eq_ignore_ascii_case(name)
-                || ContextLines::label(item).eq_ignore_ascii_case(name)
-        });
-        let item = found.ok_or_else(|| {
-            let names: Vec<&str> = items
-                .filter(|i| PromptParts::toggleable(i))
-                .map(|i| i.source.as_str())
-                .collect();
-            format!("no part `{name}`; the parts are: {}", names.join(", "))
-        })?;
-        if !PromptParts::toggleable(item) {
-            return Err(format!(
-                "{} is always sent: the agent needs it",
-                ContextLines::label(item)
-            ));
+    /// The text before or after each message.
+    pub(super) fn around(source: &str) -> bool {
+        [MESSAGE_PREFIX, MESSAGE_SUFFIX].contains(&source)
+    }
+
+    fn switch_part(&mut self, source: &str) -> Result<(), String> {
+        let goes_along = Self::around(source)
+            || ["text: ", "pin: ", "file: "]
+                .iter()
+                .any(|kind| source.starts_with(kind));
+        if !goes_along {
+            let preview = self.context_preview()?;
+            let item = preview.items.iter().find(|item| item.source == source);
+            let item = item.ok_or("this part is not there any more")?;
+            if !PromptParts::toggleable(item) {
+                return Err(format!(
+                    "{} is always sent: the agent needs it",
+                    ContextLines::label(item)
+                ));
+            }
         }
-        let (source, label) = (item.source.clone(), ContextLines::label(item));
+        let mut on = false;
         self.change_parts(|parts| {
-            if on {
-                parts.off.remove(&source);
-            } else {
-                parts.off.insert(source);
+            on = parts.off.remove(source);
+            if !on {
+                parts.off.insert(source.to_string());
             }
         })?;
         self.app.flash = Some(format!(
-            "{label} is {} from the next message",
-            if on { "on" } else { "off" }
+            "{} from the next message, in this thread",
+            if on { "On" } else { "Off" }
         ));
         Ok(())
     }
 
     pub(super) fn pin(&mut self, path: &str) -> Result<(), String> {
-        self.not_cli()?;
         self.change_paths(|paths| paths.push(path.to_string()))?;
         self.show_context()?;
-        self.app.flash = Some(format!("Pinned {path}: it goes with every message"));
+        self.app.flash = Some(format!("Added {path}: it goes with every message"));
         Ok(())
-    }
-
-    fn unpin(&mut self, path: &str) -> Result<(), String> {
-        self.not_cli()?;
-        let (thread, _) = self.context_thread()?;
-        if !thread.prompt_parts.pins.iter().any(|p| p.path == path) {
-            return Err(format!("`{path}` is not pinned"));
-        }
-        self.change_paths(|paths| paths.retain(|p| p != path))?;
-        self.app.flash = Some(format!("Unpinned {path}"));
-        Ok(())
-    }
-
-    fn not_cli(&self) -> Result<(), String> {
-        match &self.open {
-            Some(open) if Self::is_cli(&open.header) => {
-                Err(ContextLines::cli_reason(&open.header.model))
-            }
-            _ => Ok(()),
-        }
     }
 
     fn change_paths(&mut self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
@@ -423,7 +434,7 @@ impl Controller {
             change(&mut self.draft_parts);
         }
         if self.app.sheet.is_some() {
-            self.show_context()?;
+            self.refill_context()?;
         }
         Ok(())
     }
@@ -446,12 +457,11 @@ impl Controller {
         Ok(())
     }
 
-    // ----- the text around messages -----
+    // ----- what `.connor.jsonc` gives to every message -----
 
     /// Opens the `.connor.jsonc` that sets the prefix and suffix here: the nearest one that
     /// has them, else the nearest one, else a new one at the root.
     pub(super) fn edit_meta(&mut self) -> Result<(), String> {
-        self.not_cli()?;
         self.not_running("edit the text around messages")?;
         let (thread, root) = self.context_thread()?;
         let wraps = AgentRunner::preview(&root, &thread, "").wraps;

@@ -293,7 +293,10 @@
   spec (`.connor.jsonc` without `OMITTED_KEYS`, and `.connor.md`, scope first), direct child components, code edges (`CheckHelpers::code_edges`, index on disk only) and public API of the holding component,
   findings of the no-index stages (`CheckHelpers::findings_without_index`).
   It never reads `.env*` paths or a spec that points outside the repo.
-  `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI's `/context` list, where the user turns parts and the message prefix and suffix off for the thread, pins files and edits the texts.
+  `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI's `/context` list, where the user turns parts off.
+  What goes with every message (`agent/inputs/prompt_parts.rs`, `PromptParts::lasting`: texts and files of the thread, `prompt.files` of `.connor.jsonc`) is in the system prompt for Connor's loop;
+  a CLI thread gets it with a message, once per session and then only what changed (`acp/client/lasting.rs`, `CliThreadRecord::lasting`), and the `[context]` notes and the message prefix and suffix too.
+  At the end of a CLI turn Connor closes the agent's session (`session/close`), else the Codex process keeps it and refuses the next turn.
   The same list shows the conversation (`AgentThread::history`) and edits it in the in-app editor (`agent/threads/history_parts.rs`, `controller/commands/context_edit.rs`):
   the log stays append-only, a change goes into `rewritten_messages`, and the changed reply loses its `raw` turn, which would be sent instead.
   Tool calls, and every conversation that an agent CLI keeps, are read only.
