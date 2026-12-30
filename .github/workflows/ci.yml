@@ -3,6 +3,11 @@ name: CI (PR)
 # Pull requests get no R2 kache credentials. They use Swatinem/rust-cache only.
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
 
 permissions:
   contents: read
