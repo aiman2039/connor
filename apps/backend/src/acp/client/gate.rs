@@ -73,7 +73,11 @@ impl CliAsk {
 /// An edit Connor's own write rules guard.
 enum Guarded {
     Refuse(String),
-    Ask(String),
+    /// Asks in every mode (a rule file); else only in `ask`.
+    Ask {
+        reason: String,
+        protected: bool,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -96,7 +100,7 @@ pub struct CliScope {
     /// request is refused without asking.
     plan: bool,
     /// `permissions: auto` (#848): a request that would ask the user runs, except an edit
-    /// Connor's own write rules guard.
+    /// to a rule file (`.connor.md`, `.connor.jsonc`, `connor-api.json`) and an `ask` rule.
     auto: bool,
     /// The thread's `permission_request` and `notification` hooks, and what they get on
     /// stdin; `None` = no hooks (a one-shot ask).
@@ -242,8 +246,11 @@ impl CliScope {
                 if let Some(guarded) = self.guarded(&paths, info) {
                     match guarded {
                         Guarded::Refuse(reason) => return Verdict::Deny(reason),
-                        Guarded::Ask(reason) => {
-                            protected = true;
+                        Guarded::Ask {
+                            reason,
+                            protected: always,
+                        } => {
+                            protected = always;
                             reason
                         }
                     }
@@ -379,9 +386,9 @@ impl CliScope {
     }
 
     /// The rules Connor's own write tool applies inside the scope too: a component's
-    /// `.connor.md` / `.connor.jsonc` and `connor-api.json` need approval, an agent never
-    /// changes the owner's review fields, and a change to a test behind a `holds` statement
-    /// needs approval (checked when the agent sent the new text as a diff). The session data
+    /// `.connor.md` / `.connor.jsonc` and `connor-api.json` always need approval, an agent
+    /// never changes the owner's review fields, and a change to a test behind a `holds` statement
+    /// asks (checked when the agent sent the new text as a diff; in `auto` it runs). The session data
     /// in the home folder is never edited.
     fn guarded(&self, paths: &[PathBuf], info: &ToolInfo) -> Option<Guarded> {
         for path in paths {
@@ -413,26 +420,31 @@ impl CliScope {
                 )));
             }
             if name == META_FILE || name == SPEC_FILE {
-                return Some(Guarded::Ask(format!(
-                    "`{name}` defines the component; changes need approval"
-                )));
+                return Some(Guarded::Ask {
+                    reason: format!("`{name}` defines the component; changes need approval"),
+                    protected: true,
+                });
             }
             if rel == BASELINE_FILE {
-                return Some(Guarded::Ask(format!(
-                    "`{rel}` is the approved public API; changes need approval"
-                )));
+                return Some(Guarded::Ask {
+                    reason: format!("`{rel}` is the approved public API; changes need approval"),
+                    protected: true,
+                });
             }
             if let (Some(old), Some(new)) = (old.as_deref(), new) {
                 let changed = EvidenceGuard::changed_statements(&self.root, &rel, old, new);
                 if !changed.is_empty() {
-                    return Some(Guarded::Ask(format!(
-                        "`{rel}` holds the test that proves {}; changes need approval",
-                        changed
-                            .iter()
-                            .map(|s| format!("\"{s}\""))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )));
+                    return Some(Guarded::Ask {
+                        reason: format!(
+                            "`{rel}` holds the test that proves {}; changes need approval",
+                            changed
+                                .iter()
+                                .map(|s| format!("\"{s}\""))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        protected: false,
+                    });
                 }
             }
         }

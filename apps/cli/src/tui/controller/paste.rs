@@ -60,12 +60,13 @@ impl Controller {
     }
 
     /// A terminal that pastes a clipboard image as the path of a temp file (Terminator):
-    /// make it an `@` mention so sending attaches the image.
+    /// make it an `@` mention so sending attaches the image. Quotes around the path are
+    /// not part of it.
     fn pasted_image_mention(text: &str) -> Option<String> {
         if text.contains('\n') {
             return None;
         }
-        let path = text.trim();
+        let path = text.trim().trim_matches(|c| matches!(c, '\'' | '"')).trim();
         let file = Path::new(path);
         (file.is_absolute() && AttachmentHelpers::is_image_path(path) && file.is_file())
             .then(|| format!("@{path} "))
@@ -113,6 +114,15 @@ mod tests {
         let text = path.to_string_lossy().to_string();
         assert_eq!(
             Controller::pasted_image_mention(&text),
+            Some(format!("@{text} "))
+        );
+        assert_eq!(
+            Controller::pasted_image_mention(&format!("'{text}'")),
+            Some(format!("@{text} ")),
+            "quotes around the pasted path"
+        );
+        assert_eq!(
+            Controller::pasted_image_mention(&format!("\"{text}\"")),
             Some(format!("@{text} "))
         );
         assert_eq!(Controller::pasted_image_mention("shot.png"), None);
