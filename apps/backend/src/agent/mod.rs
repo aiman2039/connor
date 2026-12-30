@@ -24,7 +24,7 @@ mod toolbox;
 mod turn_gate;
 mod worktrees;
 
-use inputs::{attachments, files, mentions, prompt_parts};
+use inputs::{attachments, files, kept, mentions, prompt_parts};
 use threads::{
     attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
     store, usage_report, wake,
@@ -62,6 +62,7 @@ pub use history_parts::{HistoryPart, HistoryPlace};
 #[cfg(test)]
 pub(crate) use hooks::USER_HOOKS;
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView, PermissionAnswer, PermissionAsk};
+pub use kept::{KeptContext, KeptFor};
 pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};

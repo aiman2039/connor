@@ -42,7 +42,7 @@ impl Controller {
         let result = text.and_then(|text| match &request.target {
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.save_notes(&text),
-            EditTarget::Lasting { at } => self.save_lasting(*at, &text),
+            EditTarget::Lasting { at, kept } => self.save_lasting((*at, *kept), &text),
             EditTarget::History { place, .. } => self.save_history(*place, &text),
             EditTarget::File { path } => self.save_context_file(path, &text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),

@@ -1,12 +1,14 @@
 //! Rows, names and texts of the `/context` lists: what goes with the messages, what is
 //! there already, the parts of Connor's own prompt, and the conversation.
 
+use std::path::Path;
+
 use connor_backend::agent::{
-    AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, Lasting, LastingFrom,
+    AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, KeptFor, Lasting, LastingFrom,
     MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview,
 };
 use connor_backend::llm::{ContentBlock, Role};
-use connor_backend::scope::PromptWrap;
+use connor_backend::scope::{PromptWrap, UserHome};
 
 use super::commands::StatusLines;
 use crate::tui::sheet::{SheetItem, SheetRow};
@@ -40,11 +42,15 @@ pub(super) struct ContextLines;
 
 impl ContextLines {
     /// By how long it holds: the next message, this thread, every thread; then what is
-    /// there already.
+    /// there already. A group of the user without a row is left out.
     pub fn rows(input: &ContextInput<'_>) -> Vec<SheetRow> {
         let total = |title: &str, says: &str| SheetRow::Total(title.to_string(), says.to_string());
-        let mut rows = vec![total("NEXT MESSAGE ONLY", "then it is removed")];
+        let mut rows = vec![
+            Self::act("new-text", "+ Add text"),
+            Self::act("new-pin", "+ Add a file"),
+        ];
         if let Some(notes) = input.thread.pending_context() {
+            rows.push(total("NEXT MESSAGE ONLY", "then it is removed"));
             rows.push(SheetRow::Item(SheetItem {
                 id: "notes".to_string(),
                 label: Self::first_line(&notes),
@@ -52,18 +58,35 @@ impl ContextLines {
                 ..SheetItem::default()
             }));
         }
-        rows.push(Self::act("new-note", "+ Add text"));
+        let of = |from: &[LastingFrom]| -> Vec<SheetRow> {
+            let parts = input.lasting.iter().filter(|p| from.contains(&p.from));
+            parts.map(Self::lasting).collect()
+        };
+        for (title, says, from) in [
+            (
+                "THIS THREAD",
+                "until you remove it",
+                &[LastingFrom::Text, LastingFrom::Pin][..],
+            ),
+            (
+                "EVERY THREAD, THIS PROJECT",
+                "only you",
+                &[LastingFrom::Kept(KeptFor::Project)],
+            ),
+            (
+                "EVERY PROJECT",
+                "only you",
+                &[LastingFrom::Kept(KeptFor::Everywhere)],
+            ),
+        ] {
+            let parts = of(from);
+            if !parts.is_empty() {
+                rows.push(total(title, says));
+                rows.extend(parts);
+            }
+        }
 
-        rows.push(total("EVERY MESSAGE, THIS THREAD", "until you remove it"));
-        let (project, own): (Vec<&Lasting>, Vec<&Lasting>) = input
-            .lasting
-            .iter()
-            .partition(|part| part.from == LastingFrom::Project);
-        rows.extend(own.into_iter().map(Self::lasting));
-        rows.push(Self::act("new-text", "+ Add text"));
-        rows.push(Self::act("new-pin", "+ Add a file"));
-
-        rows.push(total("EVERY MESSAGE, EVERY THREAD", META_FILE));
+        rows.push(total("EVERYONE IN THE REPO", META_FILE));
         for (source, says, text) in [
             (MESSAGE_PREFIX, "Before", &input.wrap.user_prefix),
             (MESSAGE_SUFFIX, "After", &input.wrap.user_suffix),
@@ -80,7 +103,7 @@ impl ContextLines {
                 ));
             }
         }
-        rows.extend(project.into_iter().map(Self::lasting));
+        rows.extend(of(&[LastingFrom::Project]));
         rows.push(Self::act("edit", "Edit .connor.jsonc"));
 
         rows.push(SheetRow::Head("ALREADY THERE".to_string()));
@@ -146,7 +169,7 @@ impl ContextLines {
     }
 
     fn lasting(part: &Lasting) -> SheetRow {
-        let file = part.from != LastingFrom::Text;
+        let file = part.is_file();
         let (value, hint) = match &part.text {
             Ok(_) if !file => ("", Self::tokens(Self::estimate(&part.name))),
             Ok(text) => ("file", Self::tokens(Self::estimate(text))),
@@ -154,13 +177,28 @@ impl ContextLines {
         };
         Self::switch(
             &part.source,
-            Self::first_line(&part.name),
+            Self::first_line(&Self::short(&part.name)),
             &Switch {
                 value,
                 hint,
                 off: part.off,
             },
         )
+    }
+
+    /// A path in the home folder starts with `~`.
+    fn short(name: &str) -> String {
+        let home = UserHome::dir();
+        let inside = home.and_then(|home| {
+            Some(
+                Path::new(name)
+                    .strip_prefix(home)
+                    .ok()?
+                    .display()
+                    .to_string(),
+            )
+        });
+        inside.map_or_else(|| name.to_string(), |rest| format!("~/{rest}"))
     }
 
     /// A row that Space turns on and off.

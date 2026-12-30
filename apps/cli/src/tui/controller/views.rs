@@ -11,6 +11,7 @@ use connor_backend::agent::{
 use connor_backend::llm::ApiAccount;
 
 use super::Controller;
+use super::context_kept::Holds;
 use crate::tui::diff::{ChangedFile, Changes, DiffHelpers, DiffKind, DiffLine};
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
@@ -522,10 +523,18 @@ impl Controller {
 
 /// Keys in a list over the view (models, permissions, context).
 impl Controller {
-    pub(super) fn sheet_side(&mut self, delta: isize) {
-        if let Some(sheet) = &mut self.app.sheet {
-            sheet.side(delta);
+    pub(super) fn sheet_side(&mut self, delta: isize) -> Result<(), String> {
+        let Some(sheet) = &mut self.app.sheet else {
+            return Ok(());
+        };
+        if sheet.kind == SheetKind::Context {
+            return self.context_side(delta);
         }
+        sheet.side(delta);
+        if matches!(sheet.kind, SheetKind::ContextText | SheetKind::ContextPin) {
+            sheet.subtitle = Holds::chosen(sheet).says().to_string();
+        }
+        Ok(())
     }
 
     /// A typed character (`Some`) or Backspace (`None`) in the filter.
@@ -556,7 +565,7 @@ impl Controller {
         let Some(sheet) = &self.app.sheet else {
             return Ok(());
         };
-        if matches!(sheet.kind, SheetKind::ContextNote | SheetKind::ContextText) {
+        if sheet.kind == SheetKind::ContextText {
             return self.save_note();
         }
         if sheet.kind == SheetKind::Ask {
@@ -573,7 +582,7 @@ impl Controller {
             SheetKind::Context | SheetKind::ContextOwn => self.context_pick(),
             SheetKind::ContextPin => self.pick_pin(&item.id),
             SheetKind::ContextHistory => self.pick_history(&item.id),
-            SheetKind::ContextNote | SheetKind::ContextText | SheetKind::Ask => Ok(()),
+            SheetKind::ContextText | SheetKind::Ask => Ok(()),
         }
     }
 }

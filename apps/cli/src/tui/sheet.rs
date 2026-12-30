@@ -53,9 +53,7 @@ pub enum SheetKind {
     Context,
     /// The parts of Connor's own prompt.
     ContextOwn,
-    /// "+ Add text" for the next message: the filter line is the text.
-    ContextNote,
-    /// "+ Add text" for every message of the thread.
+    /// "+ Add text": the filter line is the text.
     ContextText,
     /// "+ Add a file": the rows are the files that match, best first.
     ContextPin,
@@ -105,10 +103,7 @@ impl Sheet {
     pub fn visible(&self) -> Vec<SheetRow> {
         if matches!(
             self.kind,
-            SheetKind::ContextNote
-                | SheetKind::ContextText
-                | SheetKind::ContextPin
-                | SheetKind::Ask
+            SheetKind::ContextText | SheetKind::ContextPin | SheetKind::Ask
         ) {
             return self.rows.clone();
         }
@@ -161,7 +156,7 @@ impl Sheet {
             ),
         ])];
         let asks = match self.kind {
-            SheetKind::ContextNote | SheetKind::ContextText => Some("Write the text"),
+            SheetKind::ContextText => Some("Write the text"),
             SheetKind::ContextPin => Some("Type to find a file"),
             SheetKind::Ask => self.ask.as_ref().map(|ask| ask.empty.as_str()),
             _ => None,
@@ -172,11 +167,7 @@ impl Sheet {
                 Span::styled(" › ", ACCENT),
                 Span::styled(asks.to_string(), DIM),
             ]));
-        } else if let (
-            SheetKind::ContextNote | SheetKind::ContextText | SheetKind::Ask,
-            Some(note),
-        ) = (self.kind, typed)
-        {
+        } else if let (SheetKind::ContextText | SheetKind::Ask, Some(note)) = (self.kind, typed) {
             // The end of a long note stays on screen.
             let rows = LineHelpers::wrap(note, width.saturating_sub(4));
             let skip = rows.len().saturating_sub(height.saturating_sub(2).max(1));

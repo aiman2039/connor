@@ -2,7 +2,7 @@
 //! leaves the full-screen terminal first and enters it again after. All other texts open in
 //! the in-app vim editor (see `tui::embedded`); [`EditTarget`] names them.
 
-use connor_backend::agent::HistoryPlace;
+use connor_backend::agent::{HistoryPlace, KeptFor};
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,8 +14,9 @@ pub enum EditTarget {
     Summary,
     /// The `[context]` notes for the next message, all of them (empty removes them).
     Context,
-    /// One of the texts that go with every message of the thread, by its place.
-    Lasting { at: usize },
+    /// One of the texts that go with every message, by its place: of the thread, or of those
+    /// kept for every thread.
+    Lasting { at: usize, kept: Option<KeptFor> },
     /// One text of the open thread's conversation.
     History {
         place: HistoryPlace,

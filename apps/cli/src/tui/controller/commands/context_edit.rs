@@ -33,18 +33,10 @@ impl Controller {
         if self.context_busy().is_some() || (!own && self.context_locked().is_some()) {
             return Ok(false);
         }
-        let (thread, root) = self.context_thread()?;
-        let texts = &thread.prompt_parts.texts;
-        let at = texts
-            .iter()
-            .position(|t| PromptParts::text_source(t) == source);
-        if let Some(at) = at {
-            self.edit = Some(EditRequest {
-                target: EditTarget::Lasting { at },
-                text: texts[at].clone(),
-            });
+        if self.edit_kept(source)? {
             return Ok(true);
         }
+        let (thread, root) = self.context_thread()?;
         if Self::around(source) || ["system prefix", "system suffix"].contains(&source) {
             self.edit_meta()?;
             return Ok(true);
@@ -154,29 +146,6 @@ impl Controller {
             self.change_parts(|parts| *parts = next)?;
         }
         self.app.transcript.notice(said);
-        Ok(())
-    }
-
-    /// One text for every message of the thread as it is now, for the in-app editor.
-    pub(in crate::tui::controller) fn lasting_text(&self, at: usize) -> Result<String, String> {
-        let texts = self.context_thread()?.0.prompt_parts.texts;
-        Ok(texts
-            .get(at)
-            .ok_or("this text is not there any more")?
-            .clone())
-    }
-
-    pub(super) fn save_lasting(&mut self, at: usize, text: &str) -> Result<(), String> {
-        if text.trim().is_empty() {
-            return Err("the text is empty: x in the list removes it".to_string());
-        }
-        let was = PromptParts::text_source(&self.lasting_text(at)?);
-        let mut parts = self.context_thread()?.0.prompt_parts;
-        parts.set_text(Some(&was), text)?;
-        self.change_parts(|old| *old = parts)?;
-        self.app
-            .transcript
-            .notice("saved: it goes with every message of this thread".to_string());
         Ok(())
     }
 
