@@ -130,12 +130,6 @@ impl Controller {
 
     // ----- the thread list -----
 
-    pub(super) fn sheet_group(&mut self, forward: bool) {
-        if let Some(sheet) = &mut self.app.sheet {
-            sheet.move_group(forward);
-        }
-    }
-
     /// A typed character (`Some`) or Backspace (`None`) in the thread list.
     pub(super) fn filter_threads(&mut self, c: Option<char>) {
         match c {
@@ -583,7 +577,7 @@ impl Controller {
         let choice = sheet.choice.as_ref();
         let extra = choice.and_then(|c| c.options.get(c.selected).cloned());
         match sheet.kind {
-            SheetKind::Models => self.pick_model(&item.id, extra.as_deref()),
+            SheetKind::Providers | SheetKind::Models => self.pick_model(&item.id, extra.as_deref()),
             SheetKind::Permissions => self.set_permission_mode(&item.id),
             SheetKind::Context | SheetKind::ContextOwn => self.context_pick(),
             SheetKind::ContextPin => self.pick_pin(&item.id),

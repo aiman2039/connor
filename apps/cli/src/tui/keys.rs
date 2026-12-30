@@ -73,9 +73,6 @@ pub enum Action {
     SheetRemove,
     SheetType(char),
     SheetErase,
-    /// Tab, Shift+Tab: the first item of the next or previous group.
-    SheetNextGroup,
-    SheetPrevGroup,
     /// Ctrl+R: read the model lists again.
     SheetReload,
     /// `?` on an empty input: the keys.
@@ -316,8 +313,6 @@ impl KeyMap {
             KeyCode::Enter => Some(Action::SheetPick),
             KeyCode::Left => Some(Action::SheetLeft),
             KeyCode::Right => Some(Action::SheetRight),
-            KeyCode::Tab => Some(Action::SheetNextGroup),
-            KeyCode::BackTab => Some(Action::SheetPrevGroup),
             KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 Some(Action::SheetReload)
             }
@@ -601,8 +596,6 @@ mod tests {
         assert_eq!(act(list, KeyCode::Char(' ')), Some(Action::SheetType(' ')));
         assert_eq!(act(list, KeyCode::Right), Some(Action::SheetRight));
         assert_eq!(act(list, KeyCode::Enter), Some(Action::SheetPick));
-        assert_eq!(act(list, KeyCode::Tab), Some(Action::SheetNextGroup));
-        assert_eq!(act(list, KeyCode::BackTab), Some(Action::SheetPrevGroup));
         assert_eq!(KeyMap::action(list, ctrl('r')), Some(Action::SheetReload));
         let fixed = KeyContext {
             sheet_filter: false,

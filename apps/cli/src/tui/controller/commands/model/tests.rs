@@ -83,7 +83,6 @@ fn last_notice(c: &Controller) -> String {
 /// The rows of the model list.
 fn rows(c: &Controller) -> Vec<SheetItem> {
     let sheet = c.app.sheet.as_ref().unwrap();
-    assert_eq!(sheet.title, "Model");
     SheetHelpers::items(&sheet.rows).cloned().collect()
 }
 
@@ -108,6 +107,20 @@ async fn model_before_a_thread_sets_the_next_thread() {
         c.app.sheet.as_ref().unwrap().subtitle,
         "for the next new thread"
     );
+    // The providers first, the one in use with its model; Enter opens its models.
+    let providers = rows(&c);
+    let ids: Vec<&str> = providers.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        ids[..3],
+        [
+            "provider:anthropic",
+            "provider:openai",
+            "provider:openrouter"
+        ]
+    );
+    assert_eq!(providers[0].value, "claude-opus-5-5");
+    assert_eq!(providers[1].hint, "3 models");
+    c.dispatch(Action::SheetPick);
     let listed = rows(&c);
     let used: Vec<&str> = listed
         .iter()
@@ -115,7 +128,16 @@ async fn model_before_a_thread_sets_the_next_thread() {
         .map(|r| r.id.as_str())
         .collect();
     assert_eq!(used, ["anthropic/claude-opus-5-5"]);
-    assert!(listed.iter().any(|r| r.id == "openai/gpt-5"), "{listed:?}");
+    assert!(
+        listed.iter().all(|r| r.id.starts_with("anthropic/")),
+        "{listed:?}"
+    );
+    // Esc goes back to the providers, at the same one; again, it closes.
+    c.dispatch(Action::SheetClose);
+    let picked = c.app.sheet.as_ref().unwrap().picked().unwrap();
+    assert_eq!(picked.id, "provider:anthropic");
+    c.dispatch(Action::SheetClose);
+    assert_eq!(c.app.sheet, None);
     c.app.sheet = None;
 
     submit(&mut c, "/model openai/gpt-5-mini");
@@ -144,8 +166,7 @@ async fn a_provider_without_a_key_is_one_row_below_the_models() {
     c.models = Arc::new(pool);
     submit(&mut c, "/model");
     let listed = rows(&c);
-    assert_eq!(listed[0].id, "anthropic/claude-opus-5-5");
-    assert!(listed[0].hint.starts_with('$'), "{listed:?}");
+    assert_eq!(listed[0].id, "provider:anthropic");
     let openai: Vec<_> = listed.iter().filter(|r| r.id.contains("openai")).collect();
     assert_eq!(openai.len(), 1, "{listed:?}");
     assert_eq!(openai[0].id, "key:openai");
@@ -185,14 +206,36 @@ async fn the_list_has_every_model_the_provider_offers() {
     CatalogCache::new(&root).save("openrouter", entry).unwrap();
     let mut c = controller(&root);
     submit(&mut c, "/model");
+    let search = |c: &mut Controller, text: &str| {
+        text.chars()
+            .for_each(|ch| c.dispatch(Action::SheetType(ch)));
+    };
+    // A model's name finds its provider, and the search goes on in its models.
+    search(&mut c, "kimi");
+    c.dispatch(Action::SheetPick);
+    let sheet = c.app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.title, "OpenRouter");
+    assert_eq!(sheet.query.as_deref(), Some("kimi"));
     let listed = rows(&c);
     let at = |id: &str| listed.iter().position(|r| r.id == id);
     assert!(at("openrouter/moonshot/k9") > at("openrouter/openai/gpt-5-nano"));
-    "kimi"
-        .chars()
-        .for_each(|ch| c.dispatch(Action::SheetType(ch)));
     c.dispatch(Action::SheetPick);
     assert_eq!(c.app.status.model, "moonshot/k9");
+
+    // The provider's own name does not filter its models; an id that is not listed is one of
+    // this provider.
+    submit(&mut c, "/model");
+    search(&mut c, "openai");
+    c.dispatch(Action::SheetPick);
+    let sheet = c.app.sheet.as_ref().unwrap();
+    assert_eq!(
+        (sheet.title.as_str(), sheet.query.as_deref()),
+        ("OpenAI", Some(""))
+    );
+    search(&mut c, "x-new");
+    c.dispatch(Action::SheetPick);
+    assert_eq!(c.app.status.model, "x-new");
+    assert!(last_notice(&c).contains("openai/x-new"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -224,6 +267,7 @@ async fn model_switches_and_saves_the_open_thread() {
 
     // The list starts on the thread's model.
     submit(&mut c, "/model");
+    c.dispatch(Action::SheetPick);
     let picked = c.app.sheet.take().unwrap().picked().unwrap();
     assert_eq!(
         (picked.id.as_str(), picked.value.as_str()),
@@ -273,6 +317,7 @@ async fn effort_is_shown_set_per_thread_and_checked() {
 
     // ←→ in the model list changes it; Enter keeps the choice.
     submit(&mut c, "/model");
+    c.dispatch(Action::SheetPick);
     c.dispatch(Action::SheetLeft);
     c.dispatch(Action::SheetPick);
     let saved = store.header(&id).unwrap().effort;

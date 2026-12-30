@@ -265,6 +265,7 @@ async fn model_list_inner() {
             .collect()
     };
     type_line(&mut c, "/model");
+    press(&mut c, KeyCode::Enter);
     assert_eq!(ids(&c), ["cli:fake"], "it opens at once");
     until(&mut c, "the models are listed", |c| ids(c).len() == 3).await;
     assert_eq!(ids(&c), ["cli:fake", "cli:fake/m1", "cli:fake/m2"]);
@@ -296,6 +297,7 @@ async fn model_list_inner() {
     drop(c);
     let mut c = controller(&root, "fake");
     type_line(&mut c, "/model");
+    type_line(&mut c, "claude");
     assert_eq!(ids(&c).len(), 3);
 }
 

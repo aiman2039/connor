@@ -24,6 +24,8 @@ pub(in crate::tui::controller) struct ModelLists {
     pub(super) saved: BTreeMap<String, CatalogEntry>,
     loading: BTreeSet<String>,
     failed: BTreeMap<String, String>,
+    /// The provider whose models are on screen, by label.
+    pub(super) shown: String,
     tx: Sender<Answer>,
     rx: Receiver<Answer>,
 }
@@ -36,6 +38,7 @@ impl ModelLists {
             saved: BTreeMap::new(),
             loading: BTreeSet::new(),
             failed: BTreeMap::new(),
+            shown: String::new(),
             tx,
             rx,
         }
@@ -53,7 +56,7 @@ impl ModelLists {
         true
     }
 
-    /// Beside the title of a group with `count` models.
+    /// What there is to say of a list with `count` models.
     pub(super) fn note(&self, label: &str, count: usize) -> String {
         if self.loading.contains(label) {
             return "loading models…".to_string();
@@ -166,12 +169,16 @@ impl Controller {
 
     fn model_list_open(&self) -> bool {
         let sheet = self.app.sheet.as_ref();
-        sheet.is_some_and(|sheet| sheet.kind == SheetKind::Models)
+        sheet.is_some_and(|s| matches!(s.kind, SheetKind::Providers | SheetKind::Models))
     }
 
     /// New rows; the filter, the effort and the selected model stay.
     fn refresh_models(&mut self) {
-        let rows = self.model_rows();
+        let kind = self.app.sheet.as_ref().map(|sheet| sheet.kind);
+        let rows = match kind {
+            Some(SheetKind::Models) => self.model_rows(&self.lists.shown),
+            _ => self.provider_rows(),
+        };
         if let Some(sheet) = &mut self.app.sheet {
             let picked = sheet.picked().map(|item| item.id);
             sheet.rows = rows;

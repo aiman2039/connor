@@ -14,11 +14,16 @@ use connor_backend::llm::{
 
 use super::Controller;
 use super::account::AfterKey;
-use crate::tui::sheet::{Sheet, SheetChoice, SheetHelpers, SheetItem, SheetKind, SheetRow};
+use crate::tui::sheet::{
+    Sheet, SheetChoice, SheetHelpers, SheetItem, SheetKind, SheetRow, TYPED_ROW,
+};
 use crate::tui::state::Overlay;
 
 /// The id of the row of a provider without a key: this and the provider's label.
 const KEY_ROW: &str = "key:";
+
+/// The id of the row that opens the models of a provider: this and the provider's label.
+const PROVIDER_ROW: &str = "provider:";
 
 /// The model id with which an agent CLI offers its own choice (Claude).
 const TOOL_DEFAULT: &str = "default";
@@ -26,7 +31,7 @@ const TOOL_DEFAULT: &str = "default";
 impl Controller {
     pub(super) fn model_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match (cmd.name(), cmd.arg(0)) {
-            ("model", None) => self.show_models(),
+            ("model", None) => self.show_model_providers(),
             ("model", Some(raw)) => self.switch_model(raw)?,
             ("effort", None) => self.show_effort()?,
             ("effort", Some(raw)) => self.set_effort(raw)?,
@@ -67,9 +72,9 @@ impl Controller {
         (Some(model) != driver && model != TOOL_DEFAULT).then_some(model)
     }
 
-    /// Every model that can be used now by provider and CLI instance, the one in use first;
-    /// then what is not set up.
-    pub(super) fn model_rows(&self) -> Vec<SheetRow> {
+    /// Each provider and CLI instance that can be used now with its models, the one in use
+    /// first; and the rows of what is not set up.
+    fn model_blocks(&self) -> (Vec<ModelBlock>, Vec<SheetRow>) {
         let current = self.current_choice();
         let (in_use, used) = (self.in_use(), self.used_row());
         let default = ModelChoice::on(
@@ -104,33 +109,26 @@ impl Controller {
             if group.label == in_use && !listed.iter().any(|(m, _)| *m == current.model) {
                 listed.insert(0, (&current.model, None));
             }
-            let mut rows = vec![SheetRow::Total(
-                ModelText::provider(&group.label),
-                self.lists.note(&group.label, listed.len()),
-            )];
-            rows.extend(self.lists.failure(&group.label).map(SheetRow::Text));
-            rows.extend(
-                listed
+            blocks.push(ModelBlock {
+                title: ModelText::provider(&group.label),
+                count: listed.len(),
+                unit: "$ in / out per 1M tokens",
+                rows: listed
                     .into_iter()
-                    .map(|(model, name)| group.item(model, name, &used)),
-            );
-            blocks.push((group.label, rows));
-        }
-        // The first list with prices says what they are.
-        blocks.sort_by_key(|(label, _)| *label != in_use);
-        if let Some((_, rows)) = blocks.first_mut()
-            && let Some(SheetRow::Total(_, note)) = rows.first_mut()
-        {
-            note.push_str(", $ in / out per 1M tokens");
+                    .map(|(model, name)| group.item(model, name, &used))
+                    .collect(),
+                label: group.label,
+            });
         }
         let (ready, missing): (Vec<_>, Vec<_>) =
             Self::cli_instances().into_iter().partition(|i| i.available);
         for tool in ready {
             let label = format!("{CLI_PROVIDER_PREFIX}{}", tool.id);
-            blocks.push((label.clone(), self.tool_rows(&label, tool, &used)));
+            blocks.push(self.tool_block(label, tool, &used));
         }
-        blocks.sort_by_key(|(label, _)| *label != in_use);
-        let mut rows: Vec<SheetRow> = blocks.into_iter().flat_map(|(_, rows)| rows).collect();
+        // Stable: the others keep their order.
+        blocks.sort_by_key(|block| block.label != in_use);
+        let mut rows = Vec::new();
         if !no_key.is_empty() || !missing.is_empty() {
             rows.push(SheetRow::Head("Not set up".to_string()));
         }
@@ -142,27 +140,59 @@ impl Controller {
                 .filter(|l| l.key.starts_with("model."))
                 .map(|l| SheetRow::Text(format!("{} = {}: {}", l.key, l.value, l.reason))),
         );
+        (blocks, rows)
+    }
+
+    /// `/model`: a row for each provider and CLI instance.
+    pub(super) fn provider_rows(&self) -> Vec<SheetRow> {
+        let (blocks, rest) = self.model_blocks();
+        let rows = blocks.into_iter().map(|block| {
+            let used = SheetHelpers::items(&block.rows).find(|item| !item.value.is_empty());
+            let value = used.map_or_else(String::new, |item| item.label.clone());
+            // The filter also finds a provider by its models.
+            let models = SheetHelpers::items(&block.rows)
+                .map(|item| format!("{} {}", item.label, item.words));
+            SheetRow::Item(SheetItem {
+                id: format!("{PROVIDER_ROW}{}", block.label),
+                hint: self.lists.note(&block.label, block.count),
+                words: models.collect::<Vec<_>>().join(" "),
+                label: block.title,
+                value,
+                ..SheetItem::default()
+            })
+        });
+        rows.chain(rest).collect()
+    }
+
+    /// The models of the provider or CLI instance `label`.
+    pub(super) fn model_rows(&self, label: &str) -> Vec<SheetRow> {
+        let (blocks, _) = self.model_blocks();
+        let Some(block) = blocks.into_iter().find(|block| block.label == label) else {
+            return Vec::new();
+        };
+        let note = self.lists.note(label, block.count);
+        let mut rows = vec![SheetRow::Total(note, block.unit.to_string())];
+        rows.extend(self.lists.failure(label).map(SheetRow::Text));
+        rows.extend(block.rows);
         rows
     }
 
     /// A CLI instance: its own choice, then each model it offers.
-    fn tool_rows(&self, label: &str, tool: InstanceStatus, used: &str) -> Vec<SheetRow> {
-        let saved = self.lists.saved.get(label);
+    fn tool_block(&self, label: String, tool: InstanceStatus, used: &str) -> ModelBlock {
+        let saved = self.lists.saved.get(&label);
         let mut listed: Vec<(&str, Option<&str>)> = saved
             .into_iter()
             .flat_map(|entry| &entry.models)
             .filter(|m| m.id != TOOL_DEFAULT)
             .map(|m| (m.id.as_str(), m.name.as_deref()))
             .collect();
-        let picked = used.strip_prefix(label).and_then(|m| m.strip_prefix('/'));
+        let picked = used
+            .strip_prefix(label.as_str())
+            .and_then(|m| m.strip_prefix('/'));
         if let Some(model) = picked.filter(|m| !listed.iter().any(|(id, _)| id == m)) {
             listed.insert(0, (model, None));
         }
-        let mut rows = vec![SheetRow::Total(
-            tool.display_name.clone(),
-            self.lists.note(label, listed.len()),
-        )];
-        rows.extend(self.lists.failure(label).map(SheetRow::Text));
+        let count = listed.len();
         let item = |id: String, name: &str, hint: &str, words: String| {
             SheetRow::Item(SheetItem {
                 value: if id == used { "in use" } else { "" }.to_string(),
@@ -175,26 +205,63 @@ impl Controller {
             })
         };
         let words = format!("cli {}", tool.display_name);
-        rows.push(item(
-            label.to_string(),
+        let mut rows = vec![item(
+            label.clone(),
             "Default",
             "the tool chooses",
             words.clone(),
-        ));
+        )];
         rows.extend(listed.into_iter().map(|(model, name)| {
             // `opus` says little; `openai/gpt-5` says it all.
             let hint = name.filter(|_| !model.contains('/')).unwrap_or_default();
             let words = format!("{words} {}", name.unwrap_or_default());
             item(format!("{label}/{model}"), model, hint, words)
         }));
-        rows
+        ModelBlock {
+            label,
+            title: tool.display_name,
+            count,
+            unit: "",
+            rows,
+        }
     }
 
-    /// The model list, with the effort below it.
-    fn show_models(&mut self) {
+    /// `/model`: the providers, at the one in use.
+    fn show_model_providers(&mut self) {
         self.load_models(false);
-        let rows = self.model_rows();
-        let (in_use, used) = (self.in_use(), self.used_row());
+        let in_use = self.in_use();
+        let rows = self.provider_rows();
+        self.open_model_sheet(SheetKind::Providers, "Model".to_string(), rows);
+        if let Some(sheet) = &mut self.app.sheet {
+            for prefix in [KEY_ROW, PROVIDER_ROW] {
+                sheet.select(&format!("{prefix}{in_use}"));
+            }
+        }
+    }
+
+    /// Esc in the models of a provider.
+    pub(super) fn back_to_providers(&mut self) {
+        self.show_model_providers();
+        if let Some(sheet) = &mut self.app.sheet {
+            sheet.select(&format!("{PROVIDER_ROW}{}", self.lists.shown));
+        }
+    }
+
+    /// The models of the provider (or named instance) `label`, at the one in use, else at the
+    /// first; with the effort below them.
+    pub(super) fn show_models_of(&mut self, label: &str) {
+        self.load_models(false);
+        self.lists.shown = label.to_string();
+        let rows = self.model_rows(label);
+        let title = match CliStates::instance_of(label) {
+            Some(instance) => ProviderInstances::load()
+                .unwrap_or_default()
+                .get(instance)
+                .map_or_else(|| instance.to_string(), |c| c.display_name()),
+            None => ModelText::provider(label),
+        };
+        let used = self.used_row();
+        self.open_model_sheet(SheetKind::Models, title, rows);
         let choice = self.app.status.effort.as_ref().map(|effort| SheetChoice {
             label: "Effort".to_string(),
             options: ModelSettings::EFFORTS
@@ -206,40 +273,46 @@ impl Controller {
                 .position(|e| e == effort)
                 .unwrap_or(0),
         });
-        let mut sheet = Sheet {
-            kind: SheetKind::Models,
-            title: "Model".to_string(),
-            subtitle: if self.open.is_some() {
-                "for this thread, from the next message"
-            } else {
-                "for the next new thread"
-            }
-            .to_string(),
+        if let Some(sheet) = &mut self.app.sheet {
+            sheet.choice = choice;
+            sheet.select(&used);
+        }
+    }
+
+    /// Enter on a provider. A search that found it by a model goes on in its models.
+    fn open_provider(&mut self, label: &str) {
+        let sheet = self.app.sheet.as_ref();
+        let query = sheet.and_then(|s| s.query.clone()).unwrap_or_default();
+        let picked = sheet.and_then(Sheet::picked);
+        let name = format!("{label} {}", picked.map_or_else(String::new, |i| i.label));
+        let name = name.to_lowercase();
+        let by_name = query
+            .split_whitespace()
+            .all(|word| name.contains(&word.to_lowercase()));
+        self.show_models_of(label);
+        if let Some(sheet) = self.app.sheet.as_mut().filter(|_| !by_name) {
+            sheet.query = Some(query);
+            sheet.selected = 0;
+        }
+    }
+
+    fn open_model_sheet(&mut self, kind: SheetKind, title: String, rows: Vec<SheetRow>) {
+        let subtitle = if self.open.is_some() {
+            "for this thread, from the next message"
+        } else {
+            "for the next new thread"
+        };
+        self.app.overlay = None;
+        self.app.sheet = Some(Sheet {
+            kind,
+            title,
+            subtitle: subtitle.to_string(),
             rows,
             query: Some(String::new()),
             selected: 0,
-            choice,
+            choice: None,
             ask: None,
-        };
-        for id in [format!("{KEY_ROW}{in_use}"), used] {
-            sheet.select(&id);
-        }
-        self.app.overlay = None;
-        self.app.sheet = Some(sheet);
-    }
-
-    /// The model list, at the first model of the provider (or named instance) `account`.
-    pub(super) fn show_models_of(&mut self, account: &str) {
-        self.show_models();
-        let Some(sheet) = &mut self.app.sheet else {
-            return;
-        };
-        let first = SheetHelpers::items(&sheet.rows)
-            .find(|item| item.id.split_once('/').is_some_and(|(p, _)| p == account))
-            .map(|item| item.id.clone());
-        if let Some(id) = first {
-            sheet.select(&id);
-        }
+        });
     }
 
     /// Who runs the open thread (or the next new one), its model and its effort:
@@ -310,6 +383,15 @@ impl Controller {
         if let Some(account) = id.strip_prefix(KEY_ROW) {
             return self.login(account, Some(AfterKey::List));
         }
+        if let Some(label) = id.strip_prefix(PROVIDER_ROW) {
+            self.open_provider(label);
+            return Ok(());
+        }
+        // What the user typed is an id of the provider on screen.
+        let typed = id
+            .strip_prefix(TYPED_ROW)
+            .map(|model| format!("{}/{model}", self.lists.shown));
+        let id = typed.as_deref().unwrap_or(id);
         let cli = CliStates::instance_of(id).is_some();
         if !cli {
             let account = ModelChoice::parse(id, &self.current_choice().account())
@@ -472,12 +554,12 @@ impl Controller {
         Ok(())
     }
 
-    /// `/effort`: the model list, which sets the effort with ← →.
+    /// `/effort`: the models of the provider in use, which sets the effort with ← →.
     fn show_effort(&mut self) -> Result<(), String> {
         if self.app.status.effort.is_none() {
             return Err(format!("{} has no effort setting", self.app.status.model));
         }
-        self.show_models();
+        self.show_models_of(&self.in_use());
         Ok(())
     }
 
@@ -627,6 +709,17 @@ impl Controller {
             other => other.to_string(),
         }
     }
+}
+
+/// The models of one provider or CLI instance.
+struct ModelBlock {
+    label: String,
+    title: String,
+    /// The models; a CLI's "Default" is not one.
+    count: usize,
+    /// What the hints of the rows are.
+    unit: &'static str,
+    rows: Vec<SheetRow>,
 }
 
 /// A provider, or a named instance of one, in the model list.

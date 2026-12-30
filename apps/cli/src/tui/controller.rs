@@ -569,8 +569,6 @@ impl Controller {
             Action::SheetRemove => self.context_remove()?,
             Action::SheetType(c) => self.sheet_type(Some(c)),
             Action::SheetErase => self.sheet_type(None),
-            Action::SheetNextGroup => self.sheet_group(true),
-            Action::SheetPrevGroup => self.sheet_group(false),
             Action::SheetReload => self.reload_models(),
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),

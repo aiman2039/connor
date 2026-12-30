@@ -1339,7 +1339,8 @@ Without `--model`, OpenAI and OpenRouter fail:
 
 `/providers` lists each provider: where its key comes from (the environment variable, a
 `/login` key, or none), its curated models, and which one has the default model. The
-model picker (`/model`) lists every model of each provider with a key, from the provider's own
+model picker (`/model`) lists the providers and agent CLIs; Enter opens the models of one, Esc goes
+back. It has every model of each provider with a key, from the provider's own
 `GET /models` (the curated ids first), and of each agent CLI that is ready. To read a CLI's
 models Connor starts its adapter once in an empty folder of its own, opens a session, reads the
 model selector and stops the adapter; no prompt is sent. The saved lists show at once
@@ -1347,8 +1348,8 @@ model selector and stops the adapter; no prompt is sent. The saved lists show at
 again in the background when the picker opens. A list that does not load says why, and the
 last list (else the curated ids) stays.
 
-Type to filter by id or name, Tab / Shift+Tab goes to the next / previous provider, Ctrl+R reads
-all lists again. A CLI's model (`/model cli:codex/<model>`) is kept on the thread and selected in
+Type to search by id or name (in the provider list a model's name finds its providers), Ctrl+R
+reads all lists again. A CLI's model (`/model cli:codex/<model>`) is kept on the thread and selected in
 each of its sessions; **Default** leaves the choice to the instance's `model` setting, else the
 CLI's own. A provider without a key is one row: Enter asks for the key.
 
@@ -1651,8 +1652,8 @@ model (`openai/gpt-5`), or a CLI instance (`cli:claude-home`):
 Each thread keeps its own provider and model. Every provider with a key is available.
 
 - `connor tui`: `/model` picks the provider and model for the open thread or the next
-  new thread; a fork keeps its own model. The list has the models you can use now, with
-  their price per million tokens in and out, the provider in use first; providers without
+  new thread; a fork keeps its own model. The provider in use is first; its models have
+  their price per million tokens in and out; providers without
   a key and tools that are not ready are one row each under "Not set up".
 - `connor chat --resume <id> --provider … --model …` moves the thread to that model from now on.
 
