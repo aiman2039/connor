@@ -303,15 +303,18 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     assert!(c.app.overlay.take().is_some());
     settle(&mut c).await;
 
-    // `/clear` empties the view only; opening the thread shows the history again.
+    // `/clear` drops the context the model sees and empties the view; the thread log keeps
+    // the old messages.
     press(&mut c, KeyCode::Char('3'));
     settle(&mut c).await;
     type_text(&mut c, "/clear");
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.app.transcript.entries.len(), 1);
     let id = c.app.status.thread_id.clone().unwrap();
+    let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+    assert!(thread.messages.is_empty());
     c.open_thread(&id).unwrap();
-    assert!(c.app.transcript.entries.contains(&sent));
+    assert!(!c.app.transcript.entries.contains(&sent));
 
     // `/exit` is `/quit`.
     type_text(&mut c, "/exit");

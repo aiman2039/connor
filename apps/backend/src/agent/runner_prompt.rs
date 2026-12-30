@@ -162,7 +162,9 @@ impl AgentRunner<'_> {
         {
             parts.push(Part::rule("component statements", statements));
         }
-        Self::refresh_pack(workspace_root, thread);
+        if let Some(note) = Self::refresh_pack(workspace_root, thread) {
+            thread.push_user_blocks(vec![ContentBlock::Text { text: note }]);
+        }
         if let Some(pack) = &thread.scope_pack {
             for (source, text) in pack.parts() {
                 parts.push(Part {
@@ -239,10 +241,10 @@ impl AgentRunner<'_> {
     }
 
     /// Builds the thread's scope pack when it has none for its scope, or when the pack's
-    /// inputs (the scope's spec files, the code index on disk) changed. A pack that differs
-    /// from the one last sent adds a note to the user turn about to be sent, as a rules
-    /// change does (#728).
-    fn refresh_pack(workspace_root: &Path, thread: &mut AgentThread) {
+    /// inputs (the scope's spec files, the code index on disk) changed. Returns the note
+    /// for the user turn about to be sent when the pack differs from the one last sent, as
+    /// a rules change does (#728).
+    pub(crate) fn refresh_pack(workspace_root: &Path, thread: &mut AgentThread) -> Option<String> {
         let fresh = match &thread.scope_pack {
             Some(pack) if pack.scope == thread.scope => {
                 pack.inputs != ScopePack::inputs(workspace_root, &thread.scope)
@@ -250,16 +252,15 @@ impl AgentRunner<'_> {
             _ => true,
         };
         if !fresh {
-            return;
+            return None;
         }
         thread.scope_pack = ScopePack::current(workspace_root, &thread.scope);
         let digest = thread.scope_pack.as_ref().map(ScopePack::digest);
-        if thread.pack_digest.is_some() && thread.pack_digest != digest {
-            thread.push_user_blocks(vec![ContentBlock::Text {
-                text: "[Connor] The scope context pack changed (the scope's .connor.jsonc or .connor.md, its edges, or the code index); the system prompt now has the current pack.".to_string(),
-            }]);
-        }
+        let note = (thread.pack_digest.is_some() && thread.pack_digest != digest).then(|| {
+            "[Connor] The scope context pack changed (the scope's .connor.jsonc or .connor.md, its edges, or the code index); the system prompt now has the current pack.".to_string()
+        });
         thread.pack_digest = digest;
+        note
     }
 }
 
@@ -273,6 +274,48 @@ struct Part {
     pack: bool,
     /// A file the user pinned.
     pin: bool,
+}
+
+impl AgentRunner<'_> {
+    /// Adds the local rules of the component that holds the file a tool call names, when
+    /// it is below the thread's scope and this thread has not had them yet (#960). Reuses
+    /// the scope pack's path and secret checks; the component is kept on the thread so a
+    /// later call does not send the rules again.
+    pub(super) fn note_local_rules(
+        workspace_root: &Path,
+        thread: &mut AgentThread,
+        call: &ToolCall,
+        content: &mut String,
+        is_error: bool,
+    ) {
+        const PATH_TOOLS: &[&str] = &[
+            "read_file",
+            "write_file",
+            "edit_file",
+            "list_dir",
+            "load_rules",
+        ];
+        if is_error || !PATH_TOOLS.contains(&call.name.as_str()) {
+            return;
+        }
+        let raw = call
+            .input
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(".");
+        let Some(rel) = ToolHelpers::repo_rel(workspace_root, raw) else {
+            return;
+        };
+        let Some((component, text)) = ScopePack::local_rules(workspace_root, &thread.scope, &rel)
+        else {
+            return;
+        };
+        if !thread.loaded_components.insert(component) {
+            return;
+        }
+        content.push_str("\n\n[context] ");
+        content.push_str(&text);
+    }
 }
 
 impl Part {

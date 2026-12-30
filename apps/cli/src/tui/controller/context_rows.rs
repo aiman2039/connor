@@ -5,7 +5,7 @@ use std::path::Path;
 
 use connor_backend::agent::{
     AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, KeptFor, Lasting, LastingFrom,
-    MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview,
+    MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview, ScopePack,
 };
 use connor_backend::llm::{ContentBlock, Role};
 use connor_backend::scope::{PromptWrap, UserHome};
@@ -27,6 +27,8 @@ pub(super) struct ContextInput<'a> {
     /// The text around each message, the parts that are off too.
     pub wrap: &'a PromptWrap,
     pub model: ContextModel<'a>,
+    /// The scope context pack of a CLI thread; `None` while the code index is read.
+    pub pack: Option<&'a ScopePack>,
 }
 
 /// Who reads it.
@@ -121,6 +123,31 @@ impl ContextLines {
                 }),
                 ..SheetItem::default()
             }));
+        }
+        // An agent CLI has its own prompt and tools: Connor sends it the scope context
+        // pack as a context block, and cannot see its file reads (#960).
+        if let ContextModel::Cli(_) = &input.model {
+            rows.push(SheetRow::Head("WHAT CONNOR SENDS".to_string()));
+            match input.pack {
+                None => rows.push(SheetRow::Text("Scope context pack: reading…".to_string())),
+                Some(pack) => {
+                    for (source, text) in pack.parts() {
+                        let item = ContextItem {
+                            source: source.clone(),
+                            tokens: Self::estimate(&text),
+                            rule: false,
+                            pack: true,
+                            pin: false,
+                            off: input.thread.prompt_parts.off.contains(&source),
+                        };
+                        rows.push(Self::part(&item));
+                    }
+                }
+            }
+            rows.push(SheetRow::Text(
+                "The agent CLI keeps its own prompt, tools and file reads: Connor cannot see them, and cannot add a folder's local rules before it edits there."
+                    .to_string(),
+            ));
         }
         rows
     }

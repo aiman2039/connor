@@ -976,7 +976,7 @@ gets no pack.
 |---|---|---|
 | `pack: about` | What the pack covers, the budgets, and the tools for the rest. | – |
 | `pack: spec` | `.connor.jsonc` metadata and `.connor.md` of the scope and each parent, nearest first. | 3000 |
-| `pack: children` | Title and one-liner of each direct child component. | 500 |
+| `pack: children` | Title, one-liner and the dependency restrictions (`uses`, `never`, `never direct`, packages, `effects`, `forbid`) of each direct child component. | 500 |
 | `pack: edges` | Code edges in and out of the component that holds the scope, each with its first `file:line` and the count of references; `[not in spec]` marks an edge no `uses` declares, and a declared `uses` with no reference is listed. | 800 |
 | `pack: public API` | Public items of that component (`connor api` rules): types and functions first, then members. | 600 |
 | `pack: findings` | Findings of the check stages that need no index (metadata, intent). | 400 |
@@ -1000,6 +1000,17 @@ gets no pack.
   thread saves the digest of the pack text, so a thread reopened after a change gets the
   note too. Specs of other components (their `uses` into this one) are seen only when the
   code index changes.
+- Agent CLI threads (#960): the pack goes with the first message as a `[context]` block
+  (`LastingNote`); each section is kept by digest in the session's record, so a new session
+  gets the pack once, a changed section is sent again, and turning a section off in
+  `/context` removes it. `/context` lists the sections Connor sends and says that the
+  agent CLI's own prompt, tools and file reads are private to it.
+- Local rules on access (#960): when a read or write tool (`read_file`, `write_file`,
+  `edit_file`, `list_dir`, `load_rules`) names a path in a component below the thread's
+  scope, the tool result gets a `[context]` block with that component's `AGENTS.md` (or
+  other rule files), `.connor.jsonc` metadata and `.connor.md` spec (budget 1500 tokens).
+  The thread keeps the component in `loaded_components` (saved), so it is sent once, and
+  `clear_context` resets it. Paths, secrets and symlinks use the same checks as the pack.
 
 ## MCP servers
 

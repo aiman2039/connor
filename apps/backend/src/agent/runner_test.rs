@@ -1088,6 +1088,40 @@ async fn post_tool_hook_context_is_appended_to_the_result() {
     );
 }
 
+#[tokio::test]
+async fn a_read_in_a_nested_component_adds_its_local_rules_once() {
+    let mut f = Fixture::new(vec![
+        calls(&[
+            ("c1", "read_file", json!({ "path": "a/b/x.rs" })),
+            ("c2", "read_file", json!({ "path": "a/b/y.rs" })),
+        ]),
+        text("ok"),
+    ]);
+    std::fs::create_dir_all(f.root.join("a/b")).unwrap();
+    std::fs::write(f.root.join("a/b/.connor.jsonc"), r#"{ "title": "B" }"#).unwrap();
+    std::fs::write(
+        f.root.join("a/b/.connor.md"),
+        "```connor\ncomponent a/b\nnever a/c\n```\n",
+    )
+    .unwrap();
+    std::fs::write(f.root.join("a/b/x.rs"), "fn x() {}\n").unwrap();
+    std::fs::write(f.root.join("a/b/y.rs"), "fn y() {}\n").unwrap();
+    assert_eq!(f.send("read").await, RunEnd::Done(StopReason::EndTurn));
+    let results = tool_results(&f.thread.messages[2]);
+    assert!(
+        results[0]
+            .0
+            .contains("[context] LOCAL RULES for component `a/b`"),
+        "{results:?}"
+    );
+    assert!(results[0].0.contains("never a/c"), "{results:?}");
+    assert!(
+        !results[1].0.contains("LOCAL RULES"),
+        "once per thread: {results:?}"
+    );
+    assert!(f.thread.loaded_components.contains("a/b"));
+}
+
 fn calls(items: &[(&str, &str, serde_json::Value)]) -> ModelResponse {
     let blocks = items
         .iter()

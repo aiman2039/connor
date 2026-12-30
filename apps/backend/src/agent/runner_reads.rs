@@ -107,6 +107,7 @@ impl AgentRunner<'_> {
                 (reason, true)
             });
             if ran {
+                Self::note_local_rules(self.workspace_root, thread, call, &mut content, is_error);
                 self.after_call(thread, hooks, call, (&mut content, is_error), on_event)
                     .await;
             }

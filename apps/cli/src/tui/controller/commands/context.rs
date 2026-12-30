@@ -93,8 +93,8 @@ impl Controller {
         let wrap = PromptWrap::collect(&root, &thread.scope);
         let lasting = thread.prompt_parts.lasting(&root, &wrap.files);
         let cli = self.context_tool().is_some();
-        let ready = !cli && self.pack_ready(&root, &mut thread);
-        let preview = ready.then(|| AgentRunner::preview(&root, &thread, ""));
+        let ready = self.pack_ready(&root, &mut thread);
+        let preview = (!cli && ready).then(|| AgentRunner::preview(&root, &thread, ""));
         let rows = ContextLines::rows(&ContextInput {
             thread: &thread,
             lasting: &lasting,
@@ -104,6 +104,7 @@ impl Controller {
             } else {
                 ContextModel::Api(preview.as_ref())
             },
+            pack: thread.scope_pack.as_ref(),
         });
         let subtitle = if self.open.is_some() {
             "in this thread"

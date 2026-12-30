@@ -339,3 +339,61 @@ fn the_system_prompt_keeps_the_pack_until_the_scope_or_its_spec_changes() {
     assert!(moved.system.contains("SCOPE CONTEXT PACK for `a/b`"));
     assert!(moved.system.contains("CHANGED_PROSE"), "{}", moved.system);
 }
+
+#[test]
+fn a_child_summary_holds_the_dependency_restrictions_of_its_spec() {
+    let dir = repo("scope-pack-child-rules");
+    std::fs::write(
+        dir.join("a/b/.connor.md"),
+        "```connor\ncomponent a/b\nuses a\nnever a/c/d\nnever direct a/b/e\nnever crate:reqwest\nforbid unsafe, panic\n```\n",
+    )
+    .unwrap();
+    let raw = std::fs::read_to_string(dir.join("a/b/.connor.md")).unwrap();
+    let parsed = SpecParser::parse(&raw, "a/b");
+    assert!(parsed.is_ok(), "{parsed:?}");
+    let pack = ScopePack::build(&dir, "a", PackBudget::DEFAULT).unwrap();
+    let children = section(&pack, "children");
+    for want in [
+        "- `a/b`: B: Does b. (must keep: ",
+        "uses `a`",
+        "never `a/c/d`",
+        "never direct `a/b/e`",
+        "never crate:reqwest",
+        "forbid unsafe, panic",
+    ] {
+        assert!(children.contains(want), "missing `{want}` in:\n{children}");
+    }
+}
+
+#[test]
+fn local_rules_come_for_a_component_below_the_scope_only() {
+    let dir = repo("scope-pack-local-rules");
+    std::fs::create_dir_all(dir.join("a/b/src")).unwrap();
+    std::fs::write(
+        dir.join("a/b/AGENTS.md"),
+        "B_RULE: do not import a/c from a/b.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("a/b/.connor.md"),
+        "```connor\ncomponent a/b\nnever a/c\n```\n",
+    )
+    .unwrap();
+    let (component, text) = ScopePack::local_rules(&dir, ".", "a/b/src/x.rs").unwrap();
+    assert_eq!(component, "a/b");
+    for want in [
+        "LOCAL RULES for component `a/b`",
+        "B_RULE",
+        "never a/c",
+        "\"title\": \"B\"",
+    ] {
+        assert!(text.contains(want), "missing `{want}` in:\n{text}");
+    }
+    // A folder in the scope's own component needs no second copy; a child of the scope
+    // does (the prompt holds the scope and its ancestors only).
+    assert!(ScopePack::local_rules(&dir, "a/b", "a/b/src/x.rs").is_none());
+    assert!(ScopePack::local_rules(&dir, "a", "a/b/src/x.rs").is_some());
+    assert!(ScopePack::local_rules(&dir, "a/b", "a/c/d/y.rs").is_some());
+    // No component there: nothing.
+    assert!(ScopePack::local_rules(&dir, ".", "loose.rs").is_none());
+}

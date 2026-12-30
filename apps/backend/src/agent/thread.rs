@@ -131,6 +131,9 @@ pub struct AgentThread {
     /// they are never taken again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(in crate::agent) steered: BTreeSet<u64>,
+    /// Components below the scope whose local rules were added to a tool result (#960).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub loaded_components: BTreeSet<String>,
     /// The history handoff a CLI instance's new session gets before the next message,
     /// after the thread moved to it with history (#544). Cleared once a turn sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,11 +202,24 @@ impl AgentThread {
             turn_gate: None,
             turn: None,
             steered: BTreeSet::new(),
+            loaded_components: BTreeSet::new(),
             handoff_seed: None,
             rate_limit: None,
             parked_wait: None,
             run: RunMachine::default(),
         }
+    }
+
+    /// Drops the whole context the model sees (`/clear`): the messages, the summary and
+    /// the turn state. The thread log keeps the old messages; the next turn starts fresh.
+    pub fn clear_context(&mut self) {
+        let at = self.messages.len();
+        self.drop_leading(at);
+        self.summary = None;
+        self.context_tokens = 0;
+        self.turn = None;
+        self.handoff_seed = None;
+        self.loaded_components.clear();
     }
 
     /// Keeps `event` for the thread log when it is a notice line (see

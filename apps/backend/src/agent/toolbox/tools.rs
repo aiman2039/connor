@@ -424,7 +424,7 @@ impl ToolHelpers {
             out.insert_str(
                 0,
                 &format!(
-                    "[outside the active scope `{}`: read only; this folder's rules are not loaded]\n",
+                    "[outside the active scope `{}`: read only; its component's rules come with the result when they are not in the prompt]\n",
                     ctx.scope
                 ),
             );
@@ -1113,6 +1113,13 @@ impl ToolHelpers {
         Self::resolve_in(ctx.workspace_root, raw)
     }
 
+    /// Repo-relative path of `raw` (repo-relative or absolute), `None` when it leaves the
+    /// repo, names a secret file or cannot be resolved.
+    pub fn repo_rel(workspace_root: &Path, raw: &str) -> Option<String> {
+        let (rel, _) = Self::resolve_in(workspace_root, raw).ok()?;
+        (!rel.split('/').any(ScopeHelpers::secret_name)).then_some(rel)
+    }
+
     fn resolve_in(workspace_root: &Path, raw: &str) -> Result<(String, PathBuf), String> {
         let candidate = Path::new(raw);
         let joined = if candidate.is_absolute() {
@@ -1236,7 +1243,7 @@ pub(crate) mod tests {
         assert_eq!(
             content(&out),
             (
-                "[outside the active scope `a`: read only; this folder's rules are not loaded]\n     1\tx\n",
+                "[outside the active scope `a`: read only; its component's rules come with the result when they are not in the prompt]\n     1\tx\n",
                 false
             )
         );

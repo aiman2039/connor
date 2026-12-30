@@ -10,20 +10,20 @@ use std::path::Path;
 use crate::agent::{AgentThread, PromptParts};
 use crate::scope::PromptWrap;
 
-const FIRST: &str =
-    "[context] The user gives you this for every message of this conversation. Keep to it.";
-const MORE: &str = "[context] What the user gives you for every message changed. This is new, or replaces what you have:";
-const GONE: &str =
-    "[context] The user removed this from what holds for every message. Do not use it any more:";
+const FIRST: &str = "[context] Context for this conversation (the user's lasting context and Connor's scope context pack). Keep to it.";
+const MORE: &str =
+    "[context] Context for this conversation changed. This is new, or replaces what you have:";
+const GONE: &str = "[context] This is no longer part of the context. Do not use it any more:";
 
 /// So much of a text says which one it was.
 const MARK_CHARS: usize = 200;
 
-/// The lasting context of one turn.
+/// The lasting context of one turn: the user's texts and files, and the sections of the
+/// scope context pack (#724, #960). A section the user turned off in `/context` is left out.
 pub(super) struct LastingNote {
     wrap: PromptWrap,
     /// Source, mark and text of each part that is on. The mark is what the session's record
-    /// keeps: how a text of the user starts, or a digest of a file.
+    /// keeps: how a text of the user starts, or a digest of a file or pack section.
     parts: Vec<(String, String, String)>,
 }
 
@@ -42,8 +42,22 @@ impl LastingNote {
             };
             Some((part.source, mark, text))
         });
+        let mut parts: Vec<(String, String, String)> = parts.collect();
+        // The scope context pack, as the API prompt sends it: a session gets it once, and
+        // again only when the scope's spec files or the code index change.
+        let mut thread = thread.clone();
+        crate::agent::AgentRunner::refresh_pack(thread_root, &mut thread);
+        if let Some(pack) = &thread.scope_pack {
+            for (source, text) in pack.parts() {
+                if thread.prompt_parts.off.contains(&source) {
+                    continue;
+                }
+                let mark = PromptParts::digest(&text);
+                parts.push((source, mark, text));
+            }
+        }
         Self {
-            parts: parts.collect(),
+            parts,
             wrap: thread.prompt_parts.message_wrap(wrap),
         }
     }
@@ -73,7 +87,7 @@ impl LastingNote {
         // A file that now holds for other threads too has another source, not another path.
         let path = |source: &str| {
             let (kind, path) = source.split_once(": ")?;
-            (kind != "text").then(|| path.to_string())
+            matches!(kind, "file" | "pin").then(|| path.to_string())
         };
         let files: Vec<String> = now.keys().filter_map(|source| path(source)).collect();
         let still = |source: &str| path(source).is_some_and(|path| files.contains(&path));
@@ -82,8 +96,9 @@ impl LastingNote {
             .filter(|(source, _)| !now.contains_key(*source) && !still(source))
             .map(|(source, mark)| match source.split_once(": ") {
                 Some(("text", _)) => format!("- the text that starts with: {mark}"),
-                Some((_, path)) => format!("- the file `{path}`"),
-                None => format!("- {source}"),
+                Some(("file" | "pin", path)) => format!("- the file `{path}`"),
+                Some(("pack", name)) => format!("- the context pack section `{name}`"),
+                _ => format!("- {source}"),
             })
             .collect();
         let mut out = Vec::new();
@@ -185,6 +200,51 @@ mod tests {
         assert_eq!(
             news,
             format!("{GONE}\n- the file `api.md`\n- the file `style.md`")
+        );
+    }
+
+    #[test]
+    fn a_cli_session_gets_the_scope_context_pack_once_and_again_when_it_changes() {
+        let root = repo();
+        std::fs::write(
+            root.join(META_FILE),
+            r#"{ "title": "Root", "oneLiner": "The repo." }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".connor.md"),
+            "PACK_NOTES\n\n```connor\ncomponent .\npurpose \"The repo.\"\n```\n",
+        )
+        .unwrap();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        let first = LastingNote::of(&root, &thread);
+        let news = first.news(&BTreeMap::new()).unwrap();
+        assert!(news.starts_with(FIRST), "{news}");
+        assert!(news.contains("PACK_NOTES"), "{news}");
+        assert!(news.contains("\"title\": \"Root\""), "meta too: {news}");
+        let had = first.sent();
+        assert_eq!(first.news(&had), None, "nothing twice");
+
+        // A section the user turned off is left out, and turning it off says so.
+        thread.prompt_parts.off.insert("pack: spec".into());
+        let next = LastingNote::of(&root, &thread).news(&had).unwrap();
+        assert!(
+            next.starts_with(GONE) && next.contains("context pack section `spec`"),
+            "{next}"
+        );
+        thread.prompt_parts.off.clear();
+
+        // A changed spec sends the new section, and only what changed.
+        let had = LastingNote::of(&root, &thread).sent();
+        std::fs::write(
+            root.join(".connor.md"),
+            "CHANGED_PACK_NOTES\n\n```connor\ncomponent .\npurpose \"The repo.\"\n```\n",
+        )
+        .unwrap();
+        let news = LastingNote::of(&root, &thread).news(&had).unwrap();
+        assert!(
+            news.starts_with(MORE) && news.contains("CHANGED_PACK_NOTES"),
+            "{news}"
         );
     }
 

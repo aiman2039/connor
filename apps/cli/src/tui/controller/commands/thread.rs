@@ -1,7 +1,7 @@
 //! Thread group (#265): help, new, orchestrate (#657), wake (#780), fork, rewind, clear, threads,
 //! quit.
 
-use connor_backend::agent::{AgentThread, ForkHelpers, LeadWake};
+use connor_backend::agent::{AgentThread, CliStates, ForkHelpers, LeadWake};
 use connor_backend::commands::ParsedCommand;
 use connor_backend::llm::ContentBlock;
 
@@ -34,11 +34,29 @@ impl Controller {
             "issue" => self.new_thread_from_issue(cmd.arg(0).unwrap_or_default())?,
             "fork" => self.fork()?,
             "rewind" => self.show_rewind()?,
-            "clear" => self.app.transcript.clear_view(),
+            "clear" => self.clear_context()?,
             "threads" => self.fleet_command(),
             "quit" => self.quit(),
             _ => return Err(Self::not_wired(cmd)),
         }
+        Ok(())
+    }
+
+    /// `/clear`: drops the context the model sees (messages, summary, CLI session) and
+    /// empties the view. The thread log keeps the old messages.
+    fn clear_context(&mut self) -> Result<(), String> {
+        let open = self.open.as_ref().ok_or("open a thread first")?;
+        let id = open.header.id.clone();
+        let provider = open.header.provider.clone();
+        self.change_thread("clear the context", AgentThread::clear_context)?;
+        if CliStates::instance_of(&provider).is_some() {
+            CliStates::new(&self.root)
+                .clear_session(&id)
+                .map_err(|err| err.to_string())?;
+        }
+        let tokens = crate::tui::transcript::TokenUse::of(self.open_view()?);
+        self.app.transcript.tokens = tokens;
+        self.app.transcript.clear_view();
         Ok(())
     }
 

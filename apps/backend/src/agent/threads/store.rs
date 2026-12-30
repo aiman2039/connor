@@ -468,6 +468,9 @@ struct ThreadState {
     turn: Option<super::turn::Turn>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     steered: BTreeSet<u64>,
+    /// Components below the scope whose local rules were added to a tool result (#960).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    loaded_components: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -795,6 +798,7 @@ impl ThreadStore {
             turn_gate,
             turn,
             steered,
+            loaded_components,
             handoff_seed,
             rate_limit,
             parked_wait,
@@ -847,6 +851,7 @@ impl ThreadStore {
         thread.turn_gate = turn_gate;
         thread.turn = turn;
         thread.steered = steered;
+        thread.loaded_components = loaded_components;
         thread.handoff_seed = handoff_seed;
         thread.rate_limit = rate_limit;
         thread.parked_wait = parked_wait;
@@ -1188,6 +1193,7 @@ impl ThreadStore {
             turn_gate: thread.turn_gate.clone(),
             turn: thread.turn.clone(),
             steered: thread.steered.clone(),
+            loaded_components: thread.loaded_components.clone(),
             handoff_seed: thread.handoff_seed.clone(),
             rate_limit: thread.rate_limit.clone(),
             parked_wait: thread.parked_wait.clone(),
