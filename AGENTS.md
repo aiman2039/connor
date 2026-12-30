@@ -456,6 +456,8 @@
   quitting stops the children and waits until they saved;
   SIGHUP and SIGTERM do the same within a time limit (`tui/ending.rs`, #905): the UI loop has its own thread, since crossterm's `poll` never returns once the terminal is gone;
   a second Ctrl+Q or 10 s (`controller/run_state.rs`, `Quit`) ends through the same path without waiting, and no run starts while a quit waits.
+- TUI drawing (`tui/system/pace.rs`): the screen is drawn after a key, a message of a run or a new size, about 8 times a second while `Controller::working`, else once a second.
+  What changes the screen in another way must count in `Controller::drain` or `working`. `view/laid.rs` keeps the layout of each chat text between draws.
 - TUI steps: `StepView` (`tui/transcript.rs`; Ctrl+O, setting `steps`) is short (`view/fold.rs`: what only read or ran between two replies is one line; edits and waiting steps keep theirs), each, or full.
 - TUI paste (`tui/controller/paste.rs`): bracketed paste is one event; it goes where typing goes and never sends, answers or picks;
   the loop reads all keys that wait before it draws.
