@@ -391,6 +391,38 @@ async fn a_note_and_a_pin_are_added_inside_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_file_outside_the_repo_is_found_added_and_edited() {
+    let root = repo();
+    let other = connor_backend::scope::TestRepo::new("tui-context-outside").canonical();
+    std::fs::create_dir_all(other.join("Docs")).unwrap();
+    std::fs::write(other.join("Docs/style.md"), "OUTSIDE\n").unwrap();
+    std::fs::write(other.join("Docs/.hidden"), "h").unwrap();
+    let (mut c, client) = controller(&root, 1);
+    list(&mut c, "new-pin").await;
+    press(&mut c, KeyCode::Enter);
+    // Enter goes into the folder; the names narrow while the user types.
+    type_text(&mut c, &format!("{}/do", other.display()));
+    press(&mut c, KeyCode::Enter);
+    let sheet = c.app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.query, Some(format!("{}/Docs/", other.display())));
+    assert_eq!(sheet.rows.len(), 1, "{:?}", sheet.rows);
+    press(&mut c, KeyCode::Enter);
+    settle(&mut c).await;
+    let picked = c.app.sheet.as_ref().unwrap().picked().unwrap().id;
+    let file = other.join("Docs/style.md").display().to_string();
+    assert_eq!(picked, format!("part:pin: {file}"));
+
+    // An edit keeps the final newline of the file, and the pin takes the new text.
+    c.save_context_file(&file, "CHANGED").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "CHANGED\n");
+    c.app.sheet = None;
+    enter(&mut c, "go");
+    settle(&mut c).await;
+    let sent = sent(&client, 0);
+    assert!(sent.contains("CHANGED"), "{sent}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_text_for_every_message_is_added_changed_and_removed() {
     let root = repo();
     std::fs::write(root.join("style.md"), "STYLE\n").unwrap();

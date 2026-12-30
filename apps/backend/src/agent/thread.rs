@@ -10,7 +10,7 @@ use super::threads::turn::Turn;
 use super::todo::{TodoItem, TodoStatus};
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
-use crate::llm::{ContentBlock, Message, RateLimit, Role, StopReason, Usage};
+use crate::llm::{ContentBlock, ImageRef, Message, RateLimit, Role, StopReason, Usage};
 use crate::scope::HookEvent;
 
 /// One scoped conversation. Serializable so it can be saved and resumed.
@@ -365,6 +365,24 @@ impl AgentThread {
             .unsent_tail()
             .map_or_default(|tail| tail.content.iter().filter_map(Self::context_text).collect());
         (!notes.is_empty()).then(|| notes.join("\n\n"))
+    }
+
+    /// The images waiting in the unsent user turn.
+    pub fn pending_images(&self) -> Vec<ImageRef> {
+        let blocks = self.unsent_tail().map_or(&[][..], |tail| &tail.content);
+        let image = |block: &ContentBlock| match block {
+            ContentBlock::Image(image) => Some(image.clone()),
+            _ => None,
+        };
+        blocks.iter().filter_map(image).collect()
+    }
+
+    /// Puts images back that did not reach the agent.
+    pub fn add_images(&mut self, images: &[ImageRef]) {
+        if !images.is_empty() {
+            let blocks = images.iter().cloned().map(ContentBlock::Image);
+            self.push_user_blocks(blocks.collect());
+        }
     }
 
     /// Replaces the `[context]` notes of the unsent user turn with one note of `text`;

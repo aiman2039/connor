@@ -18,7 +18,7 @@ use crate::tui::embedded::EmbeddedEditor;
 /// Selected text in Visual modes; reversed, so it reads on light and dark terminals.
 const SELECTION: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// Hints under everything when there is no command or message.
-const HINTS: &str = ":w save   :q quit   :wq save and quit";
+const HINTS: &str = ":w save   :q quit   :wq both   Ctrl+G $EDITOR";
 const INSERT_HINTS: &str = "Esc, then :w save   :q quit   :wq save and quit";
 
 /// In the status line while a request of the agent waits behind the editor.

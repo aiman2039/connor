@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
     CancelNotification, ClientCapabilities, CloseSessionRequest, ContentBlock, HttpHeader,
-    Implementation, InitializeRequest, LoadSessionRequest, McpServer, McpServerHttp,
+    ImageContent, Implementation, InitializeRequest, LoadSessionRequest, McpServer, McpServerHttp,
     NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
     SelectedPermissionOutcome, SessionConfigOption, SessionId, SessionNotification, SessionUpdate,
@@ -57,7 +57,7 @@ use transport::AdapterProcess;
 use crate::agent::{
     AgentEvent, CliRunState, CliStateReport, Decision, PermissionAnswer, QueuedMessage, RunCancel,
 };
-use crate::llm::{CliLaunch, StopReason, Usage};
+use crate::llm::{CliLaunch, ImageRef, StopReason, Usage};
 
 /// Time for the adapter to start a session.
 const START_TIMEOUT: Duration = Duration::from_mins(1);
@@ -110,6 +110,8 @@ pub struct CliTurn<'a> {
     /// The ACP session to continue (`session/load`); `None` starts a new one.
     pub resume: Option<&'a str>,
     pub prompt: &'a str,
+    /// Images that go with the prompt (`@image` of the user), with their `data`.
+    pub images: &'a [ImageRef],
     /// Stops the turn: Connor sends `session/cancel` and waits for the agent to end it.
     pub cancel: Option<&'a RunCancel>,
     /// The repo whose session data keeps the quota windows the adapter reports
@@ -149,6 +151,8 @@ struct Shared {
     steers: AtomicBool,
     /// The agent can close a session.
     closes: AtomicBool,
+    /// The agent takes images in a prompt.
+    images: AtomicBool,
     /// A tool call runs or waits for an answer.
     in_tool: watch::Sender<bool>,
     /// What the agent says while it takes a message: it shows after that message.
@@ -276,6 +280,7 @@ impl CliTurn<'_> {
             state: Mutex::new(CliRunState::Working),
             steers: AtomicBool::new(false),
             closes: AtomicBool::new(false),
+            images: AtomicBool::new(false),
             in_tool: watch::Sender::new(false),
             held: Mutex::new(None),
             work: self.background.then(Mutex::default),
@@ -365,6 +370,8 @@ impl CliTurn<'_> {
         let waiting = inbox.map_or_default(CliInbox::waiting);
         let texts = std::iter::once(self.prompt.to_string()).chain(self.worded(&waiting));
         let mut prompt = Self::prompt_of(&session, texts);
+        // After the user's own message, before the queued ones.
+        prompt.prompt.splice(1..1, self.image_blocks(shared));
         if let Some(inbox) = inbox.filter(|_| !waiting.is_empty()) {
             inbox.taken(&waiting);
             shared.release(waiting);
@@ -420,6 +427,21 @@ impl CliTurn<'_> {
             Ok(Err(err)) => tracing::warn!("the agent did not close its session: {err}"),
             Err(_) => tracing::warn!("the agent did not close its session in time"),
         }
+    }
+
+    /// The images as the agent gets them; one that it cannot take is named instead.
+    fn image_blocks(&self, shared: &Shared) -> Vec<ContentBlock> {
+        let takes = shared.images.load(Ordering::Relaxed);
+        let block = |image: &ImageRef| match &image.data {
+            Some(data) if takes => {
+                ContentBlock::Image(ImageContent::new(data.to_string(), &image.media_type))
+            }
+            _ => ContentBlock::Text(TextContent::new(format!(
+                "[context] The user attached the image `{}`, which could not be sent to you.",
+                image.name.as_deref().unwrap_or("image")
+            ))),
+        };
+        self.images.iter().map(block).collect()
     }
 
     fn prompt_of(session: &SessionId, texts: impl Iterator<Item = String>) -> PromptRequest {
@@ -649,6 +671,8 @@ impl CliTurn<'_> {
             .store(CliInbox::offered(&init), Ordering::Relaxed);
         let closes = init.agent_capabilities.session_capabilities.close.is_some();
         shared.closes.store(closes, Ordering::Relaxed);
+        let images = init.agent_capabilities.prompt_capabilities.image;
+        shared.images.store(images, Ordering::Relaxed);
         let cwd = self.scope.cwd().to_path_buf();
         let servers = self.mcp_servers(shared, init.agent_capabilities.mcp_capabilities.http);
         let (session, modes, model) = if let Some(id) = self.resume {

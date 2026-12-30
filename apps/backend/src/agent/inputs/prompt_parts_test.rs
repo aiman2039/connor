@@ -91,14 +91,15 @@ fn toggles_and_pins_change_the_prompt_only_when_the_user_changes_them() {
 }
 
 #[test]
-fn pins_refuse_paths_outside_secrets_and_large_files() {
+fn pins_refuse_secrets_and_large_files() {
     let dir = repo("prompt-parts-refuse");
     std::fs::write(dir.join(".env"), "SECRET=1").unwrap();
     std::fs::write(dir.join("big.txt"), "x".repeat(MAX_PIN_BYTES as usize + 1)).unwrap();
     let parts = PromptParts::default();
     for path in [
-        "../x",
-        "/etc/hosts",
+        "../no-such-file",
+        "/",
+        "~",
         ".env",
         ".git/config",
         "big.txt",
@@ -115,6 +116,42 @@ fn pins_refuse_paths_outside_secrets_and_large_files() {
         })
         .collect();
     assert!(parts.update(&dir, BTreeSet::new(), &many).is_err());
+}
+
+/// The user may pin a file outside the repo; a repo's own `prompt.files` may not name one.
+#[test]
+fn only_the_user_reaches_a_file_outside_the_repo() {
+    let dir = repo("prompt-parts-outside");
+    let other = repo("prompt-parts-other");
+    std::fs::write(other.join("notes.md"), "OTHER").unwrap();
+    std::fs::write(other.join(".env"), "SECRET=1").unwrap();
+    std::fs::write(dir.join("in.md"), "IN").unwrap();
+    let real = other.join("notes.md").canonicalize().unwrap();
+    let real = real.to_string_lossy().to_string();
+    let up = format!(
+        "../{}/notes.md",
+        other.file_name().unwrap().to_string_lossy()
+    );
+    let inside = dir.join("in.md").to_string_lossy().to_string();
+
+    let parts = PromptParts::default();
+    let pinned = parts
+        .update(&dir, BTreeSet::new(), &[up, real.clone(), inside])
+        .unwrap();
+    let paths: Vec<&str> = pinned.pins.iter().map(|p| p.path.as_str()).collect();
+    assert_eq!(paths, [real.as_str(), "in.md"]);
+    assert_eq!(pinned.pins[0].text, "OTHER");
+
+    let link = other.join("plain.txt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(other.join(".env"), &link).unwrap();
+    for secret in [other.join(".env"), other.join(".git/config"), link] {
+        let secret = secret.to_string_lossy().to_string();
+        let refused = parts.update(&dir, BTreeSet::new(), std::slice::from_ref(&secret));
+        assert!(refused.is_err(), "{secret} was pinned");
+    }
+    let files = parts.lasting(&dir, &[real, "~/x".to_string(), "../x".to_string()]);
+    assert!(files.iter().all(|f| f.text.is_err()), "{files:?}");
 }
 
 #[test]

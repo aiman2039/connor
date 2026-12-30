@@ -20,10 +20,12 @@ use tokio::sync::mpsc;
 use super::lasting::LastingNote;
 use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
-    AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, PermissionMode, RunCancel,
-    RunEvent, ThreadHeader, TurnGateHelpers, WorktreeHelpers,
+    AgentEvent, AgentThread, AttachmentStore, CliStates, GateInput, GateVerdict, PermissionMode,
+    RunCancel, RunEvent, ThreadHeader, TurnGateHelpers, WorktreeHelpers,
 };
-use crate::llm::{ContentBlock, InstanceHost, Message, ProviderInstances, RateLimit, Role};
+use crate::llm::{
+    ContentBlock, ImageRef, InstanceHost, Message, ProviderInstances, RateLimit, Role,
+};
 use crate::scip::ScipIndex;
 
 /// Starts the prompt of a CLI turn in plan mode.
@@ -109,6 +111,8 @@ impl CliThreadTurn<'_> {
         self.thread.begin_turn();
         // The notes for this message only (`/context`, `@path` files, review comments).
         let notes = self.thread.pending_context();
+        let mut images = self.thread.pending_images();
+        AttachmentStore::new(self.workspace_root).fill(&mut images);
         self.thread.messages.push(Message {
             role: Role::User,
             content: vec![ContentBlock::Text {
@@ -122,6 +126,8 @@ impl CliThreadTurn<'_> {
             self.thread.note(&notice);
             let _ = events.send(CliEvent::Agent(notice));
         }
+        // A command of the agent CLI goes alone; what else waits goes with the next message.
+        let command = LastingNote::is_command(self.text);
         let pass = Pass {
             launch: &launch,
             scope: &scope,
@@ -133,11 +139,10 @@ impl CliThreadTurn<'_> {
             mcp: self.mcp,
             background: self.background,
             lasting: LastingNote::of(self.thread_root, self.thread),
+            thread_root: self.thread_root,
         };
         // A thread that moved here with history (#544): the new session's first prompt
         // starts with the handoff. It stays for the next turn when no session started.
-        // A command of the agent CLI goes alone; what else waits goes with the next message.
-        let command = LastingNote::is_command(self.text);
         let seed = self.thread.handoff_seed.take_if(|_| !command);
         let mut parts: Vec<String> = Vec::new();
         parts.extend(seed.clone());
@@ -161,7 +166,8 @@ impl CliThreadTurn<'_> {
         } else {
             prompt
         };
-        let mut end = pass.run(self.thread, &prompt).await;
+        let sent: &[ImageRef] = if command { &[] } else { &images };
+        let mut end = pass.run(self.thread, &prompt, sent).await;
         if end.is_err() {
             self.thread.handoff_seed = seed.or(self.thread.handoff_seed.take());
         } else if !command {
@@ -169,6 +175,9 @@ impl CliThreadTurn<'_> {
         }
         if let Some(notes) = notes.filter(|_| end.is_err() || command) {
             self.thread.add_context(&notes);
+        }
+        if end.is_err() || command {
+            self.thread.add_images(&images);
         }
         if let (Ok(first), Some(baseline)) = (&end, baseline)
             && !first.cancelled
@@ -239,6 +248,8 @@ struct Pass<'p> {
     mcp: Option<&'p CliMcp>,
     background: bool,
     lasting: LastingNote,
+    /// Where `@path` files are.
+    thread_root: &'p Path,
 }
 
 impl Pass<'_> {
@@ -255,15 +266,23 @@ impl Pass<'_> {
     }
 
     /// Sends `prompt`; forwards events, saves state reports and keeps the agent's text.
-    async fn run(&self, thread: &mut AgentThread, prompt: &str) -> Result<CliTurnEnd, CliError> {
+    async fn run(
+        &self,
+        thread: &mut AgentThread,
+        prompt: &str,
+        images: &[ImageRef],
+    ) -> Result<CliTurnEnd, CliError> {
         let session = self.states.load(self.id).and_then(|r| r.session_id);
-        let inbox = CliInbox::new(self.quota_root, self.id).with_wrap(self.lasting.wrap().clone());
+        let inbox = CliInbox::new(self.quota_root, self.id)
+            .with_wrap(self.lasting.wrap().clone())
+            .with_files(self.thread_root);
         let (tx, mut rx) = mpsc::unbounded_channel();
         let turn = CliTurn {
             launch: self.launch,
             scope: self.scope,
             resume: session.as_deref(),
             prompt,
+            images,
             cancel: self.cancel,
             quota_root: Some(self.quota_root),
             mcp: self.mcp,
@@ -362,7 +381,9 @@ impl Gate {
             }],
             raw: None,
         });
-        let second = pass.run(thread, &TurnGateHelpers::note(&reason)).await?;
+        let second = pass
+            .run(thread, &TurnGateHelpers::note(&reason), &[])
+            .await?;
         if !second.cancelled
             && let Some(left) = self.findings().await
         {

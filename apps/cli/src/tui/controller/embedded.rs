@@ -2,8 +2,8 @@
 //! `/spec edit` request, route keys to the vim engine, and apply its effects (save the
 //! text, close, messages).
 
-use crossterm::event::KeyEvent;
-use editor::vim::Effect;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use editor::vim::{Effect, Key as VimKey};
 
 use super::Controller;
 use crate::tui::embedded::{self, EmbeddedEditor, Screen};
@@ -44,11 +44,52 @@ impl Controller {
 
     /// Apply one key to the open in-app editor and its effects.
     pub fn embedded_key(&mut self, key: KeyEvent) {
+        let Some(ed) = &self.app.embedded else {
+            return;
+        };
+        if key.code == KeyCode::Char('g') && key.modifiers == KeyModifiers::CONTROL {
+            self.editor_request = Some(ed.text_for_save());
+            return;
+        }
+        for vkey in embedded::map_keys(key, ed.mode()) {
+            self.embedded_press(vkey);
+        }
+    }
+
+    /// Ctrl+G came back from `$VISUAL` / `$EDITOR`: a changed text is saved, because the
+    /// user saved it there. A refused save leaves it here.
+    pub(super) fn embedded_edited(&mut self, text: Result<Option<String>, String>) {
         let Some(mut ed) = self.app.embedded.take() else {
             return;
         };
-        let Some(vkey) = embedded::map_key(key, ed.mode()) else {
-            self.app.embedded = Some(ed);
+        match text {
+            Ok(Some(text)) if text != ed.text_for_save() => {
+                ed.replace_text(text);
+                if self.save_embedded(&mut ed, false) {
+                    self.unsaved.hold(None);
+                    self.embedded_closed();
+                    return;
+                }
+                self.unsaved.hold(Some(Draft {
+                    title: ed.title(),
+                    text: ed.doc.text(),
+                }));
+            }
+            Ok(Some(_)) => ed.set_message("nothing changed"),
+            Ok(None) => ed.set_message("the editor exited with an error; nothing changed"),
+            Err(reason) => ed.set_message(reason),
+        }
+        self.app.embedded = Some(ed);
+    }
+
+    fn embedded_closed(&mut self) {
+        if let Err(reason) = self.context_edited() {
+            self.app.flash = Some(reason);
+        }
+    }
+
+    fn embedded_press(&mut self, vkey: VimKey) {
+        let Some(mut ed) = self.app.embedded.take() else {
             return;
         };
         let screen = Screen::new(self.app.size);
@@ -91,8 +132,8 @@ impl Controller {
         if keep {
             ed.after_key(screen);
             self.app.embedded = Some(ed);
-        } else if let Err(reason) = self.context_edited() {
-            self.app.flash = Some(reason);
+        } else {
+            self.embedded_closed();
         }
     }
 
@@ -317,6 +358,52 @@ mod tests {
         c.dispatch(crate::tui::keys::Action::Send);
         let request = c.take_edit().unwrap();
         assert!(matches!(request.target, EditTarget::Spec { .. }));
+    }
+
+    /// A terminal sends Esc and the next key as one event when they are typed fast.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn esc_and_a_fast_colon_leave_insert_mode() {
+        let dir = repo();
+        let mut c = controller(&dir);
+        let path = dir.join("a/.connor.md");
+        c.open_embedded(EditRequest {
+            target: EditTarget::Spec { folder: "a".into() },
+            text: std::fs::read_to_string(&path).unwrap(),
+        });
+        type_text(&mut c, "Gofast");
+        c.embedded_key(KeyEvent::new(KeyCode::Char(':'), KeyModifiers::ALT));
+        type_text(&mut c, "wq");
+        c.embedded_key(plain(KeyCode::Enter));
+        assert!(!c.embedded_open());
+        assert!(std::fs::read_to_string(&path).unwrap().ends_with("fast\n"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_g_edits_the_text_in_the_users_editor_and_saves_it() {
+        let dir = repo();
+        let mut c = controller(&dir);
+        let path = dir.join("a/.connor.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        c.open_embedded(EditRequest {
+            target: EditTarget::Spec { folder: "a".into() },
+            text: text.clone(),
+        });
+        let ctrl_g = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
+        c.embedded_key(ctrl_g);
+        let sent = c.take_editor_request().unwrap();
+        assert_eq!(sent, text.trim_end());
+        // Not saved there, or an error: the text stays open here.
+        c.editor_finished(Ok(Some(sent.clone())));
+        c.editor_finished(Ok(None));
+        assert!(c.embedded_open());
+        c.editor_finished(Ok(Some(format!("{sent}\nfrom vim"))));
+        assert!(!c.embedded_open());
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .ends_with("from vim\n")
+        );
+        assert!(c.app.input.text().is_empty(), "the message is not touched");
     }
 
     #[tokio::test(flavor = "multi_thread")]

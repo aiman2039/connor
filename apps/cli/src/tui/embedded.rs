@@ -155,6 +155,16 @@ impl EmbeddedEditor {
         self.refresh_highlight();
     }
 
+    /// The text as another editor left it; not saved yet.
+    pub fn replace_text(&mut self, text: String) {
+        self.doc = Doc::new(text);
+        self.engine = VimEngine::new();
+        (self.top, self.left) = (0, 0);
+        self.refresh_dirty();
+        self.highlight_revision = None;
+        self.refresh_highlight();
+    }
+
     pub fn set_message(&mut self, text: impl Into<String>) {
         self.message = Some(text.into());
     }
@@ -185,14 +195,19 @@ impl EmbeddedEditor {
         effects
     }
 
-    /// Pasted text is typed text: Insert mode takes it, another mode says how to get there.
+    /// Pasted text is text, never keys. Normal mode puts it at the cursor and stays Normal,
+    /// like `"+P` of vim.
     pub fn paste(&mut self, text: &str) {
         if self.engine.mode() == Mode::Insert {
             self.engine.type_text(&mut self.doc, text);
-            self.refresh_dirty();
+        } else if self.engine.mode() == Mode::Normal {
+            self.engine.press_key(&mut self.doc, VimKey::Char('i'));
+            self.engine.type_text(&mut self.doc, text);
+            self.engine.press_key(&mut self.doc, VimKey::Escape);
         } else {
-            self.set_message("press i first, then paste");
+            self.set_message("press Esc first, then paste");
         }
+        self.refresh_dirty();
     }
 
     /// Apply a scroll request, keep the cursor in view, and refresh highlighting.
@@ -264,6 +279,21 @@ impl EmbeddedEditor {
     pub fn tab_cells(&self) -> usize {
         self.doc.indent_style().tab_cells()
     }
+}
+
+/// The keys of one key event. A terminal sends Esc and a key typed at once as Alt and the
+/// key; vim reads that as Esc, then the key.
+pub fn map_keys(key: KeyEvent, mode: Mode) -> Vec<VimKey> {
+    let typed = matches!(
+        key.code,
+        KeyCode::Char(_) | KeyCode::Enter | KeyCode::Backspace | KeyCode::Tab
+    );
+    if !typed || !key.modifiers.contains(KeyModifiers::ALT) {
+        return map_key(key, mode).into_iter().collect();
+    }
+    let mut plain = key;
+    plain.modifiers.remove(KeyModifiers::ALT);
+    map_key(plain, Mode::Normal).map_or_default(|key| vec![VimKey::Escape, key])
 }
 
 /// Map a crossterm key to the engine's UI-neutral key; `None` for keys it does not use.
@@ -374,8 +404,30 @@ mod tests {
             map_key(key(KeyCode::Char('x')), Mode::Normal),
             Some(VimKey::Char('x'))
         );
-        let alt = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT);
-        assert_eq!(map_key(alt, Mode::Normal), None);
+    }
+
+    #[test]
+    fn esc_with_a_fast_key_is_both_keys_and_alt_arrows_are_neither() {
+        let alt = |code| KeyEvent::new(code, KeyModifiers::ALT);
+        assert_eq!(
+            map_keys(alt(KeyCode::Char('x')), Mode::Insert),
+            [VimKey::Escape, VimKey::Char('x')]
+        );
+        assert_eq!(map_keys(alt(KeyCode::Left), Mode::Insert), []);
+        assert_eq!(
+            map_keys(key(KeyCode::Char('x')), Mode::Insert),
+            [VimKey::Char('x')]
+        );
+    }
+
+    #[test]
+    fn a_paste_in_normal_mode_is_text_and_stays_in_normal_mode() {
+        let mut ed = editor(EditTarget::Summary, "one\n");
+        ed.paste("dd:q ");
+        assert_eq!(ed.doc.text(), "dd:q one\n");
+        assert_eq!(ed.mode(), Mode::Normal);
+        ed.press(VimKey::Char('u'));
+        assert_eq!(ed.doc.text(), "one\n");
     }
 
     #[test]

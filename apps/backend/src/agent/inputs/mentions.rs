@@ -130,6 +130,23 @@ impl MentionHelpers {
         MentionText { message, paths }
     }
 
+    /// A message that joins a running turn: the text to send, after the text files it names.
+    /// An image stays a path in the text.
+    pub fn inline(thread_root: &Path, text: &str) -> String {
+        let MentionText { message, paths } = Self::parse(text);
+        let files = paths
+            .iter()
+            .filter(|p| !AttachmentHelpers::is_image_path(p));
+        let mut parts: Vec<String> = files
+            .filter_map(|path| match Self::read(thread_root, path) {
+                FileRead::Text { content } => Some(format!("[context] [file {path}]\n{content}")),
+                _ => None,
+            })
+            .collect();
+        parts.push(message);
+        parts.join("\n\n")
+    }
+
     /// Attaches every mentioned file to the thread's next message.
     pub fn attach(input: MentionInput<'_>) -> MentionReport {
         let MentionInput {

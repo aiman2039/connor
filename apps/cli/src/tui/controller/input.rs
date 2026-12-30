@@ -337,6 +337,9 @@ impl Controller {
 
     /// The editor's result: new text, `None` for a non-zero exit, or an error.
     pub fn editor_finished(&mut self, result: Result<Option<String>, String>) {
+        if self.embedded_open() {
+            return self.embedded_edited(result);
+        }
         match result {
             Ok(Some(text)) => {
                 self.app.input.restore(text);

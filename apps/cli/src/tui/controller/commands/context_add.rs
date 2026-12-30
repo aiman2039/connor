@@ -34,7 +34,7 @@ impl Controller {
         self.app.sheet = Some(Sheet {
             kind: SheetKind::ContextPin,
             title: "Add a file".to_string(),
-            subtitle: "goes with every message of this thread".to_string(),
+            subtitle: "for every message; ~/ or / for other folders".to_string(),
             rows: self.pin_rows(""),
             query: Some(String::new()),
             selected: 0,
@@ -44,8 +44,12 @@ impl Controller {
         Ok(())
     }
 
-    /// The files that match `query`, best first.
+    /// The files that match `query`, best first; for `/…`, `~/…` and `../…` what is in that
+    /// folder.
     pub(in crate::tui::controller) fn pin_rows(&mut self, query: &str) -> Vec<SheetRow> {
+        if PromptParts::names_outside(query) {
+            return self.folder_rows(query);
+        }
         let files = self.rank_files(query);
         if files.is_empty() {
             return vec![SheetRow::Text("No file matches".to_string())];
@@ -86,10 +90,23 @@ impl Controller {
         Ok(())
     }
 
-    /// Enter on a file.
+    /// Enter on a file, or on a folder: the list goes into it.
     pub(in crate::tui::controller) fn pick_pin(&mut self, path: &str) -> Result<(), String> {
+        if path.ends_with('/') {
+            let rows = self.pin_rows(path);
+            if let Some(sheet) = &mut self.app.sheet {
+                sheet.query = Some(path.to_string());
+                (sheet.rows, sheet.selected) = (rows, 0);
+            }
+            return Ok(());
+        }
         self.pin(path)?;
-        self.select_context(&format!("part:pin: {path}"));
+        // A file outside the repo is kept under its real path.
+        let pins = self.context_thread()?.0.prompt_parts.pins;
+        let same = pins.iter().find(|p| p.path == path);
+        if let Some(pin) = same.or(pins.last()) {
+            self.select_context(&format!("part:{}", PromptParts::pin_source(&pin.path)));
+        }
         Ok(())
     }
 

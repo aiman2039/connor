@@ -12,7 +12,7 @@ use agent_client_protocol::schema::v1::{
     AgentCapabilities, CancelNotification, ConfigOptionUpdate, ContentBlock, ContentChunk,
     CurrentModeUpdate, InitializeRequest, InitializeResponse, LoadSessionRequest,
     LoadSessionResponse, McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse,
-    PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
+    PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionMode,
     SessionModeState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
@@ -171,6 +171,9 @@ impl FakeAgent {
                             .agent_capabilities(
                                 AgentCapabilities::new()
                                     .load_session(true)
+                                    .prompt_capabilities(
+                                        PromptCapabilities::new().image(on_start.scenario == "echo"),
+                                    )
                                     .mcp_capabilities(McpCapabilities::new().http(true)),
                             )
                             .meta(steers.as_object().cloned()),
@@ -598,7 +601,8 @@ impl FakeAgent {
             .prompt
             .iter()
             .filter_map(|block| match block {
-                ContentBlock::Text(t) => Some(t.text.as_str()),
+                ContentBlock::Text(t) => Some(t.text.clone()),
+                ContentBlock::Image(i) => Some(format!(" <{} {}>", i.mime_type, i.data)),
                 _ => None,
             })
             .collect();

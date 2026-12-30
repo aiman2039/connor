@@ -311,7 +311,8 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
   (`/queue send`), a new message (it goes first; its run reads your kept messages after its
   first step, and the rest follows when the run ends done), or dropping items.
 - A queued message is text. The files it names with `@path` (images too) are attached when
-  the run takes it.
+  the run takes it. A message that joins a turn of Claude or Codex takes its text files along;
+  an image stays a path there, which the agent can open.
 
 ### Background work
 
@@ -1090,8 +1091,8 @@ per message. Connor saves each image as `~/.connor/repos/<repo>/attachments/<thr
 in the main tree and keeps only the reference in the thread log, so the log stays small
 and readable. Before each model call Connor reads the files into the request: Anthropic
 `image` blocks (base64), OpenAI / OpenRouter `input_image` (`data:` URL). A fork keeps
-the references, so it shows the same images. Images go to Anthropic, OpenAI and
-OpenRouter; a provider error about images (e.g. a model without vision) is reported as
+the references, so it shows the same images. Images go to Anthropic, OpenAI, OpenRouter
+and the agent CLIs (ACP image blocks; one that takes no images gets the name); a provider error about images (e.g. a model without vision) is reported as
 `model … did not accept the attached image(s)`.
 
 ## Context preview
@@ -1117,13 +1118,15 @@ holds. It is for the open thread or, before the first message, for the next one.
 | Group | Holds | Where it is saved |
 | --- | --- | --- |
 | Next message only | then it is removed | the thread |
-| Every message, this thread | until you remove it: texts, and files of the repo | the thread (`prompt_parts`) |
+| Every message, this thread | until you remove it: texts, and files (of the repo or elsewhere) | the thread (`prompt_parts`) |
 | Every message, every thread | text before and after each message, and files | `prompt` in `.connor.jsonc` |
 | Already there | the conversation; for a model of Connor's own loop also Connor's instructions, rules and tools | |
 
 Enter opens the text in Connor's own vim editor (`:w` saves, `:q` goes back to the list),
-Space turns it off or on for this thread, `x` removes it. "+ Add text" and "+ Add a file" ask
-in a small list. Words after `/context` open the list and stay in the message box; it has no
+Ctrl+G opens it in `$VISUAL` / `$EDITOR` instead, and saves what you saved there. Space turns
+it off or on for this thread, `x` removes it. "+ Add text" and "+ Add a file" ask in a small
+list. For a file outside the repo type (or paste) a path that starts with `~/`, `/` or `../`:
+the list shows that folder, and Enter opens a folder or adds a file. Words after `/context` open the list and stay in the message box; it has no
 subcommands. Nothing can change while a run is in progress or a request waits.
 
     // .connor.jsonc
@@ -1134,7 +1137,8 @@ subcommands. Nothing can change while a run is in progress or a request waits.
     }
 
 Limits: 8 texts and 8 files per thread, 8 files in `.connor.jsonc` (root to scope), 16 KB
-each; never a `.env*`, `.git` or outside path. A file of the thread is sent as it was when you
+each; never a `.env*`, `.git`, `.ssh` or `.gnupg` path. `prompt.files` cannot name a file
+outside the repo: only you can add one, so a repo cannot read your files. A file of the thread is sent as it was when you
 added it or changed it in the list; a file of `.connor.jsonc` is read again each time. A file
 that cannot be read shows so in the list and is left out.
 

@@ -11,7 +11,7 @@
 //! gets it with a message (`acp::client::lasting`).
 
 use std::collections::BTreeSet;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -69,10 +69,10 @@ pub struct Lasting {
     pub off: bool,
 }
 
-/// A repo file pinned into the system prompt, with its text as it was when pinned.
+/// A file pinned into the system prompt, with its text as it was when pinned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedFile {
-    /// Repo-relative path.
+    /// Repo-relative path, or the absolute path of a file outside the repo.
     pub path: String,
     pub text: String,
 }
@@ -134,7 +134,7 @@ impl PromptParts {
         }
         let mut pins: Vec<PinnedFile> = Vec::new();
         for raw in paths {
-            let path = Self::clean_path(raw)?;
+            let path = Self::pin_path(root, raw)?;
             if pins.iter().any(|p| p.path == path) {
                 continue;
             }
@@ -252,6 +252,56 @@ impl PromptParts {
         all
     }
 
+    /// The path of a file the user pins: repo-relative inside the repo; `/…`, `~/…` and
+    /// `../…` may name a file outside it, kept as its absolute real path. Only the user
+    /// pins, so a repo cannot reach these files (`prompt.files` stays inside the repo).
+    fn pin_path(root: &Path, raw: &str) -> Result<String, String> {
+        let raw = raw.trim();
+        if !Self::names_outside(raw) {
+            return Self::clean_path(raw);
+        }
+        let real = Self::expand(root, raw)
+            .canonicalize()
+            .map_err(|_| format!("`{raw}`: no such file"))?;
+        let inside = root
+            .canonicalize()
+            .ok()
+            .and_then(|root| real.strip_prefix(root).map(Path::to_path_buf).ok());
+        if let Some(inside) = inside {
+            return Self::clean_path(&inside.to_string_lossy());
+        }
+        // The typed name counts too: a link must not hide what it names.
+        if Self::private(&real) || Self::private(Path::new(raw)) {
+            return Err(format!("`{raw}`: a secret or git path cannot be pinned"));
+        }
+        Ok(real.to_string_lossy().to_string())
+    }
+
+    /// True for a path that is not repo-relative: `/…`, `~…` or `..…`.
+    pub fn names_outside(raw: &str) -> bool {
+        Path::new(raw).is_absolute()
+            || raw == "~"
+            || raw.starts_with("~/")
+            || raw == ".."
+            || raw.starts_with("../")
+    }
+
+    /// `raw` as a path of the file system: `~` is the home folder, the rest starts at `root`.
+    pub fn expand(root: &Path, raw: &str) -> PathBuf {
+        let home = || std::env::home_dir().filter(|_| raw == "~" || raw.starts_with("~/"));
+        match home() {
+            Some(home) => home.join(raw[1..].trim_start_matches('/')),
+            None => root.join(raw),
+        }
+    }
+
+    fn private(path: &Path) -> bool {
+        path.components().any(|c| {
+            let name = c.as_os_str().to_string_lossy();
+            name == ".git" || name == ".ssh" || name == ".gnupg" || ScopeHelpers::secret_name(&name)
+        })
+    }
+
     /// A repo-relative path with `/` separators; refuses absolute paths, `..`, `.git` and
     /// secret files.
     fn clean_path(raw: &str) -> Result<String, String> {
@@ -276,8 +326,8 @@ impl PromptParts {
         Ok(parts.join("/"))
     }
 
-    /// Reads a file to pin: a regular UTF-8 file inside the repo (no symlink out of it), at
-    /// most [`MAX_PIN_BYTES`].
+    /// Reads a file to pin: a regular UTF-8 file, at most [`MAX_PIN_BYTES`]. A repo-relative
+    /// path must stay inside the repo (no symlink out of it).
     fn read_pin(root: &Path, path: &str) -> Result<String, String> {
         let root = root
             .canonicalize()
@@ -286,7 +336,7 @@ impl PromptParts {
             .join(path)
             .canonicalize()
             .map_err(|_| format!("`{path}`: no such file"))?;
-        if !real.starts_with(&root) {
+        if !Path::new(path).is_absolute() && !real.starts_with(&root) {
             return Err(format!("`{path}`: points outside the repo"));
         }
         let meta = std::fs::metadata(&real).map_err(|e| format!("`{path}`: {e}"))?;
