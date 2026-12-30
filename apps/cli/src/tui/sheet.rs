@@ -46,9 +46,15 @@ pub enum SheetRow {
     Item(SheetItem),
 }
 
+/// The id of the row for a model that is not listed: this and what the user typed.
+pub const TYPED_ROW: &str = "typed:";
+
 /// What a pick in a sheet acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetKind {
+    /// `/model`: the providers and agent CLIs; Enter opens the models of one.
+    Providers,
+    /// The models of one provider.
     Models,
     Context,
     /// The parts of Connor's own prompt.
@@ -109,10 +115,25 @@ impl Sheet {
         }
         let query = self.query.as_deref().unwrap_or_default().trim();
         let rows = SheetHelpers::filter(&self.rows, query);
+        // A provider's own name counts before the models it has: `openai`.
+        if self.kind == SheetKind::Providers {
+            let words = query.to_lowercase();
+            let named = |item: &SheetItem| {
+                let label = item.label.to_lowercase();
+                words.split_whitespace().all(|word| label.contains(word))
+            };
+            if SheetHelpers::items(&rows).any(named) {
+                let keep = |row: &SheetRow| match row {
+                    SheetRow::Item(item) => named(item),
+                    _ => true,
+                };
+                return rows.into_iter().filter(keep).collect();
+            }
+        }
         // Any model id of a provider works, also one that is not listed.
         if self.kind == SheetKind::Models && rows.is_empty() && !query.is_empty() {
             return vec![SheetRow::Item(SheetItem {
-                id: query.to_string(),
+                id: format!("{TYPED_ROW}{query}"),
                 label: format!("Use {query}"),
                 ..SheetItem::default()
             })];
@@ -126,33 +147,6 @@ impl Sheet {
 
     pub fn move_by(&mut self, delta: isize) {
         self.selected = SheetHelpers::step(&self.visible(), self.selected, delta);
-    }
-
-    /// The first item of the next group, or of the previous one (`forward` = false).
-    pub fn move_group(&mut self, forward: bool) {
-        let mut starts = Vec::new();
-        let (mut at, mut fresh) = (0, true);
-        for row in self.visible() {
-            match row {
-                SheetRow::Head(_) | SheetRow::Total(..) => fresh = true,
-                SheetRow::Text(_) => {}
-                SheetRow::Item(_) => {
-                    if std::mem::take(&mut fresh) {
-                        starts.push(at);
-                    }
-                    at += 1;
-                }
-            }
-        }
-        let next = if forward {
-            starts.into_iter().find(|start| *start > self.selected)
-        } else {
-            starts
-                .into_iter()
-                .rev()
-                .find(|start| *start < self.selected)
-        };
-        self.selected = next.unwrap_or(self.selected);
     }
 
     /// ← →
@@ -523,22 +517,16 @@ mod tests {
         assert_eq!(s.picked().unwrap().id, "c");
         // An id that is not listed can be used as typed; only for models.
         s.query = Some("openai/other".into());
-        assert_eq!(s.picked().unwrap().id, "openai/other");
+        assert_eq!(s.picked().unwrap().id, "typed:openai/other");
         s.kind = SheetKind::Context;
         assert_eq!(s.picked(), None);
     }
 
     #[test]
-    fn tab_goes_from_group_to_group_and_shows_what_follows() {
+    fn a_long_model_list_shows_what_follows_the_selected_one() {
         let mut s = sheet(SheetKind::Models);
         s.rows.push(SheetRow::Head("Three".into()));
         s.rows.extend((0..40).map(|n| item(&format!("n{n}"), "")));
-        let mut ids = Vec::new();
-        for forward in [true, true, true, false, false, false] {
-            s.move_group(forward);
-            ids.push(s.picked().unwrap().id);
-        }
-        assert_eq!(ids, ["b", "n0", "n0", "b", "a", "a"]);
         s.select("n0");
         let text: Vec<String> = s.lines(30, 12).iter().map(ToString::to_string).collect();
         let at = text.iter().position(|l| l.contains("› Label n0")).unwrap();

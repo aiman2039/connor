@@ -93,6 +93,10 @@ impl Controller {
             Some(SheetKind::ContextText) => self.back_to_context("new-text"),
             Some(SheetKind::ContextOwn) => self.back_to_context("parts"),
             Some(SheetKind::ContextPin) => self.back_to_context("new-pin"),
+            Some(SheetKind::Models) => {
+                self.back_to_providers();
+                Ok(())
+            }
             Some(SheetKind::ContextHistory) => self.back_to_context("history"),
             _ => {
                 let ask = self.app.sheet.take().and_then(|s| s.ask);

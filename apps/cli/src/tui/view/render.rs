@@ -820,21 +820,26 @@ impl Render {
         }
         if let Some(sheet) = &app.sheet {
             return match sheet.kind {
+                SheetKind::Providers => hints(&[
+                    "↑↓ provider",
+                    "Enter models",
+                    "Esc close",
+                    "type to filter",
+                    "Ctrl+R reload",
+                ]),
                 SheetKind::Models if sheet.choice.is_some() => hints(&[
                     "↑↓ model",
                     "←→ effort",
                     "Enter use",
-                    "Esc close",
-                    "type to filter",
-                    "Tab next provider",
+                    "Esc back",
+                    "type to search",
                     "Ctrl+R reload",
                 ]),
                 SheetKind::Models => hints(&[
                     "↑↓ model",
                     "Enter use",
-                    "Esc close",
-                    "type to filter",
-                    "Tab next provider",
+                    "Esc back",
+                    "type to search",
                     "Ctrl+R reload",
                 ]),
                 SheetKind::Permissions => hints(&["↑↓ choose", "Enter use", "Esc close"]),
