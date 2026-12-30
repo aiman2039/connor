@@ -643,13 +643,7 @@ async fn wake_on_child_done_starts_the_open_lead_when_its_child_ends() {
             { "content": [{ "type": "text", "text": "the child is done" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/new");
-    assert!(
-        c.wake_command(Some("on"))
-            .unwrap_err()
-            .contains("not a lead"),
-        "only a lead"
-    );
+    // A root thread is a lead (#657): `/orchestrate` still makes one, and `/wake` works.
     type_line(&mut c, "/orchestrate");
     let lead = open_id(&c);
     type_line(&mut c, "/wake on");

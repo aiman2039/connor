@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
 use crate::config::LOCAL_FILE;
-use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers, UserState};
+use crate::scope::{META_FILE, GitHelpers, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers, UserState};
 use crate::spec::SPEC_FILE;
 
 /// Folders the protected-file scan does not enter: build output and dependencies.
@@ -102,11 +102,14 @@ impl Sandbox {
     /// The argv that runs `argv` inside the sandbox. Writable folders that do not exist
     /// are skipped; symlinks are resolved so the policy matches the real paths.
     pub fn wrap(self, argv: &[String], policy: &WritePolicy) -> Vec<String> {
+        // A git command that writes gets the git folder (not its `hooks` or `config`).
+        let git = git_writable(argv, &policy.root);
         let dirs: Vec<String> = policy
             .writable
             .iter()
             .filter_map(|d| d.canonicalize().ok())
             .map(|d| d.display().to_string())
+            .chain(git.iter().map(|d| d.display().to_string()))
             .collect();
         match self {
             Self::None => argv.to_vec(),
@@ -114,7 +117,7 @@ impl Sandbox {
                 let mut out = vec![
                     "/usr/bin/sandbox-exec".to_string(),
                     "-p".to_string(),
-                    Self::seatbelt_profile(&dirs, &policy.seatbelt_rules()),
+                    Self::seatbelt_profile(&dirs, &policy.seatbelt_rules(git.as_deref())),
                 ];
                 out.extend_from_slice(argv);
                 out
@@ -138,7 +141,7 @@ impl Sandbox {
                     out.extend(["--bind".to_string(), dir.clone(), dir.clone()]);
                 }
                 // After the binds: a later mount wins.
-                for path in policy.read_only_paths() {
+                for path in policy.read_only_paths(git.as_deref()) {
                     out.extend(["--ro-bind".to_string(), path.clone(), path]);
                 }
                 out.extend(policy.secret_masks());
@@ -202,6 +205,75 @@ impl Sandbox {
     }
 }
 
+/// `git` subcommands that write into the git folder: the index, objects and refs.
+///
+/// They get the git folder writable ([`git_writable`]) so `git add`, `commit` and `push`
+/// run in the sandbox instead of asking for an unsandboxed run. A git command that is not
+/// one of these, a shell command that writes into `.git` and any command in `.git/hooks`
+/// or `.git/config` stay refused.
+const GIT_WRITES: [&str; 19] = [
+    "add", "branch", "checkout", "cherry-pick", "commit", "fetch", "merge", "mv", "pull",
+    "push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag",
+    "worktree",
+];
+
+/// Options of `git` that take the next argument as their value.
+const GIT_OPTIONS_WITH_VALUE: [&str; 8] = [
+    "-c",
+    "-C",
+    "--config-env",
+    "--git-dir",
+    "--namespace",
+    "--super-prefix",
+    "--work-tree",
+    "--exec-path",
+];
+
+/// The git folder (the main checkout's `.git` for a worktree) when `argv` is a git command
+/// that writes into it, else `None`.
+fn git_writable(argv: &[String], root: &Path) -> Option<PathBuf> {
+    if argv.first().map(String::as_str) != Some("git") {
+        return None;
+    }
+    let mut index = 1;
+    while index < argv.len() {
+        let arg = argv[index].as_str();
+        if GIT_OPTIONS_WITH_VALUE.contains(&arg) {
+            index += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            index += 1;
+            continue;
+        }
+        return GIT_WRITES
+            .contains(&arg)
+            .then(|| git_dir(root))
+            .flatten();
+    }
+    None
+}
+
+/// The git folder of the repo at `root`: `git rev-parse --git-common-dir`, canonical. For a
+/// linked worktree this is the main checkout's `.git`.
+fn git_dir(root: &Path) -> Option<PathBuf> {
+    let output = GitHelpers::command(root)
+        .args(["rev-parse", "--git-common-dir"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let dir = PathBuf::from(text.trim());
+    let dir = if dir.is_absolute() {
+        dir
+    } else {
+        root.join(dir)
+    };
+    dir.canonicalize().ok()
+}
+
 /// What a sandboxed command may change.
 pub struct WritePolicy {
     /// Canonical repo root.
@@ -258,11 +330,17 @@ impl WritePolicy {
             .collect()
     }
 
-    /// The protected paths that exist today, for read-only binds.
-    fn read_only_paths(&self) -> Vec<String> {
+    /// The protected paths that exist today, for read-only binds. With `git`, the git
+    /// folder is writable: its `hooks` and `config` are bound read-only instead.
+    fn read_only_paths(&self, git: Option<&Path>) -> Vec<String> {
+        let git_denied: Vec<PathBuf> = git
+            .map(|dir| vec![dir.join("hooks"), dir.join("config")])
+            .unwrap_or_default();
         PROTECTED_DIRS
             .into_iter()
+            .filter(|name| !(git.is_some() && *name == ".git"))
             .map(|name| self.root.join(name))
+            .chain(git_denied)
             .chain(UserState::repos_dir(&self.root))
             .chain(self.spec_files())
             .filter_map(|path| path.canonicalize().ok())
@@ -354,7 +432,7 @@ impl WritePolicy {
     /// scratch folders come after the protected files: Connor's own tests write spec files
     /// under `target`. The secrets come last. Reading a secret's metadata stays allowed
     /// (`ls`, `test -f`); removing or renaming one is refused, or a rename would free it.
-    fn seatbelt_rules(&self) -> String {
+    fn seatbelt_rules(&self, git: Option<&Path>) -> String {
         let root = self.root.display().to_string();
         let specs = format!(
             "^{}/(.*/)?({}|{})$",
@@ -371,19 +449,34 @@ impl WritePolicy {
         let sessions = UserState::repos_dir(&self.root).and_then(|dir| dir.canonicalize().ok());
         let protected: Vec<String> = PROTECTED_DIRS
             .iter()
+            .filter(|dir| !(git.is_some() && **dir == ".git"))
             .map(|dir| format!("(subpath {})", path(dir)))
             .chain(
                 sessions
                     .map(|dir| format!("(subpath {})", Sandbox::quote(&dir.display().to_string()))),
             )
             .collect();
+        let git_denied: String = git.map(Self::git_denied_rules).unwrap_or_default();
         let secrets = self.secret_regex();
         format!(
-            "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
+            "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}))(allow file-write* {})(deny file-write* {}) (deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
             protected.join(" "),
             path(BASELINE_FILE),
             path(LOCAL_FILE),
-            scratch.join(" ")
+            scratch.join(" "),
+            git_denied
+        )
+    }
+
+    /// Inside the writable git folder, `hooks` (they run programs) and `config` (it names
+    /// programs) stay read-only.
+    fn git_denied_rules(git: &Path) -> String {
+        let hooks = git.join("hooks");
+        let config = git.join("config");
+        format!(
+            "(subpath {})(literal {})",
+            Sandbox::quote(&hooks.display().to_string()),
+            Sandbox::quote(&config.display().to_string())
         )
     }
 
@@ -653,7 +746,7 @@ mod tests {
     #[test]
     fn seatbelt_profile_denies_the_trusted_caches_after_the_scope() {
         let root = Path::new("/w/repo");
-        let rules = policy(root, &[]).seatbelt_rules();
+        let rules = policy(root, &[]).seatbelt_rules(None);
         let deny = rules.find("(deny file-write*").unwrap();
         let cache = rules.find("(subpath \"/w/repo/.connor-cache\")").unwrap();
         let scratch = rules.find("(allow file-write* (subpath \"/w/repo/target\"))");
@@ -703,6 +796,103 @@ mod tests {
         assert!(run(
             "cat .connor-cache/scip/rust/k.scip && echo x > target/out"
         ));
+    }
+
+    /// A temp git repo with a staged-nothing file: `.git` and `a/x.txt`.
+    fn git_repo(name: &str) -> PathBuf {
+        let root = protected_repo(name);
+        std::fs::write(root.join("a/x.txt"), "x").unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success(), "git init failed");
+        root
+    }
+
+    /// `git add` and `git commit` get the git folder writable, but not `hooks` or `config`;
+    /// other commands get nothing.
+    #[test]
+    fn git_writes_get_the_git_folder_but_not_its_hooks_or_config() {
+        let root = git_repo("git-write");
+        let policy = policy(&root, std::slice::from_ref(&root));
+        let real = |tail: &str| (root.join(".git").join(tail)).canonicalize().unwrap().display().to_string();
+        let git = real("");
+        let hooks = real("hooks");
+        let config = real("config");
+        let has = |argv: &[String], kind: &str, path: &str| {
+            argv.windows(3).any(|w| w[0] == kind && w[1] == path && w[2] == path)
+        };
+        for argv in [
+            vec!["git", "add", "a/x.txt"],
+            vec!["git", "commit", "-m", "x"],
+            vec!["git", "-c", "user.name=x", "commit", "-m", "x"],
+            vec!["git", "-C", ".", "push"],
+        ] {
+            let argv: Vec<String> = argv.into_iter().map(str::to_string).collect();
+            let out = Sandbox::Bubblewrap.wrap(&argv, &policy);
+            assert!(has(&out, "--bind", &git), "{argv:?}: {out:?}");
+            assert!(has(&out, "--ro-bind", &hooks), "{argv:?}: {out:?}");
+            assert!(has(&out, "--ro-bind", &config), "{argv:?}: {out:?}");
+        }
+        for argv in [
+            vec!["git", "status"],
+            vec!["sh", "-c", "touch .git/x"],
+            vec!["git", "-c", "core.pager=cat", "log"],
+        ] {
+            let argv: Vec<String> = argv.into_iter().map(str::to_string).collect();
+            let out = Sandbox::Bubblewrap.wrap(&argv, &policy);
+            assert!(!has(&out, "--bind", &git), "{argv:?}: {out:?}");
+            assert!(has(&out, "--ro-bind", &git), "{argv:?}: {out:?}");
+        }
+        let rules = policy.seatbelt_rules(Some(Path::new(&git)));
+        assert!(rules.contains(&format!("(subpath {})", Sandbox::quote(&hooks))), "{rules}");
+        assert!(rules.contains(&format!("(literal {})", Sandbox::quote(&config))), "{rules}");
+        assert!(!rules.contains(&format!("(subpath {})", Sandbox::quote(&git))), "{rules}");
+    }
+
+    /// In the OS sandbox, `git add` and `git commit` write the index and the objects; a
+    /// shell write into `.git` and a new hook file stay refused.
+    #[test]
+    fn a_sandboxed_git_add_writes_the_index() {
+        let sandbox = Sandbox::detect();
+        if sandbox == Sandbox::None {
+            crate::scope::test_skip::skipped("no OS sandbox");
+            return;
+        }
+        let root = git_repo("git-add-real");
+        let policy = policy(&root, std::slice::from_ref(&root));
+        let run = |argv: &[String]| {
+            let wrapped = sandbox.wrap(argv, &policy);
+            std::process::Command::new(&wrapped[0])
+                .args(&wrapped[1..])
+                .current_dir(&root)
+                .output()
+                .unwrap()
+        };
+        let argv = |parts: &[&str]| parts.iter().map(|p| (*p).to_string()).collect::<Vec<String>>();
+        let add = run(&argv(&["git", "add", "a/x.txt"]));
+        assert!(add.status.success(), "{add:?}");
+        let commit = run(&argv(&[
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "x",
+        ]));
+        assert!(commit.status.success(), "{commit:?}");
+        assert!(!root.join(".git/x").exists());
+        let shell = run(&argv(&["sh", "-c", "touch .git/x"]));
+        assert!(!shell.status.success(), "{shell:?}");
+        let hook = run(&argv(&["sh", "-c", "echo 'exit 0' > .git/hooks/pre-commit"]));
+        assert!(!hook.status.success(), "{hook:?}");
     }
 
     /// A repo outside the temp folder with one of each protected path and a spec file in
