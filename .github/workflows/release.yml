@@ -56,6 +56,16 @@ jobs:
         with:
           ref: ${{ env.REF }}
 
+      # Windows: build on a ReFS Dev Drive. Defender scans it less, and kache restores
+      # hits with reflinks when the target and the kache store share the volume.
+      - name: Dev Drive (Windows)
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@cf663fdf88945e3faaa980ec525b5bc2350fbf9d # v3
+        with:
+          drive-size: 40GB
+          env-mapping: |
+            CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
+
       - name: Version (tag must match Cargo.toml)
         id: version
         shell: bash
@@ -97,18 +107,22 @@ jobs:
       - uses: ./.github/actions/kache
         with:
           manifest-key: release-build-${{ matrix.target }}
+          cache-dir: ${{ runner.os == 'Windows' && format('{0}/kache', env.DEV_DRIVE) || '' }}
           s3-bucket: ${{ secrets.KACHE_BUCKET }}
           s3-endpoint: ${{ secrets.KACHE_ENDPOINT }}
           s3-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
+      # shell: bash keeps BASH_ENV (the kache push identity) on Windows too: under pwsh
+      # the build cannot upload its artifacts, so every Windows run misses the cache.
       - name: cargo build --release
+        shell: bash
         run: cargo build --release --locked -p connor-cli --target ${{ matrix.target }}
 
       - name: Smoke test
         shell: bash
         run: |
-          bin=./target/${{ matrix.target }}/release/${{ matrix.bin }}
+          bin=${CARGO_TARGET_DIR:-target}/${{ matrix.target }}/release/${{ matrix.bin }}
           if [ "${{ matrix.target }}" != x86_64-pc-windows-msvc ]; then file "$bin"; fi
           if [ "${{ matrix.target }}" = x86_64-apple-darwin ]; then
             # Cross-compiled on Apple silicon: runs only when Rosetta is installed.
@@ -120,7 +134,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          path: ${{ env.CARGO_TARGET_DIR || 'target' }}/${{ matrix.target }}/release/${{ matrix.bin }}
           if-no-files-found: error
 
       - uses: ./.github/actions/kache-save
