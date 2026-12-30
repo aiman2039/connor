@@ -168,6 +168,8 @@ impl ComponentHelpers {
         folders
             .iter()
             .filter(|f| !f.has_connor)
+            // `connor init` writes the folder into a `component` line: skip names it cannot write.
+            .filter(|f| crate::spec::SpecParser::folder_is_valid(&f.folder))
             .filter_map(|f| {
                 let (marker, what) = Self::marker(f, folders)?;
                 let enclosing = folders

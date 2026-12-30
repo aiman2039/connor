@@ -868,6 +868,33 @@ async fn auto_permissions_run_an_out_of_scope_write_but_a_spec_write_still_pause
 }
 
 #[tokio::test]
+async fn auto_permissions_run_a_command_the_sandbox_stopped_without_the_sandbox() {
+    if crate::agent::Sandbox::detect() == crate::agent::Sandbox::None {
+        crate::scope::test_skip::skipped("no OS sandbox");
+        return;
+    }
+    let mut f = Fixture::new(vec![
+        call("c1", "run_command", json!({ "argv": ["touch", "b/x"] })),
+        text("done"),
+    ]);
+    f.root = crate::agent::tools::tests::repo_outside_temp("runner-auto");
+    let auto = AgentRunner {
+        limits: RunLimits {
+            permissions: crate::agent::PermissionMode::Auto,
+            ..runner(&f.client, &f.root, &f.config).limits
+        },
+        ..runner(&f.client, &f.root, &f.config)
+    };
+    let events = &mut f.events;
+    let end = auto
+        .send(&mut f.thread, "touch b", &mut |e| events.push(e))
+        .await
+        .unwrap();
+    assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+    assert!(f.root.join("b/x").exists());
+}
+
+#[tokio::test]
 async fn out_of_scope_write_pauses_then_allow_once_runs_it() {
     let mut f = Fixture::new(vec![
         call(

@@ -52,7 +52,7 @@ impl Sandbox {
             return Self::None;
         }
         let exists = |p: &str| Path::new(p).is_file();
-        if cfg!(target_os = "macos") && exists("/usr/bin/sandbox-exec") {
+        if cfg!(target_os = "macos") && exists("/usr/bin/sandbox-exec") && Self::seatbelt_works() {
             Self::Seatbelt
         } else if cfg!(target_os = "linux")
             && ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]
@@ -64,6 +64,28 @@ impl Sandbox {
         } else {
             Self::None
         }
+    }
+
+    /// Runs `sandbox-exec` once per process: it cannot start inside another seatbelt sandbox
+    /// (`sandbox_apply: Operation not permitted`), and then the commands run under the
+    /// outer one.
+    fn seatbelt_works() -> bool {
+        static WORKS: OnceLock<bool> = OnceLock::new();
+        *WORKS.get_or_init(|| {
+            let works = crate::scope::ChildEnv::scrub(&mut Command::new("/usr/bin/sandbox-exec"))
+                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            if !works {
+                tracing::warn!(
+                    "sandbox-exec cannot run here; agent commands run without another OS sandbox"
+                );
+            }
+            works
+        })
     }
 
     /// Runs `bwrap` once per process. AppArmor can block user namespaces (Ubuntu 24.04), so

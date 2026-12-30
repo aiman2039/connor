@@ -34,7 +34,7 @@ This calls the model and costs money. Models: `anthropic/…`, `openai/…`, `op
 | `--ak` | Default | |
 |---|---|---|
 | `package` | required | the binary, or a `.tar.gz` archive |
-| `max_steps` | `500` | model calls before Connor stops (`connor chat` alone: 50) |
+| `max_steps` | `500` | model calls before Connor stops (`connor chat` alone: no limit) |
 | `sandbox` | `off` | `bwrap`: Connor's own sandbox; setup fails when it cannot run |
 | `price_input`, `price_output` | none | USD per million tokens; without both, the cost is empty |
 | `price_cache_read`, `price_cache_write` | `price_input` | USD per million tokens |

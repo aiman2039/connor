@@ -3,6 +3,8 @@
 
 use std::process::{Command, Output};
 
+use crate::home::TestHome;
+
 const VALID: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
 
 fn fixture(files: &[(&str, &str)]) -> connor_backend::scope::TestRepo {
@@ -488,6 +490,9 @@ fn init_auto_without_a_key_fails_before_writing() {
         .env_remove("CONNOR_MODEL")
         .env_remove("CONNOR_REPLAY")
         .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("OPENROUTER_API_KEY")
+        .test_home(&dir)
         .args(["init", "--auto", "--root", root])
         .output()
         .unwrap();

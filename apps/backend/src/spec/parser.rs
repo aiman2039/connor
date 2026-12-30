@@ -817,7 +817,8 @@ impl SpecParser {
         None
     }
 
-    /// A repo-relative folder: `.` or `a/b-c_d` segments of letters, digits, `.`, `_`, `-`.
+    /// A repo-relative folder: `.` or `a/b-c_d` segments of letters, digits and `._-()[]@$+`
+    /// (route groups and dynamic segments, e.g. `(auth)`, `[id]`, `@modal`, `[...slug]`).
     pub(super) fn folder(text: &str) -> Option<String> {
         // Empty text would normalize to `.` (the root); it is never a folder here.
         if text.trim().is_empty() {
@@ -831,7 +832,7 @@ impl SpecParser {
                     && seg != ".."
                     && seg
                         .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                        .all(|c| c.is_ascii_alphanumeric() || "._-()[]@$+".contains(c))
             });
         ok.then_some(folder)
     }
@@ -846,22 +847,25 @@ impl SpecParser {
     pub(super) fn endpoint(text: &str) -> Option<Endpoint> {
         let text = text.trim();
         let last_slash = text.rfind('/').map_or(0, |i| i + 1);
-        let (folder, symbol) = match text[last_slash..].rfind('.') {
-            Some(dot) if text != "." => {
-                let dot = last_slash + dot;
-                let folder = if dot == 0 { "." } else { &text[..dot] };
-                (folder, Some(&text[dot + 1..]))
+        if text != "."
+            && let Some(dot) = text[last_slash..].rfind('.')
+        {
+            let dot = last_slash + dot;
+            let folder = if dot == 0 { "." } else { &text[..dot] };
+            let symbol = &text[dot + 1..];
+            // A segment such as `[...slug]` has a `.` but no symbol: fall back to the folder.
+            if symbol.split("::").all(Self::is_name)
+                && let Some(folder) = Self::folder(folder)
+            {
+                return Some(Endpoint {
+                    folder,
+                    symbol: Some(symbol.to_string()),
+                });
             }
-            _ => (text, None),
-        };
-        let symbol = match symbol {
-            Some(s) if s.split("::").all(Self::is_name) => Some(s.to_string()),
-            Some(_) => return None,
-            None => None,
-        };
+        }
         Some(Endpoint {
-            folder: Self::folder(folder)?,
-            symbol,
+            folder: Self::folder(text)?,
+            symbol: None,
         })
     }
 
@@ -1366,6 +1370,32 @@ flow chat
                 .contains("comma-separated list of folders")
         );
         assert!(SpecParser::parse_dsl("component .\nuses a/b-c_d.e\n", ".").is_ok());
+    }
+
+    #[test]
+    fn route_group_folders_parse() {
+        let spec = SpecParser::parse_dsl(
+            "component web/routes/(auth)\nuses web/routes/(errors), web/app/[...slug], web/app/(.)photo, @modal/login, $id\n",
+            "web/routes/(auth)",
+        )
+        .unwrap();
+        let folders: Vec<&str> = spec.uses.iter().map(|u| u.folder.as_str()).collect();
+        assert_eq!(
+            folders,
+            [
+                "web/routes/(errors)",
+                "web/app/[...slug]",
+                "web/app/(.)photo",
+                "@modal/login",
+                "$id"
+            ]
+        );
+        let spec = SpecParser::parse_dsl("component a\nflow f\n  a -> web/app/[...slug]\n", "a")
+            .unwrap();
+        assert_eq!(
+            spec.flows[0].steps[0].to.folder,
+            "web/app/[...slug]"
+        );
     }
 
     const MACHINE: &str = "component a\nmachine run\n  enum a.Phase\n  table a.TABLE\n  initial idle\n  terminal done\n  idle -> busy on send\n  busy -> done on finish\n  invariant idle -> done via busy\n  invariant never done -> idle\nflow f\n  a -> a\n";

@@ -38,8 +38,8 @@ When a thread opens it prints the thread id, scope, model, worktree and a contex
     worktree .connor-state/worktrees/fae9095922ca · branch connor/fae9095922ca (Connor never merges it: ...)
     ≡ context ~225 tokens: instructions 119, ...
 
-Other options: `--goal`, `--provider`, `--model`, `--effort`, `--max-steps` (default
-50 model calls per message), `--compact-at` (default 150000), `--no-worktree`, `--root`. `--resume <id>` without a
+Other options: `--goal`, `--provider`, `--model`, `--effort`, `--max-steps` (default: no
+limit; 0 = no limit), `--compact-at` (default 150000), `--no-worktree`, `--root`. `--resume <id>` without a
 message answers a pending approval. See [agent.md](agent.md).
 
 ## `connor tui`
