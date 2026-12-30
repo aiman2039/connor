@@ -13,6 +13,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
   RUSTFLAGS: -D warnings
 
 jobs:
@@ -48,7 +49,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-mutants
+          tool: cargo-nextest
       # nextest reads .config/nextest.toml: indexer tests run at most 3 at once.
       - run: cargo nextest run --profile ci --workspace
       - run: cargo test --workspace --doc
@@ -75,7 +76,7 @@ jobs:
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-mutants
+          tool: cargo-nextest
       - run: cargo nextest run --profile ci --workspace
       - run: cargo test --workspace --doc
 
