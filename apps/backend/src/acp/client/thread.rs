@@ -79,7 +79,7 @@ impl CliThreadTurn<'_> {
                 launch.model = Some(self.header.model.clone());
             }
             // `/effort` on a CLI thread: the level to select in the session.
-            launch.effort = self.header.effort.clone();
+            launch.effort.clone_from(&self.header.effort);
             let scope = CliScope::new(self.thread_root, &self.thread.scope)
                 .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?
                 .in_plan_mode(self.thread.plan)

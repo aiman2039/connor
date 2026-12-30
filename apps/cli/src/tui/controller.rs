@@ -491,22 +491,24 @@ impl Controller {
                 Err("the thread setup stopped before it ended".to_string())
             }
         };
-        let Starting {
+        let Some(Starting {
             notes_from, effort, ..
-        } = self.starting.take().expect("checked above");
+        }) = self.starting.take()
+        else {
+            return;
+        };
         let carried: Vec<Entry> = self
             .app
             .transcript
             .entries
             .get(notes_from..)
-            .map(|entries| {
+            .map_or_default(|entries| {
                 entries
                     .iter()
                     .filter(|entry| matches!(entry, Entry::Notice(_)))
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         self.app.flash = None;
         match result {
             Ok(mut input) => {
