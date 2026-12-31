@@ -467,7 +467,7 @@ fn exhausted_budget_reports_each_parallel_range() {
 }
 
 #[test]
-fn missing_range_and_reviewer_failure_leave_owner_text_intact() {
+fn review_stops_on_missing_evidence_rejection_or_unchanged_repair() {
     let dir = fixture(&[
         ("package.json", "{}"),
         (".connor.jsonc", "{}"),
@@ -480,7 +480,7 @@ fn missing_range_and_reviewer_failure_leave_owner_text_intact() {
     let proposals: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let turn =
         |v: Value| json!({"content":[{"type":"text","text":v.to_string()}],"stop":"end_turn"});
-    let run = |turns: Value| {
+    let run = |rounds: &str, turns: Value| {
         std::fs::write(&path, turns.to_string()).unwrap();
         connor(
             &dir,
@@ -490,30 +490,68 @@ fn missing_range_and_reviewer_failure_leave_owner_text_intact() {
                 "--strict",
                 "--refresh",
                 "--max-rounds",
-                "0",
+                rounds,
                 "--scripted",
                 path.to_str().unwrap(),
             ],
         )
     };
     let old = specs(&dir);
-    let invalid = run(json!([turn(
-        json!({"range":"missing","facts":"wrong","uncertainty":"unknown"})
-    )]));
+    let invalid = run(
+        "0",
+        json!([turn(
+            json!({"range":"missing","facts":"wrong","uncertainty":"unknown"})
+        )]),
+    );
     assert!(
         text(&invalid).contains("invalid analysis"),
         "{}",
         text(&invalid)
     );
-    let rejected = run(json!([
-        turn(json!({"range":"package.json:1-1","facts":"Empty manifest","uncertainty":"Unknown"})),
-        proposals[0],
-        turn(json!({"issues":["package.json:1 unsupported guarantee"]}))
-    ]));
+    let rejected = run(
+        "0",
+        json!([
+            turn(
+                json!({"range":"package.json:1-1","facts":"Empty manifest","uncertainty":"Unknown"})
+            ),
+            proposals[0],
+            turn(json!({"issues":["package.json:1 unsupported guarantee"]}))
+        ]),
+    );
     assert!(
         text(&rejected).contains("review failed"),
         "{}",
         text(&rejected)
+    );
+    assert_eq!(old, specs(&dir));
+    // The range was saved before rejection. The next run starts with the draft.
+    let conflict = turn(json!({"issues":["package.json:1 conflicts with the stated invariant"]}));
+    let stalled = run("3", json!([proposals[0], conflict, proposals[0]]));
+    assert!(!stalled.status.success());
+    assert!(
+        text(&stalled).contains("review repair made no progress"),
+        "{}",
+        text(&stalled)
+    );
+    assert_eq!(old, specs(&dir));
+
+    let mut corrected: Value =
+        serde_json::from_str(proposals[0]["content"][0]["text"].as_str().unwrap()).unwrap();
+    corrected["components"][0]["invariants"] = json!(["The manifest is empty"]);
+    let reviewed = run(
+        "1",
+        json!([
+            proposals[0],
+            conflict,
+            turn(corrected),
+            turn(json!({"issues":["package.json:1 still unsupported"]}))
+        ]),
+    );
+    assert!(!reviewed.status.success());
+    assert!(
+        text(&reviewed).contains("still unsupported"),
+        "{}",
+        text(&reviewed)
     );
     assert_eq!(old, specs(&dir));
 }
