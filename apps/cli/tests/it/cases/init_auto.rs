@@ -68,6 +68,41 @@ fn auto(dir: &Path, script: &Path) -> Output {
     )
 }
 
+#[test]
+fn new_fills_only_the_new_component_and_keeps_the_filled_prose() {
+    let dir = fixture(&[("a/package.json", "{}")]);
+    let first = auto(&dir, &script(&dir, &[&["a"], &["."]]));
+    assert!(first.status.success(), "{first:?}");
+    let filled = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::write(dir.join("b/package.json"), "{}").unwrap();
+    // One answer only: an ask for another component would fail.
+    let path = script(&dir, &[&["b"]]);
+    let run = |path: &Path| {
+        let path = path.to_str().unwrap();
+        connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--new",
+                "--workers",
+                "2",
+                "--scripted",
+                path,
+            ],
+        )
+    };
+    let second = run(&path);
+    assert!(second.status.success(), "{second:?}");
+    assert!(String::from_utf8_lossy(&second.stdout).contains("1 new component(s)"));
+    let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    assert!(read("b/.connor.md").contains("b does its work."));
+    assert_eq!(read("a/.connor.md"), filled);
+    let third = run(&path);
+    assert!(String::from_utf8_lossy(&third.stdout).contains("0 new component(s)"));
+}
+
 /// Every `.connor.md` and `.connor.jsonc` in the repo (not the home folder), sorted.
 fn specs(dir: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();

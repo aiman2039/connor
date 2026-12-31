@@ -361,6 +361,12 @@ struct InitArgs {
     /// Only this component and its descendants.
     #[arg(long)]
     component: Option<String>,
+    /// With `--auto`: only components whose `.connor.md` is missing or not filled yet.
+    #[arg(long = "new", requires = "auto")]
+    only_new: bool,
+    /// With `--auto`: model requests at once (default 8).
+    #[arg(long, requires = "auto", value_parser = clap::value_parser!(u8).range(1..=analysis::MAX_WORKERS as i64))]
+    workers: Option<u8>,
     /// With `--auto`: repair rounds at most (default 3; 0: no repair).
     #[arg(long, requires = "auto")]
     max_rounds: Option<usize>,
@@ -752,6 +758,8 @@ impl InitCommand {
             max_calls,
             max_input_tokens,
             component,
+            only_new,
+            workers,
             max_rounds,
             instance,
             scripted,
@@ -765,6 +773,13 @@ impl InitCommand {
         let mut contracts = contracts::Contracts::scan(&root, &scip, &plan, component.as_deref())?;
         if *auto {
             Self::print_splits(&plan.splits);
+            if *only_new {
+                let count = contracts.only_new(&root);
+                let _ = writeln!(std::io::stdout(), "{count} new component(s)");
+                if count == 0 {
+                    return Ok(ExitCode::SUCCESS);
+                }
+            }
             return init_auto::InitAutoCommand::execute(&init_auto::InitAutoArgs {
                 root: &root,
                 contracts,
@@ -774,6 +789,8 @@ impl InitCommand {
                 max_input_tokens: max_input_tokens.unwrap_or(usize::MAX),
                 dry_run: *dry_run,
                 component: component.as_deref(),
+                only_new: *only_new,
+                workers: workers.map_or(analysis::DEFAULT_WORKERS, usize::from),
                 max_rounds: max_rounds.unwrap_or(auto::DEFAULT_ROUNDS),
                 instance: instance.as_deref(),
                 scripted: scripted.as_deref(),

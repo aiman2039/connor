@@ -738,7 +738,8 @@ A lead thread starts other threads and follows them.
   prompted child must not overlap another active child either.
 - Cost cap: the children of one lead may spend `threads.costCap` USD together (default
   10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
-  children count; a child whose model has no price counts 0). Once they reach it,
+  children count; a child whose model has no price counts 0, and `thread_options` says how
+  many there are). Once they reach it,
   `spawn_thread` and `prompt_thread` are refused with the spent sum and the cap; running
   children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
   key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo

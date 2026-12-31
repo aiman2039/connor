@@ -29,6 +29,8 @@ pub(crate) struct InitAutoArgs<'a> {
     pub(crate) root: &'a Path,
     pub(crate) dry_run: bool,
     pub(crate) component: Option<&'a str>,
+    pub(crate) only_new: bool,
+    pub(crate) workers: usize,
     pub(crate) max_rounds: usize,
     pub(crate) instance: Option<&'a str>,
     /// Answers from a script file instead of a model (tests).
@@ -49,6 +51,7 @@ impl InitAutoCommand {
             remaining: args.max_calls.into(),
             tokens: args.max_input_tokens.into(),
             rounds: args.max_rounds,
+            workers: crate::analysis::Workers::new(args.workers),
             dry_run: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
         };
@@ -83,6 +86,7 @@ impl InitAutoCommand {
                 scip: &scip,
                 dry_run: args.dry_run,
                 component: args.component,
+                only_new: args.only_new,
                 max_rounds: args.max_rounds,
             },
             analysis,
@@ -276,6 +280,29 @@ impl ApiAsker {
     }
 }
 
+/// What the user chose for a preview.
+pub(crate) struct PreviewOptions {
+    /// Only components whose contract is missing or not filled yet.
+    pub(crate) only_new: bool,
+    /// Only this component and the ones inside it.
+    pub(crate) component: Option<String>,
+    pub(crate) workers: usize,
+    pub(crate) max_calls: Option<usize>,
+    pub(crate) max_rounds: usize,
+}
+
+impl Default for PreviewOptions {
+    fn default() -> Self {
+        Self {
+            only_new: false,
+            component: None,
+            workers: crate::analysis::DEFAULT_WORKERS,
+            max_calls: None,
+            max_rounds: crate::auto::DEFAULT_ROUNDS,
+        }
+    }
+}
+
 /// A repository preview owns the exact bytes shown for confirmation.
 pub(crate) struct AutoPreview {
     draft: crate::auto::Draft,
@@ -335,11 +362,13 @@ impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
 impl AutoPreview {
     pub(crate) fn prepare(
         root: &Path,
-        (client, model, limit): (Arc<ModelClient>, String, Option<usize>),
+        (client, model): (Arc<ModelClient>, String),
+        options: &PreviewOptions,
         stop: tokio::sync::watch::Sender<()>,
         progress: impl Fn(String) + Sync,
     ) -> Result<Self, String> {
-        use crate::auto::{DEFAULT_ROUNDS, Draft};
+        use crate::auto::Draft;
+        let component = options.component.as_deref();
         let scip = ScipIndex::new();
         let plan =
             connor_backend::init::InitHelpers::plan(root, &scip).map_err(|e| e.to_string())?;
@@ -356,21 +385,34 @@ impl AutoPreview {
         } else {
             progress("Scanning repository evidence…".into());
             let mut log = Vec::new();
-            let contracts =
-                crate::contracts::Contracts::scan_to(root, &scip, &plan, None, &mut log)?;
-            let ranges: usize = contracts.parts.values().map(|p| p.chunks.len()).sum();
-            let estimate = contracts
+            let mut contracts =
+                crate::contracts::Contracts::scan_to(root, &scip, &plan, component, &mut log)?;
+            if options.only_new && contracts.only_new(root) == 0 {
+                return Ok(Self {
+                    draft: Draft::new(root, true),
+                    setup,
+                    summary: "No new components".to_string(),
+                });
+            }
+            let parts: Vec<_> = contracts
                 .parts
-                .values()
+                .iter()
+                .filter(|(folder, _)| contracts.reviews(folder))
+                .map(|(_, part)| part)
+                .collect();
+            let ranges: usize = parts.iter().map(|p| p.chunks.len()).sum();
+            let estimate = parts
+                .iter()
                 .map(|p| crate::analysis::Analysis::groups(&p.chunks).len())
                 .sum::<usize>()
-                + contracts.parts.len()
-                + 2 * contracts
-                    .parts
-                    .values()
+                + parts.len()
+                + 2 * parts
+                    .iter()
                     .map(|p| p.chunks.len().div_ceil(8).max(1))
                     .sum::<usize>();
-            let budget = limit.map_or_else(|| "unlimited".to_string(), |n| n.to_string());
+            let budget = options
+                .max_calls
+                .map_or_else(|| "unlimited".to_string(), |n| n.to_string());
             let warnings = contracts
                 .gaps
                 .iter()
@@ -378,8 +420,10 @@ impl AutoPreview {
                 .cloned()
                 .collect::<Vec<_>>();
             let status = format!(
-                "{} components · {ranges} ranges · limit {budget}\n{} index gaps · source review continues",
-                contracts.parts.len(),
+                "{} {}components · {ranges} ranges · {} workers · limit {budget}\n{} index gaps · source review continues",
+                parts.len(),
+                if options.only_new { "new " } else { "" },
+                options.workers,
                 warnings.len()
             );
             progress(status.clone());
@@ -403,9 +447,10 @@ impl AutoPreview {
                 source: &source,
                 contracts: &contracts,
                 root,
-                remaining: limit.unwrap_or(usize::MAX).into(),
+                remaining: options.max_calls.unwrap_or(usize::MAX).into(),
                 tokens: usize::MAX.into(),
-                rounds: DEFAULT_ROUNDS,
+                rounds: options.max_rounds,
+                workers: crate::analysis::Workers::new(options.workers),
                 dry_run: false,
                 legacy: false,
             };
@@ -414,8 +459,9 @@ impl AutoPreview {
                     root,
                     scip: &scip,
                     dry_run: true,
-                    component: None,
-                    max_rounds: DEFAULT_ROUNDS,
+                    component,
+                    only_new: options.only_new,
+                    max_rounds: options.max_rounds,
                 },
                 &analysis,
             )?;
@@ -442,7 +488,7 @@ impl AutoPreview {
                 outcome.draft,
                 format!(
                     "{} components, {} model requests · {} index warnings\n{}",
-                    contracts.parts.len(),
+                    parts.len(),
                     source.calls.into_inner(),
                     warnings.len(),
                     warnings.join("\n")

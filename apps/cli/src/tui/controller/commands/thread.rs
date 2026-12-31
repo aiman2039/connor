@@ -108,7 +108,11 @@ impl Controller {
         let Some(id) = self.open.as_ref().map(|o| o.header.id.clone()) else {
             return;
         };
-        if self.quit.asked() || self.app.status.running || !self.threads.wake_due(&id) {
+        if self.quit.asked()
+            || self.app.status.running
+            || self.starting.is_some()
+            || !self.threads.wake_due(&id)
+        {
             return;
         }
         self.threads.woke(&id);
