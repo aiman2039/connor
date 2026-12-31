@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::prune::{MID_TURN_NOTE, PruneHelpers};
+use super::prune::{MID_TURN_NOTE, PRUNE_MARK, PruneHelpers};
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Message, Role};
@@ -200,6 +200,24 @@ impl AgentThread {
             self.rewritten_messages
                 .insert(first, message.content.clone());
         }
+    }
+
+    /// Forgets the components whose local rules (`AgentRunner::note_local_rules`) a prune
+    /// or a cut removed from the tool results, also in part: the next access adds them again.
+    pub(in crate::agent) fn forget_cut_rules(&mut self) {
+        let mut loaded = std::mem::take(&mut self.loaded_components);
+        loaded.retain(|component| {
+            let head = format!("[context] LOCAL RULES for component `{component}`");
+            self.messages
+                .iter()
+                .flat_map(|message| &message.content)
+                .chain(&self.step_results)
+                .any(|block| {
+                    matches!(block, ContentBlock::ToolResult { content, .. }
+                        if content.rfind(&head).is_some_and(|at| !content[at..].contains(PRUNE_MARK)))
+                })
+        });
+        self.loaded_components = loaded;
     }
 }
 

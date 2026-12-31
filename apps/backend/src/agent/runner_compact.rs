@@ -38,6 +38,7 @@ impl AgentRunner<'_> {
                 thread.messages[index].content.clone(),
             );
         }
+        thread.forget_cut_rules();
         let removed = (report.chars_before - report.chars_after) as u64;
         thread.context_tokens = thread.context_tokens.saturating_sub(removed / 4);
         Self::emit(
@@ -153,6 +154,7 @@ impl AgentRunner<'_> {
             }
         };
         thread.drop_leading(at);
+        thread.forget_cut_rules();
         at
     }
 

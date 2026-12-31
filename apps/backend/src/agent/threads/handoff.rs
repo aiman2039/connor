@@ -146,6 +146,7 @@ impl HandoffHelpers {
         parts.extend(Self::todo_list(thread));
         thread.summary = Some(parts.join("\n\n")).filter(|s| !s.is_empty());
         thread.drop_leading(cut);
+        thread.forget_cut_rules();
         thread.context_tokens = 0;
         let carried = thread
             .summary
