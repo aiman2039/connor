@@ -201,3 +201,135 @@ fn a_cycle_ends_with_exit_1_and_nothing_silenced() {
     let check = connor(&dir, &["check"]);
     assert_eq!(check.status.code(), Some(1), "{}", text(&check));
 }
+
+#[test]
+fn refresh_preserves_owner_notes_and_detects_drift() {
+    let dir = fixture(&[
+        ("a/package.json", "{}"),
+        ("a/b/package.json", "{}"),
+        ("a/b/README.md", "first"),
+    ]);
+    let run = |flags: &[&str]| connor(&dir, &[&["init", "--strict"][..], flags].concat());
+    let first = run(&[]);
+    assert!(first.status.success(), "{}", text(&first));
+    let original = specs(&dir);
+    assert!(run(&[]).status.success());
+    assert_eq!(original, specs(&dir));
+    let path = dir.join("a/b/.connor.md");
+    let before = format!("Owner notes\n{}", std::fs::read_to_string(&path).unwrap());
+    std::fs::write(&path, &before).unwrap();
+    std::fs::write(dir.join("a/b/README.md"), "changed").unwrap();
+    assert!(!run(&[]).status.success());
+    let preview = run(&["--refresh", "--dry-run"]);
+    assert!(text(&preview).contains("README.md"));
+    assert_eq!(before, std::fs::read_to_string(&path).unwrap());
+    assert!(run(&["--refresh"]).status.success());
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert!(after.starts_with("Owner notes"));
+    assert_ne!(before, after);
+    let edited = after.replace("flowchart LR", "flowchart TD");
+    std::fs::write(&path, &edited).unwrap();
+    assert!(!run(&["--refresh"]).status.success());
+    assert_eq!(edited, std::fs::read_to_string(&path).unwrap());
+}
+
+#[test]
+fn strict_auto_resumes_ranges_after_budget_stop() {
+    let dir = fixture(&[("a/package.json", "{}"), ("b/package.json", "{}")]);
+    let path = script(&dir, &[&["a", "b"], &["."]]);
+    let turns: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let turn =
+        |v: Value| json!({"content":[{"type":"text","text":v.to_string()}],"stop":"end_turn"});
+    let range = |f: &str| {
+        turn(
+            json!({"range":format!("{f}/package.json:1-1"),"facts":"Empty manifest","uncertainty":"No source"}),
+        )
+    };
+    let review = turn(json!({"issues":[]}));
+    let run = |budget: &str| {
+        connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--strict",
+                "--refresh",
+                "--max-calls",
+                budget,
+                "--scripted",
+                path.to_str().unwrap(),
+            ],
+        )
+    };
+    std::fs::write(&path, json!([range("a")]).to_string()).unwrap();
+    let stopped = run("1");
+    assert!(
+        text(&stopped).contains("budget exhausted"),
+        "{}",
+        text(&stopped)
+    );
+    std::fs::write(
+        &path,
+        json!([range("b"), turns[0], review, turns[1], review]).to_string(),
+    )
+    .unwrap();
+    let resumed = run("5");
+    assert!(resumed.status.success(), "{}", text(&resumed));
+    let before = specs(&dir);
+    std::fs::write(&path, "[]").unwrap();
+    let again = run("0");
+    assert!(again.status.success(), "{}", text(&again));
+    assert_eq!(before, specs(&dir));
+}
+
+#[test]
+fn missing_range_and_reviewer_failure_leave_owner_text_intact() {
+    let dir = fixture(&[
+        ("package.json", "{}"),
+        (".connor.jsonc", "{}"),
+        (
+            ".connor.md",
+            "# Owner\n\nKeep this.\n\n```connor\ncomponent .\n```\n",
+        ),
+    ]);
+    let path = script(&dir, &[&["."]]);
+    let proposals: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let turn =
+        |v: Value| json!({"content":[{"type":"text","text":v.to_string()}],"stop":"end_turn"});
+    let run = |turns: Value| {
+        std::fs::write(&path, turns.to_string()).unwrap();
+        connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--strict",
+                "--refresh",
+                "--max-rounds",
+                "0",
+                "--scripted",
+                path.to_str().unwrap(),
+            ],
+        )
+    };
+    let old = specs(&dir);
+    let invalid = run(json!([turn(
+        json!({"range":"missing","facts":"wrong","uncertainty":"unknown"})
+    )]));
+    assert!(
+        text(&invalid).contains("invalid analysis"),
+        "{}",
+        text(&invalid)
+    );
+    let rejected = run(json!([
+        turn(json!({"range":"package.json:1-1","facts":"Empty manifest","uncertainty":"Unknown"})),
+        proposals[0],
+        turn(json!({"issues":["package.json:1 unsupported guarantee"]}))
+    ]));
+    assert!(
+        text(&rejected).contains("review failed"),
+        "{}",
+        text(&rejected)
+    );
+    assert_eq!(old, specs(&dir));
+}

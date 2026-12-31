@@ -17,6 +17,8 @@ name = "connor"
 path = "src/main.rs"
 
 [dependencies]
+ignore = { workspace = true }
+sha2 = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }
 connor-backend = { workspace = true }

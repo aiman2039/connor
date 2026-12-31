@@ -1,0 +1,36 @@
+# Component contracts
+
+Run `connor init --dry-run` to see planned files, split proposals, range counts and the estimated work for automatic mode.
+Run `connor init` to create missing contracts without a model.
+Use `--component path` to limit the work to a component and its children.
+Review proposed splits before you change ownership.
+
+For an existing repository, preview `connor init --refresh --dry-run`.
+Then run `connor init --refresh` to add or replace generated evidence.
+Keep owner notes outside the evidence markers.
+If someone edited the generated body, move their changes to the owner notes and restore the original section from Git before you retry.
+Each file has one checked Connor block.
+The diagram shows dependencies, and the source list records SHA-256 hashes.
+Test references do not prove claims.
+Missing symbols can indicate an unsupported language, an empty module or an incomplete index.
+The effects list covers direct file, network and process references only.
+
+Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, draft review and repair.
+Use `--instance ID` for a configured CLI provider.
+This sends eligible source, tests, documentation and manifests to the provider.
+Review the files for embedded secrets first.
+Hidden and ignored files, build directories and common credential paths are excluded.
+The estimate uses four bytes per source token. It excludes repeated review context, retries and output.
+Actual cost depends on the provider. The default limit is 1000 requests.
+Use `--max-input-tokens 50000` to limit the estimated input across requests.
+This does not limit the provider invoice or the actual token count.
+Each request has a 180 second timeout. A prompt over 256 KB requires a smaller component.
+Up to four ranges run at once. A dry run can still use paid calls for existing components.
+No model approves a component.
+
+For CI, run `connor init --strict --dry-run` and `connor check` on a trusted checkout.
+Use `connor init --auto --strict --refresh` for a reviewed generation run.
+A missing index, incomplete range, edited evidence section or failed review requires attention.
+After interruption, repeat the command. Local files in `.connor-state/` cache successful range analysis by input hash and completed reviews by contract and evidence hash.
+Review findings about existing prose require an owner decision.
+Only the owner can run `connor approve`.

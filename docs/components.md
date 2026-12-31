@@ -456,14 +456,16 @@ The first run can take a while (it builds the code index).
 `--effort` and the `CONNOR_*` settings as in `connor chat`, or `--instance <id>` for a CLI
 provider instance. The run:
 
-1. Runs `connor init` and `connor check --fix --fix-uses`.
+1. Plans the components and builds the [evidence inventory](init-contracts.md).
+   Applies mechanical fixes only to new contracts in a full run.
+   Analyzes source ranges and checks drafts in separate review requests.
 2. **Populate.** For each component that is not filled yet, leaves first, the model
    writes Overview, Side effects and Notes for agents, and proposes invariants. Small
    sibling components share one ask (at most 6 components, 16 KB of prompt). The
    invariants become `unverified "…" reason "proposed by model"` lines; the generated
    sections (Interface, Invariants, Verification) come from the block. A placeholder
    `purpose` is replaced; a written one stays. A component that has every section and a
-   real `purpose` is not asked again.
+   real `purpose` skips drafting. Changed evidence or a missing review checkpoint can trigger another review.
 3. **Rules.** For each component it filled, the model may propose `never <folder>`,
    `never effect <set>`, `effects …` / `effects none` and `layer <name>` lines; `expose`
    comes from today's real uses (as `connor api expose`), never from the model. A line

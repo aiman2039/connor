@@ -451,10 +451,14 @@ fn init_bootstraps_repo_and_check_passes() {
         text.ends_with("to run `connor check` before each push: connor hooks install\n"),
         "{text}"
     );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("a/.connor.md")).unwrap(),
-        "# a\n\nCrate a\n\n```connor\ncomponent a\npurpose \"Crate a\"\n```\n"
+    let contract = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+    assert!(
+        contract
+            .starts_with("# a\n\nCrate a\n\n```connor\ncomponent a\npurpose \"Crate a\"\n```\n")
     );
+    assert_eq!(contract.matches("```connor").count(), 1);
+    assert!(contract.contains("```mermaid"));
+    assert!(contract.contains("a/Cargo.toml"));
     // The summary lives in the spec `purpose`; `.connor.jsonc` gets no `oneLiner`.
     assert!(
         !std::fs::read_to_string(dir.join("web/.connor.jsonc"))
@@ -509,7 +513,9 @@ fn init_auto_without_a_key_fails_before_writing() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("need `--auto`"), "{err}");
     let out = connor(&["init", "--component", "b", "--root", root]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(0));
+    assert!(dir.join("b/.connor.md").exists());
+    assert!(!dir.join(".connor.md").exists());
     let out = connor(&["init", "--max-rounds", "1", "--root", root]);
     assert_eq!(out.status.code(), Some(2));
     assert!(!dir.join(".connor.jsonc").exists());
@@ -916,8 +922,9 @@ fn a_missing_ts_indexer_never_fails_init_or_check() {
     let init = without_scip_typescript(&home, &["init", "--root", root]);
     assert_eq!(init.status.code(), Some(0), "{init:?}");
     let warning = String::from_utf8_lossy(&init.stderr).to_string();
+    assert!(warning.contains("incomplete: web/src/a.ts: no indexed definitions"));
     assert_eq!(
-        warning,
+        &warning[warning.find("warning: scip-typescript").unwrap()..],
         "warning: scip-typescript not found for web; its components are not indexed: web\n\
          \x20 install one of:\n\
          \x20   npm install -g @sourcegraph/scip-typescript\n\
@@ -966,8 +973,10 @@ fn skip_index_asks_nothing_and_never_passes() {
         &["init", "--skip-index", "typescript", "--root", root],
     );
     assert_eq!(init.status.code(), Some(0), "{init:?}");
+    let report = String::from_utf8_lossy(&init.stderr);
+    assert!(report.contains("incomplete: web/src/a.ts: no indexed definitions"));
     assert_eq!(
-        String::from_utf8_lossy(&init.stderr),
+        &report[report.find("note: TypeScript").unwrap()..],
         "note: TypeScript indexing skipped (`--skip-index typescript`); not indexed: web (their rules are unverified)\n"
     );
     let check = without_scip_typescript(
@@ -1025,8 +1034,11 @@ fn missing_python_and_go_indexers_never_fail_init_or_check() {
     } else {
         ""
     };
+    let report = String::from_utf8_lossy(&init.stderr);
+    assert!(report.contains("incomplete: svc/app.py: no indexed definitions"));
+    assert!(report.contains("incomplete: gosvc/main.go: no indexed definitions"));
     assert_eq!(
-        String::from_utf8_lossy(&init.stderr),
+        &report[report.find("warning: scip-python").unwrap()..],
         format!(
             "warning: scip-python not found for svc; its components are not indexed: svc\n\
              \x20 install:\n\

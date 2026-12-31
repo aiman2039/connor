@@ -36,6 +36,7 @@
 //! `.connor/settings.local.jsonc` is not valid JSONC.
 
 mod agents_setup;
+mod analysis;
 mod api;
 mod approve;
 mod auto;
@@ -43,6 +44,7 @@ mod baseline;
 mod chat;
 mod config;
 mod context;
+mod contracts;
 mod doctor;
 mod hooks;
 mod init_auto;
@@ -341,8 +343,20 @@ struct InitArgs {
     /// baseline; commits nothing.
     #[arg(long)]
     auto: bool,
-    /// With `--auto`: only this component folder and the components inside it.
+    /// Refresh generated evidence, preserving edited sections.
+    #[arg(long)]
+    refresh: bool,
+    /// Fail on missing evidence or incomplete review.
+    #[arg(long)]
+    strict: bool,
+    /// Limit model requests, including reviews and repairs.
     #[arg(long, requires = "auto")]
+    max_calls: Option<usize>,
+    /// Estimated input token limit for the full run (four bytes per token).
+    #[arg(long, requires = "auto")]
+    max_input_tokens: Option<usize>,
+    /// Only this component and its descendants.
+    #[arg(long)]
     component: Option<String>,
     /// With `--auto`: repair rounds at most (default 3; 0: no repair).
     #[arg(long, requires = "auto")]
@@ -722,6 +736,10 @@ impl InitCommand {
             root,
             dry_run,
             auto,
+            refresh,
+            strict,
+            max_calls,
+            max_input_tokens,
             component,
             max_rounds,
             instance,
@@ -731,9 +749,18 @@ impl InitCommand {
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
         tools::ToolsGate::offer(&root)?;
+        let scip = ScipIndex::new();
+        let mut plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
+        let contracts = contracts::Contracts::scan(&root, &scip, &plan, component.as_deref())?;
         if *auto {
+            Self::print_splits(&plan.splits);
             return init_auto::InitAutoCommand::execute(&init_auto::InitAutoArgs {
                 root: &root,
+                contracts,
+                refresh: *refresh,
+                strict: *strict,
+                max_calls: max_calls.unwrap_or(1000),
+                max_input_tokens: max_input_tokens.unwrap_or(usize::MAX),
                 dry_run: *dry_run,
                 component: component.as_deref(),
                 max_rounds: max_rounds.unwrap_or(auto::DEFAULT_ROUNDS),
@@ -751,9 +778,33 @@ impl InitCommand {
         {
             return Err("`--provider`, `--model` and `--effort` need `--auto`".to_string());
         }
-        let scip = ScipIndex::new();
-        let plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
+        if component.is_some() {
+            plan.files.retain(|f| {
+                auto::Draft::spec_folder(&f.path.replace(".connor.jsonc", ".connor.md"))
+                    .is_some_and(|f| contracts.parts.contains_key(&f))
+            });
+            plan.gitignore.clear();
+        }
+        let mut draft = auto::Draft::new(&root, true);
+        for file in &plan.files {
+            draft.record(&file.path, None, &file.content);
+        }
+        let gaps = contracts.render(&mut draft, *refresh)?;
+        for file in &mut plan.files {
+            if let Some(text) = draft.read(&file.path) {
+                file.content = text;
+            }
+        }
         if *dry_run {
+            if *refresh {
+                let _ = writeln!(std::io::stdout(), "{}", draft.diff());
+            }
+            if *strict && (!gaps.is_empty() || !draft.changed().is_empty()) {
+                return Err("incomplete evidence".into());
+            }
+            if *strict {
+                Self::verify_contracts(&root, &scip)?;
+            }
             Self::print_files("would create", &plan.files);
             Self::print_gitignore("would add", &plan.gitignore);
             Self::print_splits(&plan.splits);
@@ -765,6 +816,23 @@ impl InitCommand {
             return Ok(ExitCode::SUCCESS);
         }
         InitHelpers::write(&root, &plan).map_err(|err| err.to_string())?;
+        let mut writer = auto::Draft::new(&root, false);
+        for path in draft.changed() {
+            if let Some(before) = draft.before(path)
+                && let Some(after) = draft.read(path)
+            {
+                if writer.read(path).as_ref() != Some(&before) {
+                    return Err(format!("{path} changed during init"));
+                }
+                writer.write(path, &after)?;
+            }
+        }
+        if *strict && !gaps.is_empty() {
+            return Err("incomplete evidence; run init --refresh".into());
+        }
+        if *strict {
+            Self::verify_contracts(&root, &scip)?;
+        }
         Self::print_files("created", &plan.files);
         Self::print_gitignore("added", &plan.gitignore);
         Self::print_splits(&plan.splits);
@@ -778,6 +846,14 @@ impl InitCommand {
         next
     }
 
+    fn verify_contracts(root: &std::path::Path, scip: &ScipIndex) -> Result<(), String> {
+        let report =
+            CheckHelpers::run(root, scip, CheckMode::AllStages).map_err(|e| e.to_string())?;
+        if report.failed() || report.unverified() {
+            return Err("contract checks incomplete or failed; run connor check --all".into());
+        }
+        Ok(())
+    }
     fn print_files(verb: &str, files: &[connor_backend::init::InitFile]) {
         let mut out = std::io::stdout();
         for file in files {

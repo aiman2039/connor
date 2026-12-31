@@ -21,6 +21,11 @@ const MAX_TOKENS: u32 = 16_000;
 
 /// What `connor init --auto` reads from its flags.
 pub(crate) struct InitAutoArgs<'a> {
+    pub(crate) contracts: crate::contracts::Contracts,
+    pub(crate) refresh: bool,
+    pub(crate) strict: bool,
+    pub(crate) max_calls: usize,
+    pub(crate) max_input_tokens: usize,
     pub(crate) root: &'a Path,
     pub(crate) dry_run: bool,
     pub(crate) component: Option<&'a str>,
@@ -38,7 +43,18 @@ impl InitAutoCommand {
     pub(crate) fn execute(args: &InitAutoArgs<'_>) -> Result<ExitCode, String> {
         let asker = Self::asker(args)?;
         let scip = ScipIndex::new();
-        let outcome = AutoInit::run(
+        let analysis = crate::analysis::Analysis {
+            source: asker.as_ref(),
+            contracts: &args.contracts,
+            root: args.root,
+            remaining: args.max_calls.into(),
+            tokens: args.max_input_tokens.into(),
+            rounds: args.max_rounds,
+            preview: args.dry_run,
+            legacy: args.scripted.is_some() && !args.strict,
+            children: Default::default(),
+        };
+        let mut outcome = AutoInit::run(
             &AutoInput {
                 root: args.root,
                 scip: &scip,
@@ -46,8 +62,29 @@ impl InitAutoCommand {
                 component: args.component,
                 max_rounds: args.max_rounds,
             },
-            asker.as_ref(),
+            &analysis,
         )?;
+        let gaps = args.contracts.render(&mut outcome.draft, args.refresh)?;
+        if gaps.is_empty() && outcome.populate.skipped.is_empty() && !outcome.failed() {
+            analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
+        }
+        let _ = writeln!(
+            std::io::stderr(),
+            "{} model calls; cost unknown",
+            args.max_calls
+                - analysis
+                    .remaining
+                    .load(std::sync::atomic::Ordering::Relaxed)
+        );
+        if args.strict
+            && (!gaps.is_empty()
+                || !outcome.populate.skipped.is_empty()
+                || !outcome.notes.is_empty())
+        {
+            return Err(
+                "incomplete evidence or review; rerun init --auto --refresh --strict".into(),
+            );
+        }
         Self::print(&outcome);
         Ok(if outcome.failed() {
             ExitCode::from(crate::EXIT_FINDINGS)
@@ -56,7 +93,7 @@ impl InitAutoCommand {
         })
     }
 
-    fn asker(args: &InitAutoArgs<'_>) -> Result<Box<dyn JsonAsker>, String> {
+    fn asker(args: &InitAutoArgs<'_>) -> Result<Box<dyn JsonAsker + Sync>, String> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -193,14 +230,21 @@ struct ApiAsker {
 impl JsonAsker for ApiAsker {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         self.runtime
-            .block_on(StructuredHelpers::ask_json(&JsonAskInput {
-                client: &self.client,
-                model: &self.model,
-                system: &ask.system,
-                user: &ask.user,
-                schema: &ask.schema,
-                max_tokens: MAX_TOKENS,
-            }))
+            .block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(180),
+                    StructuredHelpers::ask_json(&JsonAskInput {
+                        client: &self.client,
+                        model: &self.model,
+                        system: &ask.system,
+                        user: &ask.user,
+                        schema: &ask.schema,
+                        max_tokens: MAX_TOKENS,
+                    }),
+                )
+                .await
+            })
+            .map_err(|_| "model request timed out")?
             .map_err(|err| format!("the model did not answer: {err}"))
     }
 }
