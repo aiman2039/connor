@@ -127,6 +127,18 @@ fn all_files(dir: &Path) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn memory_add_and_list_use_the_repo_file() {
+    let root = repo(false);
+    let mut c = controller(&root, false);
+    type_line(&mut c, "/memory add use cargo nextest");
+    for cmd in ["/memory", "/memory list"] {
+        type_line(&mut c, cmd);
+        let view = c.app.overlay.take().unwrap();
+        assert!(view.lines.iter().any(|line| line == "- use cargo nextest"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn login_prompt_masks_the_key_and_keeps_it_out_of_everything() {
     let root = repo(false);
     let mut c = controller(&root, false);

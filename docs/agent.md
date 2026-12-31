@@ -969,6 +969,7 @@ Rule files over `rules.budgetTokens` estimated tokens (default 128000:
 
 `MEMORY.md` at the repo root holds one line for each thing the agent must keep,
 `connor memory add "<text>"` appends one and `connor memory list` prints them.
+In the TUI, use `/memory add <text>` to append a line and `/memory` or `/memory list` to show the file.
 Every thread of the repo gets the file in its system prompt, as a part that is not a rule
 file: it does not count against the rules budget.
 A CLI thread (an agent CLI with its own prompt) gets it in the `[context]` note

@@ -165,6 +165,7 @@ const ENTRIES: &[MenuEntry] = &[
         "Tokens, cost and sandbox",
         "usage price information",
     ),
+    entry("memory", "Show or add repo memory", "remember list add"),
     entry("providers", "Where the API keys come from", "accounts"),
     entry("login", "Add an API key", "sign in"),
     entry("logout", "Forget an API key", "sign out"),
