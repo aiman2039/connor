@@ -321,6 +321,52 @@ fn refresh_preserves_owner_notes_and_detects_drift() {
 }
 
 #[test]
+fn rejected_draft_does_not_stop_the_next_batch() {
+    let dir = fixture(&[("a/package.json", "{}"), ("b/package.json", "{}")]);
+    let path = script(&dir, &[&["a", "b"], &["."]]);
+    let turns: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let turn =
+        |v: Value| json!({"content":[{"type":"text","text":v.to_string()}],"stop":"end_turn"});
+    let range = |f: &str| {
+        turn(
+            json!({"range":format!("{f}/package.json:1-1"),"facts":"Empty manifest","uncertainty":"No source"}),
+        )
+    };
+    std::fs::write(
+        &path,
+        json!([
+            range("a"),
+            range("b"),
+            turns[0],
+            turn(json!({"issues":["child problem"]})),
+            turns[1],
+            turn(json!({"issues":["root problem"]}))
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let result = connor(
+        &dir,
+        &[
+            "init",
+            "--auto",
+            "--strict",
+            "--refresh",
+            "--max-rounds",
+            "0",
+            "--scripted",
+            path.to_str().unwrap(),
+        ],
+    );
+    assert!(!result.status.success());
+    let report = text(&result);
+    assert!(
+        report.contains("child problem") && report.contains("root problem"),
+        "{report}"
+    );
+}
+
+#[test]
 fn strict_auto_resumes_ranges_after_budget_stop() {
     let dir = fixture(&[("a/package.json", "{}"), ("b/package.json", "{}")]);
     let path = script(&dir, &[&["a", "b"], &["."]]);
@@ -365,13 +411,16 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
             review,
             turns[1],
             review,
-            turn(json!({"issues":["unsupported final rule"]}))
+            turn(json!({"issues":["unsupported final rule"]})),
+            turn(json!({"issues":["second rejected contract"]})),
+            review
         ])
         .to_string(),
     )
     .unwrap();
-    let rejected = run("6");
-    assert!(text(&rejected).contains("6 model calls; cost unknown; ~"));
+    let rejected = run("8");
+    assert!(text(&rejected).contains("8 model calls; cost unknown; ~"));
+    assert!(text(&rejected).contains("second rejected contract"));
     assert!(!rejected.status.success());
     assert!(
         text(&rejected).contains("unsupported final rule"),
@@ -380,8 +429,8 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     );
     // The rejected final document has no checkpoint, even though its draft passed.
     assert!(!run("0").status.success());
-    std::fs::write(&path, json!([review, review, review]).to_string()).unwrap();
-    let resumed = run("3");
+    std::fs::write(&path, json!([review, review]).to_string()).unwrap();
+    let resumed = run("2");
     assert!(resumed.status.success(), "{}", text(&resumed));
     let before = specs(&dir);
     std::fs::write(&path, "[]").unwrap();
