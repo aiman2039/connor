@@ -407,7 +407,7 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     assert!(preview("0").status.success());
     let contract = dir.join("a/.connor.md");
     let saved = std::fs::read_to_string(&contract).unwrap();
-    std::fs::write(&contract, format!("Owner change\n{saved}")).unwrap();
+    std::fs::write(&contract, format!("{saved}\nOwner change\n")).unwrap();
     let edited = specs(&dir);
     let blocked = preview("0");
     assert!(text(&blocked).contains("0 model calls; cost unknown; ~0 input tokens"));
@@ -429,8 +429,12 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
         "{}",
         text(&rejected)
     );
-    std::fs::write(&path, json!([review]).to_string()).unwrap();
-    assert!(preview("1").status.success());
+    // The changed child and its parent need review. Its sibling stays cached.
+    std::fs::write(&path, json!([review, review]).to_string()).unwrap();
+    assert!(!preview("1").status.success());
+    let refreshed = preview("2");
+    assert!(refreshed.status.success(), "{}", text(&refreshed));
+    assert!(text(&refreshed).contains("2 model calls"));
     assert!(!preview("0").status.success());
     assert_eq!(edited, specs(&dir));
 }

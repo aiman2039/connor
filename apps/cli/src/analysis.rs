@@ -58,7 +58,13 @@ impl Analysis<'_> {
             let path = crate::auto::Draft::spec_path(folder);
             let document = draft.read(&path).ok_or_else(|| format!("missing {path}"))?;
             // v1 could certify only a proposal, before rule selection and repair.
-            let key = hash(&format!("v2:{folder}\n{}\n{document}", part.body));
+            let children =
+                draft.child_claims(folder, self.contracts.parts.keys().map(String::as_str));
+            let mut inputs = format!("v2:{folder}\n{}\n{document}", part.body);
+            if !children.is_empty() {
+                inputs.push_str(&format!("\nchild claims: {}", hash(&children)));
+            }
+            let key = hash(&inputs);
             let stamp = dir.join(format!("review-{key}"));
             if stamp.is_symlink() {
                 return Err("unsafe review checkpoint".into());
@@ -66,7 +72,7 @@ impl Analysis<'_> {
             if std::fs::read_to_string(&stamp).ok().as_ref() == Some(&key) {
                 continue;
             }
-            let mut context = format!("Final contract {path}:\n{document}");
+            let mut context = format!("Final contract {path}:\n{document}\n{children}");
             if !filled.contains(folder) {
                 context.push_str(&self.range_notes(part)?);
             }
