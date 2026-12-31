@@ -25,6 +25,9 @@ pub(super) struct RetryPolicy {
     pub(super) max_delay: Duration,
     /// A server that asks for a longer wait gets no retry: the error goes to the user.
     pub(super) max_retry_after: Duration,
+    /// A stream that sends nothing for this long has stalled. Models that think can be
+    /// silent for minutes.
+    pub(super) idle: Duration,
 }
 
 impl RetryPolicy {
@@ -33,6 +36,7 @@ impl RetryPolicy {
         base_delay: Duration::from_millis(500),
         max_delay: Duration::from_secs(8),
         max_retry_after: Duration::from_mins(1),
+        idle: Duration::from_mins(5),
     };
 
     /// How long to wait before the next try, or `None` to stop. `attempt` counts from 0.
@@ -115,14 +119,32 @@ impl RetryHelpers {
         policy: &RetryPolicy,
         whole: bool,
     ) -> Result<Reply, LlmError> {
+        let request = if whole {
+            request.timeout(super::HttpHelpers::TIMEOUT)
+        } else {
+            request
+        };
+        // A stream's own limit covers the time until its header arrives.
+        let one = async |request| {
+            let call = Self::attempt(request, url, whole);
+            if whole {
+                return call.await;
+            }
+            tokio::time::timeout(policy.idle, call)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(Failure {
+                        error: Self::stalled(url, policy.idle),
+                        hint: RetryHint::Never,
+                    })
+                })
+        };
         let mut attempt = 0;
         loop {
             let Some(current) = request.try_clone() else {
-                return Self::attempt(request, url, whole)
-                    .await
-                    .map_err(|f| f.error);
+                return one(request).await.map_err(|f| f.error);
             };
-            let failure = match Self::attempt(current, url, whole).await {
+            let failure = match one(current).await {
                 Ok(reply) => return Ok(reply),
                 Err(failure) => failure,
             };
@@ -136,6 +158,14 @@ impl RetryHelpers {
             );
             tokio::time::sleep(delay).await;
             attempt += 1;
+        }
+    }
+
+    /// The server sent nothing for `idle`.
+    pub(super) fn stalled(url: &str, idle: Duration) -> LlmError {
+        LlmError::Transport {
+            url: url.to_string(),
+            reason: format!("the model sent nothing for {} s", idle.as_secs_f32()),
         }
     }
 
@@ -282,6 +312,7 @@ mod tests {
         base_delay: Duration::from_millis(1),
         max_delay: Duration::from_millis(4),
         max_retry_after: Duration::from_secs(5),
+        idle: Duration::from_secs(5),
     };
 
     fn reply(status: &str, headers: &str, body: &str) -> String {

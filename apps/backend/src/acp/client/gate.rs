@@ -300,8 +300,7 @@ impl CliScope {
         })
     }
 
-    /// The user's rule for a command request (#848). A line with a shell operator matches
-    /// none, so the default decides.
+    /// The user's rule for a command request (#848).
     fn command_rule(&self, info: &ToolInfo) -> Option<RuleHit> {
         let line = Self::command_of(info)?;
         match &self.rules {
@@ -311,7 +310,7 @@ impl CliScope {
     }
 
     /// `true` for a call to Connor's `propose_plan` or `todo` tool (the turn's MCP server):
-    /// the title names the tool, as a whole word (`mcp__connor__todo`, `connor: todo`).
+    /// the title is the server and the tool (`mcp__connor__todo`, `connor: todo`).
     fn connor_state_tool(info: &ToolInfo) -> bool {
         Self::names_tool(info, &["propose_plan", "todo"])
     }
@@ -334,15 +333,23 @@ impl CliScope {
     }
 
     fn names_tool(info: &ToolInfo, names: &[&str]) -> bool {
-        let title = info.title.to_ascii_lowercase();
-        names.iter().any(|name| {
-            title.match_indices(name).any(|(at, _)| {
-                let letter = |c: char| c.is_ascii_alphanumeric();
-                let before = title[..at].chars().next_back();
-                let after = title[at + name.len()..].chars().next();
-                !before.is_some_and(letter) && !after.is_some_and(letter)
-            })
-        })
+        let title = info.title.trim().to_ascii_lowercase();
+        let title = ["tool:", "mcp:"]
+            .iter()
+            .find_map(|label| title.strip_prefix(label))
+            .unwrap_or(&title)
+            .trim_start();
+        let tool = [
+            "mcp__connor__",
+            "connor__",
+            "connor_",
+            "connor:",
+            "connor/",
+            "connor.",
+        ]
+        .iter()
+        .find_map(|server| title.strip_prefix(server));
+        tool.is_some_and(|tool| names.contains(&tool.trim_start()))
     }
 
     /// The command line of a tool call, when the agent sent one.
@@ -502,15 +509,16 @@ impl CliScope {
         }
         let mut existing = clean.as_path();
         let mut rest = Vec::new();
-        while !existing.exists() {
+        while existing.symlink_metadata().is_err() {
             let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
                 return clean;
             };
             rest.push(name.to_os_string());
             existing = parent;
         }
+        // A dangling link has no known place: the empty path is inside no folder.
         let Ok(mut real) = existing.canonicalize() else {
-            return clean;
+            return PathBuf::new();
         };
         for name in rest.iter().rev() {
             real.push(name);
@@ -570,6 +578,13 @@ mod tests {
             Verdict::Ask(_)
         ));
         assert!(matches!(judge(ToolKind::Edit, &[]), Verdict::Ask(_)));
+        // A dangling link may point out of the repo.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/nonexistent/x", root.join("a/link")).unwrap();
+            let link = judge(ToolKind::Edit, &[root.join("a/link")]);
+            assert!(matches!(link, Verdict::Ask(_)), "{link:?}");
+        }
         // Connor's session data is refused, never asked.
         let log = UserState::dir(&root).join("threads/t.jsonl");
         assert!(matches!(judge(ToolKind::Edit, &[log]), Verdict::Deny(_)));
@@ -660,11 +675,20 @@ mod tests {
             };
             assert_eq!(scope.judge("c1", &own), Verdict::Allow, "{title}");
         }
-        let other = ToolInfo {
-            title: "mcp__notes__todolist_push".to_string(),
-            ..info(ToolKind::Other, &[])
-        };
-        assert!(matches!(scope.judge("c1", &other), Verdict::Deny(_)));
+        for title in [
+            "mcp__notes__todolist_push",
+            "mcp__notes__todo",
+            "Create todo",
+            "todo",
+            "connor: todo and more",
+        ] {
+            let other = ToolInfo {
+                title: title.to_string(),
+                ..info(ToolKind::Other, &[])
+            };
+            let verdict = scope.judge("c1", &other);
+            assert!(matches!(verdict, Verdict::Deny(_)), "{title}");
+        }
         // Plan mode off: the same edit inside the scope passes again.
         let off = scope.in_plan_mode(false);
         assert_eq!(
@@ -729,8 +753,10 @@ mod tests {
                 matches!(run(&scope, "make all"), Verdict::Ask(_)),
                 "ask in every mode"
             );
-            // A shell operator: no rule matches, the default decides.
-            let chained = run(&scope, "git push origin && ls");
+            // A shell operator: a deny rule holds, an allow rule does not cover the rest.
+            let chained = run(&scope, "cd b && git push origin");
+            assert!(matches!(chained, Verdict::Deny(_)), "{chained:?}");
+            let chained = run(&scope, "npm test && ls");
             assert_eq!(matches!(chained, Verdict::Allow), auto, "{chained:?}");
         }
         // Plan mode refuses before any rule.

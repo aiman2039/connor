@@ -198,7 +198,10 @@ impl LineHelpers {
     fn user(text: &str, width: usize) -> Vec<Line<'static>> {
         Self::wrap(text, width.saturating_sub(2))
             .into_iter()
-            .map(|l| Line::styled(format!(" {l:<0$}", width.saturating_sub(1)), USER_ROW))
+            .map(|l| {
+                let row = Self::pad(&l, width.saturating_sub(1));
+                Line::styled(format!(" {row}"), USER_ROW)
+            })
             .collect()
     }
 
@@ -334,17 +337,48 @@ impl LineHelpers {
         })
     }
 
-    /// `text` cut to `max` chars with an ellipsis.
-    pub fn cut(text: &str, max: usize) -> String {
-        let one_line = text.replace('\n', " ⏎ ");
-        if one_line.chars().count() <= max {
-            return one_line;
+    /// The terminal columns `text` takes: CJK and emoji take two.
+    pub fn cells(text: &str) -> usize {
+        if text.is_ascii() {
+            return text.len();
         }
-        let keep = max.saturating_sub(1);
-        format!("{}…", one_line.chars().take(keep).collect::<String>())
+        Span::raw(text).width()
     }
 
-    /// Word wrap by chars; words longer than `width` are split. The first row keeps the
+    pub fn char_cells(c: char) -> usize {
+        Self::cells(c.encode_utf8(&mut [0; 4]))
+    }
+
+    /// `text` with spaces after it up to `width` columns.
+    pub fn pad(text: &str, width: usize) -> String {
+        let gap = width.saturating_sub(Self::cells(text));
+        format!("{text}{}", " ".repeat(gap))
+    }
+
+    /// How many of `chars` fit in `width` columns.
+    fn fits(chars: &[char], width: usize) -> usize {
+        let mut used = 0;
+        chars
+            .iter()
+            .take_while(|c| {
+                used += Self::char_cells(**c);
+                used <= width
+            })
+            .count()
+    }
+
+    /// `text` cut to `max` columns with an ellipsis.
+    pub fn cut(text: &str, max: usize) -> String {
+        let one_line = text.replace('\n', " ⏎ ");
+        if Self::cells(&one_line) <= max {
+            return one_line;
+        }
+        let chars: Vec<char> = one_line.chars().collect();
+        let keep = Self::fits(&chars, max.saturating_sub(1));
+        format!("{}…", chars[..keep].iter().collect::<String>())
+    }
+
+    /// Word wrap by columns; words longer than `width` are split. The first row keeps the
     /// spaces the line starts with.
     pub fn wrap(text: &str, width: usize) -> Vec<String> {
         let width = width.max(1);
@@ -358,8 +392,9 @@ impl LineHelpers {
             // No word on this row yet.
             let mut empty = true;
             for word in rest.split(' ') {
+                let mut size = Self::cells(word);
                 let mut word: Vec<char> = word.chars().collect();
-                if !empty && len + 1 + word.len() > width {
+                if !empty && len + 1 + size > width {
                     out.push(std::mem::take(&mut line));
                     len = 0;
                     empty = true;
@@ -368,15 +403,21 @@ impl LineHelpers {
                     line.push(' ');
                     len += 1;
                 }
-                while len + word.len() > width {
-                    let rest = word.split_off(width - len);
+                while len + size > width {
+                    let mut fits = Self::fits(&word, width - len);
+                    if fits == 0 && len == 0 {
+                        // Wider than the whole row.
+                        fits = 1;
+                    }
+                    let rest = word.split_off(fits.min(word.len()));
                     line.extend(word);
                     out.push(std::mem::take(&mut line));
                     len = 0;
+                    size = rest.iter().map(|c| Self::char_cells(*c)).sum();
                     word = rest;
                 }
                 empty = empty && word.is_empty();
-                len += word.len();
+                len += size;
                 line.extend(word);
             }
             out.push(line);
@@ -397,7 +438,7 @@ impl LineHelpers {
         if let Some(gap) = text.find("  ") {
             let after = text[gap..].trim_start_matches(' ');
             let (name, column) = text.split_at(text.len() - after.len());
-            let at = indent + name.chars().count();
+            let at = indent + Self::cells(name);
             if !after.is_empty() && at <= COLUMN.min(width / 2) {
                 first.push_str(name);
                 (indent, text) = (at, column);
@@ -435,6 +476,21 @@ mod tests {
             [" Tab  next", "      view"]
         );
         assert_eq!(LineHelpers::cut("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn wide_characters_take_two_columns() {
+        assert_eq!(LineHelpers::wrap("日本語 ab", 5), ["日本", "語 ab"]);
+        assert_eq!(LineHelpers::wrap("日本", 1), ["日", "本", ""]);
+        assert_eq!(LineHelpers::cut("日本語", 6), "日本語");
+        assert_eq!(LineHelpers::cut("日本語", 5), "日本…");
+        assert_eq!(LineHelpers::pad("日本", 6), "日本  ");
+        let table = LineHelpers::markdown("| A | B |\n|---|---|\n| 日本 | x |\n| ab | y |", 40);
+        let bar = |line: &Line| {
+            let text = line.to_string();
+            LineHelpers::cells(text.split('│').next().unwrap())
+        };
+        assert_eq!(bar(&table[2]), bar(&table[3]));
     }
 
     #[test]

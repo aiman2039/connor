@@ -13,8 +13,24 @@ pub struct Call {
     pub sections: Vec<(String, String)>,
     pub changed: bool,
     pub error: bool,
+    /// The label and the sections in lower case, for the search; made when one starts.
+    lower: std::sync::OnceLock<String>,
 }
 impl Call {
+    /// `query` is in lower case.
+    fn has(&self, query: &str) -> bool {
+        let lower = self.lower.get_or_init(|| {
+            let mut all = self.label.to_lowercase();
+            for (title, text) in &self.sections {
+                all.push('\n');
+                all.push_str(&title.to_lowercase());
+                all.push('\n');
+                all.push_str(&text.to_lowercase());
+            }
+            all
+        });
+        lower.contains(query)
+    }
     fn text(v: &Value) -> String {
         match v {
             Value::Array(items) => items.iter().map(Self::text).collect::<Vec<_>>().join("\n"),
@@ -105,6 +121,7 @@ impl Call {
             sections,
             changed,
             error: error.is_some(),
+            lower: std::sync::OnceLock::new(),
         }
     }
 }
@@ -179,6 +196,7 @@ impl Inspector {
             .join(format!("{id}.trace.ndjson"));
 
         let mut previous = None;
+        let mut prompts = std::collections::HashMap::new();
         let mut cursor = 0usize;
         let mut history = Vec::new();
         let append_gap = |history: &mut Vec<Call>, mut cursor: usize, end: usize| {
@@ -201,6 +219,7 @@ impl Inspector {
                         ],
                         changed: false,
                         error: false,
+                        lower: std::sync::OnceLock::new(),
                     });
                 }
                 cursor += 1;
@@ -211,10 +230,21 @@ impl Inspector {
             use std::io::BufRead as _;
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
             for line in std::io::BufReader::new(file).split(b'\n') {
-                let Ok(v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
+                let Ok(mut v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
                 else {
                     continue;
                 };
+                // A prompt is stored once; later calls only name it.
+                if let Some(sha) = v["system_sha"].as_str().map(str::to_owned) {
+                    if v["system"].is_string() {
+                        prompts.insert(sha, v["system"].clone());
+                    } else {
+                        v["system"] = prompts
+                            .get(&sha)
+                            .cloned()
+                            .unwrap_or_else(|| "Not in the trace any more".into());
+                    }
+                }
                 if !v["input"].is_array() {
                     continue;
                 }
@@ -244,16 +274,23 @@ impl Inspector {
         }
         append_gap(&mut history, cursor, thread.messages.len());
         self.calls = Arc::new(history);
-        self.refresh();
+        self.show_last();
         Ok(())
+    }
+    fn show_last(&mut self) {
+        self.visible.clear();
+        self.refresh();
     }
     pub fn offset(&self, limit: usize) -> usize {
         let offset = self.scroll.get().min(limit);
         self.scroll.set(offset);
         offset
     }
+    /// Applies the search and the filter. The chosen call stays while it matches, else the
+    /// last one is chosen.
     fn refresh(&mut self) {
         let q = self.query.to_lowercase();
+        let chosen = self.visible.get(self.selected).copied();
         self.visible = self
             .calls
             .iter()
@@ -263,16 +300,12 @@ impl Inspector {
                 2 => c.error,
                 _ => true,
             })
-            .filter(|(_, c)| {
-                q.is_empty()
-                    || c.label.to_lowercase().contains(&q)
-                    || c.sections.iter().any(|(a, b)| {
-                        a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q)
-                    })
-            })
+            .filter(|(_, c)| q.is_empty() || c.has(&q))
             .map(|(i, _)| i)
             .collect();
-        self.selected = self.visible.len().saturating_sub(1);
+        self.selected = chosen
+            .and_then(|call| self.visible.iter().position(|i| *i == call))
+            .unwrap_or_else(|| self.visible.len().saturating_sub(1));
         self.scroll.set(0);
     }
     pub fn handle(&mut self, event: &Event) -> bool {
@@ -342,8 +375,9 @@ impl Inspector {
                         sections: vec![("Error".into(), reason)],
                         changed: false,
                         error: true,
+                        lower: std::sync::OnceLock::new(),
                     }]);
-                    self.refresh();
+                    self.show_last();
                 }
             }
             Up | Down | Home | End => {

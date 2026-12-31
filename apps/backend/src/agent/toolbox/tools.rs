@@ -1165,9 +1165,10 @@ impl ToolHelpers {
                 other => normal.push(other),
             }
         }
-        // Follow symlinks on the deepest part that exists.
+        // Follow symlinks on the deepest part that exists. A dangling link exists too: it
+        // cannot be resolved, so it is refused (a write would create its target).
         let mut existing = normal.as_path();
-        while !existing.exists() {
+        while existing.symlink_metadata().is_err() {
             existing = existing
                 .parent()
                 .ok_or_else(|| format!("invalid path `{raw}`"))?;
@@ -1405,6 +1406,15 @@ pub(crate) mod tests {
             assert!(content(&out).0.contains("outside the repo"));
         }
         let _ = std::fs::remove_file(&outside);
+        // The link dangles now: a write must not create its target.
+        #[cfg(unix)]
+        {
+            let input = json!({ "path": "a/link", "content": "x" });
+            let out = run(&root, ".", "write_file", input).await;
+            let (text, is_error) = content(&out);
+            assert!(is_error && text.contains("cannot resolve"), "{text}");
+            assert!(!outside.exists());
+        }
     }
 
     #[tokio::test]

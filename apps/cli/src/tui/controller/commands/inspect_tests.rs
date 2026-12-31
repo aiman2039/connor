@@ -128,8 +128,45 @@ async fn trace_searches_context_and_filters_failed_calls() {
     trace.handle(&key(KeyCode::Char('f')));
     trace.handle(&key(KeyCode::Char('f')));
     assert_eq!(trace.visible, [1]);
+    // The chosen call stays when the filter and the search end.
+    trace.handle(&key(KeyCode::Char('f')));
+    trace.handle(&key(KeyCode::Up));
+    trace.handle(&key(KeyCode::Char('/')));
+    trace.handle(&key(KeyCode::Esc));
+    assert_eq!((trace.visible.len(), trace.selected), (2, 1));
+    trace.handle(&key(KeyCode::Up));
+    trace.handle(&key(KeyCode::Char('/')));
+    trace.handle(&Event::Paste("R".into()));
+    assert_eq!((trace.visible.len(), trace.selected), (2, 0));
     ThreadStore::new(&root).remove(&id).unwrap();
     assert!(!path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_shows_a_prompt_that_is_stored_once_in_each_call() {
+    let root = repo();
+    let mut c = controller(&root);
+    let id = open_thread(&mut c);
+    let path = connor_backend::scope::UserState::dir(&root)
+        .join("threads")
+        .join(format!("{id}.trace.ndjson"));
+    std::fs::write(
+        &path,
+        concat!(
+            r#"{"system":"root rules","system_sha":"a","input":[{"text":"one"}]}"#,
+            "\n",
+            r#"{"system_sha":"a","input":[{"text":"two"}]}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    type_line(&mut c, "/trace");
+    let trace = c.app.overlay.as_ref().unwrap().trace.as_ref().unwrap();
+    assert_eq!(trace.calls.len(), 2);
+    for call in trace.calls.iter() {
+        assert!(call.sections.iter().any(|(_, text)| text == "root rules"));
+    }
+    assert!(!trace.calls[1].changed);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -15,6 +15,8 @@ use super::{Drive, GroupKiller, ProcessError, ProcessHelpers, Tail};
 
 /// Runs at most this many commands at the same time.
 const MAX_JOBS: usize = 8;
+/// Keeps the output of this many commands whose end was told.
+const KEEP_ENDED: usize = 8;
 
 /// Runs once when the command ended; what it returns goes to the end of the output.
 pub type JobEnd = Box<dyn FnOnce(&str) -> String + Send>;
@@ -99,6 +101,14 @@ impl ProcessJobs {
         let mut group = GroupKiller::track(child.id(), &request.cwd);
         let output = Arc::new(Mutex::new(Tail::new(request.max_bytes)));
         let mut jobs = self.shared.jobs();
+        let over: Vec<usize> = jobs
+            .iter()
+            .rev()
+            .filter(|(_, job)| job.ended.is_some() && job.told)
+            .skip(KEEP_ENDED)
+            .map(|(at, _)| *at)
+            .collect();
+        jobs.retain(|at, _| !over.contains(at));
         let at = jobs.last_key_value().map_or(1, |(at, _)| at + 1);
         let (shared, tail, at_end) = (
             Arc::clone(&self.shared),
@@ -269,6 +279,23 @@ mod tests {
         assert_eq!(ended[0].ended.as_deref(), Some("exit 3"));
         assert_eq!(ended[0].output, "one\ntwo\n[end]");
         assert!(jobs.take_ended().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_last_ended_commands_are_kept() {
+        let dir = crate::scope::TestRepo::new("jobs-kept");
+        let jobs = ProcessJobs::default();
+        for _ in 0..KEEP_ENDED + 3 {
+            let id = jobs.start(sh(&dir, "true")).unwrap();
+            until(|| jobs.look(&id).unwrap().ended.is_some()).await;
+        }
+        let last = jobs.start(sh(&dir, "true")).unwrap();
+        assert_eq!(
+            last,
+            format!("bg{}", KEEP_ENDED + 4),
+            "an id is not used again"
+        );
+        assert!(jobs.look("bg3").is_none() && jobs.look("bg4").is_some());
     }
 
     #[tokio::test]

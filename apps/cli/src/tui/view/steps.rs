@@ -118,10 +118,7 @@ impl Steps {
                     };
                 }
                 let tail = Self::tail(tool);
-                let room = tail
-                    .iter()
-                    .map(|s| s.content.chars().count())
-                    .sum::<usize>();
+                let room = tail.iter().map(Span::width).sum::<usize>();
                 let mut line = Self::styled(
                     verb.done,
                     &subject,
@@ -173,7 +170,7 @@ impl Steps {
 
     /// `verb` in the color of how the call goes, then what it is about.
     fn styled(verb: &str, subject: &str, width: usize, style: Style) -> Line<'static> {
-        let room = width.saturating_sub(verb.chars().count() + 3);
+        let room = width.saturating_sub(LineHelpers::cells(verb) + 3);
         Line::from(vec![
             Span::styled(format!(" {verb} "), style),
             Span::raw(LineHelpers::cut(subject, room)),

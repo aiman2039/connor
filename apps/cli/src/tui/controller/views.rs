@@ -12,7 +12,7 @@ use connor_backend::llm::ApiAccount;
 
 use super::Controller;
 use super::context_kept::Holds;
-use crate::tui::diff::{ChangedFile, Changes, DiffHelpers, DiffKind, DiffLine};
+use crate::tui::diff::Changes;
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
@@ -43,7 +43,7 @@ impl Controller {
         }
         match view {
             View::Chat => {}
-            View::Changes => self.refresh_changes(),
+            View::Changes => self.reread_changes(),
             View::Threads => {
                 self.app.thread_query.clear();
                 self.app.thread_cursor = 0;
@@ -190,10 +190,16 @@ impl Controller {
         self.app.status.branch = crate::tui::system::git_branch(dir);
     }
 
+    /// Reads the thread list now, for a change made here.
     pub(super) fn refresh_threads(&mut self) {
-        self.refresh_workspace();
+        self.drop_list_read();
+        self.reread_branch();
         self.listed_at = std::time::Instant::now();
-        let mut threads = self.store.summaries().unwrap_or_default();
+        let threads = self.store.summaries().unwrap_or_default();
+        self.list_threads(threads);
+    }
+
+    pub(super) fn list_threads(&mut self, mut threads: Vec<ThreadSummary>) {
         let current = self.open.as_ref().map(|o| o.header.id.clone());
         self.notify_background(&threads, current.as_deref());
         self.mark_running(&mut threads);
@@ -260,7 +266,7 @@ impl Controller {
         texts
     }
 
-    /// How many files the listed threads changed, read at the same time.
+    /// How many files the listed threads changed, read at the same time, off this thread.
     fn count_changes(&mut self) {
         let mut worktrees: Vec<(String, ThreadWorktree)> = Vec::new();
         for row in &self.app.threads {
@@ -268,26 +274,41 @@ impl Controller {
                 break;
             }
             let worktree = self.store.header(&row.id).ok().and_then(|h| h.worktree);
-            if let Some(worktree) = worktree.filter(|w| WorktreeHelpers::exists(&self.root, w)) {
+            if let Some(worktree) = worktree {
                 worktrees.push((row.id.clone(), worktree));
             }
         }
-        let root = &self.root;
-        self.app.changed = std::thread::scope(|scope| {
-            let jobs: Vec<_> = worktrees
-                .iter()
-                .map(|(id, worktree)| {
-                    let count = move || {
-                        let diff = WorktreeHelpers::diff(root, worktree).ok()?;
-                        Some((id.clone(), diff.files.len()))
-                    };
-                    scope.spawn(count)
-                })
-                .collect();
-            jobs.into_iter()
-                .filter_map(|job| job.join().ok().flatten())
-                .collect()
+        // This count takes the place of one of the workers in progress.
+        self.counted.clear();
+        self.count(worktrees);
+    }
+
+    /// [`Self::poll_workers`] takes the result.
+    fn count(&mut self, worktrees: Vec<(String, ThreadWorktree)>) {
+        let root = self.root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.bridge.handle().spawn_blocking(move || {
+            let root = &root;
+            let counts: HashMap<String, usize> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = worktrees
+                    .iter()
+                    .map(|(id, worktree)| {
+                        scope.spawn(move || {
+                            if !WorktreeHelpers::exists(root, worktree) {
+                                return None;
+                            }
+                            let diff = WorktreeHelpers::diff(root, worktree).ok()?;
+                            Some((id.clone(), diff.files.len()))
+                        })
+                    })
+                    .collect();
+                jobs.into_iter()
+                    .filter_map(|job| job.join().ok().flatten())
+                    .collect()
+            });
+            let _ = tx.send(counts);
         });
+        self.counting = Some(rx);
     }
 
     /// While the list shows: counts the changed files of the workers that run or saved
@@ -311,22 +332,9 @@ impl Controller {
                 worktrees.push((id.clone(), worktree.clone()));
             }
         }
-        if worktrees.is_empty() {
-            return;
+        if !worktrees.is_empty() {
+            self.count(worktrees);
         }
-        let root = self.root.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.bridge.handle().spawn_blocking(move || {
-            let counts: HashMap<String, usize> = worktrees
-                .into_iter()
-                .filter_map(|(id, worktree)| {
-                    let diff = WorktreeHelpers::diff(&root, &worktree).ok()?;
-                    Some((id, diff.files.len()))
-                })
-                .collect();
-            let _ = tx.send(counts);
-        });
-        self.counting = Some(rx);
     }
 
     /// Each tick: what the workers do now, and a finished count.
@@ -417,56 +425,6 @@ impl Controller {
             activity: self.app.status.activity.clone(),
             plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
             ..common
-        }
-    }
-
-    /// Reads the open thread's worktree again, keeping the file and line on screen.
-    pub(super) fn refresh_changes(&mut self) {
-        let next = self.read_changes();
-        self.app.changes = self.app.changes.renewed(next);
-    }
-
-    fn read_changes(&self) -> Changes {
-        let note = |text: String| Changes {
-            note: Some(text),
-            ..Changes::default()
-        };
-        let Some(open) = &self.open else {
-            return note("No thread is open.".to_string());
-        };
-        let Some(worktree) = &open.header.worktree else {
-            return note(
-                "This thread edits your main checkout directly. `git diff` shows what changed."
-                    .to_string(),
-            );
-        };
-        if !WorktreeHelpers::exists(&self.root, worktree) {
-            return note(Self::removed_worktree(worktree));
-        }
-        let diff = match WorktreeHelpers::diff(&self.root, worktree) {
-            Ok(diff) => diff,
-            Err(err) => return note(err.to_string()),
-        };
-        let mut files = DiffHelpers::files(&diff.diff);
-        // A diff over the size limit names the files it left out.
-        for path in &diff.files {
-            if !files.iter().any(|f| f.path == *path) {
-                files.push(ChangedFile {
-                    path: path.clone(),
-                    lines: vec![DiffLine {
-                        kind: DiffKind::Note,
-                        number: None,
-                        text: "Not shown: the changes are too large.".to_string(),
-                    }],
-                    ..ChangedFile::default()
-                });
-            }
-        }
-        Changes {
-            files,
-            branch: diff.branch,
-            truncated: diff.truncated,
-            ..Changes::default()
         }
     }
 

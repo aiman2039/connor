@@ -269,6 +269,20 @@ fn cancel_soon(cancel: &RunCancel) {
     });
 }
 
+/// Cancels `cancel` when the command wrote its pid to `file` (at most 8 s later).
+fn cancel_when_started(cancel: &RunCancel, file: std::path::PathBuf) {
+    let cancel = cancel.clone();
+    tokio::spawn(async move {
+        for _ in 0..800 {
+            if std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+    });
+}
+
 /// True when the pid in `file` is gone within a few seconds.
 async fn process_ends(file: &Path) -> bool {
     for _ in 0..100 {
@@ -579,7 +593,7 @@ async fn a_cancel_stops_a_running_tool_and_answers_every_call() {
         .insert(vec!["sh".to_string(), "-c".to_string(), script.to_string()]);
     let cancel = RunCancel::new();
     f.thread.cancel = Some(cancel.clone());
-    cancel_soon(&cancel);
+    cancel_when_started(&cancel, f.root.join("pid"));
     let started = std::time::Instant::now();
     assert_eq!(f.send("go").await, RunEnd::Cancelled);
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
@@ -612,7 +626,7 @@ async fn a_cancelled_command_ends_cancelled() {
     f.thread.allowed_commands.insert(argv.clone());
     let cancel = RunCancel::new();
     f.thread.cancel = Some(cancel.clone());
-    cancel_soon(&cancel);
+    cancel_when_started(&cancel, f.root.join("pid"));
     let end = runner(&f.client, &f.root, &f.config)
         .command(&mut f.thread, argv, &mut |_| {})
         .await
