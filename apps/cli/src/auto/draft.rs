@@ -24,6 +24,47 @@ pub struct Draft {
 }
 
 impl Draft {
+    /// Direct child claims for synthesis and review. Leave out generated evidence
+    /// inventories, but keep owner notes on either side of them.
+    pub fn child_claims<'a>(
+        &self,
+        parent: &str,
+        folders: impl IntoIterator<Item = &'a str>,
+    ) -> String {
+        let folders = folders
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut claims = Vec::new();
+        for child in &folders {
+            if *child == "." {
+                continue;
+            }
+            let owner = Path::new(child)
+                .ancestors()
+                .skip(1)
+                .filter_map(Path::to_str)
+                .map(|p| if p.is_empty() { "." } else { p })
+                .find(|p| folders.contains(p));
+            if owner != Some(parent) {
+                continue;
+            }
+            if let Some(text) = self.read(&Self::spec_path(child)) {
+                let contract = text
+                    .split_once("<!-- connor:evidence ")
+                    .and_then(|(before, tail)| {
+                        tail.split_once("<!-- /connor:evidence -->")
+                            .map(|(_, after)| format!("{before}\n{after}"))
+                    })
+                    .unwrap_or(text);
+                claims.push(format!(
+                    "Child contract (claims to check against evidence): {}",
+                    serde_json::json!({"folder":child,"contract":contract.trim()})
+                ));
+            }
+        }
+        claims.join("\n")
+    }
+
     pub fn new(root: &Path, dry_run: bool) -> Self {
         Self {
             root: root.to_path_buf(),

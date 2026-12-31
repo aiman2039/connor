@@ -266,31 +266,10 @@ impl Populate<'_> {
         let mut parts = Vec::new();
         for pending in batch {
             parts.push(pending.part.clone());
-            for component in self.components {
-                let child = &component.folder;
-                if child == &pending.folder || !Self::inside(child, &pending.folder) {
-                    continue;
-                }
-                let parent = self
-                    .components
-                    .iter()
-                    .map(|c| &c.folder)
-                    .filter(|f| *f != child && Self::inside(child, f))
-                    .max_by_key(|f| Self::depth(f));
-                if parent != Some(&pending.folder) {
-                    continue;
-                }
-                if let Some(text) = draft.read(&Draft::spec_path(child)) {
-                    let contract = text
-                        .split("<!-- connor:evidence ")
-                        .next()
-                        .unwrap_or_default();
-                    parts.push(format!(
-                        "Child contract (claims to check against evidence): {}",
-                        json!({"folder":child,"contract":contract.trim()})
-                    ));
-                }
-            }
+            parts.push(draft.child_claims(
+                &pending.folder,
+                self.components.iter().map(|c| c.folder.as_str()),
+            ));
         }
         let user = format!(
             "{}\n{FILL_INSTRUCTIONS}\n{PURPOSE_NOTE}\n{rules_note}\nAnswer with `components`: one object per component above, with `component` set to its folder.",
