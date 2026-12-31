@@ -46,6 +46,7 @@ mod config;
 mod context;
 mod contracts;
 mod doctor;
+mod help;
 mod hooks;
 mod init_auto;
 mod instance;
@@ -102,7 +103,9 @@ use usage::{UsageArgs, UsageCommand};
     name = "connor",
     version,
     about = "Connor scoped agent harness",
-    arg_required_else_help = true
+    arg_required_else_help = true,
+    styles = help::styles(),
+    override_help = help::overview()
 )]
 struct Cli {
     /// Trust the repo for this run only and do not ask (CI). `CONNOR_TRUST_REPO=1` does
@@ -391,7 +394,14 @@ const EXIT_FINDINGS: u8 = 1;
 const EXIT_FAILURE: u8 = 2;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    use std::io::IsTerminal;
+    let args = std::env::args_os();
+    let cli =
+        if args.len() == 1 && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            Cli::parse_from(args.chain(["tui".into()]))
+        } else {
+            Cli::parse_from(args)
+        };
     // Before any child starts: provider keys stay out of commands, hooks and scripts.
     connor_backend::llm::ProviderKeys::protect();
     if cli.trust {

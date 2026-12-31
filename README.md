@@ -59,7 +59,8 @@ TypeScript, Python and Go code right away. See
     cd your-repo
     connor init              # .connor.jsonc + .connor.md per component, and AGENTS.md
     connor check             # architecture findings; exit 1 on findings
-    connor tui               # full-screen agent UI
+    connor                   # opens connor tui in a terminal
+    connor --help            # grouped commands and global options
     connor context <folder>  # print the component scope context pack
 
 ## Use with Terminator
