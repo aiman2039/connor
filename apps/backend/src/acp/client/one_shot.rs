@@ -31,6 +31,11 @@ pub struct CliOneShot {
 
 impl CliOneShot {
     pub fn new(launch: CliLaunch) -> Self {
+        let mut launch = launch;
+        if launch.driver == crate::llm::InstanceDriver::CursorCli {
+            launch.argv.insert(1, "--trust".to_string());
+            launch.mode = "ask".to_string();
+        }
         Self {
             launch,
             timeout: ASK_TIMEOUT,

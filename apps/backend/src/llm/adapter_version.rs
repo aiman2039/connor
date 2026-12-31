@@ -85,7 +85,8 @@ impl AdapterVersions {
             InstanceDriver::OpenCodeCli => {
                 Some(("2.2.6", "opencode", "opencode upgrade".to_string()))
             }
-            InstanceDriver::AnthropicApi
+            InstanceDriver::CursorCli
+            | InstanceDriver::AnthropicApi
             | InstanceDriver::OpenAiApi
             | InstanceDriver::OpenRouterApi => None,
         }

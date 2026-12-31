@@ -932,6 +932,31 @@ impl ToolHelpers {
         Self::policy(ctx.workspace_root, ctx.workspace_root.join(ctx.scope))
     }
 
+    // Only the user's settings can grant access. Never read a project's .kache.toml.
+    fn kache_store(home: &Path) -> Option<PathBuf> {
+        if let Some(store) = crate::config::LayeredSettings::var("KACHE_CACHE_DIR") {
+            return Some(PathBuf::from(store));
+        }
+        let text = std::fs::read_to_string(home.join(".config/kache/config.toml")).ok()?;
+        let config: toml::Value = toml::from_str(&text).ok()?;
+        Some(PathBuf::from(
+            config.get("cache")?.get("local_store")?.as_str()?,
+        ))
+    }
+
+    // Cargo and the kache test runner share these locks with target cleanup.
+    // Do not follow a link from a writable lock directory into a protected folder.
+    fn kache_locks(store: &Path) -> Vec<PathBuf> {
+        if !store.is_absolute() || !store.canonicalize().is_ok_and(|real| real == store) {
+            return Vec::new();
+        }
+        ["target-use.lock", "target-use.d", "target-use.holders"]
+            .map(|name| store.join(name))
+            .into_iter()
+            .filter(|path| path.canonicalize().is_ok_and(|real| real == *path))
+            .collect()
+    }
+
     /// [`Self::write_policy`] for a writable `scope` folder (absolute).
     pub(in crate::agent) fn policy(root: &Path, scope: PathBuf) -> WritePolicy {
         // Bubblewrap keeps only an existing folder read-only: otherwise a command could make
@@ -949,6 +974,9 @@ impl ToolHelpers {
                 let _ = std::fs::create_dir_all(home.join(dir));
             }
             writable.extend(HOME_WRITABLE.iter().map(|cache| home.join(cache)));
+            if let Some(store) = Self::kache_store(&home) {
+                writable.extend(Self::kache_locks(&store));
+            }
         }
         // The same for the session data, when a writable folder holds the home folder.
         if let Some(sessions) = UserState::repos_dir(root)
@@ -1856,6 +1884,20 @@ pub(crate) mod tests {
         let (text, _) = content(&out);
         assert!(!text.contains("NOT_A_SECRET"), "{out:?}");
         assert!(text.contains("MARKER_IN_CODE"), "{out:?}");
+    }
+
+    #[test]
+    fn kache_only_gets_its_existing_target_locks() {
+        let repo = crate::scope::TestRepo::new("kache-locks");
+        let store = repo.canonical();
+        let lock = store.join("target-use.lock");
+        std::fs::write(&lock, "").unwrap();
+        let locks = store.join("target-use.d");
+        std::fs::create_dir(&locks).unwrap();
+        std::fs::create_dir(store.join("store")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(store.join("store"), store.join("target-use.holders")).unwrap();
+        assert_eq!(ToolHelpers::kache_locks(&store), [lock, locks]);
     }
 
     #[test]

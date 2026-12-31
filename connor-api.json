@@ -15493,6 +15493,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceDriver",
         "kind": "EnumMember",
+        "name": "CursorCli",
+        "signature": "CursorCli"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
         "name": "OpenAiApi",
         "signature": "OpenAiApi"
       },

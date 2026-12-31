@@ -28,6 +28,7 @@ impl ProviderKeys {
             .iter()
             .map(|p| p.key_var().to_string())
             .collect();
+        names.extend(["CURSOR_API_KEY", "GROK_BUILD_API_KEY"].map(String::from));
         names.extend(file_text.map_or_default(Self::file_key_envs));
         names
     }
@@ -54,6 +55,7 @@ impl ProviderKeys {
     /// is a provider Connor knows. Never another provider's key and never a `keyEnv` key.
     pub fn adapter_keys(launch: &CliLaunch) -> Vec<&'static str> {
         let providers: Vec<Provider> = match launch.driver {
+            InstanceDriver::CursorCli => return vec!["CURSOR_API_KEY", "GROK_BUILD_API_KEY"],
             InstanceDriver::ClaudeCli => vec![Provider::Anthropic],
             InstanceDriver::CodexCli => vec![Provider::OpenAi],
             InstanceDriver::OpenCodeCli => {
@@ -109,8 +111,8 @@ mod tests {
         }
         assert!(names.contains(&"OPENROUTER_WORK_KEY".to_string()));
         assert!(names.contains(&"STILL_A_KEY".to_string()), "lenient read");
-        assert_eq!(names.len(), Provider::ALL.len() + 2, "{names:?}");
-        assert_eq!(ProviderKeys::names(Some("not json")).len(), 3);
+        assert_eq!(names.len(), Provider::ALL.len() + 4, "{names:?}");
+        assert_eq!(ProviderKeys::names(Some("not json")).len(), 5);
     }
 
     #[test]
