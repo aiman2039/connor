@@ -77,6 +77,23 @@ impl Draft {
         self.dry_run
     }
 
+    /// Keep the entire population pass in memory until all draft reviews pass.
+    pub(super) fn stage<T>(
+        &mut self,
+        edit: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if self.dry_run {
+            return edit(self);
+        }
+        // Earlier bootstrap changes are already on disk.
+        let mut staged = Self::new(&self.root, true);
+        let result = edit(&mut staged)?;
+        for (path, change) in staged.changes {
+            self.write(&path, &change.after)?;
+        }
+        Ok(result)
+    }
+
     /// The file's text as the run sees it; `None` when it does not exist.
     pub fn read(&self, path: &str) -> Option<String> {
         match self.changes.get(path) {

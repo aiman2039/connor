@@ -57,7 +57,14 @@ impl Analysis<'_> {
         let mut rejected = Vec::new();
         for (folder, part) in &self.contracts.parts {
             let path = crate::auto::Draft::spec_path(folder);
-            let document = draft.read(&path).ok_or_else(|| format!("missing {path}"))?;
+            let report = |reason: String| {
+                let mut messages = rejected.clone();
+                messages.push(format!("{path}: {reason}"));
+                messages.join("\n")
+            };
+            let document = draft
+                .read(&path)
+                .ok_or_else(|| report("missing contract".into()))?;
             // v1 could certify only a proposal, before rule selection and repair.
             let children =
                 draft.child_claims(folder, self.contracts.parts.keys().map(String::as_str));
@@ -68,19 +75,16 @@ impl Analysis<'_> {
             let key = hash(&inputs);
             let stamp = dir.join(format!("review-{key}"));
             if stamp.is_symlink() {
-                return Err("unsafe review checkpoint".into());
+                return Err(report("unsafe review checkpoint".into()));
             }
             if std::fs::read_to_string(&stamp).ok().as_ref() == Some(&key) {
                 continue;
             }
             let mut context = format!("Final contract {path}:\n{document}\n{children}");
             if !filled.contains(folder) {
-                context.push_str(&self.range_notes(part)?);
+                context.push_str(&self.range_notes(part).map_err(&report)?);
             }
-            let review = self.review(&context, &part.chunks).map_err(|reason| {
-                rejected.push(format!("{path}: {reason}"));
-                rejected.join("\n")
-            })?;
+            let review = self.review(&context, &part.chunks).map_err(&report)?;
             if !review.is_empty() {
                 rejected.push(format!("{path}: owner review needed: {review:?}"));
                 continue;
@@ -88,7 +92,7 @@ impl Analysis<'_> {
             if !self.dry_run {
                 std::fs::create_dir_all(&dir)
                     .and_then(|()| AtomicFile::write(&stamp, key.as_bytes()))
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| report(e.to_string()))?;
             }
         }
         if rejected.is_empty() {
@@ -174,7 +178,7 @@ impl Analysis<'_> {
             }
             notes.push(saved.unwrap_or_default());
         }
-        if let Some((_, first, _, chunk)) = missing.first() {
+        if let Some((_, _, _, chunk)) = missing.first() {
             let item = json!({"type":"object","properties":{"range":{"type":"string"},"facts":{"type":"string"},"uncertainty":{"type":"string"}},"required":["range","facts","uncertainty"],"additionalProperties":false});
             let single = missing.len() == 1;
             let (user, schema) = if single {
@@ -195,13 +199,21 @@ impl Analysis<'_> {
             } else {
                 answer["ranges"].as_array().map_or(&[][..], Vec::as_slice)
             };
-            if answers.len() != missing.len()
-                || missing
-                    .iter()
-                    .zip(answers)
-                    .any(|(m, v)| !Self::valid(m.1, v))
-            {
-                return Err(format!("{first}: missing or invalid analysis"));
+            let mut errors = Vec::new();
+            for (index, (_, range, _, _)) in missing.iter().enumerate() {
+                if !answers.get(index).is_some_and(|v| Self::valid(range, v)) {
+                    errors.push(format!("{range}: missing or invalid analysis"));
+                }
+            }
+            if answers.len() > missing.len() {
+                errors.push(format!(
+                    "unexpected analysis results: expected {}, received {}",
+                    missing.len(),
+                    answers.len()
+                ));
+            }
+            if !errors.is_empty() {
+                return Err(errors.join("\n"));
             }
             for ((index, _, cache, _), v) in missing.into_iter().zip(answers) {
                 if !self.dry_run {

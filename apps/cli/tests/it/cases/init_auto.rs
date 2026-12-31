@@ -364,6 +364,33 @@ fn rejected_draft_does_not_stop_the_next_batch() {
         report.contains("child problem") && report.contains("root problem"),
         "{report}"
     );
+    let before = specs(&dir);
+    let pass = turn(json!({"issues":[]}));
+    for reviews in [
+        [turn(json!({"issues":["child problem"]})), pass.clone()],
+        [pass, turn(json!({"issues":["root problem"]}))],
+    ] {
+        std::fs::write(
+            &path,
+            json!([turns[0], reviews[0], turns[1], reviews[1]]).to_string(),
+        )
+        .unwrap();
+        let retry = connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--strict",
+                "--refresh",
+                "--max-rounds",
+                "0",
+                "--scripted",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert!(text(&retry).contains("problem"), "{}", text(&retry));
+        assert_eq!(before, specs(&dir));
+    }
 }
 
 #[test]
@@ -472,6 +499,11 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     )
     .unwrap();
     let rejected = preview("1");
+    assert!(
+        text(&rejected).contains("budget exhausted"),
+        "{}",
+        text(&rejected)
+    );
     assert!(!rejected.status.success());
     assert!(
         text(&rejected).contains("unsupported claim"),
@@ -486,6 +518,55 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     assert!(text(&refreshed).contains("2 model calls"));
     assert!(!preview("0").status.success());
     assert_eq!(edited, specs(&dir));
+}
+
+#[test]
+fn batch_validation_and_partial_cache_hits() {
+    let dir = fixture(&[("package.json", "{}"), ("README.md", "Example")]);
+    let path = script(&dir, &[]);
+    let run = |answer: Value| {
+        let turn = json!({"content":[{"type":"text","text":answer.to_string()}],"stop":"end_turn"});
+        std::fs::write(&path, json!([turn]).to_string()).unwrap();
+        let out = connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--strict",
+                "--refresh",
+                "--max-calls",
+                "1",
+                "--scripted",
+                path.to_str().unwrap(),
+            ],
+        );
+        text(&out)
+    };
+    let note = |file: &str| json!({"range":format!("{file}:1-1"),"facts":"Example","uncertainty":"Unknown"});
+    let readme = note("README.md");
+    let package = note("package.json");
+    let bad = run(json!({"ranges":[readme,readme]}));
+    assert!(
+        bad.contains("package.json:1-1: missing or invalid analysis"),
+        "{bad}"
+    );
+    assert!(!bad.contains("README.md:1-1: missing or invalid analysis"));
+    let reversed = run(json!({"ranges":[package,readme]}));
+    assert!(
+        reversed.contains("README.md:1-1: missing or invalid analysis"),
+        "{reversed}"
+    );
+    let good = run(json!({"ranges":[readme,package]}));
+    assert!(
+        good.contains("budget exhausted") && !good.contains("invalid analysis"),
+        "{good}"
+    );
+    std::fs::write(dir.join("README.md"), "Updated").unwrap();
+    let mixed = run(readme);
+    assert!(
+        mixed.contains("budget exhausted") && !mixed.contains("invalid analysis"),
+        "{mixed}"
+    );
 }
 
 #[test]
