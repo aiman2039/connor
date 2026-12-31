@@ -259,6 +259,8 @@ impl Render {
                 return;
             }
             let mut x = Span::raw(&text[..offset]).width();
+            // Share one OSC 8 ID across the label, including partial redraws.
+            let open = format!("\x1b]8;id=connor-{y}-{x};{uri}\x1b\\");
             let end = x + Span::raw(label).width();
             while x < end {
                 let Ok(col) = u16::try_from(x) else { break };
@@ -268,7 +270,7 @@ impl Render {
                 let Some(width) = std::num::NonZeroU16::new(cell.cell_width()) else {
                     break;
                 };
-                let symbol = format!("\x1b]8;;{uri}\x1b\\{}\x1b]8;;\x1b\\", cell.symbol());
+                let symbol = format!("{open}{}\x1b]8;;\x1b\\", cell.symbol());
                 cell.set_symbol(&symbol)
                     .set_diff_option(CellDiffOption::ForcedWidth(width));
                 x += usize::from(width.get());
@@ -1216,12 +1218,12 @@ mod tests {
         let lines = LineHelpers::markdown("[open](./sidebar.html) and `sidebar.html`", 80);
         let mut buffer = Buffer::with_lines(lines.clone());
         Render::file_links(&mut buffer, (0, &lines[0]), "/tmp/work tree");
-        for x in [2, 29] {
+        for x in (2..6).chain(29..41) {
             let cell = &buffer[(x, 0)];
-            assert!(
-                cell.symbol()
-                    .contains("file:///tmp/work%20tree/sidebar.html")
-            );
+            let start = if x < 6 { 2 } else { 29 };
+            assert!(cell.symbol().starts_with(&format!(
+                "\x1b]8;id=connor-0-{start};file:///tmp/work%20tree/sidebar.html\x1b\\"
+            )));
             assert_eq!(cell.cell_width(), 1);
         }
         assert_eq!(buffer[(6, 0)].symbol(), "]");
