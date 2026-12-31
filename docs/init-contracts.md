@@ -26,7 +26,10 @@ The effects list covers direct file, network and process references only.
 Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, draft review and repair.
 
 In a root thread in `connor tui`, use `/init --auto --refresh` to preview the main checkout with the thread's model.
-The preview can send source text to the model and use up to 1,000 requests.
+The preview sends source text to the selected model. Its default limit is the larger of 1,000 requests and the estimate plus 25%.
+Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
+Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API model.
+The progress bar counts requests against the estimate. Files without indexed definitions still get source review and appear as warnings.
 If components need setup, apply that preview first and repeat the command.
 The TUI shows progress and checks the final contracts before it offers the diff.
 Choose **Apply changes** to write the displayed files or **Drop changes** to discard them.

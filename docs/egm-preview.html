@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Connor · EGM refresh</title>
+<style>
+body{background:#10141d;color:#dfe6f3;font:16px system-ui;margin:6vw auto;padding:0 5%;max-width:960px}h1{font-size:clamp(26px,5vw,48px);letter-spacing:-.04em;margin:.3em 0 1em}small,b{color:#7ad9f5;letter-spacing:.1em}section{background:#080c14;border:1px solid #343c50;border-radius:12px;margin:12px 0 36px;padding:24px;font:clamp(12px,2vw,16px)/1.9 monospace;overflow-wrap:anywhere}header{border-bottom:1px solid #343c50;color:#99a9be;padding-bottom:12px;margin-bottom:16px}i{color:#62e6ae;font-style:normal}em{color:#ffce75;font-style:normal}select,input,button{background:#1a2334;color:inherit;border:1px solid #415067;padding:7px;border-radius:6px;font:inherit}input{width:6em}button{cursor:pointer;color:#7ad9f5}footer{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px}code{color:#adbad0}</style>
+<small>CONNOR / TERMINAL UI &nbsp; · &nbsp; INTERACTIVE MOCKUP</small><h1>Refresh repository contracts</h1>
+<small>01 &nbsp; BEFORE</small><section><header>Init</header>Model request 312 of up to 1000<br>Preview only. No files applied.</section>
+<small>02 &nbsp; AFTER · SAMPLE DATA</small>
+<footer><label>Agent <select id="agent"><option>thread</option><option>cli:codex</option><option>cli:claude</option></select></label><label>Call limit <input type=number min=1 id="limit" value=1600></label><button id="run">Simulate progress</button></footer>
+<code id="cmd"></code>
+<section><header>Init &nbsp; / &nbsp; Main checkout</header><b id="name"></b><br>50 components · 956 ranges · ~1290 calls<br><em>13 gaps · partial index · source review continues</em><br><br><i id="bar"></i><br><span id="file"></span><br><br>Preview only · No files applied</section>
+<script>
+let n=312,t;const el=id=>document.getElementById(id);
+function paint(){let max=+el('limit').value||1,a=el('agent').value,k=Math.min(24,Math.floor(24*n/1290));
+el('cmd').textContent='/init --auto --refresh --agent '+a+' --max-calls '+max;
+el('name').textContent='EGM · '+a;
+el('bar').textContent='█'.repeat(k)+'░'.repeat(24-k)+'  '+n+' / ~1290 requests';
+el('file').textContent=n>=1290?'Review changes · Apply or drop':n>=max?'Call limit reached':n<956?'Analyze · apps/cli/src/auto/draft.rs:1–172':'Review · apps/cli/.connor.md'}
+document.oninput=paint;el('run').onclick=()=>{clearInterval(t);n=0;t=setInterval(()=>{n=Math.min(n+15,1290,+el('limit').value);paint();if(n>=1290||n>=+el('limit').value)clearInterval(t)},65)};paint()</script>

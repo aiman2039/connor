@@ -1003,6 +1003,30 @@ impl Controller {
     }
 
     /// The open thread's provider and model, or the next new thread's.
+    pub(super) fn refresh_agent(&self, raw: &str) -> Result<ThreadHeader, String> {
+        let mut header = self
+            .open
+            .as_ref()
+            .ok_or("Open a thread first")?
+            .header
+            .clone();
+        if raw == "thread" {
+            return Ok(header);
+        }
+        if CliStates::instance_of(raw).is_some() {
+            Self::locked(Some(raw), None, None)?;
+            header.provider = raw.to_string();
+            header.model = String::new();
+        } else {
+            let choice = ModelChoice::parse(raw, &self.current_choice().account())
+                .map_err(|e| e.to_string())?;
+            header.provider = choice.account().label();
+            header.model = choice.model;
+            Self::locked(Some(&header.provider), Some(&header.model), None)?;
+        }
+        Ok(header)
+    }
+
     fn current_choice(&self) -> ModelChoice {
         let from_header = self.open.as_ref().and_then(|open| {
             let account = ApiAccount::parse(&open.header.provider)?;

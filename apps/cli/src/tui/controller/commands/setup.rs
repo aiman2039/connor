@@ -58,8 +58,12 @@ struct InitWork {
 impl Controller {
     pub(super) fn setup_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
-            "init" if cmd.arg(0) == Some("--auto") && cmd.arg(1) == Some("--refresh") => {
-                self.start_auto_refresh()
+            "init"
+                if cmd.arg(0) == Some("--auto")
+                    && cmd.arg(1).and_then(|a| a.split_whitespace().next())
+                        == Some("--refresh") =>
+            {
+                self.start_auto_refresh(cmd.arg(1).unwrap_or_default())
             }
             "init" if cmd.arg(1).is_some() || cmd.arg(0).is_some_and(|a| a.starts_with("--")) => {
                 Err("Use /init [component] or /init --auto --refresh".into())
@@ -69,7 +73,7 @@ impl Controller {
         }
     }
 
-    fn start_auto_refresh(&mut self) -> Result<(), String> {
+    fn start_auto_refresh(&mut self, options: &str) -> Result<(), String> {
         if matches!(self.init, InitState::Asking(_)) {
             return Err("An /init is already running".into());
         }
@@ -85,31 +89,71 @@ impl Controller {
             .clone();
         if let InitState::Preview(id, preview) = &self.init
             && id == &owner
+            && options.trim() == "--refresh"
         {
             let (view, panel) = Self::auto_window(preview);
             self.app.overlay = Some(view);
             self.app.choice = Some(panel);
             return Ok(());
         }
-        let model = self.init_model(".connor.md")?;
+        let mut args = options.split_whitespace().skip(1);
+        let mut agent = "thread";
+        let mut limit = None;
+        while let Some(key) = args.next() {
+            match key {
+                "--agent" => {
+                    agent = args
+                        .next()
+                        .ok_or("Specify thread, cli:<id> or provider/model")?;
+                }
+                "--max-calls" => {
+                    limit = Some(
+                        args.next()
+                            .and_then(|n| n.parse::<usize>().ok())
+                            .filter(|n| *n > 0)
+                            .ok_or("Expected a positive call limit")?,
+                    );
+                }
+                _ => return Err(format!("Unknown option {key}. Use --agent or --max-calls.")),
+            }
+        }
+        let header = self.refresh_agent(agent)?;
+        let label = format!("EGM · {} {}", header.provider, header.model);
+        let model = (
+            if agent == "thread" {
+                self.init_model(".connor.md")?.0
+            } else {
+                self.client_for(&header)?
+            },
+            header.model,
+            limit,
+        );
+        let title = label.clone();
         let root = self.root.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.bridge.handle().spawn_blocking(move || {
             let result = AutoPreview::prepare(&root, model, |line| {
-                let _ = tx.send(Ok(InitDone::Progress(line)));
+                let _ = tx.send(Ok(InitDone::Progress(format!("{label}\n{line}"))));
             });
             let _ = tx.send(result.map(|preview| InitDone::Preview(owner, preview)));
         });
         self.init = InitState::Asking(rx);
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
-            vec!["Indexing the main checkout for /init --auto --refresh…".into()],
+            vec![
+                title,
+                "Indexing the main checkout for /init --auto --refresh…".into(),
+            ],
         ));
         Ok(())
     }
 
     fn auto_window(preview: &AutoPreview) -> (Overlay, Panel) {
-        let mut lines = vec![preview.summary.clone()];
+        let mut lines = preview
+            .summary
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         lines.extend(preview.diff().lines().map(str::to_string));
         let view = Overlay {
             diff: true,
@@ -250,7 +294,10 @@ impl Controller {
             if self.overlay_is(INIT_TITLE) {
                 self.app.overlay = Some(Overlay::new(
                     INIT_TITLE,
-                    vec![line.clone(), "Preview only. No files applied.".into()],
+                    line.lines()
+                        .chain(["Preview only · No files applied"])
+                        .map(str::to_owned)
+                        .collect(),
                 ));
             }
             return;
@@ -320,7 +367,10 @@ impl Controller {
             }
             Err(reason) => {
                 if waiting {
-                    self.app.overlay = None;
+                    self.app.overlay = Some(Overlay::new(
+                        INIT_TITLE,
+                        vec!["Stopped · No preview applied".into(), reason.clone()],
+                    ));
                 }
                 self.app
                     .transcript

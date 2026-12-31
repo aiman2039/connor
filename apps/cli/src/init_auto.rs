@@ -279,6 +279,8 @@ struct ReportingModel<F> {
     asker: ApiAsker,
     calls: std::sync::atomic::AtomicUsize,
     progress: F,
+    estimate: usize,
+    status: String,
 }
 
 impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
@@ -287,15 +289,40 @@ impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
             .calls
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             + 1;
-        (self.progress)(format!("Model request {count} of up to 1000"));
-        self.asker.ask(ask)
+        let target = ask
+            .user
+            .lines()
+            .find(|line| line.starts_with("Final contract ") || line.starts_with("### Component "))
+            .or_else(|| ask.user.lines().next())
+            .unwrap_or_default();
+        let phase = if ask.schema["properties"].get("issues").is_some() {
+            "Review"
+        } else if ask.schema["properties"].get("range").is_some() {
+            "Analyze"
+        } else {
+            "Draft"
+        };
+        let done = (count - 1)
+            .saturating_mul(24)
+            .checked_div(self.estimate)
+            .unwrap_or(0)
+            .min(24);
+        let task = format!("{phase} · {}", target.chars().take(140).collect::<String>());
+        (self.progress)(format!(
+            "{}\n{}{}  {count} / ~{} requests\n{task}",
+            self.status,
+            "█".repeat(done),
+            "░".repeat(24 - done),
+            self.estimate
+        ));
+        self.asker.ask(ask).map_err(|e| format!("{task}: {e}"))
     }
 }
 
 impl AutoPreview {
     pub(crate) fn prepare(
         root: &Path,
-        (client, model): (Arc<ModelClient>, String),
+        (client, model, limit): (Arc<ModelClient>, String, Option<usize>),
         progress: impl Fn(String) + Sync,
     ) -> Result<Self, String> {
         use crate::auto::{DEFAULT_ROUNDS, Draft};
@@ -314,13 +341,30 @@ impl AutoPreview {
             (draft,"Create the missing components first. Repeat /init --auto --refresh after applying this setup.".to_string())
         } else {
             progress("Scanning repository evidence…".into());
-            let contracts = crate::contracts::Contracts::scan_to(
-                root,
-                &scip,
-                &plan,
-                None,
-                &mut std::io::sink(),
-            )?;
+            let mut log = Vec::new();
+            let contracts =
+                crate::contracts::Contracts::scan_to(root, &scip, &plan, None, &mut log)?;
+            let ranges: usize = contracts.parts.values().map(|p| p.chunks.len()).sum();
+            let estimate = ranges
+                + contracts.parts.len()
+                + 2 * contracts
+                    .parts
+                    .values()
+                    .map(|p| p.chunks.len().div_ceil(8).max(1))
+                    .sum::<usize>();
+            let budget = limit.unwrap_or_else(|| 1000.max(estimate + estimate.div_ceil(4)));
+            let warnings = contracts
+                .gaps
+                .iter()
+                .filter(|g| g.ends_with(": no indexed definitions"))
+                .cloned()
+                .collect::<Vec<_>>();
+            let status = format!(
+                "{} components · {ranges} ranges · limit {budget}\n{} index gaps · source review continues",
+                contracts.parts.len(),
+                warnings.len()
+            );
+            progress(status.clone());
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -333,12 +377,14 @@ impl AutoPreview {
                 },
                 calls: 0.into(),
                 progress,
+                estimate,
+                status,
             };
             let analysis = crate::analysis::Analysis {
                 source: &source,
                 contracts: &contracts,
                 root,
-                remaining: 1000.into(),
+                remaining: budget.into(),
                 tokens: usize::MAX.into(),
                 rounds: DEFAULT_ROUNDS,
                 preview: true,
@@ -354,7 +400,8 @@ impl AutoPreview {
                 },
                 &analysis,
             )?;
-            let gaps = contracts.render_to(&mut outcome.draft, true, &mut std::io::sink())?;
+            let mut gaps = contracts.render_to(&mut outcome.draft, true, &mut log)?;
+            gaps.retain(|g| !warnings.contains(g));
             if outcome.failed()
                 || !gaps.is_empty()
                 || !outcome.populate.skipped.is_empty()
@@ -375,9 +422,11 @@ impl AutoPreview {
             (
                 outcome.draft,
                 format!(
-                    "{} components, {} model requests",
+                    "{} components, {} model requests · {} index warnings\n{}",
                     contracts.parts.len(),
-                    source.calls.into_inner()
+                    source.calls.into_inner(),
+                    warnings.len(),
+                    warnings.join("\n")
                 ),
             )
         };
