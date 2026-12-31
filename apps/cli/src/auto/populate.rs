@@ -261,7 +261,37 @@ impl Populate<'_> {
         draft: &mut Draft,
         outcome: &mut PopulateOutcome,
     ) -> Result<(), String> {
-        let parts: Vec<&str> = batch.iter().map(|p| p.part.as_str()).collect();
+        // Read accepted drafts at synthesis time so a resumed run sees the same
+        // direct children as an uninterrupted run, including in-memory previews.
+        let mut parts = Vec::new();
+        for pending in batch {
+            parts.push(pending.part.clone());
+            for component in self.components {
+                let child = &component.folder;
+                if child == &pending.folder || !Self::inside(child, &pending.folder) {
+                    continue;
+                }
+                let parent = self
+                    .components
+                    .iter()
+                    .map(|c| &c.folder)
+                    .filter(|f| *f != child && Self::inside(child, f))
+                    .max_by_key(|f| Self::depth(f));
+                if parent != Some(&pending.folder) {
+                    continue;
+                }
+                if let Some(text) = draft.read(&Draft::spec_path(child)) {
+                    let contract = text
+                        .split("<!-- connor:evidence ")
+                        .next()
+                        .unwrap_or_default();
+                    parts.push(format!(
+                        "Child contract (claims to check against evidence): {}",
+                        json!({"folder":child,"contract":contract.trim()})
+                    ));
+                }
+            }
+        }
         let user = format!(
             "{}\n{FILL_INSTRUCTIONS}\n{PURPOSE_NOTE}\n{rules_note}\nAnswer with `components`: one object per component above, with `component` set to its folder.",
             parts.join("\n")

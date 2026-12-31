@@ -5,12 +5,8 @@ use crate::{
 use connor_backend::scope::AtomicFile;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
     path::Path,
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 pub(crate) struct Analysis<'a> {
@@ -22,7 +18,6 @@ pub(crate) struct Analysis<'a> {
     pub(crate) rounds: usize,
     pub(crate) preview: bool,
     pub(crate) legacy: bool,
-    pub(crate) children: Mutex<BTreeMap<String, String>>,
 }
 impl Analysis<'_> {
     fn call(&self, ask: &Ask) -> Result<Value, String> {
@@ -168,13 +163,6 @@ impl JsonAsker for Analysis<'_> {
         for (folder, part) in &self.contracts.parts {
             if ask.user.contains(&format!("### Component `{folder}`\n")) {
                 originals.extend(part.chunks.iter().cloned());
-                for (child, summary) in self.children.lock().map_err(|e| e.to_string())?.iter() {
-                    if folder == "." || child.starts_with(&format!("{folder}/")) {
-                        request
-                            .user
-                            .push_str(&format!("\nReviewed child proposal {child}: {summary}"));
-                    }
-                }
             }
         }
         let context = request.user.clone();
@@ -186,17 +174,9 @@ impl JsonAsker for Analysis<'_> {
             }
             let review = self.review(&format!("{context}\nDraft:\n{proposal}"), &originals)?;
             if review.is_empty() {
-                for item in proposal["components"]
+                proposal["components"]
                     .as_array()
-                    .ok_or("missing reviewed components")?
-                {
-                    if let Some(folder) = item["component"].as_str() {
-                        self.children
-                            .lock()
-                            .map_err(|e| e.to_string())?
-                            .insert(folder.into(), item.to_string());
-                    }
-                }
+                    .ok_or("missing reviewed components")?;
                 return Ok(proposal);
             }
             if round == self.rounds {
