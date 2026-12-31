@@ -751,7 +751,7 @@ impl InitCommand {
         tools::ToolsGate::offer(&root)?;
         let scip = ScipIndex::new();
         let mut plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
-        let contracts = contracts::Contracts::scan(&root, &scip, &plan, component.as_deref())?;
+        let mut contracts = contracts::Contracts::scan(&root, &scip, &plan, component.as_deref())?;
         if *auto {
             Self::print_splits(&plan.splits);
             return init_auto::InitAutoCommand::execute(&init_auto::InitAutoArgs {
@@ -777,6 +777,9 @@ impl InitCommand {
         .contains(&true)
         {
             return Err("`--provider`, `--model` and `--effort` need `--auto`".to_string());
+        }
+        if *refresh {
+            plan.files.append(&mut contracts.missing);
         }
         if component.is_some() {
             plan.files.retain(|f| {
