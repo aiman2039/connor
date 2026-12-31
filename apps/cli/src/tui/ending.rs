@@ -94,7 +94,7 @@ impl Ending {
         match ended {
             Ended::Ui(Ok(UiEnd::Idle)) => {
                 Self::keep_unsaved(&held.unsaved);
-                runtime.block_on(HookHelpers::end_all_sessions());
+                Self::finish_idle(runtime, RUNTIME_LIMIT);
                 Ok(ExitCode::SUCCESS)
             }
             Ended::Ui(Ok(UiEnd::Forced)) => {
@@ -160,6 +160,14 @@ impl Ending {
         let _ = writeln!(std::io::stderr(), "{line}");
     }
 
+    fn finish_idle(runtime: Runtime, limit: Duration) {
+        runtime.block_on(async {
+            let _ = tokio::time::timeout(HOOKS_LIMIT, HookHelpers::end_all_sessions()).await;
+        });
+        // Indexing can still be running on the blocking pool after the UI closes.
+        runtime.shutdown_timeout(limit);
+    }
+
     /// Cancels every run and waits for `limit` until they saved, then runs the
     /// `session_end` hooks.
     async fn stop_runs(threads: &TuiThreads, limit: Duration) {
@@ -205,6 +213,24 @@ impl Ending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_exit_does_not_wait_for_blocking_index_work() -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let (started, ready) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        runtime.spawn_blocking(move || {
+            let _ = started.send(());
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        ready.recv_timeout(Duration::from_secs(5))?;
+        Ending::finish_idle(runtime, Duration::from_millis(20));
+        // The worker must still be waiting. An unbounded shutdown loses the receiver.
+        release.send(())?;
+        Ok(())
+    }
 
     async fn first(ran: Result<UiEnd, String>, signal: impl Future<Output = u8>) -> Ended {
         let (tx, mut ui_end) = oneshot::channel();

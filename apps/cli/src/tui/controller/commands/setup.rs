@@ -40,10 +40,16 @@ pub enum InitState {
     #[default]
     Idle,
     /// Its task runs; the result arrives here.
-    Asking(Receiver<Result<InitDone, String>>),
+    Asking(InitTask),
     /// The proposal waits for the user, in its window or until `/init` shows it.
     Proposed(SpecProposal),
     Preview(String, AutoPreview),
+}
+
+pub struct InitTask {
+    result: Receiver<Result<InitDone, String>>,
+    // Closing the UI drops the only receiver and cancels all preview requests.
+    _preview: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 /// What the background task needs.
@@ -130,13 +136,17 @@ impl Controller {
         let title = label.clone();
         let root = self.root.clone();
         let (tx, rx) = std::sync::mpsc::channel();
+        let (stop, lifetime) = tokio::sync::watch::channel(());
         self.bridge.handle().spawn_blocking(move || {
-            let result = AutoPreview::prepare(&root, model, |line| {
+            let result = AutoPreview::prepare(&root, model, stop, |line| {
                 let _ = tx.send(Ok(InitDone::Progress(format!("{label}\n{line}"))));
             });
             let _ = tx.send(result.map(|preview| InitDone::Preview(owner, preview)));
         });
-        self.init = InitState::Asking(rx);
+        self.init = InitState::Asking(InitTask {
+            result: rx,
+            _preview: Some(lifetime),
+        });
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
             vec![
@@ -211,7 +221,10 @@ impl Controller {
         self.bridge.handle().spawn(async move {
             let _ = tx.send(Self::init_work(work).await);
         });
-        self.init = InitState::Asking(rx);
+        self.init = InitState::Asking(InitTask {
+            result: rx,
+            _preview: None,
+        });
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
             vec![
@@ -284,7 +297,7 @@ impl Controller {
         let InitState::Asking(rx) = &self.init else {
             return;
         };
-        let result = match rx.try_recv() {
+        let result = match rx.result.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
