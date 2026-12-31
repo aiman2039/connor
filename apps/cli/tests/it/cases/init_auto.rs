@@ -350,6 +350,8 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     };
     std::fs::write(&path, json!([range("a")]).to_string()).unwrap();
     let stopped = run("1");
+    assert!(text(&stopped).contains("1 model call; cost unknown; ~"));
+    assert!(text(&stopped).contains("rerun connor init --auto"));
     assert!(
         text(&stopped).contains("budget exhausted"),
         "{}",
@@ -369,6 +371,7 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     )
     .unwrap();
     let rejected = run("6");
+    assert!(text(&rejected).contains("6 model calls; cost unknown; ~"));
     assert!(!rejected.status.success());
     assert!(
         text(&rejected).contains("unsupported final rule"),
@@ -407,6 +410,7 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     std::fs::write(&contract, format!("Owner change\n{saved}")).unwrap();
     let edited = specs(&dir);
     let blocked = preview("0");
+    assert!(text(&blocked).contains("0 model calls; cost unknown; ~0 input tokens"));
     assert!(!blocked.status.success());
     assert!(
         text(&blocked).contains("budget exhausted"),
@@ -429,6 +433,33 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     assert!(preview("1").status.success());
     assert!(!preview("0").status.success());
     assert_eq!(edited, specs(&dir));
+}
+
+#[test]
+fn exhausted_budget_reports_each_parallel_range() {
+    let dir = fixture(&[("package.json", "{}"), ("README.md", "Example")]);
+    let path = script(&dir, &[]);
+    let out = connor(
+        &dir,
+        &[
+            "init",
+            "--auto",
+            "--strict",
+            "--max-calls",
+            "0",
+            "--scripted",
+            path.to_str().unwrap(),
+        ],
+    );
+    let report = text(&out);
+    assert!(!out.status.success());
+    for file in ["README.md", "package.json"] {
+        assert!(
+            report.contains(&format!("{file}:1-1: model call budget exhausted")),
+            "{report}"
+        );
+    }
+    assert!(report.contains("0 model calls; cost unknown; ~0 input tokens"));
 }
 
 #[test]

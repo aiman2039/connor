@@ -42,7 +42,6 @@ impl InitAutoCommand {
     /// The model is picked (and its key checked) before anything is written.
     pub(crate) fn execute(args: &InitAutoArgs<'_>) -> Result<ExitCode, String> {
         let asker = Self::asker(args)?;
-        let scip = ScipIndex::new();
         let analysis = crate::analysis::Analysis {
             source: asker.as_ref(),
             contracts: &args.contracts,
@@ -53,6 +52,31 @@ impl InitAutoCommand {
             preview: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
         };
+        let result = Self::run(args, &analysis);
+        let used = |counter: &std::sync::atomic::AtomicUsize| {
+            counter.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let calls = args.max_calls - used(&analysis.remaining);
+        let _ = writeln!(
+            std::io::stderr(),
+            "{calls} model {}; cost unknown; ~{} input tokens",
+            if calls == 1 { "call" } else { "calls" },
+            args.max_input_tokens - used(&analysis.tokens)
+        );
+        if !result.as_ref().is_ok_and(|code| *code == ExitCode::SUCCESS) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Verification incomplete. After fixing the reported problems, rerun connor init --auto with the same options to reuse saved checkpoints."
+            );
+        }
+        result
+    }
+
+    fn run(
+        args: &InitAutoArgs<'_>,
+        analysis: &crate::analysis::Analysis<'_>,
+    ) -> Result<ExitCode, String> {
+        let scip = ScipIndex::new();
         let mut outcome = AutoInit::run(
             &AutoInput {
                 root: args.root,
@@ -61,7 +85,7 @@ impl InitAutoCommand {
                 component: args.component,
                 max_rounds: args.max_rounds,
             },
-            &analysis,
+            analysis,
         )?;
         let gaps = args.contracts.render(&mut outcome.draft, args.refresh)?;
         if (!args.dry_run || args.strict)
@@ -71,14 +95,7 @@ impl InitAutoCommand {
         {
             analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
         }
-        let _ = writeln!(
-            std::io::stderr(),
-            "{} model calls; cost unknown",
-            args.max_calls
-                - analysis
-                    .remaining
-                    .load(std::sync::atomic::Ordering::Relaxed)
-        );
+        Self::print(&outcome);
         if args.strict
             && (!gaps.is_empty()
                 || !outcome.populate.skipped.is_empty()
@@ -88,7 +105,6 @@ impl InitAutoCommand {
                 "incomplete evidence or review; rerun init --auto --refresh --strict".into(),
             );
         }
-        Self::print(&outcome);
         Ok(if outcome.failed() {
             ExitCode::from(crate::EXIT_FINDINGS)
         } else {

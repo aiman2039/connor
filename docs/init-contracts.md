@@ -30,6 +30,8 @@ Review the files for embedded secrets first.
 Hidden and ignored files, build directories and common credential paths are excluded.
 The estimate uses four bytes per source token. It excludes repeated review context, retries and output.
 Actual cost depends on the provider. The default limit is 1000 requests.
+If a run fails, the summary includes attempted model calls and estimated input tokens.
+Requests blocked by a budget count toward neither total.
 Use `--max-input-tokens 50000` to limit the estimated input across requests.
 This does not limit the provider invoice or the actual token count.
 Each request has a 180 second timeout. A prompt over 256 KB requires a smaller component.

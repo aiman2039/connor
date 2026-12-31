@@ -31,9 +31,15 @@ impl Analysis<'_> {
                 n.checked_sub(estimate)
             })
             .map_err(|_| "estimated input token budget exhausted; rerun with --max-input-tokens")?;
-        self.remaining
+        if self
+            .remaining
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .map_err(|_| "model call budget exhausted; rerun with --max-calls")?;
+            .is_err()
+        {
+            // No request was sent. Return the tokens reserved for it.
+            self.tokens.fetch_add(estimate, Ordering::SeqCst);
+            return Err("model call budget exhausted; rerun with --max-calls".into());
+        }
         self.source.ask(ask)
     }
     pub(crate) fn verify_saved(
@@ -140,11 +146,23 @@ impl Analysis<'_> {
                     .iter()
                     .map(|c| scope.spawn(move || self.analyze(c)))
                     .collect::<Vec<_>>();
-                for worker in workers {
-                    notes.push('\n');
-                    notes.push_str(&worker.join().map_err(|_| "analysis worker failed")??);
+                let mut errors = Vec::new();
+                for (chunk, worker) in batch.iter().zip(workers) {
+                    let range = chunk.lines().next().unwrap_or_default();
+                    match worker.join() {
+                        Ok(Ok(note)) => {
+                            notes.push('\n');
+                            notes.push_str(&note);
+                        }
+                        Ok(Err(reason)) => errors.push(reason),
+                        Err(_) => errors.push(format!("{range}: analysis worker failed")),
+                    }
                 }
-                Ok::<_, String>(())
+                if errors.is_empty() {
+                    Ok(())
+                } else {
+                    Err(errors.join("\n"))
+                }
             })?;
         }
         Ok(notes)
