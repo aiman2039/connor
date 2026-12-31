@@ -80,7 +80,7 @@ async fn without_an_answer_that_counts_the_user_is_asked() {
     for (path, script) in [
         ("b/new.txt", "exit 7"),
         ("b/new.txt", "echo just a note"),
-        ("a/.connor.md", r#"echo '{"decision":"allow"}'"#),
+        ("connor-api.json", r#"echo '{"decision":"allow"}'"#),
     ] {
         let mut f = Fixture::new(write_to(path));
         own_hooks(&f, &[(HookEvent::PermissionRequest, script)]);

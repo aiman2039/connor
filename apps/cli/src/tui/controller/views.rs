@@ -184,7 +184,14 @@ impl Controller {
         self.refresh_threads();
     }
 
+    pub(super) fn refresh_workspace(&mut self) {
+        let dir = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
+        self.app.status.directory = dir.display().to_string();
+        self.app.status.branch = crate::tui::system::git_branch(dir);
+    }
+
     pub(super) fn refresh_threads(&mut self) {
+        self.refresh_workspace();
         self.listed_at = std::time::Instant::now();
         let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
@@ -369,6 +376,8 @@ impl Controller {
         let permission =
             PermissionStore::user().map_or_default(|store| PermissionsView::of(&store).mode);
         let common = Status {
+            directory: gate_root.display().to_string(),
+            branch: self.app.status.branch.clone(),
             gate_off,
             permission,
             compact_at: self.effective_compact_at(),
@@ -401,7 +410,6 @@ impl Controller {
             cli: CliStates::instance_of(&header.provider)
                 .and_then(|_| CliStates::new(&self.root).load(&header.id)),
             scope: self.scope(),
-            branch: header.worktree.as_ref().map(|w| w.branch.clone()),
             thread_id: Some(header.id.clone()),
             running: self.app.status.running,
             cancelling: self.app.status.cancelling,

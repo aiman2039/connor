@@ -159,6 +159,7 @@
   The menu is a list of fixed height docked above the message; the view stays visible above it.
   The rule above the message shows provider → model → effort (`Status::runs_on`) at every width; for a CLI instance they come from the session's selectors (`CliModel` in `<id>.cli.json`).
   During a run, a line above it says the current action, its time and the run's time (`WorkerBeat::activity`, the same source as the worker rows).
+  The second row shows the working directory and Git branch. Hover for full values or use `/pwd` and `/branch`.
   The terminal reports the mouse wheel (`TerminalGuard::wheel`), which scrolls and never changes the message; output of a run keeps the lines the user scrolled up to (`App::hold_line`).
   A permission request that appears over a draft, or that the user types over, stays as one line above the message and gets the keys again when the message is empty (`Panel::come_back`).
   Below `ROOMY` rows it gets the whole screen.
@@ -315,7 +316,7 @@
   The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
 - Context transfer (#728, docs/agent.md "Context across fork, compact and handoff"): a fork keeps `prompt_parts` (and the pack on the same scope); the compaction summary leaves the system prompt out; a CLI handoff seed carries the pack sections that are on and the pins.
   An accepted change request's note adds the code edges between the two components (`ScopePack::boundary`).
-  "Save lessons to .connor.md…" (thread menu) fills the composer; the write waits for the spec approval. `AgentThread.context_use` (`agent/threads/context_use.rs`) counts tool calls and the pack sections they name.
+  "Save lessons to .connor.md…" (thread menu) fills the composer; the write asks for approval in `ask` mode. `AgentThread.context_use` (`agent/threads/context_use.rs`) counts tool calls and the pack sections they name.
 
 ## Agent tools
 
@@ -339,10 +340,10 @@
 - Permissions (#848, docs/agent.md "Permissions"): the `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`, user-level sources only; `agent/toolbox/permissions.rs`).
   `auto`: a command, an MCP call or a write outside the scope runs without asking (`PermissionMode::allows`; the runner retries the call as approved, `RunLimits::permissions`);
   `ask`: each one stops and asks.
-  Always asked or refused, in both modes: plan mode, rule files (`.connor.md`, `.connor.jsonc`, the API snapshot, the local settings file), the turn-end gate, review fields;
-  in `auto` a change to a test behind `holds` runs, and the unsandboxed escalation runs unless an `ask` rule names it.
+  Always asked or refused, in both modes: plan mode, the API snapshot, the local settings file, the turn-end gate, review fields;
+  in `auto` edits to `.connor.md`, `.connor.jsonc` and tests behind `holds` run, and the unsandboxed escalation runs unless an `ask` rule names it.
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
-  `.cargo/config.toml` sets `CONNOR_PERMISSIONS=ask` for `cargo test` / `cargo run` (the tests check the prompts); `scripts/run_local.sh` sets `auto`.
+  The Nextest setup script `permission-prompts` sets `CONNOR_PERMISSIONS=ask`. Local runs use the normal settings.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
   They apply to `run_command` and to a CLI thread's plain command line (no shell operator; else the mode decides).
   Built-in rule (`CommandRules::install`, `INSTALL_COMMANDS`): a package install asks, also with `auto`, after the user's rules (an `allow` rule turns it off); on a CLI line it is found in any part of the line; the view has `builtinAsk`.

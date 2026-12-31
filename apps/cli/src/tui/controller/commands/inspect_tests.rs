@@ -93,6 +93,17 @@ fn open_thread(c: &mut Controller) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn workspace_commands_show_the_checkout() {
+    let root = repo();
+    let mut c = controller(&root);
+    type_line(&mut c, "/pwd");
+    assert!(overlay_text(&c).contains(&c.root.display().to_string()));
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/branch");
+    assert!(overlay_text(&c).contains(c.app.status.branch.as_deref().unwrap_or("No Git branch")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn goal_shows_and_changes_and_rename_sets_the_tree_label() {
     let root = repo();
     let mut c = controller(&root);

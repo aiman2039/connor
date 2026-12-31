@@ -306,7 +306,12 @@ impl FakeAgent {
     fn texts(prompt: &serde_json::Value) -> String {
         let blocks = prompt.as_array().unwrap().iter();
         let texts: Vec<_> = blocks.map(|b| b["text"].as_str().unwrap()).collect();
-        texts.join(" + ")
+        // The first prompt can include the scope pack before the scenario command.
+        let text = texts.join(" + ");
+        if text.starts_with("[context]") && text.ends_with("\n\ngo") {
+            return "go".to_string();
+        }
+        text
     }
 
     /// `go` leaves a command running, `finish` ends it after the turn. Every other prompt is

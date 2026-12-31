@@ -52,6 +52,20 @@ impl Controller {
             ("spec", _) => self.show_spec(cmd.arg(0)),
             ("components", _) => self.show_components(),
             ("feedback", _) => self.show_feedback(),
+            ("pwd" | "branch", _) => {
+                self.refresh_workspace();
+                let status = &self.app.status;
+                let (title, value) = if cmd.name() == "pwd" {
+                    ("Working directory", status.directory.as_str())
+                } else {
+                    (
+                        "Git branch",
+                        status.branch.as_deref().unwrap_or("No Git branch"),
+                    )
+                };
+                self.app.overlay = Some(Overlay::new(title, vec![value.to_string()]));
+                Ok(())
+            }
             ("goal", _) => self.goal(cmd.arg(0)),
             ("rename", _) => self.rename(cmd.arg(0).unwrap_or_default()),
             _ => Err(Self::not_wired(cmd)),

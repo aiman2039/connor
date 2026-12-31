@@ -25,7 +25,7 @@ use crate::tui::queue::QueueLines;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetKind, SheetLines, SheetRow};
 use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
 
-/// The top bar and a blank row.
+/// The top bar and the workspace row.
 const TOP: usize = 2;
 /// Rows the view keeps above a panel.
 const MIN_BODY: usize = 3;
@@ -66,10 +66,18 @@ impl Render {
         let (width, height) = (usize::from(area.width), usize::from(area.height));
         let dock = Self::dock(app, width, height);
         let room = height.saturating_sub(TOP + dock.lines.len() + 1);
-        let mut lines = vec![Self::top(app, width), Line::raw("")];
+        let mut lines = vec![Self::top(app, width), Self::workspace(&app.status, width)];
         let mut body = Self::body(app, width, room);
         body.truncate(room);
         body.resize(room, Line::raw(""));
+        if app.workspace_hover {
+            let status = &app.status;
+            let values = std::iter::once(status.directory.as_str()).chain(status.branch.as_deref());
+            let rows = values.flat_map(|s| LineHelpers::wrap(s, width.saturating_sub(2)));
+            for (line, row) in body.iter_mut().zip(rows) {
+                *line = Line::styled(format!(" {row}"), CHOSEN);
+            }
+        }
         lines.extend(body);
         let docked_at = lines.len();
         lines.extend(dock.lines);
@@ -116,6 +124,37 @@ impl Render {
     }
 
     // ----- the top bar -----
+
+    fn workspace(status: &Status, width: usize) -> Line<'static> {
+        let branch = status.branch.as_deref().unwrap_or_default();
+        let gap = if branch.is_empty() { "" } else { "  ⎇ " };
+        let space = width.saturating_sub(1 + Span::raw(gap).width());
+        let branch_width = Span::raw(branch).width().min(space / 2);
+        let tail = |text: &str, limit: usize| {
+            if Span::raw(text).width() <= limit {
+                return text.to_string();
+            }
+            if limit == 0 {
+                return String::new();
+            }
+            let mut used = 1;
+            let mut start = text.len();
+            for (i, ch) in text.char_indices().rev() {
+                used += Span::raw(ch.encode_utf8(&mut [0; 4]) as &str).width();
+                if used > limit {
+                    break;
+                }
+                start = i;
+            }
+            format!("…{}", &text[start..])
+        };
+        let path = tail(&status.directory, space - branch_width);
+        let remaining = space.saturating_sub(Span::raw(&path).width());
+        Line::from(vec![
+            Span::styled(format!(" {path}"), CODE),
+            Span::styled(format!("{gap}{}", tail(branch, remaining)), ACCENT),
+        ])
+    }
 
     fn top(app: &App, width: usize) -> Line<'static> {
         let files = app.changes.files.len();
@@ -1071,6 +1110,19 @@ mod tests {
                 row.trim_end().to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn workspace_keeps_suffixes_and_hover_shows_full_values() {
+        let mut app = App::default();
+        app.status.directory = "/long/working/directory".into();
+        app.status.branch = Some("feature/long-branch".into());
+        let rows = sized(&app, 32, 24);
+        shows(&rows[1], &["…", "directory", "branch"]);
+        app.workspace_hover = true;
+        let rows = sized(&app, 32, 24);
+        assert_eq!(rows[2].trim(), "/long/working/directory");
+        assert_eq!(rows[3].trim(), "feature/long-branch");
     }
 
     fn screen(app: &App) -> String {
