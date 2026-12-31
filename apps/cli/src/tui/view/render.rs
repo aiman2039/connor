@@ -456,7 +456,7 @@ impl Render {
             .selected
             .saturating_sub(room / 2)
             .min(trace.visible.len().saturating_sub(room));
-        let offset = trace.scroll.min(body.len().saturating_sub(room));
+        let offset = trace.offset(body.len().saturating_sub(room));
         for row in 0..room {
             let mut spans = Vec::new();
             if left > 0 {

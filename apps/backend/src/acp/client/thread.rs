@@ -364,7 +364,13 @@ impl Pass<'_> {
         (prompt, images): (&str, &[ImageRef]),
         waiting: Option<Waiting<'_>>,
     ) -> Result<CliTurnEnd, CliError> {
-        let session = self.states.load(self.id).and_then(|r| r.session_id);
+        let state = self.states.load(self.id).unwrap_or_default();
+        let session = state.session_id;
+        let model = self
+            .launch
+            .model
+            .clone()
+            .or_else(|| state.model.and_then(|m| m.model));
         let inbox = CliInbox::new(self.quota_root, self.id)
             .with_wrap(self.lasting.wrap().clone())
             .with_files(self.thread_root);
@@ -456,10 +462,11 @@ impl Pass<'_> {
         crate::agent::ThreadStore::new(self.quota_root).record_call(
             self.id,
             serde_json::json!({
-                "cli":true,"prompt":prompt,"error":error,
+                "cli":true,"prompt":prompt,"error":error,"model":model,
                 "index":thread.compacted_messages+start,
+                "end":thread.compacted_messages+thread.messages.len(),
                 "input":thread.messages.get(start.saturating_sub(1)).map(|m|&m.content),
-                "output":thread.messages.iter().skip(start).map(|m|&m.content).collect::<Vec<_>>()
+                "events":thread.messages.iter().skip(start).map(|m|serde_json::json!({"role":m.role,"content":m.content})).collect::<Vec<_>>()
             }),
         );
         end

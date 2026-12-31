@@ -51,7 +51,13 @@ impl Call {
             },
             input.lines().next().unwrap_or_default()
         );
-        let mut sections = vec![("Model input".into(), input)];
+        let mut sections = vec![
+            (
+                "Model".into(),
+                v["model"].as_str().unwrap_or("Unavailable").to_owned(),
+            ),
+            ("Model input".into(), input),
+        ];
         let mut rest = system;
         if let Some(parts) = v["sections"].as_array() {
             for part in parts {
@@ -74,7 +80,23 @@ impl Call {
         if cli {
             sections.push(("Connor → CLI".into(), prompt.into()));
         }
-        sections.push(("Response".into(), Self::text(&v["output"])));
+        if let Some(events) = v["events"].as_array() {
+            for event in events {
+                let title = match event["role"].as_str() {
+                    Some("user") => "User input / tool result",
+                    Some("assistant") => "Assistant",
+                    _ => "CLI event",
+                };
+                sections.push((title.into(), Self::text(&event["content"])));
+            }
+        } else {
+            let title = if cli {
+                "CLI events · roles unavailable"
+            } else {
+                "Response"
+            };
+            sections.push((title.into(), Self::text(&v["output"])));
+        }
         if let Some(reason) = error {
             sections.push(("Error".into(), reason.into()));
         }
@@ -94,7 +116,7 @@ pub struct Inspector {
     pub calls: Arc<Vec<Call>>,
     pub visible: Vec<usize>,
     pub selected: usize,
-    pub scroll: usize,
+    scroll: std::cell::Cell<usize>,
     pub query: String,
     pub searching: bool,
     pub filter: usize,
@@ -107,7 +129,7 @@ impl Inspector {
             .map_err(|e| e.to_string())?
             .into_iter()
             .rev()
-            .map(|h| (h.id, format!("{} · {} {}", h.goal, h.provider, h.model)))
+            .map(|h| (h.id, h.goal))
             .collect();
         if threads.is_empty() {
             return Err("No saved threads".into());
@@ -123,7 +145,7 @@ impl Inspector {
             calls: Arc::default(),
             visible: Vec::new(),
             selected: 0,
-            scroll: 0,
+            scroll: std::cell::Cell::new(0),
             query: String::new(),
             searching: false,
             filter: 0,
@@ -155,48 +177,80 @@ impl Inspector {
         let path = UserState::dir(&self.root)
             .join("threads")
             .join(format!("{id}.trace.ndjson"));
-        let mut calls = Vec::new();
+
         let mut previous = None;
-        let mut first = usize::MAX;
+        let mut cursor = 0usize;
+        let mut history = Vec::new();
+        let append_gap = |history: &mut Vec<Call>, mut cursor: usize, end: usize| {
+            let end = end.min(thread.messages.len());
+            while cursor < end {
+                if let Some(m) = thread.messages.get(cursor) {
+                    let body = Call::text(&serde_json::json!(m.content));
+                    history.push(Call {
+                        label: format!(
+                            "{:?} · {}",
+                            m.role,
+                            body.lines().next().unwrap_or_default()
+                        ),
+                        sections: vec![
+                            (format!("{:?}", m.role), body),
+                            (
+                                "System prompt".into(),
+                                "Unavailable for this historical message".into(),
+                            ),
+                        ],
+                        changed: false,
+                        error: false,
+                    });
+                }
+                cursor += 1;
+            }
+            cursor
+        };
         if path.is_file() && !path.is_symlink() {
             use std::io::BufRead as _;
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-            for line in std::io::BufReader::new(file).lines() {
-                let Ok(mut v) = serde_json::from_str::<Value>(&line.map_err(|e| e.to_string())?)
+            for line in std::io::BufReader::new(file).split(b'\n') {
+                let Ok(v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
                 else {
                     continue;
                 };
-                if calls.is_empty() {
-                    first = v["index"]
-                        .as_u64()
-                        .and_then(|i| usize::try_from(i).ok())
-                        .unwrap_or_default()
-                        .saturating_sub(thread.compacted_messages + 1);
+                if !v["input"].is_array() {
+                    continue;
                 }
-                calls.push(Call::from_record(&v, previous.as_deref()));
-                previous = v["system"].take().as_str().map(str::to_owned);
+                if let Some(start) = v["index"]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .and_then(|n| n.checked_sub(1))
+                {
+                    let relative = |i: usize| i.saturating_sub(thread.compacted_messages);
+                    cursor = append_gap(&mut history, cursor, relative(start));
+                    let count = |key: &str| v[key].as_array().map_or(0, Vec::len);
+                    let len = if v["cli"] == true {
+                        1 + count("output") + count("events")
+                    } else {
+                        count("input") + usize::from(v["output"].is_array())
+                    };
+                    let end = start.saturating_add(len);
+                    if v.get("end").is_none()
+                        || v["end"].as_u64().and_then(|n| usize::try_from(n).ok()) == Some(end)
+                    {
+                        cursor = cursor.max(relative(end));
+                    }
+                }
+                history.push(Call::from_record(&v, previous.as_deref()));
+                previous = v["system"].as_str().map(str::to_owned);
             }
         }
-        let mut history = Vec::new();
-        for m in thread.messages.iter().take(first) {
-            let body = Call::text(&serde_json::json!(m.content));
-            history.push(Call {
-                label: format!("{:?} · {}", m.role, body.lines().next().unwrap_or_default()),
-                sections: vec![
-                    (format!("{:?}", m.role), body),
-                    (
-                        "System prompt".into(),
-                        "Unavailable for this historical message".into(),
-                    ),
-                ],
-                changed: false,
-                error: false,
-            });
-        }
-        history.extend(calls);
+        append_gap(&mut history, cursor, thread.messages.len());
         self.calls = Arc::new(history);
         self.refresh();
         Ok(())
+    }
+    pub fn offset(&self, limit: usize) -> usize {
+        let offset = self.scroll.get().min(limit);
+        self.scroll.set(offset);
+        offset
     }
     fn refresh(&mut self) {
         let q = self.query.to_lowercase();
@@ -219,7 +273,7 @@ impl Inspector {
             .map(|(i, _)| i)
             .collect();
         self.selected = self.visible.len().saturating_sub(1);
-        self.scroll = 0;
+        self.scroll.set(0);
     }
     pub fn handle(&mut self, event: &Event) -> bool {
         use KeyCode::{
@@ -300,13 +354,13 @@ impl Inspector {
                     Up => self.selected.saturating_sub(1),
                     _ => (self.selected + 1).min(last),
                 };
-                self.scroll = 0;
+                self.scroll.set(0);
             }
-            PageUp => self.scroll = self.scroll.saturating_sub(5),
-            PageDown => self.scroll = self.scroll.saturating_add(5),
+            PageUp => self.scroll.set(self.scroll.get().saturating_sub(5)),
+            PageDown => self.scroll.set(self.scroll.get().saturating_add(5)),
             Enter => {
                 self.expanded = !self.expanded;
-                self.scroll = 0;
+                self.scroll.set(0);
             }
             _ => {}
         }

@@ -712,6 +712,7 @@ impl AgentRunner<'_> {
                     json!({
                         "model":self.model,"system":system,"sections":sections,"error":error,
                         "index":thread.compacted_messages+first+1,
+                        "end":thread.compacted_messages+thread.messages.len()+usize::from(reply.is_some()),
                         "input":messages.iter().skip(first).map(|m|&m.content).collect::<Vec<_>>(),
                         "output":reply.map(|r|&r.message.content)
                     }),
