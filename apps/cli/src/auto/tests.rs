@@ -125,6 +125,35 @@ fn large_spec() -> String {
 }
 
 #[test]
+fn resumed_parent_sees_the_saved_child_contract() {
+    let dir = fixture(&[(".connor.jsonc", "{}"), ("nested/leaf/.connor.jsonc", "{}")]);
+    let (child, _) = run(&dir, false, Some("nested/leaf"));
+    assert_eq!(child.populate.filled, ["nested/leaf"]);
+    let asker = ScriptedAsker::default();
+    let scip = ScipIndex::new();
+    let resumed = AutoInit::run(
+        &AutoInput {
+            root: &dir,
+            scip: &scip,
+            dry_run: true,
+            component: None,
+            max_rounds: 0,
+        },
+        &asker,
+    )
+    .unwrap();
+    assert_eq!(resumed.populate.filled, ["."]);
+    assert!(
+        asker
+            .asks
+            .borrow()
+            .iter()
+            .any(|ask| ask.user.contains("nested/leaf does its work.")
+                && ask.user.contains("nested/leaf keeps its state"))
+    );
+}
+
+#[test]
 fn fills_every_component_leaves_first_and_a_second_run_changes_nothing() {
     let large = large_spec();
     let dir = fixture(&[

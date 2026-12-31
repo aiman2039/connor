@@ -52,7 +52,6 @@ impl InitAutoCommand {
             rounds: args.max_rounds,
             preview: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
-            children: Default::default(),
         };
         let mut outcome = AutoInit::run(
             &AutoInput {
