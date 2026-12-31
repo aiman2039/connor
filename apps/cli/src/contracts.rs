@@ -19,7 +19,14 @@ pub(crate) struct Evidence {
     pub(crate) chunks: Vec<String>,
     pub(crate) body: String,
 }
+struct ChildUpdate<'a> {
+    parent: &'a str,
+    child: &'a str,
+    document: &'a str,
+}
+
 pub(crate) struct Contracts {
+    ancestors: Vec<(String, String)>,
     pub(crate) parts: BTreeMap<String, Evidence>,
     pub(crate) gaps: Vec<String>,
 }
@@ -370,7 +377,22 @@ impl Contracts {
             count + parts.len() * 2,
             bytes / 4
         );
-        Ok(Self { parts, gaps })
+        // Keep ancestor prose and sibling evidence out of model requests.
+        let mut ancestors = Vec::new();
+        if let Some(mut child) = scope {
+            while let Some(parent) = owner_of_parent(child, &names) {
+                if root.join(parent).join(".connor.md").is_symlink() {
+                    return Err(format!("{parent}: refusing a symlink contract"));
+                }
+                ancestors.push((parent.to_owned(), child.to_owned()));
+                child = parent;
+            }
+        }
+        Ok(Self {
+            ancestors,
+            parts,
+            gaps,
+        })
     }
 
     pub(crate) fn render(&self, draft: &mut Draft, refresh: bool) -> Result<Vec<String>, String> {
@@ -422,7 +444,60 @@ impl Contracts {
             };
             draft.write(&path, &new)?;
         }
+        if refresh && gaps.is_empty() {
+            for (parent, child) in &self.ancestors {
+                let path = Draft::spec_path(parent);
+                let Some(old) = draft.read(&path) else { break };
+                let updated = draft.read(&Draft::spec_path(child)).and_then(|text| {
+                    Self::update_child(ChildUpdate {
+                        parent: &old,
+                        child,
+                        document: &text,
+                    })
+                });
+                let Some(new) = updated else {
+                    let reason = format!(
+                        "{path}: cannot update child evidence safely. Check owner edits and run a full refresh."
+                    );
+                    let _ = writeln!(std::io::stderr(), "{reason}");
+                    gaps.push(reason);
+                    break;
+                };
+                draft.write(&path, &new)?;
+            }
+        }
         Ok(gaps)
+    }
+
+    fn evidence_body(text: &str) -> Option<&str> {
+        if text.matches(START).count() != 1 || text.matches(END).count() != 1 {
+            return None;
+        }
+        let (digest, tail) = text.split_once(START)?.1.split_once(" -->\n")?;
+        let body = tail.split_once(END)?.0;
+        (hash(body) == digest).then_some(body)
+    }
+
+    fn update_child(input: ChildUpdate<'_>) -> Option<String> {
+        let ChildUpdate {
+            parent,
+            child,
+            document,
+        } = input;
+        let body = Self::evidence_body(parent)?;
+        let prefix = format!("\nChild evidence for {} — ", safe(child));
+        if body.matches(&prefix).count() != 1 {
+            return None;
+        }
+        let (head, rest) = body.split_once(&prefix)?;
+        let (_, tail) = rest.split_once('\n')?;
+        let digest = hash(Self::evidence_body(document)?);
+        let next = format!("{head}{prefix}{digest}\n{tail}");
+        Some(parent.replacen(
+            &format!("{START}{} -->\n{body}{END}", hash(body)),
+            &format!("{START}{} -->\n{next}{END}", hash(&next)),
+            1,
+        ))
     }
 }
 fn owner_of_parent<'a>(folder: &str, names: &[&'a str]) -> Option<&'a str> {
