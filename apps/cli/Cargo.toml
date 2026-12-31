@@ -25,6 +25,7 @@ connor-backend = { workspace = true }
 crossterm = { workspace = true }
 editor = { workspace = true }
 highlight = { workspace = true }
+url = { workspace = true }
 ratatui = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
