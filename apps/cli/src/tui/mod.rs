@@ -36,6 +36,7 @@ mod sheet;
 mod state;
 mod swarm;
 mod system;
+mod trace;
 mod transcript;
 mod tree;
 mod view;
@@ -272,6 +273,16 @@ impl TuiCommand {
     }
 
     fn apply(controller: &mut Controller, event: Event) {
+        if matches!(controller.app.focus(), state::Focus::Overlay)
+            && let Some(trace) = controller
+                .app
+                .overlay
+                .as_mut()
+                .and_then(|o| o.trace.as_mut())
+            && trace.handle(&event)
+        {
+            return;
+        }
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if controller.embedded_open() {

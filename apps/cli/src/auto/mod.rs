@@ -130,14 +130,16 @@ impl AutoInit {
         let components = CheckHelpers::component_list(root).map_err(|e| e.to_string())?;
         let folders: Vec<&str> = components.iter().map(|c| c.folder.as_str()).collect();
         let edges = CheckHelpers::dependencies(root, scip, &folders).map_err(|e| e.to_string())?;
-        let populate = Populate {
-            root,
-            asker,
-            components: &components,
-            edges: &edges,
-            only: component,
-        }
-        .run(&mut draft)?;
+        let populate = draft.stage(|staged| {
+            Populate {
+                root,
+                asker,
+                components: &components,
+                edges: &edges,
+                only: component,
+            }
+            .run(staged)
+        })?;
         let gate = Gate { root, scip };
         let mut findings = gate.findings(&draft, &[])?;
         let names: Vec<String> = components.iter().map(|c| c.folder.clone()).collect();

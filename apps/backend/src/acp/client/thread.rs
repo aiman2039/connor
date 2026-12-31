@@ -364,7 +364,13 @@ impl Pass<'_> {
         (prompt, images): (&str, &[ImageRef]),
         waiting: Option<Waiting<'_>>,
     ) -> Result<CliTurnEnd, CliError> {
-        let session = self.states.load(self.id).and_then(|r| r.session_id);
+        let state = self.states.load(self.id).unwrap_or_default();
+        let session = state.session_id;
+        let model = self
+            .launch
+            .model
+            .clone()
+            .or_else(|| state.model.and_then(|m| m.model));
         let inbox = CliInbox::new(self.quota_root, self.id)
             .with_wrap(self.lasting.wrap().clone())
             .with_files(self.thread_root);
@@ -437,6 +443,7 @@ impl Pass<'_> {
         if let Some(context) = context {
             thread.context_tokens = context;
         }
+        let start = thread.messages.len();
         for said in said {
             match said {
                 Said::Text(role, text) => thread.messages.push(Message {
@@ -447,6 +454,21 @@ impl Pass<'_> {
                 Said::Tool(event) => thread.note_tool(event),
             }
         }
+        let error = match &end {
+            Err(e) => Some(e.to_string()),
+            Ok(turn) if turn.cancelled => Some("Cancelled".to_string()),
+            Ok(_) => None,
+        };
+        crate::agent::ThreadStore::new(self.quota_root).record_call(
+            self.id,
+            serde_json::json!({
+                "cli":true,"prompt":prompt,"error":error,"model":model,
+                "index":thread.compacted_messages+start,
+                "end":thread.compacted_messages+thread.messages.len(),
+                "input":thread.messages.get(start.saturating_sub(1)).map(|m|&m.content),
+                "events":thread.messages.iter().skip(start).map(|m|serde_json::json!({"role":m.role,"content":m.content})).collect::<Vec<_>>()
+            }),
+        );
         end
     }
 

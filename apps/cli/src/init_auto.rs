@@ -49,7 +49,7 @@ impl InitAutoCommand {
             remaining: args.max_calls.into(),
             tokens: args.max_input_tokens.into(),
             rounds: args.max_rounds,
-            preview: args.dry_run,
+            dry_run: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
         };
         let result = Self::run(args, &analysis);
@@ -306,7 +306,9 @@ impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
             .unwrap_or_default();
         let phase = if ask.schema["properties"].get("issues").is_some() {
             "Review"
-        } else if ask.schema["properties"].get("range").is_some() {
+        } else if ask.schema["properties"].get("range").is_some()
+            || ask.schema["properties"].get("ranges").is_some()
+        {
             "Analyze"
         } else {
             "Draft"
@@ -357,7 +359,11 @@ impl AutoPreview {
             let contracts =
                 crate::contracts::Contracts::scan_to(root, &scip, &plan, None, &mut log)?;
             let ranges: usize = contracts.parts.values().map(|p| p.chunks.len()).sum();
-            let estimate = ranges
+            let estimate = contracts
+                .parts
+                .values()
+                .map(|p| crate::analysis::Analysis::groups(&p.chunks).len())
+                .sum::<usize>()
                 + contracts.parts.len()
                 + 2 * contracts
                     .parts
@@ -400,7 +406,7 @@ impl AutoPreview {
                 remaining: limit.unwrap_or(usize::MAX).into(),
                 tokens: usize::MAX.into(),
                 rounds: DEFAULT_ROUNDS,
-                preview: true,
+                dry_run: false,
                 legacy: false,
             };
             let mut outcome = AutoInit::run(

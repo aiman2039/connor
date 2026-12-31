@@ -102,8 +102,15 @@ impl AgentRunner<'_> {
         &self,
         thread: &mut AgentThread,
         wrap: &PromptWrap,
-    ) -> (String, Vec<ContextItem>) {
-        Self::build_system(self.workspace_root, thread, wrap)
+    ) -> (String, Vec<ContextItem>, Vec<(String, usize)>) {
+        let (items, texts) = Self::system_parts(self.workspace_root, thread, wrap);
+        let sections = items
+            .iter()
+            .zip(&texts)
+            .filter(|(item, _)| !item.off)
+            .map(|(item, text)| (item.source.clone(), text.len()))
+            .collect();
+        (Self::join_system(&items, texts), items, sections)
     }
 
     pub(crate) fn build_system(
@@ -112,14 +119,17 @@ impl AgentRunner<'_> {
         wrap: &PromptWrap,
     ) -> (String, Vec<ContextItem>) {
         let (items, texts) = Self::system_parts(workspace_root, thread, wrap);
-        let prompt = texts
+        (Self::join_system(&items, texts), items)
+    }
+
+    fn join_system(items: &[ContextItem], texts: Vec<String>) -> String {
+        texts
             .into_iter()
-            .zip(&items)
+            .zip(items)
             .filter(|(_, item)| !item.off)
             .map(|(text, _)| text)
             .collect::<Vec<_>>()
-            .join("\n\n");
-        (prompt, items)
+            .join("\n\n")
     }
 
     /// Every part of the system prompt with its text, the ones turned off too.

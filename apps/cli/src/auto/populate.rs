@@ -78,8 +78,25 @@ impl Populate<'_> {
                 pending.push(item);
             }
         }
+        let mut rejected = Vec::new();
         for batch in Self::batches(pending, |p| (p.folder.as_str(), p.part.len())) {
-            self.ask(&batch, &rules_note, draft, &mut outcome)?;
+            if let Err(reason) = self.ask(&batch, &rules_note, draft, &mut outcome) {
+                if !reason.starts_with("review failed:")
+                    && !reason.starts_with("review repair made no progress")
+                {
+                    rejected.push(reason);
+                    return Err(rejected.join("\n"));
+                }
+                let folders = batch
+                    .iter()
+                    .map(|p| p.folder.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                rejected.push(format!("{folders}: {reason}"));
+            }
+        }
+        if !rejected.is_empty() {
+            return Err(rejected.join("\n"));
         }
         Ok(outcome)
     }

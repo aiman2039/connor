@@ -93,6 +93,96 @@ fn open_thread(c: &mut Controller) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn trace_searches_context_and_filters_failed_calls() {
+    use crossterm::event::Event;
+    let root = repo();
+    let mut c = controller(&root);
+    let id = open_thread(&mut c);
+    let path = connor_backend::scope::UserState::dir(&root)
+        .join("threads")
+        .join(format!("{id}.trace.ndjson"));
+    std::fs::write(
+        &path,
+        concat!(
+            r#"{"system":"root rules","input":[{"text":"hello"}],"output":[{"text":"ready"}]}"#,
+            "\n",
+            r#"{"system":"child rules","input":[{"text":"read"}],"error":"failed"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    type_line(&mut c, "/trace");
+    let trace = c.app.overlay.as_mut().unwrap().trace.as_mut().unwrap();
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    assert_eq!(trace.visible.len(), 2);
+    for _ in 0..10 {
+        trace.handle(&key(KeyCode::PageDown));
+    }
+    assert_eq!(trace.offset(12), 12);
+    trace.handle(&key(KeyCode::PageUp));
+    assert_eq!(trace.offset(12), 7);
+    trace.handle(&key(KeyCode::Char('/')));
+    trace.handle(&Event::Paste("child".into()));
+    trace.handle(&key(KeyCode::Enter));
+    assert_eq!(trace.visible, [1]);
+    trace.handle(&key(KeyCode::Char('f')));
+    trace.handle(&key(KeyCode::Char('f')));
+    assert_eq!(trace.visible, [1]);
+    ThreadStore::new(&root).remove(&id).unwrap();
+    assert!(!path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inspector_preserves_gaps_roles_and_historical_models() {
+    use connor_backend::llm::{ContentBlock, Message, Role};
+    let root = repo();
+    let mut c = controller(&root);
+    let id = open_thread(&mut c);
+    let store = ThreadStore::new(&root);
+    let (_, mut thread, saved) = store.load(&id).unwrap();
+    for text in ["first", "middle", "third", "queued", "tail"] {
+        thread.messages.push(Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text: text.into() }],
+            raw: None,
+        });
+    }
+    store.save(&mut thread, saved).unwrap();
+    let path = connor_backend::scope::UserState::dir(&root)
+        .join("threads")
+        .join(format!("{id}.trace.ndjson"));
+    std::fs::write(path,concat!(
+        r#"{"index":1,"end":1,"model":"past","input":[[{"text":"first"}]],"error":"failed"}"#,"\nbroken\n",
+        r#"{"index":3,"end":4,"cli":true,"model":"later","input":[{"text":"third"}],"events":[{"role":"user","content":[{"text":"queued"}]}]}"#
+    )).unwrap();
+    type_line(&mut c, "/trace");
+    let calls = &c
+        .app
+        .overlay
+        .as_ref()
+        .unwrap()
+        .trace
+        .as_ref()
+        .unwrap()
+        .calls;
+    assert_eq!(calls.len(), 4);
+    assert!(
+        calls[0]
+            .sections
+            .iter()
+            .any(|(k, v)| k == "Model" && v == "past")
+    );
+    assert!(calls[1].label.contains("middle"));
+    assert!(
+        calls[2]
+            .sections
+            .iter()
+            .any(|(k, v)| k.starts_with("User") && v == "queued")
+    );
+    assert!(calls[3].label.contains("tail"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn workspace_commands_show_the_checkout() {
     let root = repo();
     let mut c = controller(&root);

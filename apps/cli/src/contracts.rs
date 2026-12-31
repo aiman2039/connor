@@ -505,7 +505,12 @@ impl Contracts {
             "{} components, {count} ranges, {} gaps. Auto estimate: {} calls, ~{} source tokens, cost unknown. Hidden, ignored, build and secret files excluded.",
             parts.len(),
             gaps.len(),
-            count + parts.len() + 2 * reviews,
+            parts
+                .values()
+                .map(|p| crate::analysis::Analysis::groups(&p.chunks).len())
+                .sum::<usize>()
+                + parts.len()
+                + 2 * reviews,
             bytes / 4
         );
         // Keep ancestor prose and sibling evidence out of model requests.
