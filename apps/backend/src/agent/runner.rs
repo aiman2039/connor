@@ -670,7 +670,7 @@ impl AgentRunner<'_> {
                 return Self::model_failed(thread, err, on_event);
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
-            let (system, items) = self.system_prompt(thread, &wrap);
+            let (system, items, sections) = self.system_prompt(thread, &wrap);
             if step == 0 {
                 Self::report_context(thread, items, on_event);
             }
@@ -696,6 +696,28 @@ impl AgentRunner<'_> {
                 let call = Box::pin(self.client.stream(&request, &mut on_delta));
                 RunCancel::race(cancel.as_ref(), call).await
             };
+            if self.saver.is_some() {
+                let first = messages
+                    .iter()
+                    .rposition(|m| m.role == crate::llm::Role::Assistant)
+                    .map_or(0, |i| i + 1);
+                let reply = response.as_ref().and_then(|r| r.as_ref().ok());
+                let error = match &response {
+                    None => Some("Cancelled".to_string()),
+                    Some(Err(err)) => Some(err.to_string()),
+                    Some(Ok(_)) => None,
+                };
+                crate::agent::ThreadStore::new(self.workspace_root).record_call(
+                    &thread.id,
+                    json!({
+                        "model":self.model,"system":system,"sections":sections,"error":error,
+                        "index":thread.compacted_messages+first+1,
+                        "end":thread.compacted_messages+thread.messages.len()+usize::from(reply.is_some()),
+                        "input":messages.iter().skip(first).map(|m|&m.content).collect::<Vec<_>>(),
+                        "output":reply.map(|r|&r.message.content)
+                    }),
+                );
+            }
             let Some(response) = response else {
                 return Self::end_cancelled(thread, on_event);
             };
