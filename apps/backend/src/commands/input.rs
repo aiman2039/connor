@@ -6,6 +6,9 @@
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new("memory", CommandGroup::Input, "Show or add repo memory")
+        .args(&[ArgSpec::optional("list | add <text>", ArgKind::Text)])
+        .details("Use /memory to show MEMORY.md or /memory add <text> to save a line for all threads."),
     CommandSpec::new(
         "queue",
         CommandGroup::Input,
