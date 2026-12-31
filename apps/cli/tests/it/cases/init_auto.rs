@@ -311,6 +311,50 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     let again = run("0");
     assert!(again.status.success(), "{}", text(&again));
     assert_eq!(before, specs(&dir));
+
+    let preview = |budget: &str| {
+        connor(
+            &dir,
+            &[
+                "init",
+                "--auto",
+                "--strict",
+                "--dry-run",
+                "--max-calls",
+                budget,
+                "--scripted",
+                path.to_str().unwrap(),
+            ],
+        )
+    };
+    assert!(preview("0").status.success());
+    let contract = dir.join("a/.connor.md");
+    let saved = std::fs::read_to_string(&contract).unwrap();
+    std::fs::write(&contract, format!("Owner change\n{saved}")).unwrap();
+    let edited = specs(&dir);
+    let blocked = preview("0");
+    assert!(!blocked.status.success());
+    assert!(
+        text(&blocked).contains("budget exhausted"),
+        "{}",
+        text(&blocked)
+    );
+    std::fs::write(
+        &path,
+        json!([turn(json!({"issues":["unsupported claim"]}))]).to_string(),
+    )
+    .unwrap();
+    let rejected = preview("1");
+    assert!(!rejected.status.success());
+    assert!(
+        text(&rejected).contains("unsupported claim"),
+        "{}",
+        text(&rejected)
+    );
+    std::fs::write(&path, json!([review]).to_string()).unwrap();
+    assert!(preview("1").status.success());
+    assert!(!preview("0").status.success());
+    assert_eq!(edited, specs(&dir));
 }
 
 #[test]

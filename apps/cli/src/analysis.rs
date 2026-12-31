@@ -46,7 +46,7 @@ impl Analysis<'_> {
         draft: &crate::auto::Draft,
         filled: &[String],
     ) -> Result<(), String> {
-        if self.legacy || self.preview {
+        if self.legacy {
             return Ok(());
         }
         let dir = self.root.join(".connor-state");
@@ -71,9 +71,11 @@ impl Analysis<'_> {
                     return Err(format!("{path}: owner review needed: {review:?}"));
                 }
             }
-            std::fs::create_dir_all(&dir)
-                .and_then(|()| AtomicFile::write(&stamp, key.as_bytes()))
-                .map_err(|e| e.to_string())?;
+            if !self.preview {
+                std::fs::create_dir_all(&dir)
+                    .and_then(|()| AtomicFile::write(&stamp, key.as_bytes()))
+                    .map_err(|e| e.to_string())?;
+            }
         }
         Ok(())
     }
