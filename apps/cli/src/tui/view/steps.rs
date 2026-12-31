@@ -271,17 +271,26 @@ impl Steps {
     /// a tool without a sentence of its own.
     fn subject(tool: &ToolEntry) -> String {
         let input: Value = serde_json::from_str(&tool.input).unwrap_or(Value::Null);
-        let text = |keys: &[&str]| {
-            keys.iter()
-                .find_map(|k| input.get(k).and_then(Value::as_str))
-                .map(str::to_string)
-        };
-        if let Some(argv) = input.get("argv").and_then(Value::as_array) {
-            let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
-            return words.join(" ");
+        let about = Self::about(&input);
+        if input.get("argv").is_some_and(Value::is_array) {
+            return about.unwrap_or_default();
         }
         let known = Self::verb(tool).plain != "use";
-        let about = text(&[
+        match (known, about) {
+            (true, Some(about)) => about,
+            (true, None) => String::new(),
+            (false, Some(about)) => format!("{}  {about}", tool.name),
+            (false, None) => tool.name.clone(),
+        }
+    }
+
+    /// The path, command, pattern or component in a call's input.
+    pub fn about(input: &Value) -> Option<String> {
+        if let Some(argv) = input.get("argv").and_then(Value::as_array) {
+            let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+            return Some(words.join(" "));
+        }
+        [
             "path",
             "file_path",
             "command",
@@ -290,13 +299,10 @@ impl Steps {
             "question",
             "symbol",
             "query",
-        ]);
-        match (known, about) {
-            (true, Some(about)) => about,
-            (true, None) => String::new(),
-            (false, Some(about)) => format!("{}  {about}", tool.name),
-            (false, None) => tool.name.clone(),
-        }
+        ]
+        .iter()
+        .find_map(|k| input.get(k).and_then(Value::as_str))
+        .map(str::to_string)
     }
 }
 
