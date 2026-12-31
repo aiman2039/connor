@@ -267,3 +267,141 @@ impl JsonAsker for ApiAsker {
             .map_err(|err| format!("the model did not answer: {err}"))
     }
 }
+
+/// A repository preview owns the exact bytes shown for confirmation.
+pub(crate) struct AutoPreview {
+    draft: crate::auto::Draft,
+    pub(crate) setup: bool,
+    pub(crate) summary: String,
+}
+
+struct ReportingModel<F> {
+    asker: ApiAsker,
+    calls: std::sync::atomic::AtomicUsize,
+    progress: F,
+}
+
+impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
+    fn ask(&self, ask: &Ask) -> Result<Value, String> {
+        let count = self
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        (self.progress)(format!("Model request {count} of up to 1000"));
+        self.asker.ask(ask)
+    }
+}
+
+impl AutoPreview {
+    pub(crate) fn prepare(
+        root: &Path,
+        (client, model): (Arc<ModelClient>, String),
+        progress: impl Fn(String) + Sync,
+    ) -> Result<Self, String> {
+        use crate::auto::{DEFAULT_ROUNDS, Draft};
+        let scip = ScipIndex::new();
+        let plan =
+            connor_backend::init::InitHelpers::plan(root, &scip).map_err(|e| e.to_string())?;
+        let setup = plan
+            .files
+            .iter()
+            .any(|file| file.path.ends_with(".connor.jsonc"));
+        let (mut draft, summary) = if setup {
+            let mut draft = Draft::new(root, true);
+            for file in &plan.files {
+                draft.record(&file.path, None, &file.content);
+            }
+            (draft,"Create the missing components first. Repeat /init --auto --refresh after applying this setup.".to_string())
+        } else {
+            progress("Scanning repository evidence…".into());
+            let contracts = crate::contracts::Contracts::scan_to(
+                root,
+                &scip,
+                &plan,
+                None,
+                &mut std::io::sink(),
+            )?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            let source = ReportingModel {
+                asker: ApiAsker {
+                    client,
+                    model,
+                    runtime,
+                },
+                calls: 0.into(),
+                progress,
+            };
+            let analysis = crate::analysis::Analysis {
+                source: &source,
+                contracts: &contracts,
+                root,
+                remaining: 1000.into(),
+                tokens: usize::MAX.into(),
+                rounds: DEFAULT_ROUNDS,
+                preview: true,
+                legacy: false,
+            };
+            let mut outcome = AutoInit::run(
+                &AutoInput {
+                    root,
+                    scip: &scip,
+                    dry_run: true,
+                    component: None,
+                    max_rounds: DEFAULT_ROUNDS,
+                },
+                &analysis,
+            )?;
+            let gaps = contracts.render_to(&mut outcome.draft, true, &mut std::io::sink())?;
+            if outcome.failed()
+                || !gaps.is_empty()
+                || !outcome.populate.skipped.is_empty()
+                || !outcome.notes.is_empty()
+            {
+                let mut report = Vec::new();
+                InitAutoCommand::report(&mut report, &outcome);
+                return Err(format!(
+                    "Incomplete review. {} {} {} {}",
+                    gaps.join(", "),
+                    outcome.populate.skipped.join(", "),
+                    outcome.notes.join(", "),
+                    String::from_utf8_lossy(&report)
+                ));
+            }
+            (source.progress)("Checking final contracts…".into());
+            analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
+            (
+                outcome.draft,
+                format!(
+                    "{} components, {} model requests",
+                    contracts.parts.len(),
+                    source.calls.into_inner()
+                ),
+            )
+        };
+        if !plan.gitignore.is_empty() {
+            let mut text = draft.read(".gitignore").unwrap_or_default();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&plan.gitignore.join("\n"));
+            text.push('\n');
+            draft.write(".gitignore", &text)?;
+        }
+        Ok(Self {
+            draft,
+            setup,
+            summary,
+        })
+    }
+
+    pub(crate) fn diff(&self) -> String {
+        self.draft.diff()
+    }
+
+    pub(crate) fn apply(self) -> Result<usize, String> {
+        self.draft.apply_preview()
+    }
+}

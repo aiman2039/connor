@@ -152,6 +152,11 @@ const ENTRIES: &[MenuEntry] = &[
         "Write this component's notes from the code",
         "connor.md generate draft",
     ),
+    entry(
+        "init --auto --refresh",
+        "Preview updates to all component notes",
+        "egm repository refresh",
+    ),
     entry("feedback", "Your past decisions", "log approvals history"),
     // Settings
     entry("model", "Model", "provider switch claude gpt cli"),

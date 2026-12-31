@@ -8,7 +8,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     CommandGroup::Setup,
     "Draft or refresh the component's .connor.md from the code",
 )
-.args(&[ArgSpec::optional("component", ArgKind::Component)])
+.args(&[ArgSpec::optional("component", ArgKind::Component), ArgSpec::optional("--refresh", ArgKind::Text)])
 .details(
-    "Works on the component that holds the thread's scope, or the named component folder, in the main tree. Without a `.connor.md` it writes one as `connor init` does: title, one line, and `uses` from the real dependencies; no model is asked. With a `.connor.md` it asks the thread's model for better prose (purpose paragraph, notes for agents). The ```connor block stays as it is, except that missing real `uses` are added. The proposal shows as a diff and is written only when you confirm. The first run can take a while (code index).",
+    "Use /init --auto --refresh in a root thread to preview repository changes with its model. Plain /init works on the component that holds the thread's scope, or the named component folder, in the main tree. Without a `.connor.md` it writes one as `connor init` does: title, one line, and `uses` from the real dependencies; no model is asked. With a `.connor.md` it asks the thread's model for better prose (purpose paragraph, notes for agents). The ```connor block stays as it is, except that missing real `uses` are added. The proposal shows as a diff and is written only when you confirm. The first run can take a while (code index).",
 )];

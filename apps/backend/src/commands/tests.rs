@@ -200,5 +200,5 @@ fn init_is_in_the_setup_group() {
     let spec = CommandHelpers::find("init").unwrap();
     assert_eq!(spec.group, CommandGroup::Setup);
     assert!(!spec.read_only);
-    assert_eq!(spec.usage(), "/init [component]");
+    assert_eq!(spec.usage(), "/init [component] [--refresh]");
 }

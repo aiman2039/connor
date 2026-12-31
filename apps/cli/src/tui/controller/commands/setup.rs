@@ -17,6 +17,7 @@ use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
+use crate::init_auto::AutoPreview;
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
 
@@ -29,6 +30,8 @@ const INIT_MAX_TOKENS: u32 = 8_000;
 pub enum InitDone {
     Created { file: String, content: String },
     Proposal(SpecProposal),
+    Progress(String),
+    Preview(String, AutoPreview),
 }
 
 /// Where `/init` is.
@@ -40,6 +43,7 @@ pub enum InitState {
     Asking(Receiver<Result<InitDone, String>>),
     /// The proposal waits for the user, in its window or until `/init` shows it.
     Proposed(SpecProposal),
+    Preview(String, AutoPreview),
 }
 
 /// What the background task needs.
@@ -54,9 +58,73 @@ struct InitWork {
 impl Controller {
     pub(super) fn setup_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
+            "init" if cmd.arg(0) == Some("--auto") && cmd.arg(1) == Some("--refresh") => {
+                self.start_auto_refresh()
+            }
+            "init" if cmd.arg(1).is_some() || cmd.arg(0).is_some_and(|a| a.starts_with("--")) => {
+                Err("Use /init [component] or /init --auto --refresh".into())
+            }
             "init" => self.start_init(cmd.arg(0)),
             _ => Err(Self::not_wired(cmd)),
         }
+    }
+
+    fn start_auto_refresh(&mut self) -> Result<(), String> {
+        if matches!(self.init, InitState::Asking(_)) {
+            return Err("An /init is already running".into());
+        }
+        if self.scope() != "." {
+            return Err("Open a root thread for /init --auto --refresh".into());
+        }
+        let owner = self
+            .open
+            .as_ref()
+            .ok_or("Open a root thread first")?
+            .header
+            .id
+            .clone();
+        if let InitState::Preview(id, preview) = &self.init
+            && id == &owner
+        {
+            let (view, panel) = Self::auto_window(preview);
+            self.app.overlay = Some(view);
+            self.app.choice = Some(panel);
+            return Ok(());
+        }
+        let model = self.init_model(".connor.md")?;
+        let root = self.root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.bridge.handle().spawn_blocking(move || {
+            let result = AutoPreview::prepare(&root, model, |line| {
+                let _ = tx.send(Ok(InitDone::Progress(line)));
+            });
+            let _ = tx.send(result.map(|preview| InitDone::Preview(owner, preview)));
+        });
+        self.init = InitState::Asking(rx);
+        self.app.overlay = Some(Overlay::new(
+            INIT_TITLE,
+            vec!["Indexing the main checkout for /init --auto --refresh…".into()],
+        ));
+        Ok(())
+    }
+
+    fn auto_window(preview: &AutoPreview) -> (Overlay, Panel) {
+        let mut lines = vec![preview.summary.clone()];
+        lines.extend(preview.diff().lines().map(str::to_string));
+        let view = Overlay {
+            diff: true,
+            ..Overlay::new(INIT_TITLE, lines)
+        };
+        let panel = Panel::menu(
+            "Apply these changes to the main checkout?".to_string(),
+            vec![],
+            vec![
+                PanelOption::new("Drop changes", PanelAct::DropProposal),
+                PanelOption::new("Apply changes", PanelAct::WriteProposal),
+            ],
+        )
+        .of_window();
+        (view, panel)
     }
 
     // ----- /init -----
@@ -178,9 +246,46 @@ impl Controller {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
         };
+        if let Ok(InitDone::Progress(line)) = &result {
+            if self.overlay_is(INIT_TITLE) {
+                self.app.overlay = Some(Overlay::new(
+                    INIT_TITLE,
+                    vec![line.clone(), "Preview only. No files applied.".into()],
+                ));
+            }
+            return;
+        }
         self.init = InitState::Idle;
         let waiting = matches!(self.app.focus(), Focus::Overlay) && self.overlay_is(INIT_TITLE);
         match result {
+            Ok(InitDone::Progress(_)) => {}
+            Ok(InitDone::Preview(id, preview)) => {
+                if self.open.as_ref().is_none_or(|open| open.header.id != id) {
+                    self.app
+                        .transcript
+                        .notice("Thread changed. Discarded /init preview.".to_string());
+                    return;
+                }
+                if preview.diff().is_empty() {
+                    if waiting {
+                        self.app.overlay = None;
+                    }
+                    self.app
+                        .transcript
+                        .notice(format!("{} · No changes.", preview.summary));
+                    return;
+                }
+                if waiting {
+                    let (view, panel) = Self::auto_window(&preview);
+                    self.app.overlay = Some(view);
+                    self.app.choice = Some(panel.unasked());
+                } else {
+                    self.app
+                        .transcript
+                        .notice("Run /init --auto --refresh again to see the preview.".to_string());
+                }
+                self.init = InitState::Preview(id, preview);
+            }
             Ok(InitDone::Created { file, content }) => {
                 self.app
                     .transcript
@@ -262,8 +367,28 @@ impl Controller {
 
     /// "Write it" under the `/init` proposal.
     pub(in crate::tui::controller) fn write_proposal(&mut self) -> Result<(), String> {
-        let InitState::Proposed(proposal) = std::mem::take(&mut self.init) else {
-            return Ok(());
+        let proposal = match std::mem::take(&mut self.init) {
+            InitState::Preview(id, preview) => {
+                if self.scope() != "." || self.open.as_ref().is_none_or(|open| open.header.id != id)
+                {
+                    return Err("Thread changed. Run /init --auto --refresh again.".into());
+                }
+                let follow = if preview.setup {
+                    " Repeat /init --auto --refresh to analyze the new components."
+                } else {
+                    ""
+                };
+                let count = preview.apply()?;
+                self.app.transcript.notice(format!(
+                    "/init wrote {count} files in the main checkout.{follow}"
+                ));
+                return Ok(());
+            }
+            InitState::Proposed(proposal) => proposal,
+            other => {
+                self.init = other;
+                return Ok(());
+            }
         };
         let SpecProposal {
             component,
@@ -286,7 +411,7 @@ impl Controller {
 
     /// "Drop it", or Esc, under the `/init` proposal.
     pub(in crate::tui::controller) fn drop_proposal(&mut self) {
-        if matches!(self.init, InitState::Proposed(_)) {
+        if matches!(self.init, InitState::Proposed(_) | InitState::Preview(..)) {
             self.init = InitState::Idle;
         }
     }

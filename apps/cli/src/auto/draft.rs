@@ -134,6 +134,35 @@ impl Draft {
         }
     }
 
+    /// Check every target before writing the first file.
+    pub fn apply_preview(self) -> Result<usize, String> {
+        for (path, change) in &self.changes {
+            let mut full = self.root.clone();
+            for part in Path::new(path).components() {
+                if !matches!(part, std::path::Component::Normal(_)) {
+                    return Err(format!("unsafe path {path}"));
+                }
+                full.push(part);
+                if full.is_symlink() {
+                    return Err(format!("refusing symlink {path}"));
+                }
+            }
+            let current = match std::fs::read_to_string(&full) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("{path}: {e}")),
+            };
+            if current != change.before {
+                return Err(format!("{path} changed since preview. Run /init again."));
+            }
+        }
+        for (index, (path, change)) in self.changes.iter().enumerate() {
+            AtomicFile::write(&self.root.join(path), change.after.as_bytes())
+                .map_err(|e| format!("Wrote {index} files before {path} failed: {e}"))?;
+        }
+        Ok(self.changes.len())
+    }
+
     /// The changed files, sorted.
     pub fn changed(&self) -> Vec<&str> {
         self.changes.keys().map(String::as_str).collect()
