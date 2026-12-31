@@ -10,7 +10,6 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 use super::lines::LineHelpers;
 use super::palette::{
@@ -91,7 +90,19 @@ impl Render {
             height: area.height,
             ..area
         };
-        frame.render_widget(Paragraph::new(lines), whole);
+        for (y, line) in (0..whole.height).zip(lines.iter()) {
+            frame.render_widget(
+                line,
+                Rect {
+                    y,
+                    height: 1,
+                    ..whole
+                },
+            );
+            if matches!(app.view, View::Chat) && (TOP..docked_at).contains(&usize::from(y)) {
+                Self::file_links(frame.buffer_mut(), (y, line), &app.status.directory);
+            }
+        }
         if let Some((x, y)) = dock.cursor {
             frame.set_cursor_position((
                 area.x + x.min(width.saturating_sub(1)) as u16,
@@ -221,6 +232,74 @@ impl Render {
             View::Changes => DiffHelpers::view(&app.changes, width, height),
             View::Chat if app.on_start() => Self::start(app, width, height),
             View::Chat => Self::chat(app, width, height),
+        }
+    }
+
+    /// Add OSC 8 after layout. Each cell must work on its own during partial redraws.
+    fn file_links(
+        buffer: &mut ratatui::buffer::Buffer,
+        (y, line): (u16, &Line<'_>),
+        directory: &str,
+    ) {
+        use ratatui::buffer::{CellDiffOption, CellWidth};
+        let Ok(base) = url::Url::from_directory_path(directory) else {
+            return;
+        };
+        let text = line.to_string();
+        let mut link = |offset: usize, label: &str, path: &str| {
+            if path.is_empty()
+                || path.starts_with(['/', '#'])
+                || path.contains(':')
+                || path.chars().any(char::is_control)
+            {
+                return;
+            }
+            let Ok(uri) = base.join(path) else { return };
+            if uri.scheme() != "file" || uri.host_str().is_some() {
+                return;
+            }
+            let mut x = Span::raw(&text[..offset]).width();
+            let end = x + Span::raw(label).width();
+            while x < end {
+                let Ok(col) = u16::try_from(x) else { break };
+                let Some(cell) = buffer.cell_mut((col, y)) else {
+                    break;
+                };
+                let Some(width) = std::num::NonZeroU16::new(cell.cell_width()) else {
+                    break;
+                };
+                let symbol = format!("\x1b]8;;{uri}\x1b\\{}\x1b]8;;\x1b\\", cell.symbol());
+                cell.set_symbol(&symbol)
+                    .set_diff_option(CellDiffOption::ForcedWidth(width));
+                x += usize::from(width.get());
+            }
+        };
+        let mut rest = text.as_str();
+        while let Some((before, after)) = rest.split_once("](") {
+            let Some((path, tail)) = after.split_once(')') else {
+                break;
+            };
+            if let Some((_, label)) = before.rsplit_once('[') {
+                link(
+                    text.len() - rest.len() + before.len() - label.len(),
+                    label,
+                    path,
+                );
+            }
+            rest = tail;
+        }
+        let mut start = 0;
+        for span in &line.spans {
+            let end = start + span.content.len();
+            let path = &text[start..end];
+            if span.style == CODE
+                && !path.contains(char::is_whitespace)
+                && (path.contains('/') || path.contains('.'))
+                && !text[end..].starts_with("](")
+            {
+                link(start, path, path);
+            }
+            start = end;
         }
     }
 
@@ -1116,6 +1195,23 @@ impl Render {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_links_use_the_thread_directory() {
+        use ratatui::buffer::{Buffer, CellWidth};
+        let lines = LineHelpers::markdown("[open](./sidebar.html) and `sidebar.html`", 80);
+        let mut buffer = Buffer::with_lines(lines.clone());
+        Render::file_links(&mut buffer, (0, &lines[0]), "/tmp/work tree");
+        for x in [2, 29] {
+            let cell = &buffer[(x, 0)];
+            assert!(
+                cell.symbol()
+                    .contains("file:///tmp/work%20tree/sidebar.html")
+            );
+            assert_eq!(cell.cell_width(), 1);
+        }
+        assert_eq!(buffer[(6, 0)].symbol(), "]");
+    }
     use crate::tui::diff::{ChangedFile, Changes};
     use crate::tui::state::PickItem;
     use crate::tui::transcript::{Entry, ToolEntry, ToolStatus};
