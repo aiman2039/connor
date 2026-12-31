@@ -9,11 +9,17 @@ Review proposed splits before you change ownership.
 
 For an existing repository, preview `connor init --refresh --dry-run`.
 Then run `connor init --refresh` to add or replace generated evidence.
+If only the metadata remains, refresh creates a contract from it and the observed dependencies.
+It cannot recover deleted owner notes or rules. Restore those from version control.
 Keep owner notes outside the evidence markers.
 If someone edited the generated body, move their changes to the owner notes and restore the original section from Git before you retry.
 Each file has one checked Connor block.
 The diagram shows dependencies, and the source list records SHA-256 hashes.
 Test references do not prove claims.
+The contract lists detected HTTP handlers and declared entries.
+Flow steps show the check verdict and source locations when available.
+Each `holds` claim lists its named tests and the strongest evidence tier.
+Use `connor check --evidence` for current test results.
 Missing symbols can indicate an unsupported language, an empty module or an incomplete index.
 The effects list covers direct file, network and process references only.
 

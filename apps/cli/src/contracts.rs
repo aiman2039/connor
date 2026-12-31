@@ -1,5 +1,10 @@
 use crate::auto::Draft;
-use connor_backend::{api::ApiHelpers, check::CheckHelpers, init::InitPlan, scip::ScipIndex};
+use connor_backend::{
+    api::ApiHelpers,
+    check::{CheckHelpers, CheckMode, CheckReport, ClaimKind},
+    init::InitPlan,
+    scip::{RouteHelpers, ScipIndex},
+};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -26,6 +31,7 @@ struct ChildUpdate<'a> {
 }
 
 pub(crate) struct Contracts {
+    pub(crate) missing: Vec<connor_backend::init::InitFile>,
     ancestors: Vec<(String, String)>,
     pub(crate) parts: BTreeMap<String, Evidence>,
     pub(crate) gaps: Vec<String>,
@@ -92,6 +98,63 @@ fn chunks(file: &str, text: &str, starts: &BTreeSet<usize>) -> Vec<String> {
 }
 
 impl Contracts {
+    // Keep transient test pass caches out of the document fingerprint.
+    fn intent(report: &CheckReport, folder: &str) -> String {
+        let Some(spec) = report
+            .components
+            .iter()
+            .find(|c| c.folder == folder)
+            .and_then(|c| c.spec.as_ref())
+        else {
+            return String::new();
+        };
+        let claims = report.claims.iter().filter(|c| c.component == folder);
+        let mut lines = Vec::new();
+        for entry in &spec.entries {
+            lines.push(format!("Declared entry {}", entry.endpoint.text()));
+        }
+        for flow in &spec.flows {
+            for step in &flow.steps {
+                let claim = claims
+                    .clone()
+                    .find(|c| c.kind == ClaimKind::FlowStep && c.line == Some(step.line));
+                let status = claim.map_or("unchecked", |c| c.verdict.name());
+                let mut line = format!("{}: {} [{status}]", flow.name, step.text());
+                if let Some(c) = claim {
+                    for hop in &c.witness {
+                        line.push_str(&format!(" | {}:{} -> {}", hop.file, hop.line, hop.to_name));
+                    }
+                }
+                lines.push(line);
+            }
+        }
+        let mut sections = String::new();
+        if !lines.is_empty() {
+            sections.push_str(&format!(
+                "\n### Declared entries and flow checks\n\n{}\n",
+                list(lines)
+            ));
+        }
+        if !spec.holds.is_empty() {
+            let tests = list(spec.holds.iter().map(|holds| {
+                let tier = claims
+                    .clone()
+                    .find(|c| c.kind == ClaimKind::Holds && c.line == Some(holds.line))
+                    .and_then(|c| c.tier)
+                    .map_or("unclassified", |t| t.name());
+                let by = holds
+                    .by
+                    .iter()
+                    .map(|e| e.text())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{} [{tier}] by {by}", holds.text)
+            }));
+            sections.push_str(&format!("\n### Claims and named tests\n\nThe tier describes the strongest evidence for each claim. Run connor check --evidence for test results.\n\n{tests}\n"));
+        }
+        sections
+    }
+
     pub(crate) fn scan(
         root: &Path,
         index: &ScipIndex,
@@ -101,6 +164,7 @@ impl Contracts {
         let mut folders = CheckHelpers::layout(root)
             .map_err(|e| e.to_string())?
             .components;
+        let has_components = !folders.is_empty();
         folders.extend(
             plan.files
                 .iter()
@@ -133,6 +197,38 @@ impl Contracts {
         }
         if parts.is_empty() {
             return Err("no component in scope".into());
+        }
+        let report = if has_components {
+            Some(CheckHelpers::run(root, index, CheckMode::AllStages).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let mut missing = Vec::new();
+        for component in report.iter().flat_map(|r| &r.components) {
+            let folder = &component.folder;
+            let path = Draft::spec_path(folder);
+            if !parts.contains_key(folder)
+                || root.join(&path).exists()
+                || plan.files.iter().any(|f| f.path == path)
+            {
+                continue;
+            }
+            let Some(mut meta) = component.meta.clone() else {
+                continue;
+            };
+            if !meta.declared_deps.is_empty() || !meta.allow.is_empty() {
+                gaps.push(format!("{path}: run connor spec migrate first"));
+                continue;
+            }
+            meta.declared_deps = deps
+                .iter()
+                .filter(|(from, _)| from == folder)
+                .map(|(_, to)| to.clone())
+                .collect();
+            missing.push(connor_backend::init::InitFile {
+                path,
+                content: connor_backend::spec::MigrateHelpers::spec_document(folder, &meta),
+            });
         }
         let mut files = BTreeMap::new();
         let walker = ignore::WalkBuilder::new(root)
@@ -216,6 +312,12 @@ impl Contracts {
                 _ => gaps.push(format!("{file}: unreadable, sensitive or oversized line")),
             }
         }
+        let paths = files
+            .keys()
+            .filter(|f| f.ends_with(".rs"))
+            .map(|f| root.join(f))
+            .collect::<Vec<_>>();
+        let routes = RouteHelpers::extract(root, &paths);
         let mut definitions = BTreeMap::new();
         for symbol in &graph.symbols {
             definitions
@@ -337,6 +439,26 @@ impl Contracts {
                 "## Evidence overview\n\n{overview}\n\n## Observed architecture and dependencies\n\n{diagram}\n\n### Child components\n\n{children}\n\n### API inputs and outputs\n\n{signatures}\n\n### Cross-component calls\n\n{flows}\n\n### External effects (direct references)\n\n{effects}\n\n### Verification (references only, no proof)\n\n{tests}\n\n### Responsibilities and non-goals\n\nThe component owns the files below. Business responsibilities and non-goals are unknown unless specified by the owner.\n\n### Invariants\n\nOnly the intent block declares guarantees. Other invariants are unknown.\n\n### Errors and recovery\n\nError types appear in indexed signatures when available. Retry and recovery behavior is unknown unless documented separately.\n\n### Agent notes\n\nRun `connor check --all` after changes. Check the source before relying on an unknown claim.\n\n<details><summary>Source evidence</summary>\n\n{inventory}\n\n{ids}\n\n</details>\n"
             );
         }
+        for (folder, part) in &mut parts {
+            let entries = list(
+                routes
+                    .iter()
+                    .filter(|r| indexed_owner(&r.file) == Some(folder))
+                    .map(|r| {
+                        format!(
+                            "{} {} -> {} ({}:{})",
+                            r.method, r.path, r.handler, r.file, r.line
+                        )
+                    }),
+            );
+            if entries != "Unknown." {
+                part.body
+                    .push_str(&format!("\n### HTTP routes and handlers\n\n{entries}\n"));
+            }
+            if let Some(report) = &report {
+                part.body.push_str(&Self::intent(report, folder));
+            }
+        }
         let mut order = parts.keys().cloned().collect::<Vec<_>>();
         order.sort_by_key(|f| std::cmp::Reverse(f.len()));
         for child in order {
@@ -389,6 +511,7 @@ impl Contracts {
             }
         }
         Ok(Self {
+            missing,
             ancestors,
             parts,
             gaps,

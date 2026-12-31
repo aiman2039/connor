@@ -203,6 +203,62 @@ fn a_cycle_ends_with_exit_1_and_nothing_silenced() {
 }
 
 #[test]
+fn refresh_maps_entry_paths_and_named_tests_to_claims() {
+    let dir = fixture(&[
+        (
+            ".connor.jsonc",
+            r#"{"title":"Workspace","oneLiner":"Health checks"}"#,
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (
+            "a/.connor.jsonc",
+            r#"{"title":"Health","oneLiner":"Health endpoint"}"#,
+        ),
+        (
+            "a/.connor.md",
+            "```connor\ncomponent a\nentry a.health\nflow health\n  a.health -> a.inner\nholds \"Returns true\"\n  by a.tests::healthy\n```\n",
+        ),
+        (
+            "a/src/lib.rs",
+            r#"pub fn health() -> bool { inner() }
+fn inner() -> bool { true }
+pub struct Router;
+impl Router {
+    fn route(self, _: &str, _: fn() -> bool) -> Self { self }
+}
+fn get(handler: fn() -> bool) -> fn() -> bool { handler }
+pub fn build() -> Router { Router.route("/health", get(health)) }
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn healthy() { assert!(super::health()); }
+}
+"#,
+        ),
+    ]);
+    let result = connor(&dir, &["init", "--refresh"]);
+    assert!(result.status.success(), "{}", text(&result));
+    let doc = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+    for expected in [
+        "GET /health -> health",
+        "Declared entry a.health",
+        "a.health -> a.inner [proven] | a/src/lib.rs:1",
+        "Returns true [example] by a.tests::healthy",
+    ] {
+        assert!(doc.contains(expected), "{expected}\n{doc}");
+    }
+    let again = connor(&dir, &["init", "--strict", "--dry-run"]);
+    assert!(again.status.success(), "{}", text(&again));
+}
+
+#[test]
 fn strict_init_reports_unindexed_modules_and_records_their_hashes() {
     let files = [
         ("index.mjs", "export const a = 1;"),
