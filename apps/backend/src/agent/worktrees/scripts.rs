@@ -321,7 +321,8 @@ mod tests {
     use crate::agent::worktree::tests::git_repo;
     use crate::agent::worktree::{NewWorktree, ThreadWorktree};
 
-    /// A repo whose root `.connor.jsonc` has `config` (JSON fields) and an ignored `.env`.
+    /// A repo whose root `.connor.jsonc` has `config` (JSON fields) and an ignored
+    /// `local.conf` (not `.env`: the agent sandbox blocks reads of it, also in tests).
     fn repo(name: &str, config: &str) -> crate::scope::TestRepo {
         let root = git_repo(name);
         std::fs::write(
@@ -329,10 +330,10 @@ mod tests {
             format!("{{ \"title\": \"Root\", {config} }}"),
         )
         .unwrap();
-        std::fs::write(root.join(".gitignore"), ".env\nnode_modules/\nout/\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "local.conf\nnode_modules/\nout/\n").unwrap();
         crate::agent::worktree::tests::git(&root, &["add", "-A"]);
         crate::agent::worktree::tests::git(&root, &["commit", "-qm", "config"]);
-        std::fs::write(root.join(".env"), "KEY=1\n").unwrap();
+        std::fs::write(root.join("local.conf"), "KEY=1\n").unwrap();
         root
     }
 
@@ -363,11 +364,11 @@ mod tests {
     async fn setup_copies_runs_once_and_sees_the_worktree_env() {
         let root = repo(
             "setup-ok",
-            r#""copy": [".env", "missing.txt"], "scripts": { "setup": "mkdir node_modules && cat .env > node_modules/env && echo \"$CONNOR_PORT $CONNOR_THREAD_ID $CONNOR_ROOT_PATH\" > node_modules/vars" }"#,
+            r#""copy": ["local.conf", "missing.txt"], "scripts": { "setup": "mkdir node_modules && cat local.conf > node_modules/env && echo \"$CONNOR_PORT $CONNOR_THREAD_ID $CONNOR_ROOT_PATH\" > node_modules/vars" }"#,
         );
         let (_, dir) = create(&root, "s1");
         let notices = WorktreeScriptHelpers::setup_with(&dir, true).await;
-        assert!(notices[0].contains("copied .env"), "{notices:?}");
+        assert!(notices[0].contains("copied local.conf"), "{notices:?}");
         assert!(notices[1].contains("passed"), "{notices:?}");
         assert_eq!(
             std::fs::read_to_string(dir.join("node_modules/env")).unwrap(),
@@ -387,13 +388,13 @@ mod tests {
     async fn an_untrusted_repo_runs_no_setup() {
         let root = repo(
             "setup-untrusted",
-            r#""copy": [".env"], "scripts": { "setup": "mkdir node_modules" }"#,
+            r#""copy": ["local.conf"], "scripts": { "setup": "mkdir node_modules" }"#,
         );
         let (_, dir) = create(&root, "u1");
         let notices = WorktreeScriptHelpers::setup_with(&dir, false).await;
         assert!(notices[0].contains("not trusted"), "{notices:?}");
         assert!(!dir.join("node_modules").exists());
-        assert!(!dir.join(".env").exists());
+        assert!(!dir.join("local.conf").exists());
         let notices = WorktreeScriptHelpers::setup_with(&dir, true).await;
         assert!(notices.iter().any(|n| n.contains("passed")), "{notices:?}");
         assert!(dir.join("node_modules").is_dir(), "runs once trusted");
@@ -403,7 +404,7 @@ mod tests {
     async fn local_settings_override_the_shared_setup_only_when_trusted() {
         let root = repo(
             "setup-local",
-            r#""copy": [".env"], "scripts": { "setup": "mkdir shared" }"#,
+            r#""copy": ["local.conf"], "scripts": { "setup": "mkdir shared" }"#,
         );
         std::fs::create_dir_all(root.join(".connor")).unwrap();
         std::fs::write(
@@ -419,7 +420,7 @@ mod tests {
         assert!(notices[0].contains("`mkdir mine` passed"), "{notices:?}");
         assert!(dir.join("mine").is_dir() && !dir.join("shared").exists());
         assert!(
-            !dir.join(".env").exists(),
+            !dir.join("local.conf").exists(),
             "the local `copy` replaces the shared one"
         );
         assert!(
@@ -463,7 +464,7 @@ mod tests {
                 .await
                 .is_empty()
         );
-        assert!(!dir.join(".env").exists());
+        assert!(!dir.join("local.conf").exists());
     }
 
     #[test]

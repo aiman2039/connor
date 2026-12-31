@@ -1022,8 +1022,9 @@ gets no pack.
   `edit_file`, `list_dir`, `load_rules`) names a path in a component below the thread's
   scope, the tool result gets a `[context]` block with that component's `AGENTS.md` (or
   other rule files), `.connor.jsonc` metadata and `.connor.md` spec (budget 1500 tokens).
-  The thread keeps the component in `loaded_components` (saved), so it is sent once, and
-  `clear_context` resets it. Paths, secrets and symlinks use the same checks as the pack.
+  The thread keeps the component in `loaded_components` (saved), so it is sent once.
+  `clear_context` resets it. When pruning, compaction or a handoff cuts the block, also in
+  part, the component is forgotten (`forget_cut_rules`) and the next access adds it again. Paths, secrets and symlinks use the same checks as the pack.
 
 ## MCP servers
 
