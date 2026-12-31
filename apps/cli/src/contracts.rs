@@ -34,6 +34,10 @@ pub(crate) struct Contracts {
     ancestors: Vec<(String, String)>,
     pub(crate) parts: BTreeMap<String, Evidence>,
     pub(crate) gaps: Vec<String>,
+    /// The components a model reviews; `None`: all of `parts`.
+    reviewed: Option<BTreeSet<String>>,
+    /// Every component in scope, also those [`Self::only_new`] took out of `parts`.
+    folders: Vec<String>,
 }
 fn list(items: impl IntoIterator<Item = String>) -> String {
     let lines = items.into_iter().collect::<BTreeSet<_>>();
@@ -161,6 +165,36 @@ impl Contracts {
         scope: Option<&str>,
     ) -> Result<Self, String> {
         Self::scan_to(root, index, plan, scope, &mut std::io::stderr())
+    }
+
+    /// Keeps the components whose contract is missing or not filled yet, and the ones that
+    /// hold them: those get new evidence (it lists the child) but no review. The number of
+    /// new components.
+    pub(crate) fn only_new(&mut self, root: &Path) -> usize {
+        let new: BTreeSet<String> = self
+            .parts
+            .keys()
+            .filter(|folder| {
+                std::fs::read_to_string(root.join(Draft::spec_path(folder)))
+                    .map_or(true, |text| !Draft::is_filled(folder, &text))
+            })
+            .cloned()
+            .collect();
+        self.parts
+            .retain(|folder, _| new.iter().any(|child| inside(child, folder)));
+        let count = new.len();
+        self.reviewed = Some(new);
+        count
+    }
+
+    pub(crate) fn folders(&self) -> impl Iterator<Item = &str> {
+        self.folders.iter().map(String::as_str)
+    }
+
+    pub(crate) fn reviews(&self, folder: &str) -> bool {
+        self.reviewed
+            .as_ref()
+            .is_none_or(|set| set.contains(folder))
     }
 
     pub(crate) fn scan_to(
@@ -527,6 +561,8 @@ impl Contracts {
         Ok(Self {
             missing,
             ancestors,
+            reviewed: None,
+            folders: parts.keys().cloned().collect(),
             parts,
             gaps,
         })

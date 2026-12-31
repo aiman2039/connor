@@ -26,6 +26,21 @@ The effects list covers direct file, network and process references only.
 Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, draft review and repair.
 
 In a root thread in `connor tui`, use `/init --auto --refresh` to preview the main checkout with the thread's model.
+Without options it asks what to refresh. With options it starts at once:
+
+| Option | Effect |
+|---|---|
+| `--new` | only components whose `.connor.md` is missing or not filled yet; their parents get new evidence, but no review |
+| `--all` | all components (the default when you give another option) |
+| `--component <folder>` | only this component and the ones inside it |
+| `--workers <1-16>` | model requests at once (default 8) |
+| `--max-calls <n>` | model requests in total (default: no limit) |
+| `--max-rounds <n>` | repair rounds (default 3) |
+| `--agent <thread, cli:id or provider/model>` | the model of this run |
+
+`connor init --auto` has the same `--new`, `--component`, `--workers`, `--max-calls` and `--max-rounds`.
+Esc hides the progress window and the work goes on, also when you open another thread. Repeat `/init --auto --refresh` to see the progress or the finished preview.
+`/init --stop` cancels the run: open requests end, nothing is written, and finished analyses stay saved.
 The preview sends source text to the selected model. There is no default call limit.
 Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
 Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API model.
@@ -45,7 +60,7 @@ Requests blocked by a budget count toward neither total.
 Use `--max-input-tokens 50000` to limit the estimated input across requests.
 This does not limit the provider invoice or the actual token count.
 Each request has a 180 second timeout. A prompt over 256 KB requires a smaller component.
-Up to eight requests run at once. Each analysis request covers up to four ranges. Independent reviews run in parallel. A dry run can still use paid calls for existing components.
+Up to eight requests run at once (`--workers`). Components of the same depth are drafted together, children before parents. Each analysis request covers up to four ranges. Independent reviews run in parallel. A dry run can still use paid calls for existing components.
 With `--auto --strict --dry-run`, a saved contract without a matching review checkpoint also requires review.
 CLI `--dry-run` reads checkpoints but saves none. Set `--max-calls 0` to fail before any paid request.
 No model approves a component.

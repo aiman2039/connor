@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use connor_backend::fix::FixHelpers;
+use connor_backend::init::{PLACEHOLDER, SectionHelpers};
 use connor_backend::scope::AtomicFile;
 use connor_backend::spec::{SPEC_FILE, Spec, SpecParser};
 
@@ -63,6 +64,20 @@ impl Draft {
             }
         }
         claims.join("\n")
+    }
+
+    /// True when the contract `text` has every section and a real `purpose`; one that does
+    /// not parse counts as filled (its owner must fix it).
+    pub fn is_filled(folder: &str, text: &str) -> bool {
+        SpecParser::parse(text, folder).map_or(true, |spec| {
+            SectionHelpers::is_filled(text) && !Self::needs_purpose(&spec)
+        })
+    }
+
+    pub(super) fn needs_purpose(spec: &Spec) -> bool {
+        spec.purpose
+            .as_deref()
+            .is_none_or(|p| p.trim().is_empty() || p.trim() == PLACEHOLDER)
     }
 
     pub fn new(root: &Path, dry_run: bool) -> Self {

@@ -522,6 +522,16 @@ impl ThreadTools {
             ),
             None => format!("spent by your threads: about {} (no cost cap)", Self::usd(spent)),
         });
+        let unpriced = input
+            .children
+            .iter()
+            .filter(|r| r.cost.tokens_reported && r.cost.micro_usd.is_none())
+            .count();
+        if unpriced > 0 {
+            lines.push(format!(
+                "not in that sum: {unpriced} thread(s) on a model without a price (the user can add one under `prices` in ~/.connor/settings.jsonc)"
+            ));
+        }
         if input.plan {
             lines.push(
                 "plan mode is on: only `plan: true` (read-only) threads may start".to_string(),

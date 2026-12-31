@@ -939,6 +939,7 @@ impl Controller {
             return Err("answer the waiting request first (Esc shows it)".to_string());
         }
         self.not_quitting()?;
+        self.not_starting()?;
         let open = self.open.as_ref().ok_or("no thread is open")?;
         if Self::is_cli(&open.header) {
             return self.start_cli(job);
@@ -1509,6 +1510,15 @@ impl Controller {
                 pool
             }
         }
+    }
+
+    /// While a new thread is set up, `open` is still the thread before it: a run started
+    /// now would be of that one and end in the new one.
+    fn not_starting(&self) -> Result<(), String> {
+        if self.starting.is_some() {
+            return Err("the new thread is being set up; try again when it is open".to_string());
+        }
+        Ok(())
     }
 
     fn not_running(&self, what: &str) -> Result<(), String> {
