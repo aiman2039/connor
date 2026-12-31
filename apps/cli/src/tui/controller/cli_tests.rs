@@ -73,7 +73,10 @@ fn config_dir(tag: &str) -> TestRepo {
 
 fn run_inner(dir: &Path, inner: &str, instances: &Value, env: &[(&str, &str)]) {
     let providers = json!({ "instances": instances });
-    TestChild::run(dir, (module_path!(), inner), &providers, env);
+    // The tests answer requests: `cargo test` has no Nextest setup script that sets this.
+    let mut all = vec![("CONNOR_PERMISSIONS", "ask")];
+    all.extend_from_slice(env);
+    TestChild::run(dir, (module_path!(), inner), &providers, &all);
 }
 
 /// A repo with the components `a`, `a/c`, `a/d` and `b`.

@@ -64,8 +64,12 @@ decides. The order for a command:
 
 A `deny` rule also stops a command that "allow always" allowed in the thread. An "allow
 always" grant of the thread runs its exact argv before an `ask` rule. CLI threads: the gate
-applies the rules to a command line with no shell operator, substitution or redirect
-(`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets); any other line goes to the default.
+applies the rules to a plain command line. In a line with a shell operator, substitution
+or redirect (`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets), a `deny` or `ask` rule
+for any of its commands counts (`cd app && git push`, also in `sh -c '…'`); `deny` wins.
+An `allow` rule does not count there, because it says nothing about the rest of the line.
+This catches ordinary commands, not hidden ones (`eval`, a script file, `env git push`):
+the sandbox is the boundary.
 
 One rule is built in: a package install asks, also with `auto`, because it downloads and
 runs code (`npm install|i|ci|add`, `pnpm install|i|add`, `yarn install|add`,
@@ -640,7 +644,7 @@ A lead thread starts other threads and follows them.
   `orchestrate`, set when the thread is made. No tool, repo file or setting changes it.
 - Host: `connor tui`. A child's run must outlive the lead's tool call, so the TUI passes
   a host to the runner (`AgentRunner::threads`, the `ThreadHost` trait in
-  `agent/thread_host.rs`, implemented by the TUI's `tui/host.rs`). `connor chat` and
+  `agent/thread_host.rs`, implemented by the TUI's `tui/host/mod.rs`). `connor chat` and
   `connor acp` have no host and do not offer the tools. A lead on a CLI instance gets
   them over its turn's MCP server (#783, see "CLI leads" below).
 - In `connor tui` the children run in the terminal's process, on its runtime, each
@@ -992,6 +996,8 @@ This is a local record of Connor's messages. It omits image bytes and provider i
 An agent CLI keeps its internal calls private. Older messages have no prompt snapshot.
 The file `~/.connor/repos/<repo>/threads/<id>.trace.ndjson` can contain private prompts,
 file content and tool results. Deleting the thread removes the file.
+A system prompt that did not change is stored once: later calls name it by its hash.
+At 64 MB the oldest calls are dropped.
 
 ## Scope context pack (#724)
 

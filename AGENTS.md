@@ -149,7 +149,7 @@
   the TUI reads the list again every 5 s.
   Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
 - Workers of a lead in the Fleet view (`tui/swarm`, docs/interfaces.md "A lead and its workers"): a total line for the lead and one row per spawned thread.
-  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
+  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host/mod.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
   Changed files are counted off the UI thread, only while the view shows.
   Workers that need the user are first, the others keep their places (`Worker::place`).
   `TuiThreads::message` sends the user's message to a worker: into its queue while it runs or waits, else it starts a run.
@@ -295,7 +295,7 @@
   All of them run unsandboxed, so only in a trusted repo, and are never read from the worktree.
 - Worktree environment: scripts and agent commands in a worktree get `CONNOR_WORKTREE_PATH`, `CONNOR_ROOT_PATH`, `CONNOR_THREAD_ID` and `CONNOR_PORT`:
   each live worktree holds its own block of 10 ports in 20000–29999 (`.connor-state/worktrees/.ports.json`).
-- Scope context pack (#724, docs/agent.md "Scope context pack"): `agent/scope_pack.rs` builds it on the first system prompt of a thread and keeps it in `AgentThread.scope_pack`
+- Scope context pack (#724, docs/agent.md "Scope context pack"): `agent/scope_pack/mod.rs` builds it on the first system prompt of a thread and keeps it in `AgentThread.scope_pack`
   (one path for CLI starts; the prompt stays byte-identical until the scope changes; no pack in a repo without `.connor.jsonc`).
   Sections, each with a token budget (`PackBudget::DEFAULT`) and a `… N more …; use <tool>` cut line:
   spec (`.connor.jsonc` without `OMITTED_KEYS`, and `.connor.md`, scope first), direct child components, code edges (`CheckHelpers::code_edges`, index on disk only) and public API of the holding component,
@@ -345,7 +345,7 @@
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   The Nextest setup script `permission-prompts` sets `CONNOR_PERMISSIONS=ask`. Local runs use the normal settings.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
-  They apply to `run_command` and to a CLI thread's plain command line (no shell operator; else the mode decides).
+  They apply to `run_command` and to a CLI thread's command line; in a line with a shell operator only `deny` and `ask` rules count, for each command in it (`CommandRules::decide_line`).
   Built-in rule (`CommandRules::install`, `INSTALL_COMMANDS`): a package install asks, also with `auto`, after the user's rules (an `allow` rule turns it off); on a CLI line it is found in any part of the line; the view has `builtinAsk`.
   Stored only in `~/.connor/permissions.jsonc` (`PermissionStore`; rules and the TUI's mode, read again at each decision; mode order: managed, variable, this file, `~/.connor/settings.jsonc`), never in the repo.
   "Always allow"/"Always deny" on a command prompt, TUI `/permissions`.
@@ -426,7 +426,7 @@
   (another model for the child, checked by `LayeredSettings::model_conflict`; a `cli:` instance under the CLI run cap, #783),
   `list_threads`, `read_thread { id, last? }`, `wait_threads { ids?, until, timeout_secs }`
   and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; queued for a working or blocked one, #781),
-  in `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `tui/host.rs`; `AgentRunner::threads`).
+  in `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `tui/host/mod.rs`; `AgentRunner::threads`).
 - Lead children: a child is a saved thread (`parent` = lead, `spawned_by_call`) on a component inside or equal to the lead's scope,
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
@@ -457,7 +457,7 @@
   the other calls of that step are answered "interrupted" (never re-run),
   a new message instead drops the wait,
   and a replayed `prompt_thread` is caught by the child's `prompted_by_call`.
-- Lead threads in `connor tui` (#657): `tui/host.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/fleet` is the one command for leads and their threads, and what can be done with one is in its menu there;
+- Lead threads in `connor tui` (#657): `tui/host/mod.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/fleet` is the one command for leads and their threads, and what can be done with one is in its menu there;
   children run in the terminal's process holding their writer lock, with the same limits, cost cap and plan-mode refusal (all in the runner);
   the menu of a thread in the list answers a child's request in the background, stops a lead's children here (after a confirm) and resumes an interrupted wait;
   quitting stops the children and waits until they saved;
@@ -619,7 +619,7 @@
 
 ## CLI and Terminator
 
-- `connor context <folder>` prints the component Scope Context Pack (`agent/scope_pack.rs`) to stdout for external agents and Terminator prompts; same budgets and cut lines as the thread system prompt.
+- `connor context <folder>` prints the component Scope Context Pack (`agent/scope_pack/mod.rs`) to stdout for external agents and Terminator prompts; same budgets and cut lines as the thread system prompt.
 - Connor is a standalone CLI + TUI binary on PATH; there is no web UI, HTTP server, `connor serve`, `connor thread`, `connor schedule` or `--skill`.
 - Terminator usage: run `connor tui` in Terminator panes (the daemon keeps the PTY alive), run `connor check` from Terminator Tasks, Flows and Swarm checks, run `connor context <folder>` in prompts; SARIF (`connor check --format sarif`) or JSON can later feed Terminator Problems.
 - Build/release is Rust-only (`scripts/release.sh`, `cargo build --release -p connor-cli`) with pinned indexers bundled by `connor tools bundle` in the release workflow; no Node/npm frontend build.

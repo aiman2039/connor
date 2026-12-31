@@ -311,11 +311,11 @@ impl DiffHelpers {
             let selected = at == changes.selected;
             let (folder, name) = f.path.rsplit_once('/').unwrap_or(("", &f.path));
             let counts = format!("+{} −{}", f.added, f.removed);
-            let room = FILES_WIDTH.saturating_sub(counts.chars().count() + 5);
-            let name = LineHelpers::cut(name, room);
+            let room = FILES_WIDTH.saturating_sub(LineHelpers::cells(&counts) + 5);
+            let name = LineHelpers::pad(&LineHelpers::cut(name, room), room);
             let mark = if selected { "›" } else { " " };
             let style = if selected { CHOSEN } else { Style::new() };
-            let mut spans = vec![Span::styled(format!(" {mark} {name:<room$} "), style)];
+            let mut spans = vec![Span::styled(format!(" {mark} {name} "), style)];
             spans.extend(LineHelpers::counts(f.added, f.removed));
             list.push(Line::from(spans));
             let folder = if folder.is_empty() { "." } else { folder };

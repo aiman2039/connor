@@ -58,7 +58,7 @@ type ToolNames = HashMap<String, String>;
 /// Names a call also after the thread grew or was compacted; its place in the list can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CallKey {
-    /// A line of the trace file, which only grows.
+    /// A line of the trace file, counted with the old lines that a full trace dropped.
     Record(usize),
     /// A message, counted from the start of the thread.
     Message(usize),
@@ -567,6 +567,8 @@ impl Inspector {
             .join(format!("{id}.trace.ndjson"));
 
         let mut previous = None;
+        let mut prompts = HashMap::new();
+        let mut dropped = 0usize;
         let mut cursor = 0usize;
         let mut history = Vec::new();
         let mut names = ToolNames::new();
@@ -587,10 +589,24 @@ impl Inspector {
             use std::io::BufRead as _;
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
             for (n, line) in std::io::BufReader::new(file).split(b'\n').enumerate() {
-                let Ok(v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
+                let Ok(mut v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
                 else {
                     continue;
                 };
+                if let Some(count) = v["dropped"].as_u64() {
+                    dropped = usize::try_from(count).unwrap_or_default();
+                }
+                // A prompt is stored once; later calls only name it.
+                if let Some(sha) = v["system_sha"].as_str().map(str::to_owned) {
+                    if v["system"].is_string() {
+                        prompts.insert(sha, v["system"].clone());
+                    } else {
+                        v["system"] = prompts
+                            .get(&sha)
+                            .cloned()
+                            .unwrap_or_else(|| "Not in the trace any more".into());
+                    }
+                }
                 if !v["input"].is_array() {
                     continue;
                 }
@@ -614,7 +630,7 @@ impl Inspector {
                         cursor = cursor.max(relative(end));
                     }
                 }
-                let key = CallKey::Record(n);
+                let key = CallKey::Record(dropped + n);
                 history.push(Call::from_record(key, &v, previous.as_deref(), &names));
                 Call::learn(&mut names, &v["output"]);
                 previous = v["system"].as_str().map(str::to_owned);

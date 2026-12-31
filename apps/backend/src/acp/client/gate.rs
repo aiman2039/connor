@@ -300,8 +300,7 @@ impl CliScope {
         })
     }
 
-    /// The user's rule for a command request (#848). A line with a shell operator matches
-    /// none, so the default decides.
+    /// The user's rule for a command request (#848).
     fn command_rule(&self, info: &ToolInfo) -> Option<RuleHit> {
         let line = Self::command_of(info)?;
         match &self.rules {
@@ -791,8 +790,10 @@ mod tests {
                 matches!(run(&scope, "make all"), Verdict::Ask(_)),
                 "ask in every mode"
             );
-            // A shell operator: no rule matches, the default decides.
-            let chained = run(&scope, "git push origin && ls");
+            // A shell operator: a deny rule holds, an allow rule does not cover the rest.
+            let chained = run(&scope, "cd b && git push origin");
+            assert!(matches!(chained, Verdict::Deny(_)), "{chained:?}");
+            let chained = run(&scope, "npm test && ls");
             assert_eq!(matches!(chained, Verdict::Allow), auto, "{chained:?}");
         }
         // Plan mode refuses before any rule.

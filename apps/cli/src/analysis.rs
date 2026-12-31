@@ -312,11 +312,12 @@ impl Analysis<'_> {
                     .clone_from(v);
             }
         }
-        Ok(notes.iter().fold(String::new(), |mut text, v| {
-            text.push('\n');
-            text.push_str(&v.to_string());
-            text
-        }))
+        let mut out = String::new();
+        for note in &notes {
+            out.push('\n');
+            out.push_str(&note.to_string());
+        }
+        Ok(out)
     }
     fn range_notes(&self, part: &crate::contracts::Evidence) -> Result<String, String> {
         if self.legacy {

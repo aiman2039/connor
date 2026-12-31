@@ -2245,132 +2245,6 @@
         "signature": "pub async fn wait_on( host: &dyn ThreadHost, thread_root: &Path, wait: &ParkedWait, cancel: Option<&RunCancel>, on_waiting: &mut dyn FnMut(usize) + Send ) -> Result<String, String>"
       },
       {
-        "path": "connor_backend::agent::scope_pack",
-        "kind": "Struct",
-        "name": "PackBudget",
-        "signature": "pub struct PackBudget"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack",
-        "kind": "Struct",
-        "name": "ScopePack",
-        "signature": "pub struct ScopePack"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Constant",
-        "name": "DEFAULT",
-        "signature": "pub const DEFAULT: Self"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Field",
-        "name": "api",
-        "signature": "pub api: u64"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Field",
-        "name": "children",
-        "signature": "pub children: u64"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Field",
-        "name": "edges",
-        "signature": "pub edges: u64"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Field",
-        "name": "findings",
-        "signature": "pub findings: u64"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::PackBudget",
-        "kind": "Field",
-        "name": "spec",
-        "signature": "pub spec: u64"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Field",
-        "name": "component",
-        "signature": "pub component: String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Field",
-        "name": "inputs",
-        "signature": "pub inputs: String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Field",
-        "name": "sections",
-        "signature": "pub sections: Vec<(String, String), Global>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Method",
-        "name": "digest",
-        "signature": "pub fn digest(&self) -> String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Method",
-        "name": "parts",
-        "signature": "pub fn parts(&self) -> Vec<(String, String)>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "Method",
-        "name": "text",
-        "signature": "pub fn text(&self) -> String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "boundary",
-        "signature": "pub fn boundary(workspace_root: &Path, from_scope: &str, target: &str) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "build",
-        "signature": "pub fn build(workspace_root: &Path, scope: &str, budget: PackBudget) -> Option<Self>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "built",
-        "signature": "pub fn built(workspace_root: &Path, scope: &str) -> Option<Option<Self>>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "current",
-        "signature": "pub fn current(workspace_root: &Path, scope: &str) -> Option<Self>"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "inputs",
-        "signature": "pub fn inputs(workspace_root: &Path, scope: &str) -> String"
-      },
-      {
-        "path": "connor_backend::agent::scope_pack::ScopePack",
-        "kind": "StaticMethod",
-        "name": "local_rules",
-        "signature": "pub fn local_rules(workspace_root: &Path, scope: &str, rel: &str) -> Option<(String, String)>"
-      },
-      {
         "path": "connor_backend::agent::status",
         "kind": "Struct",
         "name": "StatusHelpers",
@@ -5785,6 +5659,134 @@
         "kind": "StaticMethod",
         "name": "toggleable",
         "signature": "pub fn toggleable(item: &ContextItem) -> bool"
+      }
+    ],
+    "apps/backend/src/agent/scope_pack": [
+      {
+        "path": "connor_backend::agent::scope_pack",
+        "kind": "Struct",
+        "name": "PackBudget",
+        "signature": "pub struct PackBudget"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack",
+        "kind": "Struct",
+        "name": "ScopePack",
+        "signature": "pub struct ScopePack"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Constant",
+        "name": "DEFAULT",
+        "signature": "pub const DEFAULT: Self"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "api",
+        "signature": "pub api: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "children",
+        "signature": "pub children: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::PackBudget",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: u64"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "inputs",
+        "signature": "pub inputs: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Field",
+        "name": "sections",
+        "signature": "pub sections: Vec<(String, String), Global>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "digest",
+        "signature": "pub fn digest(&self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "parts",
+        "signature": "pub fn parts(&self) -> Vec<(String, String)>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "boundary",
+        "signature": "pub fn boundary(workspace_root: &Path, from_scope: &str, target: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "build",
+        "signature": "pub fn build(workspace_root: &Path, scope: &str, budget: PackBudget) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "built",
+        "signature": "pub fn built(workspace_root: &Path, scope: &str) -> Option<Option<Self>>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "current",
+        "signature": "pub fn current(workspace_root: &Path, scope: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "inputs",
+        "signature": "pub fn inputs(workspace_root: &Path, scope: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
+        "name": "local_rules",
+        "signature": "pub fn local_rules(workspace_root: &Path, scope: &str, rel: &str) -> Option<(String, String)>"
       }
     ],
     "apps/backend/src/agent/threads": [

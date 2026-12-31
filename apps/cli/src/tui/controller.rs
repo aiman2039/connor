@@ -11,6 +11,7 @@ mod input;
 mod mention;
 mod panel;
 mod paste;
+mod reading;
 #[cfg(test)]
 mod reopen_tests;
 mod run_state;
@@ -216,6 +217,8 @@ pub struct Controller {
     listed_at: std::time::Instant,
     /// The changed files of the workers, counted on another thread now.
     counting: Option<std::sync::mpsc::Receiver<HashMap<String, usize>>>,
+    /// Git and the thread logs, read on another thread now.
+    reading: reading::Reading,
     /// The save of each worker that was counted last.
     counted: HashMap<String, u64>,
     /// The terminal has focus (no focus reports = focused).
@@ -336,6 +339,7 @@ impl Controller {
             show_archived: false,
             listed_at: std::time::Instant::now(),
             counting: None,
+            reading: reading::Reading::default(),
             counted: HashMap::new(),
             focused: true,
             statuses: None,
@@ -463,6 +467,7 @@ impl Controller {
         self.poll_fleet();
         self.poll_models();
         self.poll_workers();
+        changed |= self.poll_reading();
         let now = std::time::Instant::now();
         if let (Some(beat), Some(_)) = (self.heartbeat.as_mut(), &self.live_ask) {
             // Waiting for the user's answer is not a stall.
@@ -476,12 +481,12 @@ impl Controller {
             self.thread_changes.mark_unchanged();
         }
         if children_changed || self.listed_at.elapsed() >= LIST_REFRESH {
-            self.refresh_threads();
+            self.listed_at = now;
+            self.reread_branch();
+            self.reread_threads();
             if self.app.status.running || self.app.view == View::Changes {
-                self.refresh_changes();
+                self.reread_changes();
             }
-            self.maybe_wake();
-            self.advance_fleets();
             changed = true;
         }
         changed || working != self.working()
@@ -495,6 +500,7 @@ impl Controller {
             || self.check.is_some()
             || self.mcp_restart.is_some()
             || self.counting.is_some()
+            || self.reading.busy()
             || matches!(self.init, commands::InitState::Asking(_))
             || self.review.busy()
             || self.fleet.busy()
@@ -1094,7 +1100,7 @@ impl Controller {
         self.app.status.scope = self.scope();
         self.set_request(pending);
         self.refresh_threads();
-        self.refresh_changes();
+        self.reread_changes();
         self.notify_user(&result);
         self.after_history_job(outcome);
         self.after_run(outcome);
@@ -1499,8 +1505,8 @@ impl Controller {
         }
         self.app.status = self.status();
         self.refresh_threads();
-        self.app.changes = super::diff::Changes::default();
-        self.refresh_changes();
+        self.app.changes = Self::no_changes("Reading the changes…");
+        self.reread_changes();
         Ok(())
     }
 

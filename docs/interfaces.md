@@ -371,7 +371,7 @@ bytes.
 
 ## `connor context <folder>`
 
-Prints the component Scope Context Pack (`agent/scope_pack.rs`) for a component folder
+Prints the component Scope Context Pack (`agent/scope_pack/mod.rs`) for a component folder
 to stdout. External agents and Terminator prompts can use it to pull the spec, direct
 child components, code edges, public API and no-index findings of the component without
 starting a thread. The pack obeys the same token budgets and cut lines as the thread
