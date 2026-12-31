@@ -96,7 +96,7 @@ impl ProcessJobs {
             )));
         }
         let mut child = ProcessHelpers::spawn(&request.argv, &request.cwd, &request.env, false)?;
-        let mut group = GroupKiller { pid: child.id() };
+        let mut group = GroupKiller::track(child.id(), &request.cwd);
         let output = Arc::new(Mutex::new(Tail::new(request.max_bytes)));
         let mut jobs = self.shared.jobs();
         let at = jobs.last_key_value().map_or(1, |(at, _)| at + 1);

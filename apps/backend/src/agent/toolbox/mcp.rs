@@ -64,6 +64,7 @@ static START_ERRORS: LazyLock<Mutex<HashMap<ServerKey, String>>> = LazyLock::new
 
 /// One running MCP server and the tools it gives to the model.
 struct McpServer {
+    _group: crate::scope::GroupKiller,
     config: McpServerConfig,
     client: Client,
     tools: Vec<Tool>,
@@ -612,10 +613,13 @@ impl McpServer {
             .args(args)
             .envs(&config.env)
             .current_dir(workspace_root);
+        #[cfg(unix)]
+        command.process_group(0);
         let (transport, stderr) = TokioChildProcess::builder(command)
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|err| format!("cannot run `{program}`: {err}"))?;
+        let group = crate::scope::GroupKiller::track(transport.id(), workspace_root);
         let stderr = tokio::spawn(Self::stderr_tail(stderr));
         let timeout = config
             .start_timeout_secs
@@ -655,6 +659,7 @@ impl McpServer {
             None => tools,
         };
         Ok(Self {
+            _group: group,
             config: config.clone(),
             client,
             tools,

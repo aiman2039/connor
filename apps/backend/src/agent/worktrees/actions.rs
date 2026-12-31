@@ -234,11 +234,11 @@ impl RunActions {
         );
         Self::read_into(err_read, Arc::clone(&started), done, Arc::clone(&mark));
         let watched = Arc::clone(&started);
+        let group = crate::scope::GroupKiller::track(Some(child.id()), dir);
         std::thread::spawn(move || {
             let status = child.wait();
-            let pid = Self::lock(&watched).pid;
             // Children it left behind in its group end with it.
-            Self::signal(pid, "KILL");
+            drop(group);
             // The group is gone, so all its output is in the pipes, before the mark. When
             // each reader reaches the mark, everything before it is in `output`: the end
             // state never comes before the output, and no timer decides it. A process
@@ -259,30 +259,7 @@ impl RunActions {
                 _ => RunActionState::Failed,
             };
         });
-        #[cfg(unix)]
-        Self::watch_connor(Self::lock(&started).pid);
         Ok(started)
-    }
-
-    /// The action's process group gets SIGTERM, then SIGKILL, when this Connor process
-    /// ends (also on Ctrl+C, which does not reach the action's own group). A small `sh`
-    /// in the group checks each second that Connor still runs; it ends with the group.
-    #[cfg(unix)]
-    fn watch_connor(group: u32) {
-        const WATCH: &str = "trap '' TERM; while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; kill -TERM -- \"-$2\"; sleep 5; kill -KILL -- \"-$2\"";
-        let mut command = Command::new("sh");
-        crate::scope::ChildEnv::scrub(&mut command)
-            .args(["-c", WATCH, "connor-run-watch"])
-            .arg(std::process::id().to_string())
-            .arg(group.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        std::os::unix::process::CommandExt::process_group(&mut command, group as i32);
-        // An action that already ended has no group to join; nothing is left to watch.
-        if let Ok(mut watcher) = command.spawn() {
-            std::thread::spawn(move || watcher.wait());
-        }
     }
 
     /// A marker no action prints: a NUL byte, this process and a counter.

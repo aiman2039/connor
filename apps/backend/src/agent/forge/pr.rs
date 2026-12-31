@@ -457,12 +457,9 @@ impl PrHelpers {
     }
 
     fn git(dir: &Path, args: &[&str]) -> Result<String, ForgeError> {
-        let out = GitHelpers::command(dir)
-            .args(args)
-            .output()
-            .map_err(|err| ForgeError::Git {
-                reason: err.to_string(),
-            })?;
+        let out = GitHelpers::output(dir, args).map_err(|err| ForgeError::Git {
+            reason: err.to_string(),
+        })?;
         if !out.status.success() {
             return Err(ForgeError::Git {
                 reason: format!(

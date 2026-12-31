@@ -431,6 +431,7 @@ fn main() -> ExitCode {
             tools::ToolsGate::configure(cli.fetch_tools, &cli.skip_index);
             command.run()
         });
+    connor_backend::scope::ChildEnv::shutdown_groups();
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
         ExitCode::from(EXIT_FAILURE)
@@ -1057,12 +1058,11 @@ impl RootHelpers {
     fn default_root() -> Result<PathBuf, String> {
         let cwd = std::env::current_dir()
             .map_err(|err| format!("cannot read current directory: {err}"))?;
-        let toplevel = connor_backend::scope::GitHelpers::command(&cwd)
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
+        let toplevel =
+            connor_backend::scope::GitHelpers::output(&cwd, ["rev-parse", "--show-toplevel"])
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
         Ok(toplevel.unwrap_or(cwd))
     }
 }

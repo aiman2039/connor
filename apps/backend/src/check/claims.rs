@@ -277,9 +277,7 @@ impl ClaimHelpers {
         index: &str,
     ) -> Snapshot {
         let git = |args: &[&str]| -> String {
-            GitHelpers::command(workspace_root)
-                .args(args)
-                .output()
+            GitHelpers::output(workspace_root, args)
                 .ok()
                 .filter(|o| o.status.success())
                 .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned())

@@ -25,6 +25,7 @@ const STDERR_TAIL: usize = 4096;
 /// A running adapter. Dropping it kills the process.
 pub(super) struct AdapterProcess {
     /// Held so the process lives as long as the turn (`kill_on_drop`).
+    _group: crate::scope::GroupKiller,
     _child: Child,
     stderr: Arc<Mutex<String>>,
 }
@@ -37,6 +38,8 @@ impl AdapterProcess {
         })?;
         let mut command = Command::new(program);
         Self::keys_env(command.as_std_mut(), launch, &|name| std::env::var_os(name));
+        #[cfg(unix)]
+        command.process_group(0);
         let mut child = command
             .args(args)
             .envs(&launch.env)
@@ -49,6 +52,7 @@ impl AdapterProcess {
             .map_err(|err| CliError::Start {
                 reason: format!("cannot start `{program}`: {err}"),
             })?;
+        let group = crate::scope::GroupKiller::track(child.id(), cwd);
         let missing = || CliError::Start {
             reason: "the adapter has no stdio pipes".to_string(),
         };
@@ -61,6 +65,7 @@ impl AdapterProcess {
         let lines = Lines::new(Self::sink(stdin), Self::stream(stdout));
         Ok((
             Self {
+                _group: group,
                 _child: child,
                 stderr,
             },

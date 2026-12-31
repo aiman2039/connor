@@ -151,10 +151,8 @@ impl SemverRun {
                 ),
             ),
         };
-        let out = GitHelpers::command(root)
-            .args(&args)
-            .output()
-            .map_err(|err| format!("cannot run git: {err}"))?;
+        let out =
+            GitHelpers::output(root, &args).map_err(|err| format!("cannot run git: {err}"))?;
         let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if !out.status.success() || sha.is_empty() {
             return Err(what);

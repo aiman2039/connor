@@ -9,9 +9,7 @@ pub mod terminal;
 pub mod terminal_setup;
 
 pub(crate) fn git_branch(dir: &std::path::Path) -> Option<String> {
-    connor_backend::scope::GitHelpers::command(dir)
-        .args(["branch", "--show-current"])
-        .output()
+    connor_backend::scope::GitHelpers::output(dir, ["branch", "--show-current"])
         .ok()
         .filter(|out| out.status.success())
         .map(|out| {

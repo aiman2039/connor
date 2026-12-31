@@ -194,12 +194,9 @@ impl BaselineHelpers {
     }
 
     fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, BackendError> {
-        crate::scope::GitHelpers::command(root)
-            .args(args)
-            .output()
-            .map_err(|err| BackendError::Provider {
-                reason: format!("cannot run git: {err}"),
-            })
+        crate::scope::GitHelpers::output(root, args).map_err(|err| BackendError::Provider {
+            reason: format!("cannot run git: {err}"),
+        })
     }
 }
 

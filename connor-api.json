@@ -20303,6 +20303,12 @@
         "signature": "pub fn scrub(command: &mut Command) -> &mut Command"
       },
       {
+        "path": "connor_backend::scope::child_env::ChildEnv",
+        "kind": "StaticMethod",
+        "name": "shutdown_groups",
+        "signature": "pub fn shutdown_groups()"
+      },
+      {
         "path": "connor_backend::scope::git",
         "kind": "Struct",
         "name": "GitHelpers",
@@ -20319,6 +20325,12 @@
         "kind": "StaticMethod",
         "name": "command",
         "signature": "pub fn command(dir: &Path) -> Command"
+      },
+      {
+        "path": "connor_backend::scope::git::GitHelpers",
+        "kind": "StaticMethod",
+        "name": "output",
+        "signature": "pub fn output<I, S>(dir: &Path, args: I) -> std::io::Result<std::process::Output> where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr>,"
       },
       {
         "path": "connor_backend::scope::state_move",

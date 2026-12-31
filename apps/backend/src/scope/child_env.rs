@@ -24,6 +24,12 @@ static PROTECTED: RwLock<BTreeSet<String>> = RwLock::new(BTreeSet::new());
 pub struct ChildEnv;
 
 impl ChildEnv {
+    /// Release active group monitors before leaving the CLI process.
+    pub fn shutdown_groups() {
+        #[cfg(unix)]
+        super::groups::unix::shutdown();
+    }
+
     /// Removes [`CONNOR_SECRETS`] and every [`protected`](Self::protected) variable from
     /// `command`'s environment. For a tokio command, pass `command.as_std_mut()`.
     pub fn scrub(command: &mut Command) -> &mut Command {
