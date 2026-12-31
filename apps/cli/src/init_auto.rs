@@ -248,23 +248,31 @@ struct ApiAsker {
 
 impl JsonAsker for ApiAsker {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
-        self.runtime
-            .block_on(async {
-                tokio::time::timeout(
+        self.ask_until(ask, std::future::pending())
+    }
+}
+
+impl ApiAsker {
+    fn ask_until(&self, ask: &Ask, stop: impl Future<Output = ()>) -> Result<Value, String> {
+        self.runtime.block_on(async {
+            let input = JsonAskInput {
+                client: &self.client,
+                model: &self.model,
+                system: &ask.system,
+                user: &ask.user,
+                schema: &ask.schema,
+                max_tokens: MAX_TOKENS,
+            };
+            tokio::select! {
+                    biased;
+                    () = stop => Err("preview cancelled".to_string()),
+                    result = tokio::time::timeout(
                     std::time::Duration::from_secs(180),
-                    StructuredHelpers::ask_json(&JsonAskInput {
-                        client: &self.client,
-                        model: &self.model,
-                        system: &ask.system,
-                        user: &ask.user,
-                        schema: &ask.schema,
-                        max_tokens: MAX_TOKENS,
-                    }),
-                )
-                .await
-            })
-            .map_err(|_| "model request timed out")?
+                    StructuredHelpers::ask_json(&input),
+                ) => result.map_err(|_| "model request timed out")?
             .map_err(|err| format!("the model did not answer: {err}"))
+                }
+        })
     }
 }
 
@@ -276,6 +284,7 @@ pub(crate) struct AutoPreview {
 }
 
 struct ReportingModel<F> {
+    stop: tokio::sync::watch::Sender<()>,
     asker: ApiAsker,
     calls: std::sync::atomic::AtomicUsize,
     progress: F,
@@ -315,7 +324,9 @@ impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
             "░".repeat(24 - done),
             self.estimate
         ));
-        self.asker.ask(ask).map_err(|e| format!("{task}: {e}"))
+        self.asker
+            .ask_until(ask, self.stop.closed())
+            .map_err(|e| format!("{task}: {e}"))
     }
 }
 
@@ -323,6 +334,7 @@ impl AutoPreview {
     pub(crate) fn prepare(
         root: &Path,
         (client, model, limit): (Arc<ModelClient>, String, Option<usize>),
+        stop: tokio::sync::watch::Sender<()>,
         progress: impl Fn(String) + Sync,
     ) -> Result<Self, String> {
         use crate::auto::{DEFAULT_ROUNDS, Draft};
@@ -370,6 +382,7 @@ impl AutoPreview {
                 .build()
                 .map_err(|e| e.to_string())?;
             let source = ReportingModel {
+                stop,
                 asker: ApiAsker {
                     client,
                     model,
