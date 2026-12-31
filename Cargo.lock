@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "connor-backend"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "agent-client-protocol",
  "axum",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "connor-cli"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "agent-client-protocol",
  "base64",
