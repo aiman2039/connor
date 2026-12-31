@@ -1,6 +1,7 @@
 //! Draws the terminal UI from its state: the frame, the conversation, its steps and the
 //! choice panel.
 
+mod budget;
 mod editor_view;
 mod fold;
 pub mod laid;

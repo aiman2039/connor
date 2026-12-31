@@ -4,6 +4,7 @@ use connor_backend::llm::ModelSpeed;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::budget::Budget;
 use super::fold::Fold;
 use super::palette::{ACCENT, BAD, CODE, DIM, GOOD, HEADING, THOUGHT, USER_ROW, WAITS};
 use super::plan_view::PlanView;
@@ -38,7 +39,9 @@ impl LineHelpers {
         let mut last = None;
         let mut folded: Vec<&ToolEntry> = Vec::new();
         let mut own_command = false;
+        let mut paired = false;
         for entry in &transcript.entries {
+            let previous = std::mem::take(&mut paired);
             if let Entry::Tool(tool) = entry
                 && Steps::hidden(tool)
             {
@@ -58,8 +61,42 @@ impl LineHelpers {
             Self::flush(&mut folded, &mut lines, &mut last, width);
             let (kind, block) = match entry {
                 Entry::User(text) => (Block::Text, laid.lines("user", text, Self::user)),
-                Entry::Assistant(text) => (Block::Text, laid.lines("reply", text, Self::markdown)),
-                Entry::Notice(text) => (Block::Notice, laid.lines("notice", text, Self::notice)),
+                Entry::Assistant(text) | Entry::Notice(text) => {
+                    let mut rest = text.as_str();
+                    let budget = Budget::read(rest.trim_start());
+                    if let Some((warning, tail)) = &budget {
+                        Self::add(
+                            &mut lines,
+                            &mut last,
+                            Block::Notice,
+                            warning.lines(width, !short),
+                        );
+                        rest = tail.trim_start();
+                        paired = rest.is_empty();
+                        own_command = false;
+                    }
+                    if (previous || budget.is_some())
+                        && let Some((detail, tail)) = Budget::combined(rest.trim_start())
+                    {
+                        if !short {
+                            Self::add(
+                                &mut lines,
+                                &mut last,
+                                Block::Notice,
+                                Self::notice(detail, width),
+                            );
+                        }
+                        rest = tail.trim_start();
+                    }
+                    if rest.is_empty() {
+                        continue;
+                    }
+                    if matches!(entry, Entry::Notice(_)) {
+                        (Block::Notice, laid.lines("notice", rest, Self::notice))
+                    } else {
+                        (Block::Text, laid.lines("reply", rest, Self::markdown))
+                    }
+                }
                 Entry::Plan(plan) => (Block::Text, PlanView::lines(plan, width, all)),
                 // The output of a command the user typed belongs under it.
                 Entry::Tool(tool) if own_command => (Block::Text, Steps::output(tool, width, all)),
@@ -139,7 +176,21 @@ impl LineHelpers {
             if !lines.is_empty() {
                 lines.push(Line::raw(""));
             }
-            lines.extend(Self::markdown(&live.text, width));
+            let mut rest = live.text.trim_start();
+            if let Some((warning, tail)) = Budget::read(rest) {
+                let expanded = transcript.steps != StepView::Short;
+                lines.extend(warning.lines(width, expanded));
+                rest = tail.trim_start();
+                if let Some((detail, tail)) = Budget::combined(rest) {
+                    if expanded {
+                        lines.extend(Self::notice(detail, width));
+                    }
+                    rest = tail.trim_start();
+                }
+            } else {
+                rest = &live.text;
+            }
+            lines.extend(Self::markdown(rest, width));
         }
         lines
     }
