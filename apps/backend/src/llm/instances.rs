@@ -52,12 +52,18 @@ const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
 const CONNOR_DIR: &str = ".connor";
 /// The instances Connor adds when their programs are installed: id, driver, display name
 /// and the programs of which one must be on `PATH`.
-const DETECTED: [(&str, InstanceDriver, &str, &[&str]); 3] = [
+const DETECTED: [(&str, InstanceDriver, &str, &[&str]); 4] = [
     (
         "claude",
         InstanceDriver::ClaudeCli,
         "Claude (CLI)",
         &["claude"],
+    ),
+    (
+        "cursor",
+        InstanceDriver::CursorCli,
+        "Cursor (CLI)",
+        &["cursor-agent"],
     ),
     (
         "codex",
@@ -83,6 +89,8 @@ pub enum InstanceDriver {
     ClaudeCli,
     /// The user's Codex login through the `codex-acp` adapter.
     CodexCli,
+    /// Cursor Agent with its native ACP server.
+    CursorCli,
     /// OpenCode's own ACP server (`opencode acp`), under a policy Connor injects.
     #[serde(rename = "opencode-cli")]
     OpenCodeCli,
@@ -101,6 +109,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "claude-cli",
             Self::CodexCli => "codex-cli",
+            Self::CursorCli => "cursor-cli",
             Self::OpenCodeCli => "opencode-cli",
             Self::AnthropicApi => "anthropic-api",
             Self::OpenAiApi => "openai-api",
@@ -111,7 +120,7 @@ impl InstanceDriver {
     /// The API provider of an API driver; `None` for a CLI driver.
     pub fn api_provider(self) -> Option<Provider> {
         match self {
-            Self::ClaudeCli | Self::CodexCli | Self::OpenCodeCli => None,
+            Self::ClaudeCli | Self::CodexCli | Self::CursorCli | Self::OpenCodeCli => None,
             Self::AnthropicApi => Some(Provider::Anthropic),
             Self::OpenAiApi => Some(Provider::OpenAi),
             Self::OpenRouterApi => Some(Provider::OpenRouter),
@@ -123,6 +132,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "CLAUDE_CONFIG_DIR",
             Self::CodexCli => "CODEX_HOME",
+            Self::CursorCli => "CURSOR_CONFIG_DIR",
             // OpenCode keeps its credentials, sessions and saved approvals here.
             Self::OpenCodeCli => "XDG_DATA_HOME",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
@@ -135,6 +145,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "~/.claude",
             Self::CodexCli => "~/.codex",
+            Self::CursorCli => "~/.cursor",
             Self::OpenCodeCli => "~/.local/share",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
@@ -145,7 +156,11 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => Some(&CLAUDE_AGENT_ACP_BUN),
             Self::CodexCli => Some(&CODEX_ACP_BUN),
-            Self::OpenCodeCli | Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => None,
+            Self::CursorCli
+            | Self::OpenCodeCli
+            | Self::AnthropicApi
+            | Self::OpenAiApi
+            | Self::OpenRouterApi => None,
         }
     }
 
@@ -154,6 +169,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => &["claude-agent-acp", "claude-code-acp"],
             Self::CodexCli => &["codex-acp"],
+            Self::CursorCli => &["cursor-agent"],
             Self::OpenCodeCli => &["opencode"],
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => &[],
         }
@@ -162,6 +178,7 @@ impl InstanceDriver {
     /// Arguments after the default adapter program.
     fn adapter_args(self) -> &'static [&'static str] {
         match self {
+            Self::CursorCli => &["acp"],
             Self::OpenCodeCli => &["acp"],
             _ => &[],
         }
@@ -172,6 +189,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "default",
             Self::CodexCli => "read-only",
+            Self::CursorCli => "agent",
             // An agent, not a policy: the injected policy makes every tool ask.
             Self::OpenCodeCli => "build",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
@@ -740,6 +758,7 @@ impl ProviderInstance {
         match driver {
             InstanceDriver::ClaudeCli => "claude",
             InstanceDriver::CodexCli => "codex login",
+            InstanceDriver::CursorCli => "cursor-agent login",
             InstanceDriver::OpenCodeCli => "opencode auth login",
             InstanceDriver::AnthropicApi
             | InstanceDriver::OpenAiApi
@@ -885,9 +904,13 @@ impl ProviderInstance {
                 "`{key}` is set by Connor: it holds the policy that keeps every OpenCode tool behind Connor's approval"
             ));
         }
-        let other = [InstanceDriver::ClaudeCli, InstanceDriver::CodexCli]
-            .into_iter()
-            .find(|d| *d != driver && d.config_var() == upper);
+        let other = [
+            InstanceDriver::ClaudeCli,
+            InstanceDriver::CodexCli,
+            InstanceDriver::CursorCli,
+        ]
+        .into_iter()
+        .find(|d| *d != driver && d.config_var() == upper);
         if let Some(other) = other {
             return Some(format!("`{key}` belongs to the {} driver", other.as_str()));
         }
@@ -928,6 +951,16 @@ mod tests {
                 pinned: false,
             }
         }
+    }
+
+    #[test]
+    fn cursor_uses_native_acp() {
+        let host = FakeHost::new(&["cursor-agent"], &["/home/u/.cursor"]);
+        let found = ProviderInstances::default().with_detected(&host);
+        let launch = found.get("cursor").unwrap().launch(&host).unwrap();
+        assert_eq!(launch.driver.as_str(), "cursor-cli");
+        assert_eq!(launch.argv, ["/bin/cursor-agent", "acp"]);
+        assert_eq!(launch.mode, "agent");
     }
 
     impl InstanceHost for FakeHost {

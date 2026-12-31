@@ -1597,6 +1597,14 @@ Each one is one account with its own config folder:
   `connor acp` (Connor as an editor's agent) runs CLI threads without this server.
 - Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
 
+#### Cursor (`cursor-cli`)
+
+Run `cursor-agent login`. Connor detects `cursor-agent` on PATH.
+Use `connor tui --provider cli:cursor`. The native ACP server uses
+`agent` for work, `plan` for planning and `ask` for one-shot requests.
+Connor passes workspace trust to Cursor for trusted threads and scratch sessions.
+Cursor's own permissions can affect which requests reach Connor.
+
 #### OpenCode (`opencode-cli`)
 
 Detected as instance `opencode` (above). It runs on your own OpenCode data folder

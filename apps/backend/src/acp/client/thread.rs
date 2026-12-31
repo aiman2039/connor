@@ -95,6 +95,15 @@ impl CliThreadTurn<'_> {
                 .map_err(|reason| {
                     start(format!("instance `{instance}` is unavailable: {reason}"))
                 })?;
+            if launch.driver == crate::llm::InstanceDriver::CursorCli {
+                if !crate::scope::RepoTrust::is_trusted(self.workspace_root) {
+                    return Err(start("Cursor needs a trusted repository".to_string()));
+                }
+                launch.argv.insert(1, "--trust".to_string());
+                if self.thread.plan {
+                    launch.mode = "plan".to_string();
+                }
+            }
             // The thread's model, when one was picked: the header holds the driver otherwise.
             if self.header.model != launch.driver.as_str() {
                 launch.model = Some(self.header.model.clone());

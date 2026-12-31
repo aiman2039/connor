@@ -28,7 +28,11 @@ impl CliModelProbe {
         launch: &CliLaunch,
         cwd: &Path,
     ) -> Result<(Vec<CatalogModel>, Vec<String>), CliError> {
-        let (process, lines) = AdapterProcess::spawn(launch, cwd)?;
+        let mut launch = launch.clone();
+        if launch.driver == crate::llm::InstanceDriver::CursorCli {
+            launch.argv.insert(1, "--trust".to_string());
+        }
+        let (process, lines) = AdapterProcess::spawn(&launch, cwd)?;
         let cwd = cwd.to_path_buf();
         let result = Client
             .builder()
