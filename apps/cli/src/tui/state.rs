@@ -211,8 +211,23 @@ pub struct Popup {
     pub closed: bool,
 }
 
+#[derive(Debug)]
+pub struct Startup {
+    pub since: std::time::Instant,
+    pub provider: String,
+    pub connected: Option<tokio::sync::watch::Receiver<bool>>,
+    pub queued: bool,
+}
+
+impl Startup {
+    pub fn ready(&self) -> bool {
+        self.connected.as_ref().is_some_and(|rx| *rx.borrow())
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct App {
+    pub startup: Option<Startup>,
     pub view: View,
     /// The view a command line was started in: it stays above the line.
     pub over: Option<View>,

@@ -44,7 +44,7 @@ use super::history::{InputHistory, Recall};
 use super::host::{HostInput, TuiThreads};
 use super::keys::{Action, View};
 use super::queue::RunOutcome;
-use super::state::{App, Popup};
+use super::state::{App, Popup, Startup};
 use super::swarm::activity::WorkerBeat;
 use super::system::clipboard::{ClipboardBackend, SystemClipboard};
 use super::system::external::EditRequest;
@@ -109,6 +109,7 @@ struct ShowThread {
 
 /// A new thread whose worktree is made on a worker, so the TUI stays responsive.
 struct Starting {
+    first_message: Option<String>,
     rx: std::sync::mpsc::Receiver<Result<ShowThread, String>>,
     /// The transcript entries at the start: later notices move into the new thread.
     notes_from: usize,
@@ -118,6 +119,7 @@ struct Starting {
 
 /// The thread on screen; [`RunState`] says whether a run holds it.
 struct OpenThread {
+    ready: Option<super::bridge::ReadyCli>,
     /// Keeps other processes from writing this thread while it is open here.
     lock: ThreadLock,
     header: ThreadHeader,
@@ -440,6 +442,15 @@ impl Controller {
         self.poll_mcp_restart();
         self.poll_init();
         self.poll_start();
+        if let Some(start) = &self.app.startup
+            && let Some(rx) = &start.connected
+            && (start.queued && (start.ready() || !self.app.status.running)
+                || !start.ready() && rx.has_changed().is_err()
+                || !start.queued && self.open.as_ref().is_none_or(|open| open.ready.is_none()))
+        {
+            self.app.startup = None;
+            changed = true;
+        }
         self.poll_review();
         self.poll_models();
         self.poll_workers();
@@ -477,6 +488,11 @@ impl Controller {
             || matches!(self.init, commands::InitState::Asking(_))
             || self.review.busy()
             || self.starting.is_some()
+            || self
+                .app
+                .startup
+                .as_ref()
+                .is_some_and(|start| !start.ready())
     }
 
     /// Opens a new thread once its worktree is ready.
@@ -492,7 +508,10 @@ impl Controller {
             }
         };
         let Some(Starting {
-            notes_from, effort, ..
+            notes_from,
+            effort,
+            first_message,
+            ..
         }) = self.starting.take()
         else {
             return;
@@ -510,23 +529,33 @@ impl Controller {
                     .collect()
             });
         self.app.flash = None;
-        match result {
-            Ok(mut input) => {
-                if let Some(effort) = effort {
-                    input.header.effort = Some(effort);
-                }
-                if let Err(err) = self.show(input) {
-                    self.app.transcript.notice(err);
-                    return;
-                }
-                for entry in carried {
-                    self.app.transcript.push(entry);
-                }
+        let opened = result.and_then(|mut input| {
+            if let Some(effort) = effort {
+                input.header.effort = Some(effort);
             }
-            Err(err) => self
-                .app
+            self.show(input)
+        });
+        let sent = opened.and_then(|()| {
+            for entry in carried {
+                self.app.transcript.push(entry);
+            }
+            if let Some(text) = &first_message {
+                self.send(text.clone())?;
+            }
+            Ok(())
+        });
+        if let Err(err) = sent {
+            self.app.startup = None;
+            self.app
                 .transcript
-                .notice(format!("cannot start the thread: {err}")),
+                .notice(format!("cannot start the thread: {err}"));
+            if let Some(mut text) = first_message {
+                if !self.app.input.text().is_empty() {
+                    text.push('\n');
+                    text.push_str(self.app.input.text());
+                }
+                self.app.input.restore(text);
+            }
         }
     }
 
@@ -853,8 +882,19 @@ impl Controller {
             return self.queue_message(&text).map(|_| ());
         }
         self.not_quitting()?;
-        if self.open.is_none() {
+        if self.open.is_none() && self.starting.is_none() {
             self.new_thread(None)?;
+        }
+        if let Some(starting) = &mut self.starting {
+            if starting.first_message.is_some() {
+                return Err("The first message is waiting for setup.".into());
+            }
+            if let Some(start) = &mut self.app.startup {
+                start.queued = true;
+            }
+            self.app.transcript.push(Entry::User(text.clone()));
+            starting.first_message = Some(text);
+            return Ok(());
         }
         if let Some(open) = &self.open
             && !Self::is_cli(&open.header)
@@ -960,7 +1000,11 @@ impl Controller {
         let compact_at = self.effective_compact_at();
         self.bridge.set_compact_at(compact_at);
         self.threads.set_compact_at(compact_at);
-        self.bridge.start_cli(run);
+        let ready = self.open.as_mut().and_then(|open| open.ready.take());
+        if let Some(start) = &mut self.app.startup {
+            start.queued = true;
+        }
+        self.bridge.start_cli(run, ready);
         Ok(())
     }
 
@@ -1062,6 +1106,17 @@ impl Controller {
             Ok(RunEnd::Paused(_)) => RunOutcome::Paused,
             Ok(RunEnd::Done(_) | RunEnd::StepLimit) if !cancelled => RunOutcome::Ended,
             _ => RunOutcome::Stopped,
+        }
+    }
+
+    /// Start the default CLI thread while the user types.
+    pub(super) fn prepare_cli(&mut self) {
+        if matches!(
+            self.defaults.instance,
+            Some(connor_backend::llm::DefaultProvider::Cli(_))
+        ) && let Err(err) = self.new_thread(None)
+        {
+            self.app.transcript.notice(err);
         }
     }
 
@@ -1245,10 +1300,14 @@ impl Controller {
             };
             let _ = tx.send(result);
         });
-        let progress = format!("setting up a new thread on {label}…");
-        self.app.transcript.notice(progress.clone());
-        self.app.flash = Some(progress);
+        self.app.startup = Some(Startup {
+            since: std::time::Instant::now(),
+            provider: label,
+            connected: None,
+            queued: false,
+        });
         self.starting = Some(Starting {
+            first_message: None,
             rx,
             notes_from: self.app.transcript.entries.len(),
             effort: None,
@@ -1370,7 +1429,28 @@ impl Controller {
         if self.open.as_ref().is_some_and(|o| o.header.id != header.id) {
             self.end_session();
         }
+        let ready =
+            (Self::is_cli(&header) && thread.messages.is_empty() && saved == 0).then(|| {
+                self.bridge.prepare_cli(CliRunInput {
+                    thread: thread.clone(),
+                    saved,
+                    thread_root: thread_root.clone(),
+                    header: header.clone(),
+                    text: String::new(),
+                    cancel: self.cancel.clone(),
+                })
+            });
+        let previous = self.app.startup.take();
+        self.app.startup = ready.as_ref().map(|cli| Startup {
+            since: previous
+                .filter(|s| s.connected.is_none())
+                .map_or_else(std::time::Instant::now, |s| s.since),
+            provider: header.provider.trim_start_matches("cli:").to_owned(),
+            connected: Some(cli.connected.clone()),
+            queued: false,
+        });
         self.open = Some(OpenThread {
+            ready,
             lock,
             header,
             run: RunState::idle(thread),

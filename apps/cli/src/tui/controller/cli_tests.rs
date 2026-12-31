@@ -225,8 +225,21 @@ async fn model_inner() {
     let mut c = controller(&root, "fake");
     c.app.status = c.status();
     assert_eq!(c.app.status.runs_on, ["Claude (CLI)"], "not known yet");
+    c.prepare_cli();
+    let marker = root.join("a/session.pid");
+    until(&mut c, "the adapter opens before Enter", |_| {
+        std::fs::read_to_string(&marker).is_ok_and(|pid| !pid.is_empty())
+    })
+    .await;
+    let pid = std::fs::read_to_string(&marker).unwrap();
+    until(&mut c, "the session is ready", |c| {
+        c.app.startup.as_ref().is_some_and(|s| s.ready())
+    })
+    .await;
+    assert!(!c.app.status.running);
     type_line(&mut c, "go");
     ended(&mut c).await;
+    assert_eq!(std::fs::read_to_string(marker).unwrap(), pid);
     let known = ["Claude (CLI)", "m1", "low"];
     assert_eq!(c.app.status.runs_on, known, "{}", said(&c));
     let id = open_id(&c);
@@ -839,9 +852,25 @@ async fn default_inner() {
     let root = repo();
     let quotas = CliQuotas::new(&root);
     assert_eq!(quotas.load("quota").five_hour, None, "n/a before a turn");
-    let mut c = start(&root, defaults(&root).unwrap());
+    let mut settings = defaults(&root).unwrap();
+    settings.worktree = true;
+    let mut c = start(&root, settings);
+    c.prepare_cli();
+    assert!(c.starting.is_some());
     type_line(&mut c, "go");
+    assert!(c.app.startup.as_ref().unwrap().queued);
+    assert!(c.app.input.text().is_empty());
+    until(&mut c, "the thread opens", |c| c.open.is_some()).await;
     ended(&mut c).await;
+    assert_eq!(
+        c.app
+            .transcript
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::User(text) if text == "go"))
+            .count(),
+        1
+    );
     assert_eq!(c.open.as_ref().unwrap().header.provider, "cli:quota");
     assert!(said(&c).contains("done"), "{}", said(&c));
 

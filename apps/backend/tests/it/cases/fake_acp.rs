@@ -191,6 +191,9 @@ impl FakeAgent {
                             .respond_with_error(agent_client_protocol::Error::auth_required());
                     }
                     on_new.cwd.lock().unwrap().clone_from(&request.cwd);
+                    if on_new.scenario == "options-model" {
+                        std::fs::write(request.cwd.join("session.pid"), std::process::id().to_string()).unwrap();
+                    }
                     on_new.keep_mcp(&request.mcp_servers);
                     let mut response = NewSessionResponse::new("fake-session");
                     if on_new.uses_options() {
