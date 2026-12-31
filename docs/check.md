@@ -465,7 +465,7 @@ Findings that need a person are listed at the end, for example `needs a human: 1
 
 ### With a model: `connor init --auto`
 
-`connor init --auto` runs `--fix --fix-uses`, then lets a model fill the specs and repair
+`connor init --auto` limits mechanical fixes to new specs, then lets a model fill the specs and repair
 the spec findings the run itself caused. `connor check` (all stages) decides each line: a
 proposed rule is kept only when the check gives no new finding with it. The run never
 adds `allow`, never turns a rule off, never writes `connor-coverage.json` or

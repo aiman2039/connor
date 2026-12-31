@@ -60,6 +60,9 @@ pub struct Ask {
 
 /// The model the user chose. It only answers; it never touches files.
 pub trait JsonAsker {
+    fn evidence(&self, _folder: &str) -> Result<String, String> {
+        Ok(String::new())
+    }
     fn ask(&self, ask: &Ask) -> Result<Value, String>;
 }
 
@@ -123,7 +126,7 @@ impl AutoInit {
             created,
             fixed,
             notes,
-        } = Self::bootstrap(root, scip, &mut draft)?;
+        } = Self::bootstrap(root, scip, &mut draft, component)?;
         let components = CheckHelpers::component_list(root).map_err(|e| e.to_string())?;
         let folders: Vec<&str> = components.iter().map(|c| c.folder.as_str()).collect();
         let edges = CheckHelpers::dependencies(root, scip, &folders).map_err(|e| e.to_string())?;
@@ -165,10 +168,20 @@ impl AutoInit {
 
     /// `connor init`, then `connor check --fix --fix-uses` (not in a dry run that would
     /// create components: they do not exist yet).
-    fn bootstrap(root: &Path, scip: &ScipIndex, draft: &mut Draft) -> Result<Bootstrap, String> {
+    fn bootstrap(
+        root: &Path,
+        scip: &ScipIndex,
+        draft: &mut Draft,
+        component: Option<&str>,
+    ) -> Result<Bootstrap, String> {
         let err = |e: connor_backend::error::BackendError| e.to_string();
         let dry_run = draft.dry_run();
-        let plan = InitHelpers::plan(root, scip).map_err(err)?;
+        let mut plan = InitHelpers::plan(root, scip).map_err(err)?;
+        if let Some(scope) = component.filter(|s| *s != ".") {
+            plan.files
+                .retain(|f| f.path.starts_with(&format!("{scope}/")));
+            plan.gitignore.clear();
+        }
         if !dry_run {
             InitHelpers::write(root, &plan).map_err(err)?;
         }
@@ -185,9 +198,23 @@ impl AutoInit {
                 ],
             });
         }
+        if component.is_some() {
+            return Ok(Bootstrap {
+                created,
+                fixed: vec![],
+                notes: vec![],
+            });
+        }
         let report = CheckHelpers::run(root, scip, CheckMode::AllStages).map_err(err)?;
-        let fixes =
+        let mut fixes =
             FixHelpers::plan(root, scip, &report, FixOptions { add_uses: true }).map_err(err)?;
+        // Mechanical fixes must never rewrite owner metadata or existing intent.
+        fixes.changes.retain(|change| {
+            created.contains(&change.path) && Draft::spec_folder(&change.path).is_some()
+        });
+        fixes
+            .fixed
+            .retain(|fix| fixes.changes.iter().any(|change| change.path == fix.file));
         if !dry_run {
             FixHelpers::write(root, &fixes).map_err(err)?;
         }

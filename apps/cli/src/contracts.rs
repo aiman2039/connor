@@ -1,0 +1,412 @@
+use crate::auto::Draft;
+use connor_backend::{api::ApiHelpers, check::CheckHelpers, init::InitPlan, scip::ScipIndex};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::Path;
+
+pub(crate) fn hash(text: &str) -> String {
+    base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        Sha256::digest(text.as_bytes()),
+    )
+}
+const START: &str = "<!-- connor:evidence ";
+const END: &str = "<!-- /connor:evidence -->";
+
+#[derive(Default)]
+pub(crate) struct Evidence {
+    pub(crate) chunks: Vec<String>,
+    pub(crate) body: String,
+}
+pub(crate) struct Contracts {
+    pub(crate) parts: BTreeMap<String, Evidence>,
+    pub(crate) gaps: Vec<String>,
+}
+fn list(items: impl IntoIterator<Item = String>) -> String {
+    let lines = items.into_iter().collect::<BTreeSet<_>>();
+    if lines.is_empty() {
+        return "Unknown.".into();
+    }
+    lines
+        .into_iter()
+        .map(|x| format!("- `{}`", safe(&x)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn safe(s: &str) -> String {
+    s.replace(['\n', '\r', '<', '>', '~', '"', '`'], " ")
+}
+fn inside(file: &str, folder: &str) -> bool {
+    folder == "."
+        || file == folder
+        || file
+            .strip_prefix(folder)
+            .is_some_and(|s| s.starts_with('/'))
+}
+fn chunks(file: &str, text: &str, starts: &BTreeSet<usize>) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut buf = String::new();
+    let mut first = 1;
+    let mut end = 0;
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        if !buf.is_empty()
+            && (buf.len() + line.len() > 12000 || (buf.len() > 8000 && starts.contains(&(i + 1))))
+        {
+            result.push(format!("{file}:{first}-{end}\n{buf}"));
+            first = i + 1;
+            buf.clear();
+        }
+        buf.push_str(line);
+        end = i + 1;
+    }
+    if !buf.is_empty() {
+        result.push(format!("{file}:{first}-{end}\n{buf}"));
+    }
+    result
+}
+
+impl Contracts {
+    pub(crate) fn scan(
+        root: &Path,
+        index: &ScipIndex,
+        plan: &InitPlan,
+        scope: Option<&str>,
+    ) -> Result<Self, String> {
+        let mut folders = CheckHelpers::layout(root)
+            .map_err(|e| e.to_string())?
+            .components;
+        folders.extend(
+            plan.files
+                .iter()
+                .filter_map(|f| Draft::spec_folder(&f.path.replace(".connor.jsonc", ".connor.md"))),
+        );
+        folders.sort();
+        folders.dedup();
+        let names = folders.iter().map(String::as_str).collect::<Vec<_>>();
+        let owner = |file: &str| {
+            names
+                .iter()
+                .copied()
+                .filter(|f| inside(file, f))
+                .max_by_key(|f| (*f != ".", f.len()))
+        };
+        let graph = index.load(root).map_err(|e| e.to_string())?;
+        let api = ApiHelpers::surface(root, &graph, &names);
+        let deps = CheckHelpers::dependencies(root, index, &names).map_err(|e| e.to_string())?;
+        let mut gaps = graph.warnings.clone();
+        let mut parts: BTreeMap<String, Evidence> = folders
+            .iter()
+            .filter(|f| scope.is_none_or(|s| inside(f, s)))
+            .map(|f| (f.clone(), Evidence::default()))
+            .collect();
+        if let Some(f) = parts
+            .keys()
+            .find(|f| root.join(f).join(".connor.md").is_symlink())
+        {
+            return Err(format!("{f}: refusing a symlink contract"));
+        }
+        if parts.is_empty() {
+            return Err("no component in scope".into());
+        }
+        let mut files = BTreeMap::new();
+        let walker = ignore::WalkBuilder::new(root)
+            .require_git(false)
+            .filter_entry(|e| {
+                !matches!(
+                    e.file_name().to_str(),
+                    Some("target" | "node_modules" | "dist" | "__pycache__")
+                )
+            })
+            .build();
+        for entry in walker {
+            let e = match entry {
+                Ok(e) => e,
+                Err(err) => {
+                    gaps.push(err.to_string());
+                    continue;
+                }
+            };
+            if !e.file_type().is_some_and(|t| t.is_file()) {
+                continue;
+            }
+            let Ok(rel) = e.path().strip_prefix(root) else {
+                continue;
+            };
+            let file = rel.to_string_lossy().replace('\\', "/");
+            let Some(folder) = owner(&file) else { continue };
+            if !parts.contains_key(folder) {
+                continue;
+            }
+            let lower = file.to_lowercase();
+            if file.chars().any(char::is_control) {
+                gaps.push("unsupported control character in path".into());
+                continue;
+            }
+            if ["secret", "credential", "private_key", "id_rsa"]
+                .iter()
+                .any(|s| lower.contains(s))
+                || file == "AGENTS.md"
+            {
+                let _ = writeln!(std::io::stderr(), "excluded {file}");
+                continue;
+            }
+            let ext = rel.extension().and_then(|x| x.to_str()).unwrap_or("");
+            if !matches!(
+                ext,
+                "rs" | "ts"
+                    | "tsx"
+                    | "js"
+                    | "jsx"
+                    | "py"
+                    | "go"
+                    | "md"
+                    | "java"
+                    | "c"
+                    | "cpp"
+                    | "h"
+                    | "rb"
+                    | "swift"
+                    | "kt"
+                    | "cs"
+                    | "sh"
+                    | "php"
+            ) && !matches!(
+                e.file_name().to_str(),
+                Some("Cargo.toml" | "package.json" | "pyproject.toml" | "go.mod")
+            ) {
+                continue;
+            }
+            match std::fs::read_to_string(e.path()) {
+                Ok(text)
+                    if text.lines().all(|l| l.len() <= 12000)
+                        && !text.contains("PRIVATE KEY-----") =>
+                {
+                    files.insert(file, (folder, text));
+                }
+                _ => gaps.push(format!("{file}: unreadable, sensitive or oversized line")),
+            }
+        }
+        let mut definitions = BTreeMap::new();
+        for symbol in &graph.symbols {
+            definitions
+                .entry(&symbol.file)
+                .or_insert_with(Vec::new)
+                .push(symbol);
+        }
+        let indexed_owner = |file: &String| files.get(file).map(|(folder, _)| *folder);
+        for (folder, part) in &mut parts {
+            let mut inventory = Vec::new();
+            for (file, (_, text)) in files.iter().filter(|(_, (f, _))| *f == folder) {
+                let symbols = definitions.get(file).map_or(&[][..], Vec::as_slice);
+                let starts = symbols.iter().map(|s| s.line as usize).collect();
+                if symbols.is_empty()
+                    && !text.trim().is_empty()
+                    && !file.ends_with(".md")
+                    && !file.ends_with(".toml")
+                    && !file.ends_with(".json")
+                    && !file.ends_with("go.mod")
+                {
+                    gaps.push(format!("{file}: no indexed definitions"));
+                }
+                part.chunks.extend(chunks(file, text, &starts));
+                inventory.push(format!(
+                    "{file} ({} lines) sha256 {}",
+                    text.lines().count(),
+                    hash(text)
+                ));
+            }
+            let mut diagram = String::from("```mermaid\nflowchart LR\n  self[\"component\"]\n");
+            for (i, (_, to)) in deps.iter().filter(|(from, _)| from == folder).enumerate() {
+                diagram.push_str(&format!("  self --> n{i}[\"{}\"]\n", safe(to)));
+            }
+            diagram.push_str("```");
+            let children = folders
+                .iter()
+                .filter(|f| {
+                    *f != folder
+                        && inside(f, folder)
+                        && owner_of_parent(f, &names) == Some(folder.as_str())
+                })
+                .map(|f| {
+                    let rel = f.strip_prefix(&format!("{folder}/")).unwrap_or(f);
+                    format!("- [{}](<{}/.connor.md>)", safe(f), safe(rel))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let signatures = list(
+                api.components
+                    .get(folder)
+                    .into_iter()
+                    .flatten()
+                    .map(|s| format!("{} {}", s.name, s.signature)),
+            );
+            let flows = list(
+                graph
+                    .calls()
+                    .filter(|r| {
+                        !r.from_test
+                            && indexed_owner(&r.from_file) == Some(folder)
+                            && indexed_owner(&r.to_file) != Some(folder)
+                    })
+                    .map(|r| {
+                        format!(
+                            "{}:{} calls {} in {}",
+                            r.from_file, r.line, r.callee_name, r.to_file
+                        )
+                    }),
+            );
+            let tests = list(
+                graph
+                    .refs
+                    .iter()
+                    .filter(|r| r.from_test && indexed_owner(&r.to_file) == Some(folder))
+                    .map(|r| format!("{}:{} references {}", r.from_file, r.line, r.callee_name)),
+            );
+            let effects = list(
+                graph
+                    .externals
+                    .iter()
+                    .filter(|r| {
+                        !r.from_test
+                            && indexed_owner(&r.from_file) == Some(folder)
+                            && matches!(
+                                r.path.first().map(String::as_str),
+                                Some("fs" | "net" | "process")
+                            )
+                    })
+                    .map(|r| {
+                        format!(
+                            "{}:{} {}::{}",
+                            r.from_file,
+                            r.line,
+                            r.package,
+                            r.path.join("::")
+                        )
+                    }),
+            );
+            let ids = list(
+                graph
+                    .symbols
+                    .iter()
+                    .filter(|s| indexed_owner(&s.file) == Some(folder))
+                    .map(|s| format!("{}:{} {} {}", s.file, s.line, s.name, s.id)),
+            );
+            let overview = format!(
+                "{} owns {} eligible files and {} source ranges.",
+                safe(folder),
+                inventory.len(),
+                part.chunks.len()
+            );
+            let inventory = list(inventory);
+            let children = if children.is_empty() {
+                "None.".to_string()
+            } else {
+                children
+            };
+            part.body = format!(
+                "## Evidence overview\n\n{overview}\n\n## Observed architecture and dependencies\n\n{diagram}\n\n### Child components\n\n{children}\n\n### API inputs and outputs\n\n{signatures}\n\n### Cross-component calls\n\n{flows}\n\n### External effects (direct references)\n\n{effects}\n\n### Verification (references only, no proof)\n\n{tests}\n\n### Responsibilities and non-goals\n\nThe component owns the files below. Business responsibilities and non-goals are unknown unless specified by the owner.\n\n### Invariants\n\nOnly the intent block declares guarantees. Other invariants are unknown.\n\n### Errors and recovery\n\nError types appear in indexed signatures when available. Retry and recovery behavior is unknown unless documented separately.\n\n### Agent notes\n\nRun `connor check --all` after changes. Check the source before relying on an unknown claim.\n\n<details><summary>Source evidence</summary>\n\n{inventory}\n\n{ids}\n\n</details>\n"
+            );
+        }
+        let mut order = parts.keys().cloned().collect::<Vec<_>>();
+        order.sort_by_key(|f| std::cmp::Reverse(f.len()));
+        for child in order {
+            if let Some(parent) = owner_of_parent(&child, &names) {
+                let Some(child_part) = parts.get(&child) else {
+                    continue;
+                };
+                let digest = hash(&child_part.body);
+                if let Some(p) = parts.get_mut(parent) {
+                    p.body.push_str(&format!(
+                        "\nChild evidence for {} — {digest}\n",
+                        safe(&child)
+                    ));
+                }
+            }
+        }
+        for (folder, part) in &parts {
+            let _ = writeln!(
+                std::io::stderr(),
+                "scope {folder}: {} ranges",
+                part.chunks.len()
+            );
+        }
+        for gap in &gaps {
+            let _ = writeln!(std::io::stderr(), "incomplete: {gap}");
+        }
+        let count: usize = parts.values().map(|p| p.chunks.len()).sum();
+        let bytes: usize = parts
+            .values()
+            .flat_map(|p| &p.chunks)
+            .map(String::len)
+            .sum();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{} components, {count} ranges, {} gaps. Auto estimate: {} calls, ~{} source tokens, cost unknown. Hidden, ignored, build and secret files excluded.",
+            parts.len(),
+            gaps.len(),
+            count + parts.len() * 2,
+            bytes / 4
+        );
+        Ok(Self { parts, gaps })
+    }
+
+    pub(crate) fn render(&self, draft: &mut Draft, refresh: bool) -> Result<Vec<String>, String> {
+        let mut gaps = self.gaps.clone();
+        for (folder, part) in &self.parts {
+            let path = Draft::spec_path(folder);
+            let Some(old) = draft.read(&path) else {
+                gaps.push(format!("missing {path}"));
+                continue;
+            };
+            if old.matches(START).count() != old.matches(END).count()
+                || old.matches(START).count() > 1
+            {
+                gaps.push(format!("{path}: malformed evidence markers"));
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "{path}: malformed evidence markers, preserved"
+                );
+                continue;
+            }
+            let block = format!("{START}{} -->\n{}{END}", hash(&part.body), part.body);
+            let new = if let Some((before, tail)) = old.split_once(START) {
+                if tail.starts_with(&block[START.len()..]) {
+                    continue;
+                }
+                let intact = tail.split_once(" -->\n").and_then(|(digest, t)| {
+                    t.split_once(END).filter(|(body, _)| hash(body) == digest)
+                });
+                let Some((_, after)) = intact else {
+                    let _ = writeln!(std::io::stderr(), "{path}: edited evidence, preserved");
+                    gaps.push(path);
+                    continue;
+                };
+                let _ = writeln!(std::io::stderr(), "{path}: stale evidence");
+                if !refresh {
+                    gaps.push(path);
+                    continue;
+                }
+                format!("{before}{block}{after}")
+            } else if refresh
+                || draft.before(&path).is_none()
+                || draft.changed().contains(&path.as_str())
+            {
+                format!("{old}\n{block}\n")
+            } else {
+                let _ = writeln!(std::io::stderr(), "{path}: missing evidence, use --refresh");
+                gaps.push(path);
+                continue;
+            };
+            draft.write(&path, &new)?;
+        }
+        Ok(gaps)
+    }
+}
+fn owner_of_parent<'a>(folder: &str, names: &[&'a str]) -> Option<&'a str> {
+    names
+        .iter()
+        .copied()
+        .filter(|f| *f != folder && inside(folder, f))
+        .max_by_key(|f| (*f != ".", f.len()))
+}
