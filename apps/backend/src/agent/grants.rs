@@ -204,7 +204,7 @@ impl GrantHelpers {
         vec![
             place,
             format!(
-                "except {META_FILE} and {SPEC_FILE} files (they define components; always asked)"
+                "except {META_FILE} and {SPEC_FILE} files (they define components; ask mode only)"
             ),
             "commands: only the ones allowed always (below); others ask".to_string(),
         ]

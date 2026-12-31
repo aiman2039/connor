@@ -829,7 +829,7 @@ async fn a_failed_step_is_saved_by_the_step_before_it() {
 }
 
 #[tokio::test]
-async fn auto_permissions_run_an_out_of_scope_write_but_a_spec_write_still_pauses() {
+async fn auto_permissions_run_out_of_scope_and_spec_writes() {
     let mut f = Fixture::new(vec![
         call(
             "c1",
@@ -861,9 +861,10 @@ async fn auto_permissions_run_an_out_of_scope_write_but_a_spec_write_still_pause
         f.root.join("b/new.txt").exists(),
         "the write outside the scope ran without asking"
     );
-    assert!(
-        matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/.connor.md"),
-        "{end:?}"
+    assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("a/.connor.md")).unwrap(),
+        "notes"
     );
 }
 

@@ -59,6 +59,8 @@ const ENTRIES: &[MenuEntry] = &[
         "See and edit what the model reads",
         "conversation history messages system prompt prefix suffix rules pin files adds",
     ),
+    entry("pwd", "Show the working directory", "path folder"),
+    entry("branch", "Show the Git branch", "checkout"),
     entry("goal", "Show or change the goal", "aim task"),
     entry("summary", "Read the summary of earlier messages", ""),
     entry("summary edit", "Edit the summary of earlier messages", ""),

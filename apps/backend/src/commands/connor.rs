@@ -44,7 +44,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Show the permissions mode and your command rules",
     )
     .details(
-        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Plan mode, rule files, a command without the sandbox and the turn-end gate still ask in every mode. Pick the mode in the list; edit the file to change the rules.",
+        "Shows the `permissions` mode (`auto` runs commands without asking, `ask` asks), where it comes from, and your command rules in order (first match wins: `allow`, `ask` or `deny` for an argv prefix such as `git push`), from `~/.connor/permissions.jsonc`. Auto mode permits component spec edits. Plan mode, owner review fields and the turn-end gate still apply. Pick the mode in the list; edit the file to change the rules.",
     )
     .read_only(),
     CommandSpec::new(

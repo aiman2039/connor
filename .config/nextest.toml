@@ -7,6 +7,16 @@
 
 # A local run leaves the indexer tests out: they take most of the time. `--profile ci` runs
 # all tests. Keep this list equal to the `indexers` overrides below.
+experimental = ["setup-scripts"]
+
+# Permission tests need prompts. Keep this out of Cargo's environment for local runs.
+[scripts.setup.permission-prompts]
+command = ['sh', '-c', 'echo CONNOR_PERMISSIONS=ask >> "$NEXTEST_ENV"']
+
+[[profile.default.scripts]]
+filter = 'all()'
+setup = 'permission-prompts'
+
 [profile.default]
 default-filter = '''
 not (

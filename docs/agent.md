@@ -27,9 +27,9 @@ Drawn from the code; edit the `.excalidraw` files at excalidraw.com and export t
 - A write outside the scope, a command that is not on the allowlist, and an MCP call need
   approval. With `permissions: auto` (the default, see below) they run without asking;
   with `permissions: ask` they stop and ask you.
-- An edit to a file that defines or proves the rules always stops and asks: a
-  `.connor.md`, a `.connor.jsonc`, `connor-api.json`,
-  `.connor/settings.local.jsonc`, and a test behind a `holds` statement.
+- In `auto`, Connor permits edits to component specs and their tests, including
+  `.connor.md`, `.connor.jsonc`,
+  and tests behind `holds`. In `ask`, these edits need approval.
 - Paths never leave the repo, and `.git` is never writable.
 
 ### Permissions (`auto` or `ask`)
@@ -42,7 +42,7 @@ decides what happens to a call that needs approval:
   without the sandbox, unless an `ask` rule matches it.
 - `ask`: each one stops and asks, as in the table below.
 
-These hold in both modes: plan mode stays read-only; the rule files above ask; an `ask`
+These hold in both modes: plan mode stays read-only; the API snapshot and local settings ask; an `ask`
 rule stops its command also without the sandbox; the turn-end gate holds the turn;
 agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
 runs. The setting is read from the managed file, the variable, `~/.connor/permissions.jsonc`
@@ -900,7 +900,7 @@ asked as usual.
 - Only your own hooks can allow: a repo's hook can deny, so a cloned repo cannot approve
   its own commands.
 - A hook can allow what `permissions: auto` would (`canAllow`). Connor still asks you about
-  a file that defines the rules, a command one of your `ask` rules names, a command that
+  the API snapshot, local settings, a command one of your `ask` rules names, a command that
   leaves the sandbox, the turn-end gate and a question of the agent.
 - An allow counts once. The conversation shows each decision.
 - With `permissions: auto` (the default) few calls reach these hooks; `pre_tool` sees every

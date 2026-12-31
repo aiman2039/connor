@@ -100,7 +100,7 @@ pub struct CliScope {
     /// request is refused without asking.
     plan: bool,
     /// `permissions: auto` (#848): a request that would ask the user runs, except an edit
-    /// to a rule file (`.connor.md`, `.connor.jsonc`, `connor-api.json`) and an `ask` rule.
+    /// to the API snapshot and an `ask` rule.
     auto: bool,
     /// The thread's `permission_request` and `notification` hooks, and what they get on
     /// stdin; `None` = no hooks (a one-shot ask).
@@ -386,7 +386,7 @@ impl CliScope {
     }
 
     /// The rules Connor's own write tool applies inside the scope too: a component's
-    /// `.connor.md` / `.connor.jsonc` and `connor-api.json` always need approval, an agent
+    /// Only `connor-api.json` always needs approval. An agent
     /// never changes the owner's review fields, and a change to a test behind a `holds` statement
     /// asks (checked when the agent sent the new text as a diff; in `auto` it runs). The session data
     /// in the home folder is never edited.
@@ -420,6 +420,10 @@ impl CliScope {
                 )));
             }
             if name == META_FILE || name == SPEC_FILE {
+                if self.auto {
+                    // Check the remaining paths for owner fields and other restrictions.
+                    continue;
+                }
                 return Some(Guarded::Ask {
                     reason: format!("`{name}` defines the component; changes need approval"),
                     protected: true,
@@ -670,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_permissions_run_what_would_ask_but_not_a_guarded_edit_or_plan_mode() {
+    fn auto_permissions_allow_specs_but_keep_the_api_baseline_and_plan_mode_guarded() {
         let (repo, scope) = scope();
         let scope = scope.auto_allow(true);
         let root = repo.canonicalize().unwrap();
@@ -680,12 +684,14 @@ mod tests {
             (ToolKind::Fetch, root.join("a/f.txt")),
             (ToolKind::Other, root.join("a/f.txt")),
             (ToolKind::Edit, root.join("b/f.txt")),
+            (ToolKind::Edit, root.join("a/.connor.md")),
+            (ToolKind::Edit, root.join("a/.connor.jsonc")),
         ] {
             let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&path)));
             assert_eq!(verdict, Verdict::Allow, "{kind:?}");
         }
-        // The spec file still asks, and a mode switch is still refused.
-        let spec = scope.judge("c1", &info(ToolKind::Edit, &[root.join("a/.connor.md")]));
+        let paths = [root.join("a/.connor.md"), root.join("connor-api.json")];
+        let spec = scope.judge("c1", &info(ToolKind::Edit, &paths));
         assert!(matches!(spec, Verdict::Ask(_)), "{spec:?}");
         let switch = scope.judge("c1", &info(ToolKind::SwitchMode, &[]));
         assert!(matches!(switch, Verdict::Deny(_)), "{switch:?}");
@@ -763,7 +769,7 @@ mod tests {
         assert!(matches!(planned.judge("c1", &lead), Verdict::Deny(_)));
     }
 
-    /// The user's own hook allows what `permissions: auto` would, and no guarded file.
+    /// The user's own hook allows what `permissions: auto` would.
     #[tokio::test]
     async fn the_users_own_hook_can_allow_but_never_a_guarded_file() {
         let (repo, scope) = scope();
@@ -785,7 +791,8 @@ mod tests {
         let scope = scope.with_hooks(&thread);
         for (path, want) in [
             ("b/f.txt", PermissionAnswer::Allow),
-            ("a/.connor.md", PermissionAnswer::Ask),
+            ("a/.connor.md", PermissionAnswer::Allow),
+            ("connor-api.json", PermissionAnswer::Ask),
         ] {
             let info = info(ToolKind::Edit, &[root.join(path)]);
             let Verdict::Ask(ask) = scope.judge("c1", &info) else {

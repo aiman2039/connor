@@ -57,6 +57,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "The feedback log (`feedback/decisions.jsonl` in `~/.connor/repos/<repo>/`, local only) keeps each human decision on a machine suggestion: inferred edges, review answers and agent permissions. Shows the counts by source and decision, and the last 20 records.",
     )
     .read_only(),
+    CommandSpec::new("pwd", CommandGroup::Inspect, "Show the working directory")
+        .details("Show the full path of the active checkout or thread worktree.")
+        .read_only(),
+    CommandSpec::new("branch", CommandGroup::Inspect, "Show the Git branch")
+        .details("Show the current branch of the active checkout or thread worktree.")
+        .read_only(),
     CommandSpec::new("goal", CommandGroup::Inspect, "Show or change the thread's goal")
         .args(&[ArgSpec::optional("text", ArgKind::Text)])
         .details(

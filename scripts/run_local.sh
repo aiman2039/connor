@@ -18,9 +18,6 @@ if [ -f "$ROOT/.env" ]; then
   set +a
 fi
 export CONNOR_PROVIDER="${CONNOR_PROVIDER:-openrouter}"
-# `.cargo/config.toml` makes `cargo run` ask for approvals (the tests need that); local
-# development gets the released default.
-export CONNOR_PERMISSIONS="${CONNOR_PERMISSIONS:-auto}"
 export CONNOR_MODEL="${CONNOR_MODEL:-openai/gpt-5-nano}"
 export OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-${TEST_OPENROUTER_API_TOKEN:-}}"
 

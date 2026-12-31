@@ -3,9 +3,8 @@
 //! `auto` (the default) runs commands, MCP tool calls and writes outside the scope without
 //! asking, and also a command the sandbox stopped (it runs without the sandbox, unless an
 //! `ask` rule names it). `ask` stops for each one. In both modes plan mode and the
-//! turn-end gate stop; a write to a file that defines the rules (`.connor.md`,
-//! `.connor.jsonc`, the API snapshot, the local settings file) always asks. A change to a
-//! test behind a `holds` statement asks only in `ask`.
+//! turn-end gate stop. The API snapshot and local settings still ask. Component specs
+//! and tests behind a `holds` statement ask only in `ask`.
 
 use super::rules::{CommandRules, ModeSetting, RuleAction};
 use super::tools::Approval;
@@ -58,8 +57,8 @@ impl PermissionMode {
     }
 
     /// `true` when `approval` runs without asking: in `Auto`, a command no `ask` rule
-    /// matches (also its unsandboxed escalation), an MCP tool call or a write whose only
-    /// reason is that the file is outside the scope.
+    /// matches (also its unsandboxed escalation), an MCP tool call, an out-of-scope
+    /// write, a component spec edit or a change to a test behind a claim.
     pub fn allows(self, approval: &Approval) -> bool {
         self.allows_with(approval, CommandRules::current)
     }
@@ -72,8 +71,14 @@ impl PermissionMode {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
                 Approval::Mcp { .. } => true,
-                Approval::Write { reason, .. } => {
-                    reason.contains(OUTSIDE_SCOPE) || reason.contains(EVIDENCE_TEST)
+                Approval::Write { path, reason } => {
+                    matches!(
+                        std::path::Path::new(path)
+                            .file_name()
+                            .and_then(|s| s.to_str()),
+                        Some(crate::spec::SPEC_FILE | crate::scope::META_FILE)
+                    ) || reason.contains(OUTSIDE_SCOPE)
+                        || reason.contains(EVIDENCE_TEST)
                 }
                 // Only the user answers a question, also under `permissions: auto`.
                 Approval::TurnGate { .. } | Approval::Question { .. } => false,
@@ -129,8 +134,14 @@ mod tests {
         let test = write("`a/t.rs` holds the test that proves a statement; changes need approval");
         assert!(auto.allows(&test) && !PermissionMode::Ask.allows(&test));
         assert!(!PermissionMode::Ask.allows(&unsandboxed));
+        for path in ["a/.connor.md", ".connor.jsonc"] {
+            let spec = Approval::Write {
+                path: path.to_string(),
+                reason: "defines the component".to_string(),
+            };
+            assert!(auto.allows(&spec) && !PermissionMode::Ask.allows(&spec));
+        }
         for protected in [
-            write("`.connor.md` defines the component; changes need approval"),
             write("`connor-api.json` is the approved public API; changes need approval"),
             Approval::TurnGate {
                 reason: "new findings".to_string(),
