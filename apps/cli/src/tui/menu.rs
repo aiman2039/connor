@@ -155,6 +155,11 @@ const ENTRIES: &[MenuEntry] = &[
         "Preview updates to all component notes",
         "egm repository refresh",
     ),
+    entry(
+        "init --stop",
+        "Stop the update of all component notes",
+        "cancel refresh",
+    ),
     entry("feedback", "Your past decisions", "log approvals history"),
     // Settings
     entry("model", "Model", "provider switch claude gpt cli"),

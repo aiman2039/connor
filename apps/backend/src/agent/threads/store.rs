@@ -2300,6 +2300,13 @@ mod tests {
         let lock = store.lock("t").unwrap();
         assert_eq!(status(&store), ThreadRunStatus::Idle, "it runs elsewhere");
         drop(lock);
+        // The child of another test can hold a copy of the lock for a moment (`LOCK_RETRIES`).
+        for _ in 0..LOCK_RETRIES {
+            if status(&store) != ThreadRunStatus::Idle {
+                break;
+            }
+            std::thread::sleep(LOCK_RETRY_WAIT);
+        }
         assert_eq!(status(&store), ThreadRunStatus::Error);
         thread.parked_wait = Some(ParkedWait {
             call_id: "w".into(),

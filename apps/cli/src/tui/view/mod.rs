@@ -12,3 +12,4 @@ mod plan_view;
 pub mod render;
 pub mod steps;
 mod table;
+pub mod trace_view;

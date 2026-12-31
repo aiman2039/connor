@@ -63,7 +63,30 @@ pub trait JsonAsker {
     fn evidence(&self, _folder: &str) -> Result<String, String> {
         Ok(String::new())
     }
+    /// The evidence of each folder, in order.
+    fn evidence_all(&self, folders: &[&str]) -> Result<Vec<String>, String> {
+        folders.iter().map(|folder| self.evidence(folder)).collect()
+    }
     fn ask(&self, ask: &Ask) -> Result<Value, String>;
+    /// Asks that do not need each other's answers, each answer with the index of its ask.
+    /// After an error that is no rejected review, the asks not sent yet have no answer.
+    fn ask_all(&self, asks: &[Ask]) -> Vec<(usize, Result<Value, String>)> {
+        let mut answers = Vec::new();
+        for (index, ask) in asks.iter().enumerate() {
+            let answer = self.ask(ask);
+            let stop = answer.as_ref().is_err_and(|reason| !rejected(reason));
+            answers.push((index, answer));
+            if stop {
+                break;
+            }
+        }
+        answers
+    }
+}
+
+/// True for the error of a draft its review rejected: the other drafts go on.
+pub fn rejected(reason: &str) -> bool {
+    reason.starts_with("review failed:") || reason.starts_with("review repair made no progress")
 }
 
 /// What the run works on.
@@ -74,6 +97,8 @@ pub struct AutoInput<'a> {
     pub dry_run: bool,
     /// Only this component folder and the components inside it.
     pub component: Option<&'a str>,
+    /// Leave the components whose contract is filled as they are.
+    pub only_new: bool,
     /// Repair rounds at most (0: no repair).
     pub max_rounds: usize,
 }
@@ -119,6 +144,7 @@ impl AutoInit {
             scip,
             dry_run,
             component,
+            only_new,
             max_rounds,
         } = *input;
         let mut draft = Draft::new(root, dry_run);
@@ -137,6 +163,7 @@ impl AutoInit {
                 components: &components,
                 edges: &edges,
                 only: component,
+                only_new,
             }
             .run(staged)
         })?;

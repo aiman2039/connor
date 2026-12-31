@@ -1612,6 +1612,7 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
         })
     };
     let options = |cap: Option<u64>| options_with(cap, Some(&settings), Some((0, 10)));
+    assert!(!options(None).contains("without a price"));
     let text = options(Some(10_000_000));
     // The managed provider lock refuses CLI instances too (#783).
     assert!(

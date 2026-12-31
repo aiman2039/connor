@@ -16,6 +16,7 @@ use super::palette::{
     ACCENT, BAD, BOLD, CHOSEN, CODE, DIM, GOOD, OPEN_LABEL, Palette, WAITS, WAITS_LABEL,
 };
 use super::panel_view::PanelView;
+use super::trace_view::TraceView;
 use crate::tui::diff::DiffHelpers;
 use crate::tui::keys::View;
 use crate::tui::menu::MenuHelpers;
@@ -419,92 +420,9 @@ impl Render {
 
     /// A window of text: the title, then its lines wrapped. A picked row stays on screen
     /// with the lines that belong to it.
-    fn inspector(
-        trace: &crate::tui::trace::Inspector,
-        width: usize,
-        height: usize,
-    ) -> Vec<Line<'static>> {
-        let clean = |s: &str| s.replace(|c: char| c.is_control() && c != '\n', " ");
-        let mut rows = vec![Line::styled(
-            LineHelpers::cut(&clean(&trace.title()), width),
-            ACCENT,
-        )];
-        let Some(call) = trace
-            .visible
-            .get(trace.selected)
-            .and_then(|i| trace.calls.get(*i))
-        else {
-            rows.push(Line::styled("No matching messages", DIM));
-            return rows;
-        };
-        let left = if width >= 72 { (width / 3).min(54) } else { 0 };
-        let right = width.saturating_sub(left);
-        let room = height.saturating_sub(2);
-        rows.push(Line::styled(
-            LineHelpers::cut(
-                &clean(&format!(
-                    "{}/{} · {} · UTC   + context changed   ! error",
-                    trace.selected + 1,
-                    trace.visible.len(),
-                    call.label
-                )),
-                width,
-            ),
-            CHOSEN,
-        ));
-        let mut body = Vec::new();
-        for (title, text) in &call.sections {
-            let folded = !trace.expanded
-                && trace.query.is_empty()
-                && (title.starts_with("System") || title == "Connor → CLI")
-                && text.len() > 96;
-            body.push((
-                format!("{} {}", if folded { "▸" } else { "▾" }, clean(title)),
-                if title == "Error" { BAD } else { GOOD },
-            ));
-            if !folded {
-                for line in LineHelpers::wrap(&clean(text), right) {
-                    let found = !trace.query.is_empty()
-                        && line.to_lowercase().contains(&trace.query.to_lowercase());
-                    body.push((line, if found { WAITS } else { Style::default() }));
-                }
-            }
-        }
-        let top = trace
-            .selected
-            .saturating_sub(room / 2)
-            .min(trace.visible.len().saturating_sub(room));
-        let offset = trace.offset(body.len().saturating_sub(room));
-        for row in 0..room {
-            let mut spans = Vec::new();
-            if left > 0 {
-                let picked = top + row == trace.selected;
-                let name = trace
-                    .visible
-                    .get(top + row)
-                    .and_then(|i| trace.calls.get(*i))
-                    .map_or("", |c| c.label.as_str());
-                let name = LineHelpers::cut(&clean(name), left.saturating_sub(5));
-                spans.push(Span::styled(
-                    format!(
-                        "{} {name:<pad$} │ ",
-                        if picked { "›" } else { " " },
-                        pad = left - 5
-                    ),
-                    if picked { CHOSEN } else { DIM },
-                ));
-            }
-            if let Some((text, style)) = body.get(row + offset) {
-                spans.push(Span::styled(text.clone(), *style));
-            }
-            rows.push(Line::from(spans));
-        }
-        rows
-    }
-
     fn overlay(view: &Overlay, width: usize, height: usize) -> Vec<Line<'static>> {
         if let Some(trace) = &view.trace {
-            return Self::inspector(trace, width, height);
+            return TraceView::lines(trace, width, height);
         }
         let room = height.saturating_sub(2);
         let picked = view.picked().map(|(_, item)| item.line);
@@ -1069,20 +987,7 @@ impl Render {
         }
         if let Some(overlay) = &app.overlay {
             if let Some(trace) = &overlay.trace {
-                return if trace.searching {
-                    hints(&["Type to search", "Enter keep", "Esc clear"])
-                } else {
-                    hints(&[
-                        "↑↓ call",
-                        "←→ thread",
-                        "Enter expand",
-                        "/ find",
-                        "f filter",
-                        "PgUp/Dn scroll",
-                        "r reload",
-                        "Esc close",
-                    ])
-                };
+                return hints(&trace.hints());
             }
             let esc = if overlay.back.is_some() {
                 "Esc back"

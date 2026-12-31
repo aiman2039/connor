@@ -18,7 +18,7 @@ const EDGE_CHARS: usize = 600;
 /// A result is pruned only when at least this many characters go.
 const MIN_CUT_CHARS: usize = 200;
 /// Text of the marker a pruned result carries; a result with it is never pruned again.
-const PRUNE_MARK: &str = "pruned by Connor to save context";
+pub(in crate::agent) const PRUNE_MARK: &str = "pruned by Connor to save context";
 /// Start of the user message that replaces the earlier steps after an intra-turn cut.
 pub(in crate::agent) const MID_TURN_NOTE: &str =
     "[Connor] Earlier steps of this turn were summarized; continue the task.";
