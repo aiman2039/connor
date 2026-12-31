@@ -42,5 +42,7 @@ For CI, run `connor init --strict --dry-run` and `connor check` on a trusted che
 Use `connor init --auto --strict --refresh` for a reviewed generation run.
 A missing index, incomplete range, edited evidence section or failed review requires attention.
 After interruption, repeat the command. Local files in `.connor-state/` cache successful range analysis by input hash and completed reviews by contract and evidence hash.
+Connor reviews the final Markdown after rule selection and repair before it saves a review checkpoint.
+The first run after this change reviews older checkpoints again. A rejected document stays on disk for owner review.
 Review findings about existing prose require an owner decision.
 Only the owner can run `connor approve`.

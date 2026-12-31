@@ -486,6 +486,10 @@ impl Contracts {
             let _ = writeln!(std::io::stderr(), "incomplete: {gap}");
         }
         let count: usize = parts.values().map(|p| p.chunks.len()).sum();
+        let reviews: usize = parts
+            .values()
+            .map(|p| p.chunks.len().div_ceil(8).max(1))
+            .sum();
         let bytes: usize = parts
             .values()
             .flat_map(|p| &p.chunks)
@@ -496,7 +500,7 @@ impl Contracts {
             "{} components, {count} ranges, {} gaps. Auto estimate: {} calls, ~{} source tokens, cost unknown. Hidden, ignored, build and secret files excluded.",
             parts.len(),
             gaps.len(),
-            count + parts.len() * 2,
+            count + parts.len() + 2 * reviews,
             bytes / 4
         );
         // Keep ancestor prose and sibling evidence out of model requests.

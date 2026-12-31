@@ -357,10 +357,28 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
     );
     std::fs::write(
         &path,
-        json!([range("b"), turns[0], review, turns[1], review]).to_string(),
+        json!([
+            range("b"),
+            turns[0],
+            review,
+            turns[1],
+            review,
+            turn(json!({"issues":["unsupported final rule"]}))
+        ])
+        .to_string(),
     )
     .unwrap();
-    let resumed = run("5");
+    let rejected = run("6");
+    assert!(!rejected.status.success());
+    assert!(
+        text(&rejected).contains("unsupported final rule"),
+        "{}",
+        text(&rejected)
+    );
+    // The rejected final document has no checkpoint, even though its draft passed.
+    assert!(!run("0").status.success());
+    std::fs::write(&path, json!([review, review, review]).to_string()).unwrap();
+    let resumed = run("3");
     assert!(resumed.status.success(), "{}", text(&resumed));
     let before = specs(&dir);
     std::fs::write(&path, "[]").unwrap();
