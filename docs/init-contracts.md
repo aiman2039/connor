@@ -28,6 +28,8 @@ Use `--max-input-tokens 50000` to limit the estimated input across requests.
 This does not limit the provider invoice or the actual token count.
 Each request has a 180 second timeout. A prompt over 256 KB requires a smaller component.
 Up to four ranges run at once. A dry run can still use paid calls for existing components.
+With `--auto --strict --dry-run`, a saved contract without a matching review checkpoint also requires review.
+The preview reads checkpoints but saves none. Set `--max-calls 0` to fail before any paid request.
 No model approves a component.
 
 For CI, run `connor init --strict --dry-run` and `connor check` on a trusted checkout.

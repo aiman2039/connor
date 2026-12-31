@@ -65,7 +65,11 @@ impl InitAutoCommand {
             &analysis,
         )?;
         let gaps = args.contracts.render(&mut outcome.draft, args.refresh)?;
-        if gaps.is_empty() && outcome.populate.skipped.is_empty() && !outcome.failed() {
+        if (!args.dry_run || args.strict)
+            && gaps.is_empty()
+            && outcome.populate.skipped.is_empty()
+            && !outcome.failed()
+        {
             analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
         }
         let _ = writeln!(
