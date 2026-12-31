@@ -7,6 +7,7 @@
 //! inside the time limit.
 
 mod jobs;
+use crate::scope::GroupKiller;
 
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -94,7 +95,7 @@ impl ProcessHelpers {
             max_stream_bytes,
         } = request;
         let mut child = Self::spawn(argv, cwd, env, stdin.is_some())?;
-        let mut group = GroupKiller { pid: child.id() };
+        let mut group = GroupKiller::track(child.id(), cwd);
         let out = Mutex::new(Tail::new(max_stream_bytes));
         let err = Mutex::new(Tail::new(max_stream_bytes));
         let drive = Self::drive(Drive {
@@ -272,33 +273,6 @@ impl Tail {
     }
 }
 
-/// Kills the child's whole process group, once, at the latest when dropped.
-struct GroupKiller {
-    pid: Option<u32>,
-}
-
-impl GroupKiller {
-    fn kill(&mut self) {
-        let Some(pid) = self.pid.take() else { return };
-        // The standard library has no killpg. `kill` returns at once.
-        #[cfg(unix)]
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", "--", &format!("-{pid}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        #[cfg(not(unix))]
-        let _ = pid;
-    }
-}
-
-impl Drop for GroupKiller {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use std::time::Instant;
@@ -340,6 +314,47 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         false
+    }
+
+    #[tokio::test]
+    async fn watchdog_stops_a_grandchild_after_owner_exit() {
+        use std::os::unix::process::CommandExt;
+        if let Some(dir) = std::env::var_os("CONNOR_TEST_WATCHDOG_OWNER") {
+            let mut child = std::process::Command::new("/bin/sh")
+                .current_dir(&dir)
+                .args([
+                    "-c",
+                    "trap '' TERM; sleep 60 & echo $! > pid; echo ready; wait",
+                ])
+                .process_group(0)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(
+                &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+                &mut line,
+            )
+            .unwrap();
+            assert_eq!(line, "ready\n");
+            let _group = GroupKiller::track(Some(child.id()), Path::new(&dir));
+            // Bypass destructors and the CLI shutdown path.
+            std::process::exit(0);
+        }
+        let dir = temp("watchdog");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process::tests::watchdog_stops_a_grandchild_after_owner_exit",
+            ])
+            .env("CONNOR_TEST_WATCHDOG_OWNER", dir.as_os_str())
+            // Keep the nested harness banner out of the evidence runner's test line.
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(process_ends(&dir.join("pid")).await);
     }
 
     #[tokio::test]

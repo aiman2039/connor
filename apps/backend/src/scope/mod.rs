@@ -9,6 +9,8 @@ use crate::error::BackendError;
 pub mod atomic;
 pub mod child_env;
 pub mod git;
+mod groups;
+pub(crate) use groups::GroupKiller;
 #[cfg(test)]
 pub(crate) mod test_skip;
 pub mod trust;

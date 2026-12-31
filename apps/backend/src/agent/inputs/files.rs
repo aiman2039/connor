@@ -127,17 +127,18 @@ impl FileSearch {
     }
 
     fn git_files(root: &Path) -> Option<Vec<String>> {
-        let output = crate::scope::GitHelpers::command(root)
-            .args([
+        let output = crate::scope::GitHelpers::output(
+            root,
+            [
                 "ls-files",
                 "-z",
                 "--cached",
                 "--others",
                 "--exclude-standard",
-            ])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())?;
+            ],
+        )
+        .ok()
+        .filter(|o| o.status.success())?;
         let text = String::from_utf8_lossy(&output.stdout);
         Some(
             text.split('\0')

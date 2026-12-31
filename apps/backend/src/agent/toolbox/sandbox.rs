@@ -292,10 +292,7 @@ fn git_writable(argv: &[String], root: &Path) -> Option<PathBuf> {
 /// The git folder of the repo at `root`: `git rev-parse --git-common-dir`, canonical. For a
 /// linked worktree this is the main checkout's `.git`.
 fn git_dir(root: &Path) -> Option<PathBuf> {
-    let output = GitHelpers::command(root)
-        .args(["rev-parse", "--git-common-dir"])
-        .output()
-        .ok()?;
+    let output = GitHelpers::output(root, ["rev-parse", "--git-common-dir"]).ok()?;
     if !output.status.success() {
         return None;
     }

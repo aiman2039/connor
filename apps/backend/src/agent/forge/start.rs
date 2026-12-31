@@ -196,11 +196,11 @@ impl ForgeStart {
             format!("https://github.com/{}.git", link.repo)
         };
         let reference = format!("refs/pull/{}/head", link.number);
-        let out = GitHelpers::command(root)
-            .args(["fetch", "-q", &remote, &reference])
-            .output()
-            .map_err(|err| ForgeError::Git {
-                reason: err.to_string(),
+        let out =
+            GitHelpers::output(root, ["fetch", "-q", &remote, &reference]).map_err(|err| {
+                ForgeError::Git {
+                    reason: err.to_string(),
+                }
             })?;
         if !out.status.success() {
             return Err(ForgeError::Git {
@@ -215,10 +215,11 @@ impl ForgeStart {
     }
 
     fn branch_exists(root: &Path, name: &str) -> bool {
-        GitHelpers::command(root)
-            .args(["rev-parse", "-q", "--verify", &format!("refs/heads/{name}")])
-            .output()
-            .is_ok_and(|out| out.status.success())
+        GitHelpers::output(
+            root,
+            ["rev-parse", "-q", "--verify", &format!("refs/heads/{name}")],
+        )
+        .is_ok_and(|out| out.status.success())
     }
 }
 

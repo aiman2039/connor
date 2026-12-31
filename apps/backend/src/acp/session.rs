@@ -312,9 +312,7 @@ impl SessionHelpers {
     }
 
     fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-        crate::scope::GitHelpers::command(cwd)
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
+        crate::scope::GitHelpers::output(cwd, ["rev-parse", "--show-toplevel"])
             .ok()
             .filter(|out| out.status.success())
             .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))

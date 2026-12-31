@@ -89,9 +89,7 @@ pub struct HookFiles;
 impl HookFiles {
     /// The hooks folder git uses for `root`: shared by all worktrees, or `core.hooksPath`.
     pub fn dir(root: &Path) -> Result<PathBuf, String> {
-        let out = GitHelpers::command(root)
-            .args(["rev-parse", "--git-path", "hooks"])
-            .output()
+        let out = GitHelpers::output(root, ["rev-parse", "--git-path", "hooks"])
             .map_err(|err| format!("cannot run git: {err}"))?;
         if !out.status.success() {
             return Err(format!(

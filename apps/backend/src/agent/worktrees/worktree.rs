@@ -613,13 +613,17 @@ impl WorktreeHelpers {
             dir: dir.display().to_string(),
             reason,
         };
-        let mut child = crate::scope::GitHelpers::command(dir)
+        let mut command = crate::scope::GitHelpers::command(dir);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command
             .args(["-c", "core.quotepath=false"])
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|err| failed(err.to_string()))?;
+        let group = crate::scope::GroupKiller::track(Some(child.id()), dir);
         let stdout = Self::read_pipe(child.stdout.take());
         let stderr = Self::read_pipe(child.stderr.take());
         let deadline = Instant::now() + timeout;
@@ -638,6 +642,7 @@ impl WorktreeHelpers {
             }
             std::thread::sleep(Duration::from_millis(2));
         };
+        drop(group);
         Ok(std::process::Output {
             status,
             stdout: stdout.join().unwrap_or_default(),

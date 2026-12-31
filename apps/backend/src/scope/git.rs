@@ -32,6 +32,24 @@ const DRIVER_KEYS: &str =
 pub struct GitHelpers;
 
 impl GitHelpers {
+    /// Collect the output of a Git command and supervise its helpers.
+    pub fn output<I, S>(dir: &Path, args: I) -> std::io::Result<std::process::Output>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<std::ffi::OsStr>,
+    {
+        let mut command = Self::command(dir);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let child = command
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let _group = super::GroupKiller::track(Some(child.id()), dir);
+        child.wait_with_output()
+    }
+
     /// `git` in `dir`, with no stdin. Use this for every git call of Connor itself.
     pub fn command(dir: &Path) -> Command {
         let mut command = Command::new("git");
