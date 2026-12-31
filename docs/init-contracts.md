@@ -24,6 +24,13 @@ Missing symbols can indicate an unsupported language, an empty module or an inco
 The effects list covers direct file, network and process references only.
 
 Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, draft review and repair.
+
+In a root thread in `connor tui`, use `/init --auto --refresh` to preview the main checkout with the thread's model.
+The preview can send source text to the model and use up to 1,000 requests.
+If components need setup, apply that preview first and repeat the command.
+The TUI shows progress and checks the final contracts before it offers the diff.
+Choose **Apply changes** to write the displayed files or **Drop changes** to discard them.
+Preview mode reads saved checkpoints but does not save new ones.
 Use `--instance ID` for a configured CLI provider.
 This sends eligible source, tests, documentation and manifests to the provider.
 Review the files for embedded secrets first.

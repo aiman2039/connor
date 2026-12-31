@@ -124,6 +124,91 @@ fn users(c: &Controller) -> Vec<String> {
         .collect()
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn repository_refresh_requires_root_and_confirms_exact_preview() {
+    let dir = connor_backend::scope::TestRepo::new("tui-refresh").canonical();
+    let mut scoped = controller(&dir, json!([]));
+    type_line(&mut scoped, "/init --auto --refresh");
+    assert!(
+        scoped
+            .app
+            .flash
+            .as_deref()
+            .unwrap_or_default()
+            .contains("root thread")
+    );
+    let mut c = controller(&dir, json!([]));
+    c.defaults.scope = ".".into();
+    type_line(&mut c, "/new refresh");
+    let spec = dir.join(".connor.md");
+    for action in ["Drop changes", "stale", "Apply changes"] {
+        type_line(&mut c, "/init --auto --refresh");
+        wait_init(&mut c).await;
+        assert!(
+            matches!(c.init, InitState::Preview(..)),
+            "{:?} {:?}",
+            notices(&c),
+            c.app.flash
+        );
+        assert!(
+            c.app
+                .overlay
+                .as_ref()
+                .unwrap()
+                .lines
+                .join("\n")
+                .contains(".connor.md")
+        );
+        assert!(!spec.exists());
+        if action == "stale" {
+            std::fs::write(&spec, "owner edit").unwrap();
+            assert!(c.write_proposal().is_err());
+            assert_eq!(std::fs::read_to_string(&spec).unwrap(), "owner edit");
+            assert!(!dir.join(".connor.jsonc").exists());
+            std::fs::remove_file(&spec).unwrap();
+            c.app.choice = None;
+        } else {
+            c.choose(action).unwrap();
+            assert_eq!(spec.exists(), action == "Apply changes");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_refresh_reviews_the_model_draft_before_applying() {
+    let dir = connor_backend::scope::TestRepo::new("tui-model-refresh").canonical();
+    std::fs::write(
+        dir.join(".connor.jsonc"),
+        r#"{"title":"Root","oneLiner":"Example"}"#,
+    )
+    .unwrap();
+    let spec = dir.join(".connor.md");
+    let before = "# Owner\n\nKeep this.\n\n```connor\ncomponent .\n```\n";
+    std::fs::write(&spec, before).unwrap();
+    let proposal = json!({"components":[{"component":".","purpose":"Example","overview":"Example overview.","invariants":["Example invariant"],"sideEffects":"None.","notes":"- Check changes.","rules":[]}]});
+    let review = reply(r#"{"issues":[]}"#);
+    let mut c = controller(&dir, json!([reply(&proposal.to_string()), review, review]));
+    c.defaults.scope = ".".into();
+    type_line(&mut c, "/new refresh");
+    type_line(&mut c, "/init --auto --refresh");
+    wait_init(&mut c).await;
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
+    assert!(
+        matches!(c.init, InitState::Preview(..)),
+        "{:?} {:?}",
+        notices(&c),
+        c.app.flash
+    );
+    let diff = c.app.overlay.as_ref().unwrap().lines.join("\n");
+    assert!(
+        diff.contains("Example overview.") && diff.contains("3 model requests"),
+        "{diff}"
+    );
+    c.choose("Apply changes").unwrap();
+    let saved = std::fs::read_to_string(&spec).unwrap();
+    assert!(saved.contains("Example overview.") && saved.contains("<!-- connor:evidence "));
+}
+
 async fn settle(c: &mut Controller) {
     while c.app.status.running {
         assert!(c.next().await, "bridge closed during a run");

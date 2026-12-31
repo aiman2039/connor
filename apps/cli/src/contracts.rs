@@ -7,7 +7,6 @@ use connor_backend::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::Path;
 
 pub(crate) fn hash(text: &str) -> String {
@@ -161,6 +160,16 @@ impl Contracts {
         plan: &InitPlan,
         scope: Option<&str>,
     ) -> Result<Self, String> {
+        Self::scan_to(root, index, plan, scope, &mut std::io::stderr())
+    }
+
+    pub(crate) fn scan_to(
+        root: &Path,
+        index: &ScipIndex,
+        plan: &InitPlan,
+        scope: Option<&str>,
+        log: &mut dyn std::io::Write,
+    ) -> Result<Self, String> {
         let mut folders = CheckHelpers::layout(root)
             .map_err(|e| e.to_string())?
             .components;
@@ -269,7 +278,7 @@ impl Contracts {
                 .any(|s| lower.contains(s))
                 || file == "AGENTS.md"
             {
-                let _ = writeln!(std::io::stderr(), "excluded {file}");
+                let _ = writeln!(log, "excluded {file}");
                 continue;
             }
             let ext = rel.extension().and_then(|x| x.to_str()).unwrap_or("");
@@ -476,14 +485,10 @@ impl Contracts {
             }
         }
         for (folder, part) in &parts {
-            let _ = writeln!(
-                std::io::stderr(),
-                "scope {folder}: {} ranges",
-                part.chunks.len()
-            );
+            let _ = writeln!(log, "scope {folder}: {} ranges", part.chunks.len());
         }
         for gap in &gaps {
-            let _ = writeln!(std::io::stderr(), "incomplete: {gap}");
+            let _ = writeln!(log, "incomplete: {gap}");
         }
         let count: usize = parts.values().map(|p| p.chunks.len()).sum();
         let reviews: usize = parts
@@ -496,7 +501,7 @@ impl Contracts {
             .map(String::len)
             .sum();
         let _ = writeln!(
-            std::io::stderr(),
+            log,
             "{} components, {count} ranges, {} gaps. Auto estimate: {} calls, ~{} source tokens, cost unknown. Hidden, ignored, build and secret files excluded.",
             parts.len(),
             gaps.len(),
@@ -523,6 +528,15 @@ impl Contracts {
     }
 
     pub(crate) fn render(&self, draft: &mut Draft, refresh: bool) -> Result<Vec<String>, String> {
+        self.render_to(draft, refresh, &mut std::io::stderr())
+    }
+
+    pub(crate) fn render_to(
+        &self,
+        draft: &mut Draft,
+        refresh: bool,
+        log: &mut dyn std::io::Write,
+    ) -> Result<Vec<String>, String> {
         let mut gaps = self.gaps.clone();
         for (folder, part) in &self.parts {
             let path = Draft::spec_path(folder);
@@ -534,10 +548,7 @@ impl Contracts {
                 || old.matches(START).count() > 1
             {
                 gaps.push(format!("{path}: malformed evidence markers"));
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "{path}: malformed evidence markers, preserved"
-                );
+                let _ = writeln!(log, "{path}: malformed evidence markers, preserved");
                 continue;
             }
             let block = format!("{START}{} -->\n{}{END}", hash(&part.body), part.body);
@@ -549,11 +560,11 @@ impl Contracts {
                     t.split_once(END).filter(|(body, _)| hash(body) == digest)
                 });
                 let Some((_, after)) = intact else {
-                    let _ = writeln!(std::io::stderr(), "{path}: edited evidence, preserved");
+                    let _ = writeln!(log, "{path}: edited evidence, preserved");
                     gaps.push(path);
                     continue;
                 };
-                let _ = writeln!(std::io::stderr(), "{path}: stale evidence");
+                let _ = writeln!(log, "{path}: stale evidence");
                 if !refresh {
                     gaps.push(path);
                     continue;
@@ -565,7 +576,7 @@ impl Contracts {
             {
                 format!("{old}\n{block}\n")
             } else {
-                let _ = writeln!(std::io::stderr(), "{path}: missing evidence, use --refresh");
+                let _ = writeln!(log, "{path}: missing evidence, use --refresh");
                 gaps.push(path);
                 continue;
             };
@@ -586,7 +597,7 @@ impl Contracts {
                     let reason = format!(
                         "{path}: cannot update child evidence safely. Check owner edits and run a full refresh."
                     );
-                    let _ = writeln!(std::io::stderr(), "{reason}");
+                    let _ = writeln!(log, "{reason}");
                     gaps.push(reason);
                     break;
                 };
