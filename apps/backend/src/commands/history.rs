@@ -3,6 +3,8 @@
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new("trace", CommandGroup::History, "Inspect past calls, prompts and replies")
+    .details("Use left and right to switch threads, up and down to select a call, Enter for details, / to search and f to filter. A CLI agent keeps its own system prompt private.").read_only(),
     CommandSpec::new(
         "compact",
         CommandGroup::History,

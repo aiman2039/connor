@@ -778,6 +778,33 @@ async fn a_restart_after_a_decision_keeps_the_known_results_and_asks_nothing_aga
 }
 
 #[tokio::test]
+async fn session_trace_matches_the_sent_system_prompt() {
+    use crate::agent::{ThreadSaver, ThreadStore};
+    let mut f = Fixture::new(vec![text("reply")]);
+    let store = ThreadStore::new(&f.root);
+    store
+        .create(&saved_header("t1", None, None), &f.thread)
+        .unwrap();
+    let saver = ThreadSaver::new(store, 0);
+    AgentRunner {
+        saver: Some(&saver),
+        ..runner(&f.client, &f.root, &f.config)
+    }
+    .send(&mut f.thread, "inspect this", &mut |_| {})
+    .await
+    .unwrap();
+    let path = crate::scope::UserState::dir(&f.root).join("threads/t1.trace.ndjson");
+    let call: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let ModelClient::Scripted(client) = &f.client else {
+        unreachable!()
+    };
+    assert_eq!(call["system"], client.requests()[0].system);
+    assert!(call["sections"].as_array().is_some_and(|v| !v.is_empty()));
+    assert!(call["input"].to_string().contains("inspect this"));
+    assert!(call["output"].to_string().contains("reply"));
+}
+
+#[tokio::test]
 async fn a_paused_thread_keeps_its_call_open() {
     let mut f = Fixture::new(vec![call(
         "c1",

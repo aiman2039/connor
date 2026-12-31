@@ -975,6 +975,19 @@ file: it does not count against the rules budget.
 A CLI thread (an agent CLI with its own prompt) gets it in the `[context]` note
 (`PromptParts::lasting`), so it reads no rules by itself.
 
+## Session inspector
+
+In `connor tui`, open `/trace`. Use ← and → to change threads, ↑ and ↓ to select a call,
+Enter to expand the prompt, / to search and f to cycle through all calls, context changes and errors.
+Press r to reload. Times are UTC.
+
+For saved threads, Connor stores the system sections and new inputs of each API step,
+or the prompt it passed to the CLI adapter for a turn, with the reply or error.
+This is a local record of Connor's messages. It omits image bytes and provider internals.
+An agent CLI keeps its internal calls private. Older messages have no prompt snapshot.
+The file `~/.connor/repos/<repo>/threads/<id>.trace.ndjson` can contain private prompts,
+file content and tool results. Deleting the thread removes the file.
+
 ## Scope context pack (#724)
 
 Each thread also gets a scope context pack in its system prompt, after the rules and

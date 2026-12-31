@@ -93,6 +93,40 @@ fn open_thread(c: &mut Controller) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn trace_searches_context_and_filters_failed_calls() {
+    use crossterm::event::Event;
+    let root = repo();
+    let mut c = controller(&root);
+    let id = open_thread(&mut c);
+    let path = connor_backend::scope::UserState::dir(&root)
+        .join("threads")
+        .join(format!("{id}.trace.ndjson"));
+    std::fs::write(
+        &path,
+        concat!(
+            r#"{"system":"root rules","input":[{"text":"hello"}],"output":[{"text":"ready"}]}"#,
+            "\n",
+            r#"{"system":"child rules","input":[{"text":"read"}],"error":"failed"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    type_line(&mut c, "/trace");
+    let trace = c.app.overlay.as_mut().unwrap().trace.as_mut().unwrap();
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    assert_eq!(trace.visible.len(), 2);
+    trace.handle(&key(KeyCode::Char('/')));
+    trace.handle(&Event::Paste("child".into()));
+    trace.handle(&key(KeyCode::Enter));
+    assert_eq!(trace.visible, [1]);
+    trace.handle(&key(KeyCode::Char('f')));
+    trace.handle(&key(KeyCode::Char('f')));
+    assert_eq!(trace.visible, [1]);
+    ThreadStore::new(&root).remove(&id).unwrap();
+    assert!(!path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn workspace_commands_show_the_checkout() {
     let root = repo();
     let mut c = controller(&root);

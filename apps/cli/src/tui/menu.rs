@@ -60,6 +60,11 @@ const ENTRIES: &[MenuEntry] = &[
         "conversation history messages system prompt prefix suffix rules pin files adds",
     ),
     entry("pwd", "Show the working directory", "path folder"),
+    entry(
+        "trace",
+        "Inspect past calls and replies",
+        "session inspector prompts context history",
+    ),
     entry("branch", "Show the Git branch", "checkout"),
     entry("goal", "Show or change the goal", "aim task"),
     entry("summary", "Read the summary of earlier messages", ""),

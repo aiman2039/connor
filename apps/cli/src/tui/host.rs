@@ -340,6 +340,9 @@ impl TuiThreads {
         let root = self.input.root.clone();
         let config = Arc::clone(&self.input.config);
         let limits = RunLimits {
+            // Child runs use the same prompt policy as the TUI test driver.
+            #[cfg(test)]
+            permissions: connor_backend::agent::PermissionMode::Ask,
             max_steps: self.input.max_steps,
             compact_at_tokens: self.compact_at.load(std::sync::atomic::Ordering::Relaxed),
             ..RunLimits::default()

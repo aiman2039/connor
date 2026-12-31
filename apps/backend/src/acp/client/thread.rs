@@ -437,6 +437,7 @@ impl Pass<'_> {
         if let Some(context) = context {
             thread.context_tokens = context;
         }
+        let start = thread.messages.len();
         for said in said {
             match said {
                 Said::Text(role, text) => thread.messages.push(Message {
@@ -447,6 +448,20 @@ impl Pass<'_> {
                 Said::Tool(event) => thread.note_tool(event),
             }
         }
+        let error = match &end {
+            Err(e) => Some(e.to_string()),
+            Ok(turn) if turn.cancelled => Some("Cancelled".to_string()),
+            Ok(_) => None,
+        };
+        crate::agent::ThreadStore::new(self.quota_root).record_call(
+            self.id,
+            serde_json::json!({
+                "cli":true,"prompt":prompt,"error":error,
+                "index":thread.compacted_messages+start,
+                "input":thread.messages.get(start.saturating_sub(1)).map(|m|&m.content),
+                "output":thread.messages.iter().skip(start).map(|m|&m.content).collect::<Vec<_>>()
+            }),
+        );
         end
     }
 

@@ -66,6 +66,7 @@ pub struct Status {
 /// A full-width window of text under the top bar (help, status, findings).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overlay {
+    pub trace: Option<super::trace::Inspector>,
     pub title: String,
     pub lines: Vec<String>,
     /// First line shown.

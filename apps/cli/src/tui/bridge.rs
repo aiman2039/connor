@@ -174,6 +174,9 @@ impl Bridge {
                 config: &config,
                 model: &model,
                 limits: RunLimits {
+                    // Evidence uses cargo test without Nextest's permission-prompts setup.
+                    #[cfg(test)]
+                    permissions: connor_backend::agent::PermissionMode::Ask,
                     max_steps,
                     compact_at_tokens,
                     ..RunLimits::default()

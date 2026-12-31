@@ -17,6 +17,15 @@ use crate::tui::system::external::{EditRequest, EditTarget};
 impl Controller {
     pub(super) fn history_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
+            "trace" => {
+                let mut overlay = Overlay::new("Session inspector", Vec::new());
+                overlay.trace = Some(crate::tui::trace::Inspector::new(
+                    &self.root,
+                    self.open.as_ref().map(|o| o.header.id.as_str()),
+                )?);
+                self.app.overlay = Some(overlay);
+                Ok(())
+            }
             "compact" => self.compact_now(cmd.arg(0)),
             "summary" => self.summary_command(cmd.arg(0)),
             "handoff" => self.handoff_command(),
