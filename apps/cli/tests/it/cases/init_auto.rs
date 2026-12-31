@@ -234,6 +234,7 @@ fn refresh_preserves_owner_notes_and_detects_drift() {
         ("a/package.json", "{}"),
         ("a/b/package.json", "{}"),
         ("a/b/README.md", "first"),
+        ("a/c/package.json", "{}"),
     ]);
     let run = |flags: &[&str]| connor(&dir, &[&["init", "--strict"][..], flags].concat());
     let first = run(&[]);
@@ -246,10 +247,14 @@ fn refresh_preserves_owner_notes_and_detects_drift() {
     std::fs::write(&path, &before).unwrap();
     std::fs::write(dir.join("a/b/README.md"), "changed").unwrap();
     assert!(!run(&[]).status.success());
-    let preview = run(&["--refresh", "--dry-run"]);
+    let sibling = dir.join("a/c/.connor.md");
+    let sibling_before = std::fs::read(&sibling).unwrap();
+    let preview = run(&["--component", "a/b", "--refresh", "--dry-run"]);
     assert!(text(&preview).contains("README.md"));
     assert_eq!(before, std::fs::read_to_string(&path).unwrap());
-    assert!(run(&["--refresh"]).status.success());
+    assert!(run(&["--component", "a/b", "--refresh"]).status.success());
+    assert_eq!(std::fs::read(&sibling).unwrap(), sibling_before);
+    assert!(run(&["--dry-run"]).status.success());
     let after = std::fs::read_to_string(&path).unwrap();
     assert!(after.starts_with("Owner notes"));
     assert_ne!(before, after);

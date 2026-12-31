@@ -3,6 +3,8 @@
 Run `connor init --dry-run` to see planned files, split proposals, range counts and the estimated work for automatic mode.
 Run `connor init` to create missing contracts without a model.
 Use `--component path` to limit the work to a component and its children.
+With `--refresh`, Connor also updates the child hashes in existing parent contracts.
+If a parent has edited evidence or lacks a child entry, review it before a full refresh.
 Review proposed splits before you change ownership.
 
 For an existing repository, preview `connor init --refresh --dry-run`.
