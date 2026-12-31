@@ -270,7 +270,6 @@ impl TuiCommand {
     }
 
     fn apply(controller: &mut Controller, event: Event) {
-        controller.app.workspace_hover = matches!(&event, Event::Mouse(mouse) if mouse.row == 1 && mouse.kind == MouseEventKind::Moved);
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if controller.embedded_open() {

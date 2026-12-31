@@ -159,7 +159,7 @@
   The menu is a list of fixed height docked above the message; the view stays visible above it.
   The rule above the message shows provider → model → effort (`Status::runs_on`) at every width; for a CLI instance they come from the session's selectors (`CliModel` in `<id>.cli.json`).
   During a run, a line above it says the current action, its time and the run's time (`WorkerBeat::activity`, the same source as the worker rows).
-  The second row shows the working directory and Git branch. Hover for full values or use `/pwd` and `/branch`.
+  The second row shows the working directory and Git branch. Use `/pwd` and `/branch` for full values.
   The terminal reports the mouse wheel (`TerminalGuard::wheel`), which scrolls and never changes the message; output of a run keeps the lines the user scrolled up to (`App::hold_line`).
   A permission request that appears over a draft, or that the user types over, stays as one line above the message and gets the keys again when the message is empty (`Panel::come_back`).
   Below `ROOMY` rows it gets the whole screen.
