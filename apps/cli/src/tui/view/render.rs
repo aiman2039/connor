@@ -70,14 +70,6 @@ impl Render {
         let mut body = Self::body(app, width, room);
         body.truncate(room);
         body.resize(room, Line::raw(""));
-        if app.workspace_hover {
-            let status = &app.status;
-            let values = std::iter::once(status.directory.as_str()).chain(status.branch.as_deref());
-            let rows = values.flat_map(|s| LineHelpers::wrap(s, width.saturating_sub(2)));
-            for (line, row) in body.iter_mut().zip(rows) {
-                *line = Line::styled(format!(" {row}"), CHOSEN);
-            }
-        }
         lines.extend(body);
         let docked_at = lines.len();
         lines.extend(dock.lines);
@@ -1144,16 +1136,16 @@ mod tests {
     }
 
     #[test]
-    fn workspace_keeps_suffixes_and_hover_shows_full_values() {
+    fn workspace_keeps_suffixes() {
         let mut app = App::default();
         app.status.directory = "/long/working/directory".into();
         app.status.branch = Some("feature/long-branch".into());
         let rows = sized(&app, 32, 24);
         shows(&rows[1], &["…", "directory", "branch"]);
-        app.workspace_hover = true;
-        let rows = sized(&app, 32, 24);
-        assert_eq!(rows[2].trim(), "/long/working/directory");
-        assert_eq!(rows[3].trim(), "feature/long-branch");
+        shows(
+            &sized(&app, 96, 24)[1],
+            &["/long/working/directory", "feature/long-branch"],
+        );
     }
 
     fn screen(app: &App) -> String {

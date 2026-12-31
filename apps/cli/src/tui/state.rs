@@ -233,7 +233,6 @@ pub struct App {
     pub over: Option<View>,
     /// Columns and rows of the terminal; the main loop sets it.
     pub size: (u16, u16),
-    pub workspace_hover: bool,
     pub threads: Vec<TreeRow>,
     /// Files changed in a thread's worktree, by thread id; read when Threads opens.
     pub changed: HashMap<String, usize>,

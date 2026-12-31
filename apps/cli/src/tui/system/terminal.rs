@@ -101,13 +101,13 @@ impl TerminalGuard {
     }
 
     /// The terminal reports the mouse wheel. Without it a full-screen program gets ↑ ↓ for
-    /// the wheel, which are the keys of the message. Report moves too for workspace details.
+    /// the wheel, which are the keys of the message. Leave drag selection to Terminator.
     fn wheel(on: bool) {
         #[cfg(unix)]
         let _ = if on {
-            execute!(stdout(), Print("\x1b[?1003h\x1b[?1006h"))
+            execute!(stdout(), Print("\x1b[?1000h\x1b[?1006h"))
         } else {
-            execute!(stdout(), Print("\x1b[?1006l\x1b[?1003l"))
+            execute!(stdout(), Print("\x1b[?1006l\x1b[?1000l"))
         };
         #[cfg(not(unix))]
         let _ = if on {
