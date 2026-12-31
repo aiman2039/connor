@@ -1218,9 +1218,10 @@ mod tests {
         let lines = LineHelpers::markdown("[open](./sidebar.html) and `sidebar.html`", 80);
         let mut buffer = Buffer::with_lines(lines.clone());
         Render::file_links(&mut buffer, (0, &lines[0]), "/tmp/work tree");
-        for x in (2..6).chain(29..41) {
+        let code = u16::try_from(lines[0].to_string().rfind("sidebar.html").unwrap()).unwrap();
+        for x in (2..6).chain(code..code + 12) {
             let cell = &buffer[(x, 0)];
-            let start = if x < 6 { 2 } else { 29 };
+            let start = if x < 6 { 2 } else { code };
             assert!(cell.symbol().starts_with(&format!(
                 "\x1b]8;id=connor-0-{start};file:///tmp/work%20tree/sidebar.html\x1b\\"
             )));
