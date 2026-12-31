@@ -981,8 +981,10 @@ In `connor tui`, open `/trace`. The calls are at the left, the sections of the p
 → or Enter goes to the details, ← or Esc goes back; ↑ and ↓ move in the pane that has the keys.
 In the details, Enter folds or opens the picked section, and PgUp and PgDn move one page.
 Use / to search and n or N for the next or previous match; a match opens its section.
+The search also finds the label, time and model of a call; such a match picks the call in the list.
 Use [ and ] to change threads, f to cycle through all calls, context changes and errors, and r to reload.
-Below 72 columns, one pane shows at a time. Times are UTC.
+Below 72 columns, one pane shows at a time; PgUp and PgDn then move through the calls while the list shows.
+Times are UTC.
 
 For saved threads, Connor stores the system sections and new inputs of each API step,
 or the prompt it passed to the CLI adapter for a turn, with the reply or error.

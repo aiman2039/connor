@@ -11,12 +11,28 @@ use std::{
 };
 
 use super::view::steps::Steps;
+use super::view::trace_view::KeptRows;
 
 /// A longer input starts folded.
 const OPEN_LINES: usize = 10;
 const OPEN_BYTES: usize = 1000;
 /// Rows one turn of the mouse wheel moves.
 const WHEEL_ROWS: usize = 3;
+/// How the texts start that Connor adds to a message; they are not the user's words.
+const NOTES: [&str; 12] = [
+    "[context]",
+    "[hook]",
+    "[check]",
+    "[gate]",
+    "[command]",
+    "[background]",
+    "[plan]",
+    "[plan mode]",
+    "[delegate]",
+    "[handoff]",
+    "[wake on child done]",
+    "[Connor]",
+];
 
 /// One part of a call. `open` is how it starts; [`Inspector::is_open`] knows the user's folds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,8 +55,19 @@ impl Section {
 /// The names of the tools by call id: a result has only the id.
 type ToolNames = HashMap<String, String>;
 
+/// Names a call also after the thread grew or was compacted; its place in the list can move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CallKey {
+    /// A line of the trace file, which only grows.
+    Record(usize),
+    /// A message, counted from the start of the thread.
+    Message(usize),
+    Failed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
+    pub key: CallKey,
     /// `14:02:11`, UTC; empty for a message without a record.
     pub time: String,
     pub label: String,
@@ -135,13 +162,13 @@ impl Call {
             .unwrap_or_default()
     }
 
-    /// The first line the user or the model wrote; Connor's own `[notes]` do not count.
+    /// The first line the user or the model wrote; Connor's own [`NOTES`] do not count.
     fn said(v: &Value) -> Option<String> {
         Self::blocks(v)
             .into_iter()
             .filter_map(|b| b["text"].as_str())
             .map(Self::first_line)
-            .find(|l| !l.is_empty() && !l.starts_with('['))
+            .find(|l| !l.is_empty() && !NOTES.iter().any(|note| l.starts_with(note)))
             .map(str::to_owned)
     }
 
@@ -231,7 +258,7 @@ impl Call {
         })
     }
 
-    fn from_record(v: &Value, previous: Option<&str>, names: &ToolNames) -> Self {
+    fn from_record(key: CallKey, v: &Value, previous: Option<&str>, names: &ToolNames) -> Self {
         let input = Self::text(&v["input"], names);
         let error = v["error"].as_str();
         let cli = v["cli"] == true;
@@ -262,6 +289,7 @@ impl Call {
         }
         sections.extend(Self::system_sections(v, system));
         Self {
+            key,
             time: Self::clock(v["at"].as_u64()),
             label,
             model: v["model"].as_str().unwrap_or("Model unknown").to_owned(),
@@ -272,12 +300,13 @@ impl Call {
     }
 
     /// A saved message that no record covers.
-    fn from_message(role: &str, content: &Value, names: &ToolNames) -> Self {
+    fn from_message(key: CallKey, role: &str, content: &Value, names: &ToolNames) -> Self {
         let body = Self::text(content, names);
         let label = Self::said(content)
             .or_else(|| Self::did(content))
             .unwrap_or_else(|| Self::first_line(&body).to_owned());
         Self {
+            key,
             time: String::new(),
             label: format!("{role} · {label}"),
             model: "No prompt was saved for this message".into(),
@@ -289,6 +318,7 @@ impl Call {
 
     fn load_failed(reason: String) -> Self {
         Self {
+            key: CallKey::Failed,
             time: String::new(),
             label: "Load failed".into(),
             model: String::new(),
@@ -314,11 +344,12 @@ pub struct Place {
     pub line: Option<usize>,
 }
 
-/// A line that has the searched text. `at` is an index into [`Inspector::visible`].
+/// A place that has the searched text. `at` is an index into [`Inspector::visible`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Match {
     at: usize,
-    place: Place,
+    /// `None`: only the call's label, time or model has the text.
+    place: Option<Place>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -331,15 +362,19 @@ pub struct Inspector {
     pub visible: Vec<usize>,
     /// Index into `visible`.
     pub selected: usize,
-    /// The call the user picked (index into `calls`): a search or a filter that hides it
-    /// for a moment does not lose it.
+    /// The call the user picked or reads (index into `calls`): a search or a filter that
+    /// hides it for a moment does not lose it. `usize::MAX` = none yet, so the newest.
     anchor: usize,
     pub pane: Pane,
     /// The picked section. Drawing moves it along when the user scrolls it off the screen.
     section: Cell<usize>,
-    /// Sections (call, section) the user folded or opened against their start.
-    flipped: HashSet<(usize, usize)>,
+    /// Sections the user folded or opened against their start.
+    flipped: HashSet<(CallKey, usize)>,
     scroll: Cell<usize>,
+    /// The user scrolled since the last draw.
+    scrolled: Cell<bool>,
+    /// The wrapped rows of the last draw.
+    pub rows: KeptRows,
     /// What the next draw must bring on the screen.
     reveal: Cell<Option<Place>>,
     /// Rows of a pane at the last draw.
@@ -387,30 +422,27 @@ impl Inspector {
         self.threads.get(self.thread).map_or("", |t| t.1.as_str())
     }
 
-    /// `thread 3/12 · All calls · /token   match 2/5`.
+    /// `thread 3/12 · All calls`.
     pub fn status(&self) -> String {
         let filter = match self.filter {
             1 => "Context changed",
             2 => "Errors",
             _ => "All calls",
         };
-        let mut text = format!(
+        format!(
             "thread {}/{} · {filter}",
             self.thread + 1,
             self.threads.len()
-        );
-        if self.searching || !self.query.is_empty() {
-            let cursor = if self.searching { "▏" } else { "" };
-            text.push_str(&format!(" · /{}{cursor}", self.query));
-        }
-        if !self.query.is_empty() {
-            let count = self.matches.len();
-            text.push_str(&match self.hit {
-                Some(hit) => format!("   match {}/{count}", hit + 1),
-                None => format!("   {count} found"),
-            });
-        }
-        text
+        )
+    }
+
+    /// `match 2/5`, or how many were found; `None` without a search.
+    pub fn found(&self) -> Option<String> {
+        let count = self.matches.len();
+        (!self.query.is_empty()).then(|| match self.hit {
+            Some(hit) => format!("match {}/{count}", hit + 1),
+            None => format!("{count} found"),
+        })
     }
 
     pub fn call(&self) -> Option<&Call> {
@@ -424,14 +456,10 @@ impl Inspector {
     }
 
     pub fn is_open(&self, section: usize) -> bool {
-        let Some(call) = self.visible.get(self.selected) else {
-            return false;
-        };
-        let start = self
-            .call()
-            .and_then(|c| c.sections.get(section))
-            .is_some_and(|s| s.open);
-        start != self.flipped.contains(&(*call, section))
+        self.call().is_some_and(|call| {
+            let start = call.sections.get(section).is_some_and(|s| s.open);
+            start != self.flipped.contains(&(call.key, section))
+        })
     }
 
     /// The match the user is on, in the shown call.
@@ -439,7 +467,14 @@ impl Inspector {
         self.hit
             .and_then(|h| self.matches.get(h))
             .filter(|m| m.at == self.selected)
-            .map(|m| m.place)
+            .and_then(|m| m.place)
+    }
+
+    /// Whether this place of the shown call has the searched text.
+    pub fn has_match(&self, place: Place) -> bool {
+        self.matches
+            .iter()
+            .any(|m| m.at == self.selected && m.place == Some(place))
     }
 
     /// The search text in small letters; `None` without a search.
@@ -458,11 +493,11 @@ impl Inspector {
         self.calls_only.set(calls_only);
     }
 
-    /// The first row of the details to draw. `owners` has the section of each row, `target`
+    /// The first row of the details to draw. `places` has the place of each row, `target`
     /// is the row of [`Self::wanted`].
-    pub fn first_row(&self, owners: &[usize], target: Option<usize>) -> usize {
+    pub fn first_row(&self, places: &[Place], target: Option<usize>) -> usize {
         let room = self.room.get();
-        let limit = owners.len().saturating_sub(room);
+        let limit = places.len().saturating_sub(room);
         let mut top = self.scroll.get().min(limit);
         if let Some(row) = target {
             // Low on the screen is not enough: what a section opens is below its title.
@@ -472,11 +507,20 @@ impl Inspector {
             self.reveal.set(None);
         }
         self.scroll.set(top);
-        let shown = owners.iter().skip(top).take(room);
-        if !shown.clone().any(|s| *s == self.section.get())
-            && let Some(first) = shown.clone().next()
+        // After a scroll the pick is a title on the screen, so Enter folds what the user sees.
+        let scrolled = self.scrolled.take();
+        let picked = self.section.get();
+        let mut shown = places.iter().skip(top).take(room);
+        let stays = shown
+            .clone()
+            .any(|p| p.section == picked && (p.line.is_none() || !scrolled));
+        if !stays
+            && let Some(next) = shown
+                .clone()
+                .find(|p| p.line.is_none())
+                .or_else(|| shown.next())
         {
-            self.section.set(*first);
+            self.section.set(next.section);
         }
         top
     }
@@ -484,22 +528,21 @@ impl Inspector {
     /// The keys that work now, the ones needed most first: a narrow line drops the last.
     pub fn hints(&self) -> Vec<&'static str> {
         if self.searching {
-            return vec!["Type to search", "Enter first match", "Esc clear"];
+            return vec!["Type to search", "Enter go to match", "Esc clear"];
         }
-        let found = !self.matches.is_empty();
+        let esc = if self.query.is_empty() {
+            "Esc close"
+        } else {
+            "Esc clear search"
+        };
+        if self.call().is_none() {
+            return vec![esc, "f filter", "/ find", "[ ] thread", "r reload"];
+        }
         let mut hints = match self.pane {
-            Pane::Calls => vec![
-                "↑↓ call",
-                "→ details",
-                if self.query.is_empty() {
-                    "Esc close"
-                } else {
-                    "Esc clear search"
-                },
-            ],
+            Pane::Calls => vec!["↑↓ call", "→ details", esc],
             Pane::Details => vec!["↑↓ section", "Enter fold", "← calls"],
         };
-        if found {
+        if !self.matches.is_empty() {
             hints.push("n/N match");
         }
         hints.extend([
@@ -530,18 +573,20 @@ impl Inspector {
         let append_gap =
             |history: &mut Vec<Call>, names: &mut ToolNames, cursor: usize, end: usize| {
                 let end = end.min(thread.messages.len());
-                for m in thread.messages.get(cursor..end).unwrap_or_default() {
+                let gap = thread.messages.get(cursor..end).unwrap_or_default();
+                for (n, m) in gap.iter().enumerate() {
+                    let key = CallKey::Message(thread.compacted_messages + cursor + n);
                     let content = serde_json::json!(m.content);
                     Call::learn(names, &content);
                     let role = format!("{:?}", m.role);
-                    history.push(Call::from_message(&role, &content, names));
+                    history.push(Call::from_message(key, &role, &content, names));
                 }
                 cursor.max(end)
             };
         if path.is_file() && !path.is_symlink() {
             use std::io::BufRead as _;
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-            for line in std::io::BufReader::new(file).split(b'\n') {
+            for (n, line) in std::io::BufReader::new(file).split(b'\n').enumerate() {
                 let Ok(v) = serde_json::from_slice::<Value>(&line.map_err(|e| e.to_string())?)
                 else {
                     continue;
@@ -569,7 +614,8 @@ impl Inspector {
                         cursor = cursor.max(relative(end));
                     }
                 }
-                history.push(Call::from_record(&v, previous.as_deref(), &names));
+                let key = CallKey::Record(n);
+                history.push(Call::from_record(key, &v, previous.as_deref(), &names));
                 Call::learn(&mut names, &v["output"]);
                 previous = v["system"].as_str().map(str::to_owned);
             }
@@ -583,8 +629,17 @@ impl Inspector {
         let calls = self
             .read()
             .unwrap_or_else(|reason| vec![Call::load_failed(reason)]);
+        let shown = self.call().map(|c| c.key);
+        // The calls can move in the list. When a compaction took the picked one, the next stays.
+        let places: HashMap<_, _> = calls.iter().enumerate().map(|(i, c)| (c.key, i)).collect();
+        let from = self.calls.get(self.anchor..).unwrap_or_default();
+        self.anchor = from
+            .iter()
+            .find_map(|c| places.get(&c.key).copied())
+            .unwrap_or(usize::MAX);
         self.calls = Arc::new(calls);
-        self.refresh();
+        self.rows = KeptRows::default();
+        self.apply(shown);
     }
 
     fn open_thread(&mut self, thread: usize) {
@@ -601,7 +656,11 @@ impl Inspector {
 
     /// Applies the filter and the search. The picked call stays, or the one before it.
     fn refresh(&mut self) {
-        let shown = self.visible.get(self.selected).copied();
+        self.apply(self.call().map(|c| c.key));
+    }
+
+    /// [`Self::refresh`], where `shown` is the call that was on the screen.
+    fn apply(&mut self, shown: Option<CallKey>) {
         let needle = self.needle();
         let mut visible = Vec::new();
         let mut matches = Vec::new();
@@ -617,7 +676,7 @@ impl Inspector {
             if let Some(needle) = &needle {
                 let before = matches.len();
                 Self::find(call, needle, visible.len(), &mut matches);
-                if matches.len() == before && !call.label.to_lowercase().contains(needle) {
+                if matches.len() == before {
                     continue;
                 }
             }
@@ -629,17 +688,21 @@ impl Inspector {
         self.visible = visible;
         self.matches = matches;
         self.hit = None;
-        if self.visible.get(self.selected).copied() != shown {
+        if self.call().map(|c| c.key) != shown {
             self.show_top();
+        }
+        if self.visible.is_empty() {
+            self.pane = Pane::Calls;
         }
     }
 
     fn find(call: &Call, needle: &str, at: usize, matches: &mut Vec<Match>) {
+        let before = matches.len();
         for (section, part) in call.sections.iter().enumerate() {
             let mut add = |line| {
                 matches.push(Match {
                     at,
-                    place: Place { section, line },
+                    place: Some(Place { section, line }),
                 });
             };
             if part.title.to_lowercase().contains(needle) {
@@ -650,6 +713,10 @@ impl Inspector {
                     add(Some(n));
                 }
             }
+        }
+        let about = [&call.label, &call.time, &call.model];
+        if matches.len() == before && about.iter().any(|t| t.to_lowercase().contains(needle)) {
+            matches.push(Match { at, place: None });
         }
     }
 
@@ -668,7 +735,12 @@ impl Inspector {
             self.hit = None;
             self.show_top();
         }
-        if let Some(call) = self.visible.get(at) {
+        self.pin();
+    }
+
+    /// The shown call is the one to keep.
+    fn pin(&mut self) {
+        if let Some(call) = self.visible.get(self.selected) {
             self.anchor = *call;
         }
     }
@@ -692,16 +764,16 @@ impl Inspector {
     }
 
     fn flip(&mut self, section: usize) {
-        if let Some(call) = self.visible.get(self.selected) {
-            let key = (*call, section);
+        if let Some(call) = self.call() {
+            let key = (call.key, section);
             if !self.flipped.remove(&key) {
                 self.flipped.insert(key);
             }
         }
     }
 
-    /// Goes to the next or previous match and opens its section. After a move by hand the
-    /// search goes on from the picked call.
+    /// Goes to the next or previous match and opens its section; a match in the label, time
+    /// or model is in the calls. After a move by hand the search goes on from the picked call.
     fn jump(&mut self, forward: bool) {
         let count = self.matches.len();
         let at = match (self.hit, forward) {
@@ -724,6 +796,10 @@ impl Inspector {
         };
         self.pick_call(call);
         self.hit = Some(at);
+        let Some(place) = place else {
+            self.pane = Pane::Calls;
+            return;
+        };
         self.pane = Pane::Details;
         self.section.set(place.section);
         if !self.is_open(place.section) {
@@ -744,7 +820,9 @@ impl Inspector {
         if self.calls_only.get() && self.pane == Pane::Calls {
             self.pick_call(step(self.selected));
         } else {
+            self.pin();
             self.reveal.set(None);
+            self.scrolled.set(true);
             self.scroll.set(step(self.scroll.get()));
         }
     }
@@ -836,7 +914,10 @@ impl Inspector {
             KeyCode::Down => self.pick_call(self.selected + 1),
             KeyCode::Home => self.pick_call(0),
             KeyCode::End => self.pick_call(usize::MAX),
-            KeyCode::Enter | KeyCode::Right if self.call().is_some() => self.pane = Pane::Details,
+            KeyCode::Enter | KeyCode::Right if self.call().is_some() => {
+                self.pin();
+                self.pane = Pane::Details;
+            }
             KeyCode::Esc if self.query.is_empty() => return false,
             KeyCode::Esc => {
                 self.query.clear();

@@ -125,6 +125,22 @@ fn trace_keys(c: &mut Controller, width: u16, codes: &[KeyCode]) -> String {
     screen(c, width)
 }
 
+/// Types a search and keeps it with Enter.
+fn search(c: &mut Controller, width: u16, text: &str) -> String {
+    trace_keys(c, width, &[KeyCode::Char('/')]);
+    inspector(c).handle(&Event::Paste(text.into()));
+    trace_keys(c, width, &[KeyCode::Enter])
+}
+
+/// Adds one more recorded call to the open thread.
+fn record(c: &Controller, call: &serde_json::Value) {
+    use std::io::Write as _;
+    let id = c.app.status.thread_id.as_deref().unwrap();
+    let path = trace_file(&c.root, id);
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    write!(file, "\n{call}").unwrap();
+}
+
 /// A thread with two calls: the user's text, then a long tool result.
 fn traced(root: &Path) -> Controller {
     let mut c = controller(root);
@@ -225,8 +241,10 @@ async fn trace_keeps_the_picked_call_and_pages_by_the_screen() {
     trace_keys(&mut c, 110, &[KeyCode::Up, KeyCode::Char('r')]);
     assert_eq!(inspector(&mut c).selected, 0);
     // No call failed: the filter hides all, and the pick comes back after it.
-    let keys = [KeyCode::Char('f'), KeyCode::Char('f'), KeyCode::Char('f')];
-    trace_keys(&mut c, 110, &keys);
+    for want in [&[0][..], &[], &[0, 1]] {
+        trace_keys(&mut c, 110, &[KeyCode::Char('f')]);
+        assert_eq!(inspector(&mut c).visible, want);
+    }
     assert_eq!(inspector(&mut c).selected, 0);
     let keys = [KeyCode::Down, KeyCode::Right, KeyCode::Down, KeyCode::Enter];
     trace_keys(&mut c, 110, &keys);
@@ -235,6 +253,111 @@ async fn trace_keeps_the_picked_call_and_pages_by_the_screen() {
         !text.contains("code 1 ") && text.contains("code 20"),
         "{text}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_keeps_the_call_the_user_reads() {
+    let root = repo();
+    let mut c = traced(&root);
+    // The newest call, never picked by hand, but its details are open.
+    trace_keys(&mut c, 110, &[KeyCode::Right]);
+    record(
+        &c,
+        &serde_json::json!({ "at": 50_533, "model": "m2", "system": "new",
+            "input": [[{ "type": "text", "text": "[WIP] 日本語" }]],
+            "output": [{ "type": "text", "text": "日本語".repeat(40) + "END" }] }),
+    );
+    trace_keys(&mut c, 110, &[KeyCode::Char('r')]);
+    assert_eq!(inspector(&mut c).calls.len(), 3);
+    assert_eq!(inspector(&mut c).selected, 1);
+    // The user's own `[text]` is the label, and no wide text is cut off.
+    let text = trace_keys(&mut c, 110, &[KeyCode::Left, KeyCode::Down]);
+    assert!(inspector(&mut c).call().unwrap().label.contains("[WIP]"));
+    assert!(text.contains("END"), "{text}");
+    assert_eq!(text.matches('語').count(), 42, "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_keeps_the_picked_message_when_older_ones_are_compacted() {
+    use connor_backend::llm::{ContentBlock, Message, Role};
+    let root = repo();
+    let mut c = controller(&root);
+    let id = open_thread(&mut c);
+    let store = ThreadStore::new(&root);
+    let (_, mut thread, saved) = store.load(&id).unwrap();
+    for text in ["one", "two", "three", "four", "five"] {
+        thread.messages.push(Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text: text.into() }],
+            raw: None,
+        });
+    }
+    let saved = store.save(&mut thread, saved).unwrap();
+    type_line(&mut c, "/trace");
+    let keys = [KeyCode::Up, KeyCode::Up, KeyCode::Right, KeyCode::Enter];
+    trace_keys(&mut c, 110, &keys);
+    assert!(inspector(&mut c).call().unwrap().label.contains("three"));
+    let open = inspector(&mut c).is_open(0);
+
+    thread.messages.drain(..2);
+    thread.compacted_messages = 2;
+    store.save(&mut thread, saved).unwrap();
+    trace_keys(&mut c, 110, &[KeyCode::Char('r')]);
+    assert_eq!(inspector(&mut c).calls.len(), 3);
+    assert!(inspector(&mut c).call().unwrap().label.contains("three"));
+    assert_eq!(inspector(&mut c).is_open(0), open);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_search_finds_labels_times_and_models() {
+    let root = repo();
+    let mut c = traced(&root);
+    for (query, count) in [
+        ("m1", "2/2"),
+        ("14:02:11", "1/1"),
+        ("edit_file auth", "1/1"),
+    ] {
+        let text = search(&mut c, 110, query);
+        assert!(text.contains(&format!("match {count}")), "{query}:\n{text}");
+        // The match is in the list, so the list has the keys.
+        assert!(text.contains("↑↓ call"), "{query}:\n{text}");
+        trace_keys(&mut c, 110, &[KeyCode::Esc]);
+        assert!(inspector(&mut c).query.is_empty());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_title_keeps_the_search_and_its_count() {
+    let root = repo();
+    let mut c = traced(&root);
+    c.app.overlay = None;
+    type_line(&mut c, &format!("/goal {}", "a long goal ".repeat(12)));
+    type_line(&mut c, "/trace");
+    for width in [40, 60, 80, 110] {
+        let text = search(&mut c, width, "rule 55");
+        assert!(
+            text.contains("/rule 55") && text.contains("match "),
+            "{width}:\n{text}"
+        );
+        trace_keys(&mut c, width, &[KeyCode::Esc, KeyCode::Esc]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_folds_the_section_the_user_sees_after_a_scroll() {
+    let root = repo();
+    let mut c = traced(&root);
+    let keys = [KeyCode::Right, KeyCode::Down, KeyCode::Enter];
+    trace_keys(&mut c, 110, &keys);
+    // Only text of the input is on the screen: the head says what Enter folds.
+    let text = trace_keys(&mut c, 110, &[KeyCode::PageDown, KeyCode::PageDown]);
+    assert!(text.contains("In Input"), "{text}");
+    // At the end the title of the next section shows, and Enter opens that one.
+    let text = trace_keys(&mut c, 110, &[KeyCode::End]);
+    assert!(text.contains("›▸ System"), "{text}");
+    let text = trace_keys(&mut c, 110, &[KeyCode::Enter]);
+    assert!(text.contains("›▾ System"), "{text}");
+    assert!(inspector(&mut c).is_open(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -292,6 +415,10 @@ async fn trace_searches_context_and_filters_failed_calls() {
     let trace = c.app.overlay.as_mut().unwrap().trace.as_mut().unwrap();
     let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
     assert_eq!(trace.visible.len(), 2);
+    for want in [&[0, 1][..], &[1], &[0, 1]] {
+        trace.handle(&key(KeyCode::Char('f')));
+        assert_eq!(trace.visible, want);
+    }
     trace.handle(&key(KeyCode::Char('/')));
     trace.handle(&Event::Paste("child".into()));
     trace.handle(&key(KeyCode::Enter));

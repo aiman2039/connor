@@ -344,7 +344,16 @@ impl LineHelpers {
         format!("{}…", one_line.chars().take(keep).collect::<String>())
     }
 
-    /// Word wrap by chars; words longer than `width` are split. The first row keeps the
+    /// The columns a char takes: two for wide ones (CJK, emoji).
+    pub fn columns(ch: char) -> usize {
+        if ch.is_ascii() {
+            1
+        } else {
+            Span::raw(ch.encode_utf8(&mut [0; 4]) as &str).width()
+        }
+    }
+
+    /// Word wrap by columns; words longer than `width` are split. The first row keeps the
     /// spaces the line starts with.
     pub fn wrap(text: &str, width: usize) -> Vec<String> {
         let width = width.max(1);
@@ -358,8 +367,10 @@ impl LineHelpers {
             // No word on this row yet.
             let mut empty = true;
             for word in rest.split(' ') {
-                let mut word: Vec<char> = word.chars().collect();
-                if !empty && len + 1 + word.len() > width {
+                let chars: Vec<char> = word.chars().collect();
+                let mut word = chars.as_slice();
+                let mut columns: usize = word.iter().copied().map(Self::columns).sum();
+                if !empty && len + 1 + columns > width {
                     out.push(std::mem::take(&mut line));
                     len = 0;
                     empty = true;
@@ -368,15 +379,27 @@ impl LineHelpers {
                     line.push(' ');
                     len += 1;
                 }
-                while len + word.len() > width {
-                    let rest = word.split_off(width - len);
-                    line.extend(word);
+                while len + columns > width {
+                    let mut fits = 0;
+                    let mut used = 0;
+                    for ch in word {
+                        let next = used + Self::columns(*ch);
+                        // A wide char on a one-column row: no row has room for it.
+                        if len + next > width && (len > 0 || fits > 0) {
+                            break;
+                        }
+                        fits += 1;
+                        used = next;
+                    }
+                    let (head, tail) = word.split_at(fits);
+                    line.extend(head);
                     out.push(std::mem::take(&mut line));
                     len = 0;
-                    word = rest;
+                    columns -= used;
+                    word = tail;
                 }
                 empty = empty && word.is_empty();
-                len += word.len();
+                len += columns;
                 line.extend(word);
             }
             out.push(line);
@@ -429,6 +452,9 @@ mod tests {
             ["aa bb", "cc", "", "abcde", "fgh"]
         );
         assert_eq!(LineHelpers::wrap("  let x = 1;", 9), ["  let x =", "1;"]);
+        // Wide chars take two columns; one that fits nowhere still ends the loop.
+        assert_eq!(LineHelpers::wrap("日本語 ab", 5), ["日本", "語 ab"]);
+        assert_eq!(LineHelpers::wrap("日本", 1), ["日", "本", ""]);
         assert_eq!(LineHelpers::wrap_hanging("  aa bb", 5), ["  aa", "  bb"]);
         assert_eq!(
             LineHelpers::wrap_hanging(" Tab  next view", 12),
