@@ -174,8 +174,12 @@ impl Contracts {
                 ext,
                 "rs" | "ts"
                     | "tsx"
+                    | "mts"
+                    | "cts"
                     | "js"
                     | "jsx"
+                    | "mjs"
+                    | "cjs"
                     | "py"
                     | "go"
                     | "md"
