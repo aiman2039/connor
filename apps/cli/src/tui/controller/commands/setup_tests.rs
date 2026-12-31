@@ -196,6 +196,14 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     );
     c.defaults.scope = ".".into();
     type_line(&mut c, "/new refresh");
+    type_line(&mut c, "/init --auto --refresh --max-calls 0");
+    wait_init(&mut c).await;
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|line| line.contains("model call budget exhausted"))
+    );
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
     type_line(
         &mut c,
         "/init --auto --refresh --agent thread --max-calls 4",

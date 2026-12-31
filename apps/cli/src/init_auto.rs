@@ -352,7 +352,7 @@ impl AutoPreview {
                     .values()
                     .map(|p| p.chunks.len().div_ceil(8).max(1))
                     .sum::<usize>();
-            let budget = limit.unwrap_or_else(|| 1000.max(estimate + estimate.div_ceil(4)));
+            let budget = limit.map_or_else(|| "unlimited".to_string(), |n| n.to_string());
             let warnings = contracts
                 .gaps
                 .iter()
@@ -384,7 +384,7 @@ impl AutoPreview {
                 source: &source,
                 contracts: &contracts,
                 root,
-                remaining: budget.into(),
+                remaining: limit.unwrap_or(usize::MAX).into(),
                 tokens: usize::MAX.into(),
                 rounds: DEFAULT_ROUNDS,
                 preview: true,

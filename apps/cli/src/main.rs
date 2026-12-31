@@ -759,7 +759,7 @@ impl InitCommand {
                 contracts,
                 refresh: *refresh,
                 strict: *strict,
-                max_calls: max_calls.unwrap_or(1000),
+                max_calls: max_calls.unwrap_or(usize::MAX),
                 max_input_tokens: max_input_tokens.unwrap_or(usize::MAX),
                 dry_run: *dry_run,
                 component: component.as_deref(),

@@ -110,8 +110,7 @@ impl Controller {
                     limit = Some(
                         args.next()
                             .and_then(|n| n.parse::<usize>().ok())
-                            .filter(|n| *n > 0)
-                            .ok_or("Expected a positive call limit")?,
+                            .ok_or("Expected a nonnegative call limit")?,
                     );
                 }
                 _ => return Err(format!("Unknown option {key}. Use --agent or --max-calls.")),
