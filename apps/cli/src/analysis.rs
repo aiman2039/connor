@@ -51,7 +51,8 @@ impl Analysis<'_> {
         for (folder, part) in &self.contracts.parts {
             let path = crate::auto::Draft::spec_path(folder);
             let document = draft.read(&path).ok_or_else(|| format!("missing {path}"))?;
-            let key = hash(&format!("v1:{folder}\n{}\n{document}", part.body));
+            // v1 could certify only a proposal, before rule selection and repair.
+            let key = hash(&format!("v2:{folder}\n{}\n{document}", part.body));
             let stamp = dir.join(format!("review-{key}"));
             if stamp.is_symlink() {
                 return Err("unsafe review checkpoint".into());
@@ -59,12 +60,13 @@ impl Analysis<'_> {
             if std::fs::read_to_string(&stamp).ok().as_ref() == Some(&key) {
                 continue;
             }
+            let mut context = format!("Final contract {path}:\n{document}");
             if !filled.contains(folder) {
-                let evidence = self.evidence(folder)?;
-                let review = self.review(&format!("{document}\n{evidence}"), &part.chunks)?;
-                if !review.is_empty() {
-                    return Err(format!("{path}: owner review needed: {review:?}"));
-                }
+                context.push_str(&self.range_notes(part)?);
+            }
+            let review = self.review(&context, &part.chunks)?;
+            if !review.is_empty() {
+                return Err(format!("{path}: owner review needed: {review:?}"));
             }
             if !self.preview {
                 std::fs::create_dir_all(&dir)
@@ -126,15 +128,8 @@ impl Analysis<'_> {
         }
         Ok(answer.to_string())
     }
-}
-impl JsonAsker for Analysis<'_> {
-    fn evidence(&self, folder: &str) -> Result<String, String> {
-        let part = self
-            .contracts
-            .parts
-            .get(folder)
-            .ok_or_else(|| format!("missing evidence for {folder}"))?;
-        let mut notes = part.body.clone();
+    fn range_notes(&self, part: &crate::contracts::Evidence) -> Result<String, String> {
+        let mut notes = String::new();
         for batch in part.chunks.chunks(4) {
             if self.legacy {
                 notes.push_str(&batch.join("\n"));
@@ -153,6 +148,16 @@ impl JsonAsker for Analysis<'_> {
             })?;
         }
         Ok(notes)
+    }
+}
+impl JsonAsker for Analysis<'_> {
+    fn evidence(&self, folder: &str) -> Result<String, String> {
+        let part = self
+            .contracts
+            .parts
+            .get(folder)
+            .ok_or_else(|| format!("missing evidence for {folder}"))?;
+        Ok(format!("{}{}", part.body, self.range_notes(part)?))
     }
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         if self.legacy || !ask.user.contains("### Component ") {
