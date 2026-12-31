@@ -822,20 +822,26 @@ mod tests {
             let turn = Arc::clone(&turn);
             async move { call(&turn, "a/b").await }
         });
+        let started = async |count: usize| {
+            let wait = async {
+                while host.spawned().len() < count {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            let waited = tokio::time::timeout(Duration::from_secs(20), wait).await;
+            assert!(waited.is_ok(), "{count} children did not start");
+        };
+        started(1).await;
         let inner = tokio::spawn({
             let turn = Arc::clone(&turn);
-            async move {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                call(&turn, "a/b/x").await
-            }
+            async move { call(&turn, "a/b/x").await }
         });
         let apart = tokio::spawn({
             let turn = Arc::clone(&turn);
-            async move {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                call(&turn, "a/c").await
-            }
+            async move { call(&turn, "a/c").await }
         });
+        started(2).await;
+        // Time for `a/b/x` to start, if it wrongly does not wait.
         tokio::time::sleep(Duration::from_millis(200)).await;
         // `a/c` does not overlap `a/b` and started; `a/b/x` waits for `a/b`.
         assert_eq!(host.spawned().len(), 2);
@@ -854,7 +860,7 @@ mod tests {
         assert!(!outer.is_finished());
         host.finish(&first, DONE, "outer done");
         assert!(outer.await.unwrap().text.starts_with("outer done"));
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        started(3).await;
         let spawned = host.spawned();
         assert_eq!(spawned.len(), 3, "a/b/x started after a/b ended");
         host.finish(

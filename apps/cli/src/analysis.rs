@@ -267,7 +267,7 @@ impl Analysis<'_> {
             let item = json!({"type":"object","properties":{"range":{"type":"string"},"facts":{"type":"string"},"uncertainty":{"type":"string"}},"required":["range","facts","uncertainty"],"additionalProperties":false});
             let single = missing.len() == 1;
             let (user, schema) = if single {
-                (chunk.to_string(), item)
+                ((*chunk).clone(), item)
             } else {
                 (
                     missing
@@ -312,7 +312,12 @@ impl Analysis<'_> {
                     .clone_from(v);
             }
         }
-        Ok(notes.iter().map(|v| format!("\n{v}")).collect())
+        let mut out = String::new();
+        for note in &notes {
+            out.push('\n');
+            out.push_str(&note.to_string());
+        }
+        Ok(out)
     }
     fn range_notes(&self, part: &crate::contracts::Evidence) -> Result<String, String> {
         if self.legacy {

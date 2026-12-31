@@ -14,6 +14,7 @@ pub(in crate::agent) mod migrate;
 pub(in crate::agent) mod prune;
 pub(in crate::agent) mod queue;
 pub(in crate::agent) mod store;
+mod trace;
 pub(in crate::agent) mod turn;
 pub(in crate::agent) mod usage_report;
 pub(in crate::agent) mod wake;

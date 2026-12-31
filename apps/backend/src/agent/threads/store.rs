@@ -1284,7 +1284,6 @@ impl ThreadStore {
 
     /// Keep prompt snapshots separate from the replay log. Only persisted threads qualify.
     pub(crate) fn record_call(&self, id: &str, mut call: serde_json::Value) {
-        use std::io::Write as _;
         if !Self::is_valid_id(id) || !self.path(id).is_file() {
             return;
         }
@@ -1298,14 +1297,7 @@ impl ThreadStore {
                 .unwrap_or_default()
                 .as_secs()
         );
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).append(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        if let Err(err) = options
-            .open(path)
-            .and_then(|mut file| writeln!(file, "{call}"))
-        {
+        if let Err(err) = super::trace::TraceFile::append(&path, call) {
             tracing::warn!("cannot save session trace for {id}: {err}");
         }
     }

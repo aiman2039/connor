@@ -134,7 +134,7 @@ impl Worker {
         let component = thread.scope.clone().unwrap_or_else(|| ".".to_string());
         Self {
             state,
-            names: component.chars().count(),
+            names: LineHelpers::cells(&component),
             component,
             cli,
             doing: Doing { text, todo: None },
@@ -219,7 +219,7 @@ impl Worker {
             if selected { "›" } else { " " },
             "  ".repeat(indent.min(4))
         );
-        let room = width.saturating_sub(1 + start.chars().count() + STATE + GAP);
+        let room = width.saturating_sub(1 + LineHelpers::cells(&start) + STATE + GAP);
         let name = self.names.min((width / 4).max(12)).min(room);
         let left = room - name;
         let files = self.files_text();
@@ -241,16 +241,16 @@ impl Worker {
             self.state,
             WorkerState::Done | WorkerState::Stopped | WorkerState::Idle
         );
-        let component = Self::end_of(&self.component, name);
+        let component = LineHelpers::pad(&Self::end_of(&self.component, name), name);
         let mut spans = vec![
             Span::styled(start, label),
             Span::styled(format!("{:STATE$}", self.state.name()), self.state.style()),
-            Span::styled(format!("  {component:name$}"), label),
+            Span::styled(format!("  {component}"), label),
         ];
         if now > 0 {
-            let text = self.now(now);
+            let text = LineHelpers::pad(&self.now(now), now);
             let style = if quiet { DIM } else { Style::new() };
-            spans.push(Span::styled(format!("  {text:now$}"), style));
+            spans.push(Span::styled(format!("  {text}"), style));
         }
         for (text, wide) in right {
             let text = LineHelpers::cut(text, *wide);
@@ -269,7 +269,9 @@ impl Worker {
         let left = room.saturating_sub(todo.chars().count());
         let mut text = self.doing.text.clone();
         // The name of a file says more than the start of its path.
-        if text.chars().count() > left && (self.state.runs() || self.state == WorkerState::Needs) {
+        if LineHelpers::cells(&text) > left
+            && (self.state.runs() || self.state == WorkerState::Needs)
+        {
             let names = text.split(' ').map(|w| w.rsplit('/').next().unwrap_or(w));
             text = names.collect::<Vec<_>>().join(" ");
         }
@@ -279,12 +281,12 @@ impl Worker {
 
     /// The end of a path: that part tells components apart.
     fn end_of(path: &str, room: usize) -> String {
-        let count = path.chars().count();
-        if count <= room {
+        if LineHelpers::cells(path) <= room {
             return path.to_string();
         }
-        let tail: String = path.chars().skip(count + 1 - room.max(1)).collect();
-        format!("…{tail}")
+        let mut tail = path.chars();
+        while LineHelpers::cells(tail.as_str()) >= room.max(1) && tail.next().is_some() {}
+        format!("…{}", tail.as_str())
     }
 }
 

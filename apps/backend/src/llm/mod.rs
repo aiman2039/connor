@@ -402,14 +402,14 @@ impl ModelClient {
 pub(crate) struct HttpHelpers;
 
 impl HttpHelpers {
-    /// Request timeout. Long agent turns on large models can take minutes.
-    const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+    /// The most a call without a stream takes. Long agent turns on large models can take
+    /// minutes. A stream has no total limit, only `RetryPolicy::idle`.
+    pub(super) const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
     /// A host that does not accept a connection in this time is treated as down.
     const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
     pub(crate) fn client(url: &str) -> Result<reqwest::Client, LlmError> {
         reqwest::Client::builder()
-            .timeout(Self::TIMEOUT)
             .connect_timeout(Self::CONNECT_TIMEOUT)
             .build()
             .map_err(|err| LlmError::Transport {

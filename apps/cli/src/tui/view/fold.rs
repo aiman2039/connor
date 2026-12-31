@@ -93,7 +93,7 @@ impl Fold {
         };
         let room = width.saturating_sub(bad.chars().count() + 2);
         let text = LineHelpers::cut(&text, room);
-        let used = text.chars().count() + bad.chars().count() + 2;
+        let used = LineHelpers::cells(&text) + bad.chars().count() + 2;
         let mut spans = vec![
             Span::styled(format!(" {text}"), DIM),
             Span::styled(bad, BAD),
