@@ -187,10 +187,27 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     std::fs::write(&spec, before).unwrap();
     let proposal = json!({"components":[{"component":".","purpose":"Example","overview":"Example overview.","invariants":["Example invariant"],"sideEffects":"None.","notes":"- Check changes.","rules":[]}]});
     let review = reply(r#"{"issues":[]}"#);
-    let mut c = controller(&dir, json!([reply(&proposal.to_string()), review, review]));
+    std::fs::write(dir.join("run.sh"), "echo hello\n").unwrap();
+    let range =
+        reply(r#"{"range":"run.sh:1-1","facts":"Prints hello","uncertainty":"Unknown caller"}"#);
+    let mut c = controller(
+        &dir,
+        json!([range, reply(&proposal.to_string()), review, review]),
+    );
     c.defaults.scope = ".".into();
     type_line(&mut c, "/new refresh");
-    type_line(&mut c, "/init --auto --refresh");
+    type_line(&mut c, "/init --auto --refresh --max-calls 0");
+    wait_init(&mut c).await;
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|line| line.contains("model call budget exhausted"))
+    );
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
+    type_line(
+        &mut c,
+        "/init --auto --refresh --agent thread --max-calls 4",
+    );
     wait_init(&mut c).await;
     assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
     assert!(
@@ -201,7 +218,9 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     );
     let diff = c.app.overlay.as_ref().unwrap().lines.join("\n");
     assert!(
-        diff.contains("Example overview.") && diff.contains("3 model requests"),
+        diff.contains("Example overview.")
+            && diff.contains("4 model requests")
+            && diff.contains("run.sh: no indexed definitions"),
         "{diff}"
     );
     c.choose("Apply changes").unwrap();

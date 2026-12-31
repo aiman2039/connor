@@ -420,6 +420,20 @@ impl Render {
             } else {
                 let style = if Some(at) == picked {
                     CHOSEN
+                } else if view.title == "Init" {
+                    if line.starts_with("EGM") {
+                        CHOSEN
+                    } else if line.starts_with(['█', '░']) {
+                        GOOD
+                    } else if line.contains("index gaps") {
+                        WAITS
+                    } else if line.starts_with("Stopped") {
+                        BAD
+                    } else if line.contains(" · ") {
+                        ACCENT
+                    } else {
+                        Style::new()
+                    }
                 } else {
                     Style::new()
                 };
