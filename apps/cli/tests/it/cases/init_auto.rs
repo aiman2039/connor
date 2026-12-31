@@ -203,6 +203,32 @@ fn a_cycle_ends_with_exit_1_and_nothing_silenced() {
 }
 
 #[test]
+fn strict_init_reports_unindexed_modules_and_records_their_hashes() {
+    let files = [
+        ("index.mjs", "export const a = 1;"),
+        ("test/example.cjs", "exports.b = 2;"),
+        ("src/index.mts", "export const c = 3;"),
+        ("src/example.cts", "export const d = 4;"),
+    ];
+    let dir = fixture(&files);
+    let result = connor(&dir, &["init", "--strict"]);
+    let report = text(&result);
+    assert!(!result.status.success(), "{report}");
+    for (file, _) in files {
+        let owner = if file.starts_with("src/") { "src" } else { "." };
+        let contract = std::fs::read_to_string(dir.join(owner).join(".connor.md")).unwrap();
+        assert!(
+            report.contains(&format!("{file}: no indexed definitions")),
+            "{report}"
+        );
+        assert!(
+            contract.contains(&format!("{file} (1 lines) sha256")),
+            "{contract}"
+        );
+    }
+}
+
+#[test]
 fn refresh_preserves_owner_notes_and_detects_drift() {
     let dir = fixture(&[
         ("a/package.json", "{}"),
