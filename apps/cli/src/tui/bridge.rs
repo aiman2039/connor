@@ -19,7 +19,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 
-use super::host::TuiThreads;
+use super::host::{OpenRun, TuiThreads};
 
 /// What the background task sends to the UI.
 #[derive(Debug)]
@@ -95,6 +95,19 @@ pub struct CliRunInput {
     pub header: ThreadHeader,
     pub text: String,
     pub cancel: RunCancel,
+}
+
+type Submission = (AgentThread, String, OpenRun);
+
+pub struct ReadyCli {
+    pub connected: tokio::sync::watch::Receiver<bool>,
+    header: ThreadHeader,
+    scope: String,
+    plan: bool,
+    saved: usize,
+    root: PathBuf,
+    send: oneshot::Sender<Submission>,
+    task: JoinHandle<()>,
 }
 
 pub struct Bridge {
@@ -224,13 +237,52 @@ impl Bridge {
         });
     }
 
-    /// Starts one message of a CLI thread on the runtime; returns at once.
-    pub fn start_cli(&self, run: CliRunInput) {
+    pub fn prepare_cli(&self, run: CliRunInput) -> ReadyCli {
+        let (send, receive) = oneshot::channel();
+        let (signal, connected) = tokio::sync::watch::channel(false);
+        ReadyCli {
+            connected,
+            header: run.header.clone(),
+            scope: run.thread.scope.clone(),
+            plan: run.thread.plan,
+            saved: run.saved,
+            root: run.thread_root.clone(),
+            send,
+            task: self.spawn_cli(run, Some((receive, signal)), None),
+        }
+    }
+
+    /// Use the idle connection only for the same thread, settings and permission scope.
+    pub fn start_cli(&self, mut run: CliRunInput, ready: Option<ReadyCli>) {
+        let mut held = self.shared.threads.hold_open(run.cancel.clone());
+        if let Some(ready) = ready
+            && ready.header == run.header
+            && ready.scope == run.thread.scope
+            && ready.plan == run.thread.plan
+            && ready.saved == run.saved
+            && ready.root == run.thread_root
+        {
+            match ready.send.send((run.thread, run.text, held)) {
+                Ok(()) => return self.watch(ready.task),
+                Err(input) => (run.thread, run.text, held) = input,
+            }
+        }
+        self.watch(self.spawn_cli(run, None, Some(held)));
+    }
+
+    fn spawn_cli(
+        &self,
+        run: CliRunInput,
+        first: Option<(
+            oneshot::Receiver<Submission>,
+            tokio::sync::watch::Sender<bool>,
+        )>,
+        held: Option<OpenRun>,
+    ) -> JoinHandle<()> {
         let tx = self.tx.clone();
         let root = self.shared.root.clone();
         let host = self.shared.threads.host();
-        let held = self.shared.threads.hold_open(run.cancel.clone());
-        let task = self.shared.handle.spawn(async move {
+        self.shared.handle.spawn(async move {
             let CliRunInput {
                 mut thread,
                 saved,
@@ -278,6 +330,17 @@ impl Bridge {
                 }
             };
             let (events, mut rx) = unbounded_channel();
+            let (send, receive) = oneshot::channel();
+            let (first, waiting) = first.map_or((None, None), |(first, signal)| (Some(first), Some((receive, signal))));
+            let deliver = async move {
+                if let Some(first) = first {
+                    let (thread, text, held) = first.await.ok()?;
+                    let _ = send.send((thread, text));
+                    Some(held)
+                } else {
+                    held
+                }
+            };
             let turn = CliThreadTurn {
                 workspace_root: &root,
                 thread_root: &thread_root,
@@ -289,7 +352,7 @@ impl Bridge {
                 mcp: server.as_ref().map(|s| &s.mcp),
                 background: header.origin == ThreadOrigin::Root,
             }
-            .run(events);
+            .run_when(events, waiting);
             let ui = tx.clone();
             let forward = async move {
                 while let Some(event) = rx.recv().await {
@@ -309,7 +372,8 @@ impl Bridge {
                     let _ = ui.send(msg);
                 }
             };
-            let (end, ()) = tokio::join!(turn, forward);
+            let (end, (), held) = tokio::join!(turn, forward, deliver);
+            let Some(held) = held else { return };
             drop(server);
             // The turn's `propose_plan` call (#844): saved with the thread, shown at once.
             let proposed = proposed
@@ -347,8 +411,7 @@ impl Bridge {
                 saved,
                 result,
             })));
-        });
-        self.watch(task);
+        })
     }
 
     pub fn try_recv(&mut self) -> Option<BridgeMsg> {

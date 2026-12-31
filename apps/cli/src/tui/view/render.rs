@@ -683,6 +683,37 @@ impl Render {
     /// `⠹ Running cargo test  12s             run 1m 40s`; `None` without a run. The mark
     /// turns, so a long step does not look like a hang.
     fn activity(app: &App, width: usize) -> Option<Line<'static>> {
+        if let Some(start) = &app.startup {
+            if start.ready() {
+                if !start.queued {
+                    return Some(Line::styled(" ✓ Ready", ACCENT));
+                }
+            } else {
+                let elapsed = start.since.elapsed();
+                let at = (elapsed.as_millis() / SPIN_MS) as usize % SPIN.len();
+                let stage = if start.connected.is_some() {
+                    format!("Connecting to {}", start.provider)
+                } else {
+                    "Preparing worktree".to_owned()
+                };
+                let queued = if start.queued {
+                    " · Message queued"
+                } else {
+                    ""
+                };
+                let time = format!("{:.1}s ", elapsed.as_secs_f32());
+                let label = LineHelpers::cut(
+                    &format!(" {} {stage}{queued}", SPIN[at]),
+                    width.saturating_sub(time.len() + 1),
+                );
+                let gap = width.saturating_sub(label.chars().count() + time.len());
+                return Some(Line::from(vec![
+                    Span::styled(label, ACCENT),
+                    Span::raw(" ".repeat(gap)),
+                    Span::styled(time, DIM),
+                ]));
+            }
+        }
         let status = &app.status;
         if !status.running {
             return None;
@@ -1508,6 +1539,30 @@ mod tests {
         app.status.running = false;
         app.todos[1].status = TodoStatus::InProgress;
         assert!(!screen(&app).contains("Step 2"), "{text}");
+    }
+
+    #[test]
+    fn startup_shows_one_progress_line_until_the_session_is_ready() {
+        let mut app = app();
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        app.startup = Some(crate::tui::state::Startup {
+            since: std::time::Instant::now(),
+            provider: "codex".into(),
+            connected: None,
+            queued: true,
+        });
+        assert!(screen(&app).contains("Preparing worktree · Message queued"));
+        app.startup.as_mut().unwrap().connected = Some(rx);
+        let text = screen(&app);
+        assert!(
+            text.contains("Connecting to codex · Message queued"),
+            "{text}"
+        );
+        assert_eq!(text.matches("Message queued").count(), 1);
+        tx.send_replace(true);
+        assert!(!screen(&app).contains("Message queued"));
+        app.startup.as_mut().unwrap().queued = false;
+        assert!(screen(&app).contains("✓ Ready"));
     }
 
     #[test]

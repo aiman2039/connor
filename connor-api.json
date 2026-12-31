@@ -507,6 +507,12 @@
         "kind": "Method",
         "name": "run",
         "signature": "pub async fn run(self, events: mpsc::UnboundedSender<CliEvent>) -> Result<CliTurnEnd, CliError>"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn<'_>",
+        "kind": "Method",
+        "name": "run_when",
+        "signature": "pub async fn run_when(self, events: mpsc::UnboundedSender<CliEvent>, first: Option<FirstMessage>) -> Result<CliTurnEnd, CliError>"
       }
     ],
     "apps/backend/src/agent": [

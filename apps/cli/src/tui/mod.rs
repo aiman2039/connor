@@ -153,6 +153,8 @@ impl TuiCommand {
         });
         if let Some(id) = &args.resume {
             controller.open_thread(id)?;
+        } else {
+            controller.prepare_cli();
         }
         let store = connor_backend::agent::ThreadStore::new(&root);
         let open = OpenId::default();

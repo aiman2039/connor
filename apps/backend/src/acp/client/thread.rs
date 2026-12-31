@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::lasting::LastingNote;
 use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
@@ -55,12 +55,33 @@ pub struct CliThreadTurn<'a> {
     pub background: bool,
 }
 
+type FirstMessage = (
+    oneshot::Receiver<(AgentThread, String)>,
+    tokio::sync::watch::Sender<bool>,
+);
+
+struct Waiting<'a> {
+    prompt: oneshot::Sender<(String, Vec<ImageRef>, CliInbox)>,
+    events: mpsc::UnboundedReceiver<CliEvent>,
+    turn: std::pin::Pin<Box<dyn Future<Output = Result<CliTurnEnd, CliError>> + Send + 'a>>,
+}
+
 impl CliThreadTurn<'_> {
     /// Runs the message; `events` gets agent events, asks and state reports, and is
     /// dropped when the turn ends.
     pub async fn run(
         self,
         events: mpsc::UnboundedSender<CliEvent>,
+    ) -> Result<CliTurnEnd, CliError> {
+        self.run_when(events, None).await
+    }
+
+    /// Open the adapter while the user types. The caller retains the writer lock and
+    /// supplies the current thread and message only when the user submits.
+    pub async fn run_when(
+        self,
+        events: mpsc::UnboundedSender<CliEvent>,
+        first: Option<FirstMessage>,
     ) -> Result<CliTurnEnd, CliError> {
         let start = |reason: String| CliError::Start { reason };
         let setup = (|| -> Result<(crate::llm::CliLaunch, CliScope, CliStates), CliError> {
@@ -93,14 +114,67 @@ impl CliThreadTurn<'_> {
             }
             Ok((launch, scope, states))
         })();
-        let (launch, scope, states) = match setup {
+        let session = setup
+            .as_ref()
+            .ok()
+            .and_then(|(_, _, states)| states.load(&self.header.id))
+            .and_then(|r| r.session_id);
+        let mut waiting = None;
+        let submitted;
+        let text = if let Some((mut first, ready)) = first {
+            let input = if let Ok((launch, scope, _)) = &setup {
+                let (tx, rx) = mpsc::unbounded_channel();
+                let (prompt, receive) = oneshot::channel();
+                let mut turn = Box::pin(
+                    CliTurn {
+                        launch,
+                        scope,
+                        resume: session.as_deref(),
+                        prompt: "",
+                        images: &[],
+                        cancel: self.cancel,
+                        quota_root: Some(self.workspace_root),
+                        mcp: self.mcp,
+                        inbox: None,
+                        background: self.background,
+                    }
+                    .connect(tx, Some((receive, ready))),
+                );
+                tokio::select! {
+                    input = &mut first => {
+                        waiting = Some(Waiting { prompt, events: rx, turn });
+                        input
+                    }
+                    // A failed idle connection gets a normal start on submission.
+                    _ = &mut turn => first.await,
+                }
+            } else {
+                first.await
+            };
+            let (current, message) = input.map_err(|_| start("thread closed".into()))?;
+            if current.id != self.thread.id
+                || current.scope != self.thread.scope
+                || current.plan != self.thread.plan
+            {
+                return Err(start("the thread or its scope changed during setup".into()));
+            }
+            *self.thread = current;
+            submitted = message;
+            &submitted
+        } else {
+            self.text
+        };
+        let (launch, scope, states) = match &setup {
             Ok(setup) => setup,
             Err(err) => {
                 // A start failure is a failed run: list rows show `error`, not `idle`.
                 self.thread.run.start(false);
                 let _ = self.thread.run.apply(RunEvent::Send);
                 let _ = self.thread.run.apply(RunEvent::ModelError);
-                return Err(err);
+                let CliError::Start { reason } = err else {
+                    return Err(start(err.to_string()));
+                };
+                return Err(start(reason.clone()));
             }
         };
         let baseline = Gate::baseline(self.thread_root).await;
@@ -118,7 +192,7 @@ impl CliThreadTurn<'_> {
         self.thread.messages.push(Message {
             role: Role::User,
             content: vec![ContentBlock::Text {
-                text: self.text.to_string(),
+                text: text.to_string(),
             }],
             raw: None,
         });
@@ -129,11 +203,11 @@ impl CliThreadTurn<'_> {
             let _ = events.send(CliEvent::Agent(notice));
         }
         // A command of the agent CLI goes alone; what else waits goes with the next message.
-        let command = LastingNote::is_command(self.text);
+        let command = LastingNote::is_command(text);
         let pass = Pass {
-            launch: &launch,
-            scope: &scope,
-            states: &states,
+            launch,
+            scope,
+            states,
             id: &self.header.id,
             quota_root: self.workspace_root,
             cancel: self.cancel,
@@ -155,7 +229,7 @@ impl CliThreadTurn<'_> {
             let new = notes.as_ref().filter(|note| !known(note));
             parts.extend(new.map(|note| format!("[context] {note}")));
         }
-        parts.push(LastingNote::around(pass.lasting.wrap(), self.text));
+        parts.push(LastingNote::around(pass.lasting.wrap(), text));
         let prompt = parts.join("\n\n");
         // Plan mode: the gate refuses changes, and the agent is told what to do instead.
         let prompt = if self.thread.plan && !command {
@@ -169,7 +243,7 @@ impl CliThreadTurn<'_> {
             prompt
         };
         let sent: &[ImageRef] = if command { &[] } else { &images };
-        let mut end = pass.run(self.thread, &prompt, sent).await;
+        let mut end = pass.run(self.thread, (&prompt, sent), waiting).await;
         if end.is_err() {
             self.thread.handoff_seed = seed.or(self.thread.handoff_seed.take());
         } else if !command {
@@ -278,27 +352,44 @@ impl Pass<'_> {
     async fn run(
         &self,
         thread: &mut AgentThread,
-        prompt: &str,
-        images: &[ImageRef],
+        (prompt, images): (&str, &[ImageRef]),
+        waiting: Option<Waiting<'_>>,
     ) -> Result<CliTurnEnd, CliError> {
         let session = self.states.load(self.id).and_then(|r| r.session_id);
         let inbox = CliInbox::new(self.quota_root, self.id)
             .with_wrap(self.lasting.wrap().clone())
             .with_files(self.thread_root);
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let turn = CliTurn {
-            launch: self.launch,
-            scope: self.scope,
-            resume: session.as_deref(),
-            prompt,
-            images,
-            cancel: self.cancel,
-            quota_root: Some(self.quota_root),
-            mcp: self.mcp,
-            inbox: Some(&inbox),
-            background: self.background,
-        }
-        .run(tx);
+        let (turn, mut rx) = if let Some(Waiting {
+            prompt: send,
+            events,
+            turn,
+        }) = waiting
+        {
+            let _ = send.send((prompt.to_owned(), images.to_vec(), inbox));
+            (turn, events)
+        } else {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let turn = async move {
+                CliTurn {
+                    launch: self.launch,
+                    scope: self.scope,
+                    resume: session.as_deref(),
+                    prompt,
+                    images,
+                    cancel: self.cancel,
+                    quota_root: Some(self.quota_root),
+                    mcp: self.mcp,
+                    inbox: Some(&inbox),
+                    background: self.background,
+                }
+                .run(tx)
+                .await
+            };
+            (
+                Box::pin(turn) as std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>>,
+                rx,
+            )
+        };
         let forward = async {
             let mut said = Vec::new();
             let mut spent = Vec::new();
@@ -397,7 +488,7 @@ impl Gate {
             raw: None,
         });
         let second = pass
-            .run(thread, &TurnGateHelpers::note(&reason), &[])
+            .run(thread, (&TurnGateHelpers::note(&reason), &[]), None)
             .await?;
         if !second.cancelled
             && let Some(left) = self.findings().await

@@ -264,11 +264,21 @@ impl Shared {
     }
 }
 
+type FirstPrompt = oneshot::Receiver<(String, Vec<ImageRef>, CliInbox)>;
+
 impl CliTurn<'_> {
     /// Runs the turn; events go to `events` while it runs.
     pub async fn run(
         self,
         events: mpsc::UnboundedSender<CliEvent>,
+    ) -> Result<CliTurnEnd, CliError> {
+        self.connect(events, None).await
+    }
+
+    async fn connect(
+        self,
+        events: mpsc::UnboundedSender<CliEvent>,
+        first: Option<(FirstPrompt, watch::Sender<bool>)>,
     ) -> Result<CliTurnEnd, CliError> {
         let (process, lines) = AdapterProcess::spawn(self.launch, self.scope.cwd())?;
         let shared = Arc::new(Shared {
@@ -324,7 +334,36 @@ impl CliTurn<'_> {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(lines, async |cx: ConnectionTo<Agent>| {
-                Ok(self.converse(&shared, &cx).await)
+                let session = tokio::time::timeout(START_TIMEOUT, self.start(&shared, &cx)).await;
+                let session = match session {
+                    Ok(Ok(session)) => session,
+                    Ok(Err(err)) => return Ok(Err(err)),
+                    Err(_) => {
+                        return Ok(Err(CliError::Start {
+                            reason: format!(
+                                "no session after {} s (is the CLI signed in?)",
+                                START_TIMEOUT.as_secs()
+                            ),
+                        }));
+                    }
+                };
+                if let Some((first, ready)) = first {
+                    ready.send_replace(true);
+                    let Ok((prompt, images, inbox)) = first.await else {
+                        Self::close(&shared, &cx, &session).await;
+                        return Ok(Err(CliError::Start {
+                            reason: "thread closed".into(),
+                        }));
+                    };
+                    let turn = CliTurn {
+                        prompt: &prompt,
+                        images: &images,
+                        inbox: Some(&inbox),
+                        ..self
+                    };
+                    return Ok(turn.converse(&shared, &cx, session).await);
+                }
+                Ok(self.converse(&shared, &cx, session).await)
             })
             .await;
         let end = match result {
@@ -355,15 +394,8 @@ impl CliTurn<'_> {
         &self,
         shared: &Shared,
         cx: &ConnectionTo<Agent>,
+        session: SessionId,
     ) -> Result<CliTurnEnd, CliError> {
-        let session = tokio::time::timeout(START_TIMEOUT, self.start(shared, cx))
-            .await
-            .map_err(|_| CliError::Start {
-                reason: format!(
-                    "no session after {} s (is the CLI signed in?)",
-                    START_TIMEOUT.as_secs()
-                ),
-            })??;
         shared.report(CliRunState::Working, Some(session.0.to_string()));
         // An agent that takes no messages inside a turn gets one message per turn.
         let mut inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
