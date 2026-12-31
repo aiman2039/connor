@@ -1,5 +1,4 @@
-//! Thread group (#265): help, new, orchestrate (#657), wake (#780), fork, rewind, clear, threads,
-//! quit.
+//! Thread group (#265): help, new, fork, rewind, clear, quit; and the wake of a lead (#780).
 
 use connor_backend::agent::{AgentThread, CliStates, ForkHelpers, LeadWake};
 use connor_backend::commands::ParsedCommand;
@@ -23,19 +22,10 @@ impl Controller {
         match cmd.name() {
             "help" => self.show_help(cmd.arg(0))?,
             "new" => self.new_thread(cmd.arg(0))?,
-            "orchestrate" => {
-                // Every root thread is a lead now; the command keeps its notice.
-                self.new_thread(cmd.arg(0))?;
-                self.app.transcript.notice(
-                    "Lead thread: it may start threads on components (spawn_thread), each in its own worktree, running in this process. Their permission requests come to you in Threads (Tab); quitting stops them.".to_string(),
-                );
-            }
-            "wake" => self.wake_command(cmd.arg(0))?,
             "issue" => self.new_thread_from_issue(cmd.arg(0).unwrap_or_default())?,
             "fork" => self.fork()?,
             "rewind" => self.show_rewind()?,
             "clear" => self.clear_context()?,
-            "threads" => self.fleet_command(),
             "quit" => self.quit(),
             _ => return Err(Self::not_wired(cmd)),
         }
@@ -60,43 +50,29 @@ impl Controller {
         Ok(())
     }
 
-    /// `/wake`: shows wake on child done of the open lead; `/wake on|off` sets it (#780).
-    pub(in crate::tui::controller) fn wake_command(
+    /// "Continue it when its threads end" in the lead's menu: wake on child done (#780).
+    pub(in crate::tui::controller) fn set_wake(
         &mut self,
-        arg: Option<&str>,
+        id: &str,
+        on: bool,
     ) -> Result<(), String> {
-        let open = self.open.as_ref().ok_or("open a lead thread first")?;
-        let on = match arg.map(str::trim) {
-            None | Some("") => {
-                let state = if open.header.wake_on_child_done {
-                    "on"
-                } else {
-                    "off"
-                };
-                self.app.transcript.notice(format!(
-                    "wake on child done is {state}: /wake on starts a run of this lead when one of its threads ends (done, error or stopped)"
-                ));
-                return Ok(());
-            }
-            Some("on") => true,
-            Some("off") => false,
-            Some(other) => return Err(format!("`/wake {other}`: usage: /wake [on|off]")),
-        };
-        let header =
-            LeadWake::set(&self.store, &open.header.id, on).map_err(|err| err.to_string())?;
-        let id = header.id.clone();
-        if let Some(open) = self.open.as_mut() {
+        let header = LeadWake::set(&self.store, id, on).map_err(|err| err.to_string())?;
+        let open = self.open.as_mut().filter(|open| open.header.id == id);
+        let is_open = open.is_some();
+        if let Some(open) = open {
             open.header = header;
         }
-        self.app.flash = Some(if on {
-            "wake on child done on: a thread of this lead that ends starts a lead run with a note"
-                .to_string()
-        } else {
-            "wake on child done off".to_string()
-        });
-        if on {
+        self.app.flash = Some(
+            match (on, is_open) {
+                (true, true) => "It continues when one of its threads ends",
+                (true, false) => "It continues when one of its threads ends, while it is open",
+                (false, _) => "It waits for you when its threads end",
+            }
+            .to_string(),
+        );
+        if on && is_open {
             // A note that already waits starts now when nothing else waits for the user.
-            self.wake_lead(&id);
+            self.wake_lead(id);
         }
         Ok(())
     }

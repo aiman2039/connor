@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::plan_text::PlanText;
 use super::todo::{TodoItem, TodoStatus};
 use crate::agent::AgentThread;
 use crate::llm::ToolSpec;
@@ -137,8 +138,8 @@ pub struct PlanProposal {
     /// Arrows between steps (loops, jumps); none by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<PlanLink>,
-    /// Read from threads the old web UI saved (the user changed the plan there); never set
-    /// now.
+    /// The user changed the plan and the agent has not heard it yet
+    /// ([`ProposalHelpers::take_user_note`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited_by_user: bool,
 }
@@ -238,17 +239,49 @@ impl ProposalHelpers {
     /// clears the saved one). Texts are trimmed; a step needs a text and at least one
     /// repo-relative file.
     pub fn parse(input: &Value) -> Result<Option<PlanProposal>, String> {
+        let plan: PlanProposal = serde_json::from_value(input.clone())
+            .map_err(|err| format!("invalid `propose_plan` input: {err}"))?;
+        if plan.steps.is_empty() {
+            return Ok(None);
+        }
+        Self::checked(plan, false).map(Some)
+    }
+
+    /// The plan the user wrote as text (see `plan_text`). A step may name no file.
+    pub fn parse_user(text: &str) -> Result<PlanProposal, String> {
+        let plan = PlanText::parse(text)?;
+        if plan.steps.is_empty() {
+            return Err("the plan has no steps; write one as `1. What to do`".to_string());
+        }
+        Self::checked(plan, true)
+    }
+
+    /// The plan as text the user can edit; [`Self::parse_user`] reads it back.
+    pub fn user_text(plan: &PlanProposal) -> String {
+        PlanText::render(plan)
+    }
+
+    /// Puts the plan the user changed in the notes of the next message, once.
+    pub fn take_user_note(thread: &mut AgentThread) {
+        let Some(plan) = thread.proposal.as_mut().filter(|p| p.edited_by_user) else {
+            return;
+        };
+        plan.edited_by_user = false;
+        let note = format!(
+            "[plan] The user edited the plan. This version replaces yours:\n{}",
+            plan.lines().join("\n")
+        );
+        thread.add_context(&note);
+    }
+
+    fn checked(plan: PlanProposal, by_user: bool) -> Result<PlanProposal, String> {
         let PlanProposal {
             title,
             steps,
             verify,
             links,
             ..
-        } = serde_json::from_value(input.clone())
-            .map_err(|err| format!("invalid `propose_plan` input: {err}"))?;
-        if steps.is_empty() {
-            return Ok(None);
-        }
+        } = plan;
         if steps.len() > MAX_STEPS {
             return Err(format!(
                 "the plan has {} steps; keep it to {MAX_STEPS} or fewer",
@@ -265,19 +298,19 @@ impl ProposalHelpers {
         let steps = steps
             .into_iter()
             .enumerate()
-            .map(|(index, step)| Self::step(index + 1, step))
+            .map(|(index, step)| Self::step(index + 1, step, by_user))
             .collect::<Result<Vec<_>, _>>()?;
         let links = Self::links(links, steps.len())?;
-        Ok(Some(PlanProposal {
+        Ok(PlanProposal {
             title,
             steps,
             verify: verify.to_string(),
             links,
-            edited_by_user: false,
-        }))
+            edited_by_user: by_user,
+        })
     }
 
-    fn step(number: usize, step: PlanStep) -> Result<PlanStep, String> {
+    fn step(number: usize, step: PlanStep, by_user: bool) -> Result<PlanStep, String> {
         let PlanStep {
             text,
             files,
@@ -286,7 +319,7 @@ impl ProposalHelpers {
             after,
         } = step;
         let text = Self::text(&format!("step {number}"), &text, MAX_TEXT_CHARS)?;
-        if files.is_empty() {
+        if files.is_empty() && !by_user {
             return Err(format!("step {number} names no file"));
         }
         if files.len() > MAX_FILES {

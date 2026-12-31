@@ -279,6 +279,9 @@ pub struct App {
     pub embedded: Option<EmbeddedEditor>,
 }
 
+/// The id of the "+ New fleet" row; no thread has it.
+const NEW_FLEET: &str = "+fleet";
+
 /// What gets the keys. The drawing and the key map both read [`App::focus`], so what the
 /// user sees is what the keys act on.
 #[derive(Clone, Copy, Debug)]
@@ -509,7 +512,7 @@ impl App {
 
     // ----- the thread list -----
 
-    /// The Threads view: groups of threads that match the filter, then "+ New thread" (the
+    /// The Fleet view: "+ New fleet", groups of threads that match the filter, then "+ New thread" (the
     /// item without an id).
     pub fn thread_rows(&self) -> Vec<SheetRow> {
         let mut rows = Vec::new();
@@ -522,6 +525,16 @@ impl App {
             rows.push(SheetRow::Item(self.thread_item(row)));
         }
         let mut rows = SheetHelpers::filter(&rows, self.thread_query.trim());
+        if self.thread_query.trim().is_empty() {
+            rows.insert(
+                0,
+                SheetRow::Item(SheetItem {
+                    id: NEW_FLEET.to_string(),
+                    label: "+ New fleet".to_string(),
+                    ..SheetItem::default()
+                }),
+            );
+        }
         if !rows.is_empty() {
             rows.push(SheetRow::Text(String::new()));
         }
@@ -597,16 +610,26 @@ impl App {
     /// Replaces the thread list and keeps the choice on `current` when it is listed, or on
     /// "+ New thread" when it was there.
     pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>) {
-        let on_new = self.thread_cursor > 0 && self.selected_thread().is_none();
+        let on_fleet = !self.threads.is_empty() && self.on_new_fleet();
+        let on_new =
+            self.thread_cursor > 0 && !self.on_new_fleet() && self.selected_thread().is_none();
+        let first = self.threads.is_empty();
         self.threads = rows;
         let shown = self.thread_rows();
         if on_new && current.is_none() {
             self.thread_cursor = SheetHelpers::items(&shown).count().saturating_sub(1);
             return;
         }
-        self.thread_cursor = current
-            .and_then(|id| SheetHelpers::position(&shown, id))
-            .unwrap_or_else(|| SheetHelpers::step(&shown, self.thread_cursor, 0));
+        let current = current.and_then(|id| SheetHelpers::position(&shown, id));
+        self.thread_cursor = if let Some(at) = current {
+            at
+        } else if on_fleet {
+            0
+        } else if first {
+            self.first_thread()
+        } else {
+            SheetHelpers::step(&shown, self.thread_cursor, 0)
+        };
     }
 
     /// Puts the choice on `id`, when it is shown.
@@ -616,11 +639,29 @@ impl App {
         }
     }
 
-    /// The thread under the choice; `None` on "+ New thread".
+    /// The place of the first thread: "+ New fleet" is above it while nothing is typed.
+    pub fn first_thread(&self) -> usize {
+        usize::from(self.thread_query.trim().is_empty() && !self.threads.is_empty())
+    }
+
+    pub fn on_new_fleet(&self) -> bool {
+        SheetHelpers::item(&self.thread_rows(), self.thread_cursor)
+            .is_some_and(|item| item.id == NEW_FLEET)
+    }
+
+    /// The worker or lead under the choice, in words.
+    pub fn thread_details(&self) -> Vec<String> {
+        let id = self.selected_thread();
+        let row = self.threads.iter().find(|row| Some(&row.id) == id.as_ref());
+        row.and_then(|row| self.swarm_row(row))
+            .map_or_default(|swarm| swarm.details())
+    }
+
+    /// The thread under the choice; `None` on "+ New thread" and "+ New fleet".
     pub fn selected_thread(&self) -> Option<String> {
         SheetHelpers::item(&self.thread_rows(), self.thread_cursor)
             .map(|item| item.id.clone())
-            .filter(|id| !id.is_empty())
+            .filter(|id| !id.is_empty() && id != NEW_FLEET)
     }
 
     /// The choice is on a worker of a lead.

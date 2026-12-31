@@ -175,7 +175,9 @@ impl TreeHelpers {
         input: &TreeInput<'_>,
     ) -> Option<SwarmRow> {
         if thread.header.origin.is_spawned() && depth > 0 {
-            return Some(SwarmRow::Worker(Worker::of(thread, reason)));
+            let mut worker = Worker::of(thread, reason);
+            worker.age = Self::ago(input.now_ms, thread.last_ms);
+            return Some(SwarmRow::Worker(worker));
         }
         let states: Vec<_> = kids?
             .iter()
@@ -183,7 +185,11 @@ impl TreeHelpers {
             .map(|kid| WorkerState::of(kid))
             .collect();
         let budget = input.budgets.get(&thread.header.id).cloned()?;
-        (!states.is_empty()).then_some(SwarmRow::Lead(LeadTotal { states, budget }))
+        (!states.is_empty()).then_some(SwarmRow::Lead(LeadTotal {
+            states,
+            budget,
+            waiting: Vec::new(),
+        }))
     }
 
     fn group(thread: &ThreadSummary) -> ThreadGroup {

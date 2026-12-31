@@ -73,7 +73,7 @@ impl fmt::Debug for EmbeddedEditor {
 impl EmbeddedEditor {
     pub fn new(request: EditRequest, on_disk: Option<String>) -> Self {
         let language = match &request.target {
-            EditTarget::Spec { .. } => Language::Markdown,
+            EditTarget::Spec { .. } | EditTarget::Plan | EditTarget::Fleet => Language::Markdown,
             EditTarget::Meta { .. } => Language::Json,
             EditTarget::Summary | EditTarget::Context | EditTarget::Lasting { .. } => {
                 Language::Markdown
@@ -108,6 +108,8 @@ impl EmbeddedEditor {
             EditTarget::Spec { folder } => format!("{folder}/.connor.md"),
             EditTarget::Meta { folder } if folder == "." => ".connor.jsonc".to_string(),
             EditTarget::Meta { folder } => format!("{folder}/.connor.jsonc"),
+            EditTarget::Plan => "plan".to_string(),
+            EditTarget::Fleet => "new fleet".to_string(),
             EditTarget::Summary => "summary".to_string(),
             EditTarget::Context => "text for the next message".to_string(),
             EditTarget::Lasting { .. } => "text for every message".to_string(),

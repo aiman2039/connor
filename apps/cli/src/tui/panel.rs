@@ -21,12 +21,19 @@ const GUARD: Duration = if cfg!(test) {
 /// Body lines a panel shows; a longer edit gets a "Show the whole edit" option.
 pub const BODY_ROWS: usize = 10;
 
-/// What picking an option does.
+/// What happens with the words the user writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskFor {
+    /// They go after this command line (without its `/`), which then runs.
+    Line(String),
+    /// A message to the worker with this thread id.
+    Worker(String),
+}
+
 /// What `Controller::ask` asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskInput {
-    /// The command line without its `/`; what the user writes goes after it.
-    pub line: String,
+    pub to: AskFor,
     pub title: String,
     /// Shown while nothing is written.
     pub empty: String,
@@ -34,6 +41,7 @@ pub struct AskInput {
     pub details: String,
 }
 
+/// What picking an option does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelAct {
     Decide(Decision),
@@ -55,6 +63,13 @@ pub enum PanelAct {
     ApprovePlan,
     /// The plan in the conversation gets its files; the question stays.
     PlanDetails,
+    /// The plan in the in-app editor; the question comes back after it.
+    EditPlan,
+    /// The new fleet in the in-app editor; the question comes back after it.
+    EditFleet,
+    /// The model proposes the workers for the goal.
+    DraftFleet,
+    StartFleet,
     /// The panel closes and the user writes what to change.
     ChangePlan,
     /// Writes the `/init` proposal in the window above.
@@ -82,6 +97,10 @@ pub enum ThreadAct {
     StopTree,
     /// Goes on with an interrupted `wait_threads`.
     ResumeWait,
+    /// Starts the workers of its fleet that did not start before Connor ended.
+    ResumeFleet,
+    /// Whether this lead goes on by itself when a thread it started ends (#780).
+    Wake(bool),
     /// Asks before it stops one worker of a lead.
     AskStop,
     Stop,
@@ -221,7 +240,8 @@ impl Panel {
         let mut options = vec![
             PanelOption::new("Approve and start", PanelAct::ApprovePlan)
                 .detail("plan mode goes off"),
-            PanelOption::new("Change something", PanelAct::ChangePlan)
+            PanelOption::new("Edit plan", PanelAct::EditPlan).detail("change the steps yourself"),
+            PanelOption::new("Ask for a change", PanelAct::ChangePlan)
                 .detail("write what to change"),
         ];
         if !details {

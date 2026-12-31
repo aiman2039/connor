@@ -121,21 +121,21 @@ async fn a_panic_in_a_run_gives_the_thread_back() {
 async fn a_quit_starts_no_wake_run_and_no_message() {
     let root = repo();
     let mut c = controller(&root, json!([reply("woke")]));
-    type_line(&mut c, "/orchestrate");
-    type_line(&mut c, "/wake on");
+    type_line(&mut c, "/new");
     let id = c.app.status.thread_id.clone().unwrap();
+    c.set_wake(&id, true).unwrap();
     let store = ThreadStore::new(&root);
     ThreadQueue::open(&store)
         .push(&id, NewQueued::new("- a child ended", QueuedFrom::Wake))
         .unwrap();
     c.quit();
-    c.wake_command(Some("on")).unwrap();
+    c.set_wake(&id, true).unwrap();
     assert!(!c.app.status.running, "no wake run while quitting");
     assert!(c.send("hello".to_string()).is_err());
     assert_eq!(ThreadQueue::open(&store).items(&id).unwrap().len(), 1);
     // The same wake starts a run when the user did not quit.
     c.quit = Quit::No;
-    c.wake_command(Some("on")).unwrap();
+    c.set_wake(&id, true).unwrap();
     assert!(c.app.status.running);
     settle(&mut c).await;
 }

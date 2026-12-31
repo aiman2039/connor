@@ -158,34 +158,34 @@ fn a_lead_shows_its_total_and_one_row_per_worker_at_each_width() {
         group(&app, 110),
         [
             "   5 workers: 1 needs you, 2 working, 1 stopped, 1 done                       ~$0.48 of $10, 2 of 10 CLI runs",
-            "     needs you  apps/web                     Wants to run git push               38 tok/s    ~$0.12  12 files",
-            "     working    apps/backend                 Editing parser.rs, todo 2/5         38 tok/s    ~$0.12   3 files",
-            "     working    apps/cli/src/tui/controller  Thinking                           n/a tok/s  cost n/a",
-            "     done       docs                         Added the page and its tests.       38 tok/s    ~$0.12    1 file",
-            "     stopped    scripts                                                          38 tok/s    ~$0.12",
+            "     needs you  apps/web                     Wants to run git push                                     3m ago",
+            "     working    apps/backend                 Editing apps/backend/src/parser.rs, todo 2/5              3m ago",
+            "     working    apps/cli/src/tui/controller  Thinking                                                  3m ago",
+            "     done       docs                         Added the page and its tests.                             3m ago",
+            "     stopped    scripts                                                                                3m ago",
         ]
     );
-    // The speed goes first, then the changed files, then the cost.
+    // The age goes when there is no room for it.
     assert_eq!(
         group(&app, 80),
         [
             "   1 needs you, 2 working, 1 stopped, 1 done    ~$0.48 of $10, 2 of 10 CLI runs",
-            "     needs you  apps/web              Wants to run git push    ~$0.12  12 files",
-            "     working    apps/backend          Editing parser.rs 2/5    ~$0.12   3 files",
-            "     working    …/src/tui/controller  Thinking               cost n/a",
-            "     done       docs                  Added the page and i…    ~$0.12    1 file",
-            "     stopped    scripts                                        ~$0.12",
+            "     needs you  apps/web              Wants to run git push              3m ago",
+            "     working    apps/backend          Editing parser.rs, todo 2/5        3m ago",
+            "     working    …/src/tui/controller  Thinking                           3m ago",
+            "     done       docs                  Added the page and its tests.      3m ago",
+            "     stopped    scripts                                                  3m ago",
         ]
     );
     assert_eq!(
         group(&app, 60),
         [
             "   1 needs you, 2 working, 1 stopped, 1 done     ~$0.48/$10",
-            "     needs you  apps/web         Wants to run gi…    ~$0.12",
-            "     working    apps/backend     Editing par… 2/5    ~$0.12",
-            "     working    …tui/controller  Thinking          cost n/a",
-            "     done       docs             Added the page …    ~$0.12",
-            "     stopped    scripts                              ~$0.12",
+            "     needs you  apps/web         Wants to run gi…    3m ago",
+            "     working    apps/backend     Editing par… 2/5    3m ago",
+            "     working    …tui/controller  Thinking            3m ago",
+            "     done       docs             Added the page …    3m ago",
+            "     stopped    scripts                              3m ago",
         ]
     );
     assert_eq!(

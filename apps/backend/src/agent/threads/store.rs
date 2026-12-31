@@ -33,13 +33,14 @@ use crate::scope::{AtomicFile, UserState};
 /// When the user last saw each thread (`{id: ms}`), beside the thread logs.
 const SEEN_FILE: &str = "seen.json";
 /// Files beside `<id>.jsonl` that go with the thread.
-const SIDE_FILES: [&str; 6] = [
+const SIDE_FILES: [&str; 7] = [
     "trace.ndjson",
     "queue.json",
     "cli.json",
     "cli_runs.json",
     "delegating.json",
     "lead_wait.json",
+    "fleet.json",
 ];
 
 /// Facts about a thread, written first. A later header record (a model, goal or title
@@ -73,13 +74,13 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
     /// A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
-    /// and `wait_threads` (in `connor tui`). Only the user sets it, when the thread
-    /// is made (`/orchestrate`); no tool, repo file or setting changes it.
+    /// and `wait_threads` (in `connor tui`). Each root thread that
+    /// `connor tui` makes is one; no tool, repo file or setting changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub orchestrate: bool,
     /// Wake on child done (#780): when one of this lead's spawned children ends (done,
     /// error or stopped), Connor starts a lead run with a note on it (`LeadWake`). Off by
-    /// default; only the user sets it (`POST …/wake`, `/wake`), never a tool.
+    /// default; only the user sets it (the lead's menu in `/fleet`), never a tool.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wake_on_child_done: bool,
     /// The lead's last `prompt_thread` call that ran this spawned child (#657): a

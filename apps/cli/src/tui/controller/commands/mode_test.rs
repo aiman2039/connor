@@ -104,6 +104,30 @@ async fn a_new_plan_asks_and_the_approval_starts_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_user_edits_a_plan_and_the_agent_starts_from_that_version() {
+    let root = repo();
+    let mut c = controller(&root, json!([plan_call(), says("a plan"), says("hi")]));
+    type_line(&mut c, "/plan on");
+    type_line(&mut c, "greet");
+    settle(&mut c).await;
+    c.choose("Edit plan").unwrap();
+    let text = c.edit.take().unwrap().text;
+    assert!(text.contains("1. Say hi"), "{text}");
+    let error = c.save_plan("# Greet\n").unwrap_err();
+    assert!(error.contains("no steps"), "{error}");
+    c.save_plan(&text.replace("Say hi", "Say bonjour")).unwrap();
+    c.ask_plan();
+    c.choose("Approve and start").unwrap();
+    settle(&mut c).await;
+    let thread = saved_thread(&root, &c);
+    assert_eq!(thread.todos[0].text, "Say bonjour");
+    assert!(!thread.proposal.as_ref().unwrap().edited_by_user);
+    let sent = serde_json::to_string(&thread.messages).unwrap();
+    assert!(sent.contains("[plan] The user edited the plan"), "{sent}");
+    assert!(sent.contains("Say bonjour"), "{sent}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn typing_under_a_plan_starts_a_message_and_the_plan_waits() {
     let root = repo();
     let turns = json!([plan_call(), says("a plan"), says("no change"), says("hi")]);
@@ -157,7 +181,7 @@ async fn shift_tab_and_plan_command_toggle_plan_mode_and_save_it() {
     type_line(&mut c, "/plan maybe");
     assert_eq!(
         c.app.flash.as_deref(),
-        Some("`/plan maybe`: use /plan [on|off|approve]")
+        Some("`/plan maybe`: use /plan [on|off|edit|approve]")
     );
     c.app.input.take();
     type_line(&mut c, "/plan off");

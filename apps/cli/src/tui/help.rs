@@ -11,7 +11,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Enter", "Send, open or confirm"),
             ("Esc", "Close what is open. With nothing open, stop the run"),
-            ("Tab", "Next view: Chat, Changes, Threads"),
+            ("Tab", "Next view: Chat, Changes, Fleet"),
             (
                 "↑ ↓",
                 "Move the choice. In an empty message, earlier messages",

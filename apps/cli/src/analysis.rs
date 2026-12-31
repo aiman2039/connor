@@ -82,9 +82,9 @@ impl Analysis<'_> {
             }
             let mut context = format!("Final contract {path}:\n{document}\n{children}");
             if !filled.contains(folder) {
-                context.push_str(&self.range_notes(part).map_err(&report)?);
+                context.push_str(&self.range_notes(part).map_err(report)?);
             }
-            let review = self.review(&context, &part.chunks).map_err(&report)?;
+            let review = self.review(&context, &part.chunks).map_err(report)?;
             if !review.is_empty() {
                 rejected.push(format!("{path}: owner review needed: {review:?}"));
                 continue;
@@ -182,7 +182,7 @@ impl Analysis<'_> {
             let item = json!({"type":"object","properties":{"range":{"type":"string"},"facts":{"type":"string"},"uncertainty":{"type":"string"}},"required":["range","facts","uncertainty"],"additionalProperties":false});
             let single = missing.len() == 1;
             let (user, schema) = if single {
-                (chunk.to_string(), item)
+                ((*chunk).clone(), item)
             } else {
                 (
                     missing
@@ -227,7 +227,11 @@ impl Analysis<'_> {
                     .clone_from(v);
             }
         }
-        Ok(notes.iter().map(|v| format!("\n{v}")).collect())
+        Ok(notes.iter().fold(String::new(), |mut text, v| {
+            text.push('\n');
+            text.push_str(&v.to_string());
+            text
+        }))
     }
     fn range_notes(&self, part: &crate::contracts::Evidence) -> Result<String, String> {
         if self.legacy {

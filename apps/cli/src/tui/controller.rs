@@ -26,8 +26,9 @@ use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, HookHelpers, ImportedThreadModel, LegacyThreadImport,
-    ModelFallback, NewWorktree, PromptParts, RunCancel, RunEnd, ThreadHeader, ThreadHost,
-    ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, WorktreeHelpers,
+    ModelFallback, NewWorktree, PromptParts, ProposalHelpers, RunCancel, RunEnd, ThreadHeader,
+    ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
+    WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -107,6 +108,9 @@ struct ShowThread {
     saved: usize,
 }
 
+/// Provider, model and effort.
+type NewThreadModel = (String, String, Option<String>);
+
 /// A new thread whose worktree is made on a worker, so the TUI stays responsive.
 struct Starting {
     first_message: Option<String>,
@@ -115,6 +119,8 @@ struct Starting {
     notes_from: usize,
     /// The effort `/effort` set while the thread was starting.
     effort: Option<String>,
+    /// It is the lead of this new fleet.
+    fleet: Option<connor_backend::agent::FleetPlan>,
 }
 
 /// The thread on screen; [`RunState`] says whether a run holds it.
@@ -176,6 +182,7 @@ pub struct Controller {
     init: commands::InitState,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
+    fleet: commands::FleetJobs,
     /// Every model of each provider and agent CLI, for `/model`.
     lists: commands::ModelLists,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
@@ -312,6 +319,7 @@ impl Controller {
             mcp_restart: None,
             init: commands::InitState::default(),
             review: commands::ReviewJobs::default(),
+            fleet: commands::FleetJobs::default(),
             lists,
             after_run: None,
             edit: None,
@@ -452,6 +460,7 @@ impl Controller {
             changed = true;
         }
         self.poll_review();
+        self.poll_fleet();
         self.poll_models();
         self.poll_workers();
         let now = std::time::Instant::now();
@@ -472,6 +481,7 @@ impl Controller {
                 self.refresh_changes();
             }
             self.maybe_wake();
+            self.advance_fleets();
             changed = true;
         }
         changed || working != self.working()
@@ -487,6 +497,7 @@ impl Controller {
             || self.counting.is_some()
             || matches!(self.init, commands::InitState::Asking(_))
             || self.review.busy()
+            || self.fleet.busy()
             || self.starting.is_some()
             || self
                 .app
@@ -511,6 +522,7 @@ impl Controller {
             notes_from,
             effort,
             first_message,
+            fleet,
             ..
         }) = self.starting.take()
         else {
@@ -541,6 +553,9 @@ impl Controller {
             }
             if let Some(text) = &first_message {
                 self.send(text.clone())?;
+            }
+            if let Some(plan) = &fleet {
+                self.begin_fleet(plan)?;
             }
             Ok(())
         });
@@ -652,6 +667,7 @@ impl Controller {
                 // Its run holds it: what can be done with it instead.
                 Some(id) if self.threads.is_running(&id) => self.thread_menu(),
                 Some(id) => self.go_to_thread(&id)?,
+                None if self.app.on_new_fleet() => self.new_fleet()?,
                 None => self.leave_thread()?,
             },
             Action::ThreadMenu => self.thread_menu(),
@@ -948,7 +964,10 @@ impl Controller {
         // `/worktree remove` may have deleted the folder; this restores it from the branch.
         open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
-        let thread = open.run.begin().ok_or("a run is in progress")?;
+        let mut thread = open.run.begin().ok_or("a run is in progress")?;
+        if matches!(job, Job::Send(_)) {
+            ProposalHelpers::take_user_note(&mut thread);
+        }
         self.cancel.reset();
         let saved = open.saved;
         let thread_root = open.thread_root.clone();
@@ -986,7 +1005,8 @@ impl Controller {
         let open = self.open.as_mut().ok_or("no thread is open")?;
         open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
-        let thread = open.run.begin().ok_or("a run is in progress")?;
+        let mut thread = open.run.begin().ok_or("a run is in progress")?;
+        ProposalHelpers::take_user_note(&mut thread);
         self.cancel.reset();
         let run = CliRunInput {
             thread,
@@ -1145,6 +1165,12 @@ impl Controller {
         item: Option<&ForgeItem>,
     ) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        let (model, fallback) = self.new_thread_model()?;
+        self.new_thread_on(goal, item, model, fallback.as_ref())
+    }
+
+    /// The (provider, model, effort) of a new thread, and why it is not the default one.
+    fn new_thread_model(&self) -> Result<(NewThreadModel, Option<FallbackChoice>), String> {
         let settings = &self.defaults.settings;
         let effort = (settings.provider.supports_effort()
             && settings.effort != self.models.default_effort())
@@ -1154,7 +1180,7 @@ impl Controller {
                 let (provider, driver) = Self::cli_thread_model(&id)?;
                 let model = self.tool_model.clone().unwrap_or(driver);
                 let effort = self.tool_effort.clone();
-                return self.new_thread_on(goal, item, (provider, model, effort), None);
+                return Ok(((provider, model, effort), None));
             }
             Some(connor_backend::llm::DefaultProvider::Api(account)) => {
                 self.models
@@ -1165,7 +1191,7 @@ impl Controller {
                     self.defaults.settings.model.clone(),
                     effort,
                 );
-                return self.new_thread_on(goal, item, model, None);
+                return Ok((model, None));
             }
             None => {}
         }
@@ -1183,7 +1209,7 @@ impl Controller {
                 effort,
             ),
         };
-        self.new_thread_on(goal, item, model, fallback.as_ref())
+        Ok((model, fallback))
     }
 
     /// A new thread in the default scope on `(provider, model, effort)`, started from
@@ -1311,6 +1337,7 @@ impl Controller {
             rx,
             notes_from: self.app.transcript.entries.len(),
             effort: None,
+            fleet: None,
         });
         Ok(())
     }
@@ -1413,7 +1440,7 @@ impl Controller {
         }
         if let Some(wait) = AgentRunner::parked_wait_of(&thread) {
             transcript.notice(format!(
-                "Interrupted wait: this lead stopped inside `wait_threads` on {} thread(s). To go on waiting, press Tab for Threads, then / on it. A new message drops the wait.",
+                "Interrupted wait: this lead stopped inside `wait_threads` on {} thread(s). To go on waiting, press Tab for Fleet, then / on it. A new message drops the wait.",
                 wait.ids.len()
             ));
         }
@@ -1487,13 +1514,17 @@ impl Controller {
     /// instance's read-only one-shot client (`/review`, `/init`, `/bisect`); its messages
     /// run through the agent CLI instead.
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
-        if let Some(instance) = CliStates::instance_of(&header.provider) {
+        self.client_on(&header.provider, header.effort.as_deref())
+    }
+
+    fn client_on(&self, provider: &str, effort: Option<&str>) -> Result<Arc<ModelClient>, String> {
+        if let Some(instance) = CliStates::instance_of(provider) {
             return CliOneShot::for_instance(instance, &SystemHost).map(CliOneShot::client);
         }
-        let account = ApiAccount::parse(&header.provider)
-            .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
+        let account =
+            ApiAccount::parse(provider).ok_or_else(|| format!("unknown provider `{provider}`"))?;
         self.models
-            .account_client(&account, header.effort.as_deref())
+            .account_client(&account, effort)
             .map_err(|err| err.to_string())
     }
 

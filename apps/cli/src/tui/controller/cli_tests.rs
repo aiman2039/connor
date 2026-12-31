@@ -708,7 +708,7 @@ async fn lead_inner() {
     }
     let root = repo();
     let mut c = controller(&root, "fake");
-    type_line(&mut c, "/orchestrate split the work");
+    type_line(&mut c, "/new split the work");
     let id = open_id(&c);
     type_line(&mut c, "lead it");
     // The lead's wait ends when the child asks; the child stays blocked for the user.

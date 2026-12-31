@@ -50,14 +50,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "fleet",
         CommandGroup::Connor,
-        "Every thread that needs you or works; send one a message",
+        "Every thread, first the ones that need you or work",
     )
-    .args(&[ArgSpec::optional(
-        "send <thread or component> <message>",
-        ArgKind::Text,
-    )])
+    .aliases(&["resume"])
     .details(
-        "Opens the Threads view: every thread, first the ones that need you with what they wait for, then the working ones, then the rest (delegated ones under their parent). Type to filter, Enter opens a thread, `/` shows what else can be done with it: answer its request once, see its changes, go on with an interrupted wait, stop the threads a lead started, rename, hide or delete it. The threads of a lead show under it with their state, component, what they do now, speed, cost and changed files. `/fleet send <thread or component> <message>` sends a message to one: it reads it after its current step; an agent CLI (Claude, Codex) reads it when its turn ends; a thread that does not work starts a run with it.",
+        "Opens the Fleet view (also Tab): every thread, first the ones that need you with what they wait for, then the working ones, then the rest (delegated ones under their parent). Type to filter, Enter opens a thread, `/` shows what else can be done with it: answer its request once, send it a message, see its changes, go on with an interrupted wait, continue a lead when its threads end, stop the threads a lead started, rename, hide or delete it. The threads of a lead show under it with their state, component, what they do now, speed, cost and changed files. The threads run in the terminal's process: quitting stops them. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
     )
     .read_only(),
 ];
