@@ -30,12 +30,30 @@ fn list(items: impl IntoIterator<Item = String>) -> String {
     }
     lines
         .into_iter()
-        .map(|x| format!("- `{}`", safe(&x)))
+        .map(|x| {
+            // Inline code already quotes HTML and Markdown punctuation.
+            let text = x.replace(['\n', '\r'], " ");
+            let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            if longest == 0 {
+                format!("- `{text}`")
+            } else {
+                let fence = "`".repeat(longest + 1);
+                format!("- {fence} {text} {fence}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
 fn safe(s: &str) -> String {
     s.replace(['\n', '\r', '<', '>', '~', '"', '`'], " ")
+}
+
+#[test]
+fn contract_evidence_preserves_signature_punctuation() {
+    let rust = "pub fn greet(name: &str) -> Result<String, Error>";
+    let ts = "type Id = `id-${string}`";
+    assert_eq!(list([rust.into()]), format!("- `{rust}`"));
+    assert_eq!(list([ts.into()]), format!("- `` {ts} ``"));
 }
 fn inside(file: &str, folder: &str) -> bool {
     folder == "."
