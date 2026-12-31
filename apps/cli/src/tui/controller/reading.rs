@@ -105,6 +105,7 @@ impl Controller {
             if let Some(threads) = result {
                 self.list_threads(threads);
                 self.maybe_wake();
+                self.advance_fleets();
             }
             if again {
                 self.reread_threads();

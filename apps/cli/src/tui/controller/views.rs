@@ -48,7 +48,7 @@ impl Controller {
                 self.app.thread_query.clear();
                 self.app.thread_cursor = 0;
                 self.refresh_threads();
-                self.app.thread_cursor = 0;
+                self.app.thread_cursor = self.app.first_thread();
                 self.count_changes();
             }
         }
@@ -59,7 +59,7 @@ impl Controller {
     pub(super) fn back(&mut self) {
         if self.app.view == View::Threads && !self.app.thread_query.is_empty() {
             self.app.thread_query.clear();
-            self.app.thread_cursor = 0;
+            self.app.thread_cursor = self.app.first_thread();
         } else {
             self.app.view = View::Chat;
         }
@@ -138,7 +138,7 @@ impl Controller {
                 self.app.thread_query.pop();
             }
         }
-        self.app.thread_cursor = 0;
+        self.app.thread_cursor = self.app.first_thread();
     }
 
     /// Opens the thread; the open one just comes back on screen.
@@ -221,12 +221,13 @@ impl Controller {
             .collect();
         self.app.doing = self.threads.doing();
         self.count_workers(&threads);
-        let rows = TreeHelpers::rows(&TreeInput {
+        let mut rows = TreeHelpers::rows(&TreeInput {
             threads: &threads,
             now_ms: Self::now_ms(),
             waits: &waits,
             budgets: &budgets,
         });
+        self.add_waiting(&mut rows, &every);
         let selected = self.app.selected_thread();
         self.app.set_threads(rows, selected.as_deref());
         self.app.status.title = self.title();

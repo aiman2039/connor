@@ -5,6 +5,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::panel::AskFor;
 use super::state::Overlay;
 use super::swarm::worker::SwarmRow;
 use super::tree::ThreadGroup;
@@ -70,11 +71,10 @@ pub enum SheetKind {
     Ask,
 }
 
-/// The command a [`SheetKind::Ask`] list completes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a [`SheetKind::Ask`] list asks the words for.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetAsk {
-    /// The command line without its `/`; what the user writes goes after it.
-    pub line: String,
+    pub to: AskFor,
     /// Shown while nothing is written.
     pub empty: String,
     /// The window it covers, which Esc brings back.

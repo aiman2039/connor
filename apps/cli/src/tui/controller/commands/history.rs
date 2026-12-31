@@ -49,6 +49,8 @@ impl Controller {
         text: Result<String, String>,
     ) -> Option<String> {
         let result = text.and_then(|text| match &request.target {
+            EditTarget::Plan => self.save_plan(&text),
+            EditTarget::Fleet => self.save_fleet(&text),
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.save_notes(&text),
             EditTarget::Lasting { at, kept } => self.save_lasting((*at, *kept), &text),

@@ -117,28 +117,21 @@ const ENTRIES: &[MenuEntry] = &[
     ),
     entry("run", "Start or stop the project", "dev server script"),
     // Threads
-    entry("threads", "Open the thread list", "switch find sidebar"),
     entry("new", "Start a new thread", "conversation chat"),
-    entry("fleet", "Threads that need you or work", "waiting blocked"),
+    entry(
+        "fleet",
+        "See and manage your threads",
+        "switch find sidebar waiting blocked lead workers parallel message wake",
+    ),
     entry(
         "requests",
         "Change requests from other threads",
         "accept dismiss",
     ),
     entry(
-        "orchestrate",
-        "Start a thread that leads others",
-        "lead children parallel spawn",
-    ),
-    entry(
         "issue",
         "Start from a GitHub issue or pull request",
         "ticket pr",
-    ),
-    entry(
-        "wake",
-        "Wake this lead when its threads end",
-        "children notify",
     ),
     entry("rename", "Rename this thread", "title name"),
     entry("archive", "Hide this thread from the list", "remove close"),

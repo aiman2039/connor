@@ -218,13 +218,13 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     );
     press(&mut c, KeyCode::Down);
     assert_eq!(c.app.popup.selected, 1);
-    type_text(&mut c, "th");
+    type_text(&mut c, "fl");
     assert_eq!(
         c.app.popup_selection().map(|s| s.line).as_deref(),
-        Some("threads")
+        Some("fleet")
     );
     press(&mut c, KeyCode::Tab);
-    assert_eq!(c.app.input.text(), "/threads");
+    assert_eq!(c.app.input.text(), "/fleet");
     press(&mut c, KeyCode::Esc);
     assert!(!c.app.menu_open(), "Esc closes the menu");
     press(&mut c, KeyCode::Backspace);
@@ -269,8 +269,8 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     assert_eq!(headers[0].goal, "fix the parser");
     assert!(!c.app.status.running && c.app.input.text().is_empty());
 
-    // Enter on the popup runs the selected command: `/thr` → `/threads`.
-    type_text(&mut c, "/thr");
+    // Enter on the popup runs the selected command: `/fl` → `/fleet`.
+    type_text(&mut c, "/fl");
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.app.view, View::Threads);
     press(&mut c, KeyCode::Esc);

@@ -119,8 +119,7 @@ async fn a_thread_of_the_list_is_found_hidden_and_deleted_without_opening_it() {
 
     c.show_archived = true;
     c.refresh_threads();
-    let at = c.app.threads.iter().position(|r| r.id == first).unwrap();
-    c.app.thread_cursor = at;
+    c.app.select_thread(&first);
     press(&mut c, KeyCode::Char('/'));
     c.choose("Delete it").unwrap();
     press(&mut c, KeyCode::Enter);

@@ -171,9 +171,9 @@ impl Render {
             (n, false) => format!("Changes {n}"),
         };
         let threads = match (waiting, narrow) {
-            (0, _) => "Threads".to_string(),
+            (0, _) => "Fleet".to_string(),
             (n, true) => format!("{n} waits"),
-            (n, false) => format!("Threads: {n} waiting"),
+            (n, false) => format!("Fleet: {n} waiting"),
         };
         let mut tabs = vec![(View::Chat, "Chat".to_string())];
         if !app.on_start() {
@@ -385,14 +385,30 @@ impl Render {
             Self::typed(&app.thread_query, "›", "Type to find a thread"),
             Line::raw(""),
         ];
+        // What the chosen worker or lead did and used, when the list keeps most of the rows.
+        let details = app.thread_details();
+        let room = if details.is_empty() || height < 14 {
+            0
+        } else {
+            (details.len() + 1).min(height / 3)
+        };
+        let list = height.saturating_sub(2 + room);
         lines.extend(SheetHelpers::lines(&SheetLines {
             rows: &app.thread_rows(),
             selected: Some(app.thread_cursor),
             width,
-            height: height.saturating_sub(2),
+            height: list,
             cut_names: false,
             ahead: false,
         }));
+        if room > 0 {
+            lines.resize(height - room, Line::raw(""));
+            lines.push(Line::styled("─".repeat(width), DIM));
+            lines.extend(details.into_iter().take(room - 1).map(|line| {
+                let line = line.replace(char::is_control, " ");
+                Line::styled(LineHelpers::cut(&format!(" {line}"), width), DIM)
+            }));
+        }
         lines
     }
 
@@ -1056,18 +1072,18 @@ impl Render {
             View::Threads => hints(&[
                 "↑↓ choose",
                 "Enter open",
-                "/ rename, archive, delete",
+                "/ rename, hide, delete",
                 "Tab chat",
             ]),
             View::Changes if app.changes.files.is_empty() => {
-                hints(&["/ menu", "Tab threads", "Esc chat"])
+                hints(&["/ menu", "Tab fleet", "Esc chat"])
             }
             View::Changes => hints(&[
                 "↑↓ file",
                 "PgUp PgDn scroll",
                 "Enter review, apply or undo",
                 "/ menu",
-                "Tab threads",
+                "Tab fleet",
             ]),
             View::Chat if app.menu_open() => {
                 hints(&["↑↓ choose", "Enter run", "Tab complete", "Esc close"])
@@ -1085,7 +1101,7 @@ impl Render {
                     return (vec![usage], CODE);
                 }
                 let next = if app.on_start() {
-                    "Tab threads"
+                    "Tab fleet"
                 } else {
                     "Tab changes"
                 };
@@ -1399,7 +1415,7 @@ mod tests {
         let rows = sized(&app, 96, 28);
         assert!(rows[0].starts_with(" Fix the parser"), "{rows:#?}");
         assert!(
-            rows[0].ends_with("Chat   Changes 2   Threads: 1 waiting"),
+            rows[0].ends_with("Chat   Changes 2   Fleet: 1 waiting"),
             "{rows:#?}"
         );
         assert_eq!(rows[2], " add a flag");

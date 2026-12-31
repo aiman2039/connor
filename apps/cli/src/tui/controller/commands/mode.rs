@@ -15,8 +15,9 @@ impl Controller {
                     Some("on") => Some(true),
                     Some("off") => Some(false),
                     Some("approve") => return self.approve_plan(),
+                    Some("edit") => return self.edit_plan(),
                     Some(other) => {
-                        return Err(format!("`/plan {other}`: use /plan [on|off|approve]"));
+                        return Err(format!("`/plan {other}`: use /plan [on|off|edit|approve]"));
                     }
                 };
                 self.set_plan(on)

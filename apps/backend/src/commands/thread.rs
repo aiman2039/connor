@@ -1,5 +1,4 @@
-//! Thread group (#265): help, new, orchestrate (#657), wake (#780), issue (#526), fork, rewind, clear,
-//! threads, quit.
+//! Thread group (#265): help, new, issue (#526), fork, rewind, clear, quit.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -19,27 +18,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("goal", ArgKind::Text)])
     .details(
-        "The optional goal is re-sent every turn. The new thread gets its own worktree when worktrees are on.",
+        "The optional goal is re-sent every turn. The new thread gets its own worktree when worktrees are on. It may start other threads on components, each in its own worktree; `/fleet` shows them, and their permission requests come to you.",
     ),
-    CommandSpec::new(
-        "orchestrate",
-        CommandGroup::Thread,
-        "Start a new lead thread in the current scope: it may start and follow threads",
-    )
-    .args(&[ArgSpec::optional("goal", ArgKind::Text)])
-    .details(
-        "A lead thread gets spawn_thread, list_threads, read_thread, wait_threads, prompt_thread, thread_options and stop_thread. Each thread it starts works on a component in its own worktree; its permission requests come to you (the Threads view, notifications), never to the lead. Lead is set only when the thread is made: here or with `/orchestrate` in `connor tui`. In the Threads view, `/` on the lead can stop the threads it started, or the lead too. The threads run in the terminal's process: quitting stops them. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
-    ),
-    CommandSpec::new(
-        "wake",
-        CommandGroup::Thread,
-        "Wake on child done: show it, or turn it on or off for this lead thread",
-    )
-    .args(&[ArgSpec::optional("on|off", ArgKind::Text)])
-    .details(
-        "Off by default; only you set it (here or `/wake` in `connor tui`), never the agent. When it is on and a thread this lead started ends (done, error or stopped), Connor starts a lead run with a note that names the thread and how it ended; threads that end close together give one run. The lead holds no run open while it waits. No wake run starts while a request waits for your approval, while the lead has an interrupted wait, while another queued message waits before the note, or once the threads' cost cap is reached: the note then waits in the lead's queue for you. After a restart the switch stays, and a note kept over the restart waits for you. In the terminal the wake run starts when the lead is the open thread.",
-    )
-    .needs_thread(),
     CommandSpec::new(
         "issue",
         CommandGroup::Thread,
@@ -75,13 +55,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "Drops the messages, the summary and the turn state the next call sends, and starts a new session for an agent CLI. The thread log keeps the old messages; the view is emptied too.",
     ),
-    CommandSpec::new(
-        "threads",
-        CommandGroup::Thread,
-        "Open the thread list to pick a thread",
-    )
-    .aliases(&["resume"])
-    .read_only(),
     CommandSpec::new(
         "quit",
         CommandGroup::Thread,

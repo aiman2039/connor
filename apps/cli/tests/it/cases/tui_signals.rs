@@ -108,7 +108,7 @@ impl Tui {
         };
         // Raw mode is on once the alternate screen is.
         until("the TUI started", || tui.shows("\x1b[?1049h"));
-        tui.type_line("/orchestrate");
+        tui.type_line("/new");
         tui.type_line("go");
         until("the child's agent runs", || {
             tui.agent = std::fs::read_to_string(&pid_file)

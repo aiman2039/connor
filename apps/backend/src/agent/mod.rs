@@ -27,8 +27,8 @@ mod worktrees;
 
 use inputs::{attachments, files, kept, mentions, prompt_parts};
 use threads::{
-    attention, cli_state, export, fallback, fork, handoff, history_parts, lifecycle, prune, queue,
-    store, usage_report, wake,
+    attention, cli_state, export, fallback, fleet, fork, handoff, history_parts, lifecycle, prune,
+    queue, store, usage_report, wake,
 };
 use toolbox::{ask, evidence, jobs, mcp, permissions, proposal, rules, sandbox, todo, tools};
 use worktrees::worktree;
@@ -52,6 +52,7 @@ pub use evidence::SandboxedEvidence;
 pub use export::ThreadExport;
 pub use fallback::{FALLBACK_ENV, FallbackChoice, FallbackInput, ModelFallback};
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
+pub use fleet::{FleetPlan, FleetStart, FleetWorker};
 pub use forge::{
     CreatePr, ForgeError, ForgeItem, ForgeKind, ForgeLink, ForgeRef, ForgeStart, Gh, PrCheck,
     PrComment, PrDraft, PrHelpers, PrPanel, ThreadForge,

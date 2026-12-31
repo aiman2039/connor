@@ -12,7 +12,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     CommandGroup::Mode,
     "Toggle plan mode: the agent reads and proposes, it does not change files",
 )
-.args(&[ArgSpec::optional("on|off|approve", ArgKind::Text)])
+.args(&[ArgSpec::optional("on|off|edit|approve", ArgKind::Text)])
 .details(
     "Without an argument it toggles. In plan mode the agent may read files, list folders, load rules, keep its todo list, and run commands that only read files (git status/diff/log/show, rg, ls, cargo fmt --check); nothing that compiles or runs project code. Writes, request_change, delegate, MCP tools and other commands are refused without asking, and the model is told to propose a plan instead. `!cmd` follows the same rule. Saved on the thread. Shift+Tab in the terminal UI input toggles it. `/plan approve` turns it off and starts the agent's plan.",
 )];

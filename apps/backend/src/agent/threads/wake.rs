@@ -1,5 +1,5 @@
 //! Wake on child done (#780): a per-lead switch, off by default, that only the user sets
-//! (`/wake on|off` in `connor tui`). No tool sets it.
+//! (the lead's menu in the Fleet view of `connor tui`). No tool sets it.
 //!
 //! When it is on and one of the lead's spawned children ends (done, error or stopped),
 //! the process that ran the child adds a note to the lead's queue (`QueuedFrom::Wake`,

@@ -246,9 +246,9 @@ request. When the run ends in plan mode with a new plan, the TUI asks whether to
 gets a message to carry the plan out. The question does not open over a draft or a request;
 then a line names `/plan approve`. A read-only child of a lead cannot leave plan mode.
 
-A client of the library can let the user edit the plan (add, edit, move or remove steps, and the title; `ProposalHelpers::parse_user`):
+"Edit plan" and `/plan edit` open the plan as text in the in-app editor (`agent/toolbox/plan_text.rs`, `ProposalHelpers::user_text` / `parse_user`):
 a user step may name no file yet, or a component folder; paths stay repo-relative (no
-absolute path, no `..`); no steps clears the plan. The saved plan has `edited_by_user`; the
+absolute path, no `..`); a plan without steps is refused. The saved plan has `edited_by_user`; the
 next message to the agent (in Connor's loop and on a CLI thread) starts with a `[plan]` note
 that holds the plan, and the mark is cleared. So a plan the user wrote alone is sent the
 same way. To change the plan, ask the agent: its next `propose_plan` call replaces the
@@ -640,9 +640,8 @@ to a component folder strictly inside its own scope.
 
 A lead thread starts other threads and follows them.
 
-- Opt-in: the header flag `orchestrate`. Only the user sets it, when the thread is made:
-  `/orchestrate [goal]` in `connor tui` (a new lead in the current scope). No tool, repo
-  file or setting sets or changes it. Only a root thread (no `parent`) is a lead.
+- Each new root thread (no `parent`) of `connor tui` is a lead: it has the header flag
+  `orchestrate`, set when the thread is made. No tool, repo file or setting changes it.
 - Host: `connor tui`. A child's run must outlive the lead's tool call, so the TUI passes
   a host to the runner (`AgentRunner::threads`, the `ThreadHost` trait in
   `agent/thread_host.rs`, implemented by the TUI's `tui/host/mod.rs`). `connor chat` and
@@ -758,8 +757,8 @@ A lead thread starts other threads and follows them.
   the child do not count. Like the cost cap it is a user-level key
   (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_CLI_RUNS`); no repo file
   sets it.
-- CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate` set by
-  the user) gets the six tools from its turn's MCP server (see
+- CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate`
+  set) gets the six tools from its turn's MCP server (see
   "CLI instances": `delegate` over MCP), beside `delegate`. The implementation is the one
   of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits, cost
   cap and CLI run cap; its children default to the lead's CLI instance. In plan mode
@@ -803,8 +802,8 @@ A lead thread starts other threads and follows them.
   in its menu is Resume (`AgentRunner::resume_wait`).
 - Wake on child done (#780, `agent/threads/wake.rs`, `LeadWake`): a per-lead switch,
   off by default, saved on the thread (header `wake_on_child_done`, so it survives a
-  restart). Only the user sets it: `/wake on|off` (`/wake` shows it) in `connor tui`.
-  No tool sets it. When it is on and a spawned child of the
+  restart). Only the user sets it: "Continue it when its threads end" in the lead's menu
+  (`/` in `/fleet`), once it has started a thread. No tool sets it. When it is on and a spawned child of the
   lead ends (done, at the step limit, error or stopped; an approval pause or a hook block
   is not an end), the process that ran the child adds one line to the lead's queue
   ([Message queue](#message-queue-781)): "- thread `<id>` (<title or goal>): done |
