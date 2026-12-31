@@ -269,15 +269,13 @@ fn cancel_soon(cancel: &RunCancel) {
     });
 }
 
-/// Cancels `cancel` when the command wrote its pid to `file` (at most 8 s later).
-fn cancel_when_started(cancel: &RunCancel, file: std::path::PathBuf) {
+/// Cancels `cancel` once the command wrote its pid to `file`: after a fixed wait, a busy
+/// machine could stop the command before it did.
+fn cancel_when_written(cancel: &RunCancel, file: std::path::PathBuf) {
     let cancel = cancel.clone();
     tokio::spawn(async move {
-        for _ in 0..800 {
-            if std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        while !std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         cancel.cancel();
     });
@@ -593,7 +591,7 @@ async fn a_cancel_stops_a_running_tool_and_answers_every_call() {
         .insert(vec!["sh".to_string(), "-c".to_string(), script.to_string()]);
     let cancel = RunCancel::new();
     f.thread.cancel = Some(cancel.clone());
-    cancel_when_started(&cancel, f.root.join("pid"));
+    cancel_when_written(&cancel, f.root.join("pid"));
     let started = std::time::Instant::now();
     assert_eq!(f.send("go").await, RunEnd::Cancelled);
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
@@ -626,7 +624,7 @@ async fn a_cancelled_command_ends_cancelled() {
     f.thread.allowed_commands.insert(argv.clone());
     let cancel = RunCancel::new();
     f.thread.cancel = Some(cancel.clone());
-    cancel_when_started(&cancel, f.root.join("pid"));
+    cancel_when_written(&cancel, f.root.join("pid"));
     let end = runner(&f.client, &f.root, &f.config)
         .command(&mut f.thread, argv, &mut |_| {})
         .await
@@ -1784,6 +1782,87 @@ async fn long_turn_over_the_threshold_prunes_old_results_without_a_model_call() 
             .collect::<Vec<_>>(),
         vec![2, 4]
     );
+}
+
+/// `long_turn` whose first read is in the component `a/b`, with rules longer than what a
+/// pruned result keeps at its end.
+fn long_turn_with_local_rules(last_input: u64, tail: Vec<ModelResponse>) -> Fixture {
+    let mut f = long_turn(0, 0, vec![]);
+    let read = |id: &str, path: &str| call(id, "read_file", json!({ "path": path }));
+    let mut responses = vec![read("c0", "a/b/x.rs")];
+    responses.extend((1..6).map(|i| read(&format!("c{i}"), "a/big.txt")));
+    responses[5].usage.input_tokens = last_input;
+    responses.extend(tail);
+    f.client = ModelClient::Scripted(ScriptedClient::new(responses));
+    std::fs::create_dir_all(f.root.join("a/b")).unwrap();
+    std::fs::write(f.root.join("a/b/.connor.jsonc"), r#"{ "title": "B" }"#).unwrap();
+    let rules = (0..60)
+        .map(|i| format!("- Rule {i}: keep this in mind."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(f.root.join("a/b/AGENTS.md"), rules).unwrap();
+    std::fs::write(f.root.join("a/b/x.rs"), "fn x() {}\n").unwrap();
+    f
+}
+
+fn has_local_rules(message: &Message) -> bool {
+    let results = tool_results(message);
+    results[0].0.contains("LOCAL RULES for component `a/b`") && results[0].0.contains("- Rule 30:")
+}
+
+#[tokio::test]
+async fn local_rules_that_pruning_cut_come_again_on_the_next_access() {
+    let again = call("c6", "read_file", json!({ "path": "a/b/x.rs" }));
+    let mut f = long_turn_with_local_rules(3_500, vec![again, text("done")]);
+    send_with_threshold(&mut f, "do the task", 3_000).await;
+    assert!(pruned_event(&f.events).is_some());
+    let requests = f.requests();
+    assert!(has_local_rules(&requests[1].messages[2]));
+    let last = &requests[7].messages;
+    assert!(!has_local_rules(&last[2]), "pruned");
+    assert!(has_local_rules(last.last().unwrap()), "added again");
+}
+
+#[tokio::test]
+async fn local_rules_that_compaction_dropped_come_again_on_the_next_access() {
+    let again = call("c6", "read_file", json!({ "path": "a/b/x.rs" }));
+    let mut f = long_turn_with_local_rules(0, vec![text("done"), text("S"), again, text("ok")]);
+    send_with_threshold(&mut f, "do the task", 0).await;
+    assert!(f.thread.loaded_components.contains("a/b"));
+    let compacted = runner(&f.client, &f.root, &f.config)
+        .compact(&mut f.thread, None, &mut |_| {})
+        .await
+        .unwrap();
+    assert!(compacted);
+    assert!(f.thread.loaded_components.is_empty());
+    send_with_threshold(&mut f, "go on", 0).await;
+    let requests = f.requests();
+    assert!(has_local_rules(
+        requests.last().unwrap().messages.last().unwrap()
+    ));
+}
+
+#[test]
+fn local_rules_still_whole_in_the_history_stay_loaded() {
+    let result = |content: &str| ContentBlock::ToolResult {
+        tool_use_id: "c1".into(),
+        content: content.into(),
+        is_error: false,
+    };
+    let rules = "[context] LOCAL RULES for component `a/b` (…)\n- keep";
+    let mark = "[… 9 lines / 900 chars pruned by Connor to save context …]";
+    for (content, kept) in [
+        (format!("fn x() {{}}\n\n{rules}"), true),
+        (format!("fn x() {{}}\n{mark}\n{rules}"), true),
+        (format!("fn x() {{}}\n\n{rules}\n{mark}\nend"), false),
+        (format!("fn x() {{}}\n{mark}\nend"), false),
+    ] {
+        let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+        thread.loaded_components.insert("a/b".into());
+        thread.push_user_blocks(vec![result(&content)]);
+        thread.forget_cut_rules();
+        assert_eq!(thread.loaded_components.contains("a/b"), kept, "{content}");
+    }
 }
 
 #[tokio::test]

@@ -98,7 +98,7 @@ impl Table {
                     .map(|row| {
                         row[at]
                             .iter()
-                            .map(|(c, _)| LineHelpers::char_cells(*c))
+                            .map(|(c, _)| LineHelpers::columns(*c))
                             .sum::<usize>()
                     })
                     .max()

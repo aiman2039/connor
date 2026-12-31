@@ -133,6 +133,7 @@ impl Controller {
 
     /// Takes the first queued message off the queue and sends it.
     pub(in crate::tui::controller) fn send_first_queued(&mut self) -> Result<(), String> {
+        self.not_starting()?;
         let id = self.queue_thread()?;
         let store = ThreadStore::new(&self.root);
         let item = ThreadQueue::open(&store)

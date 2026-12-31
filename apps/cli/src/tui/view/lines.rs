@@ -345,8 +345,13 @@ impl LineHelpers {
         Span::raw(text).width()
     }
 
-    pub fn char_cells(c: char) -> usize {
-        Self::cells(c.encode_utf8(&mut [0; 4]))
+    /// The columns a char takes: two for wide ones (CJK, emoji).
+    pub fn columns(ch: char) -> usize {
+        if ch.is_ascii() {
+            1
+        } else {
+            Span::raw(ch.encode_utf8(&mut [0; 4]) as &str).width()
+        }
     }
 
     /// `text` with spaces after it up to `width` columns.
@@ -355,27 +360,21 @@ impl LineHelpers {
         format!("{text}{}", " ".repeat(gap))
     }
 
-    /// How many of `chars` fit in `width` columns.
-    fn fits(chars: &[char], width: usize) -> usize {
-        let mut used = 0;
-        chars
-            .iter()
-            .take_while(|c| {
-                used += Self::char_cells(**c);
-                used <= width
-            })
-            .count()
-    }
-
     /// `text` cut to `max` columns with an ellipsis.
     pub fn cut(text: &str, max: usize) -> String {
         let one_line = text.replace('\n', " ⏎ ");
         if Self::cells(&one_line) <= max {
             return one_line;
         }
-        let chars: Vec<char> = one_line.chars().collect();
-        let keep = Self::fits(&chars, max.saturating_sub(1));
-        format!("{}…", chars[..keep].iter().collect::<String>())
+        let mut used = 0;
+        let kept: String = one_line
+            .chars()
+            .take_while(|ch| {
+                used += Self::columns(*ch);
+                used < max
+            })
+            .collect();
+        format!("{kept}…")
     }
 
     /// Word wrap by columns; words longer than `width` are split. The first row keeps the
@@ -392,9 +391,10 @@ impl LineHelpers {
             // No word on this row yet.
             let mut empty = true;
             for word in rest.split(' ') {
-                let mut size = Self::cells(word);
-                let mut word: Vec<char> = word.chars().collect();
-                if !empty && len + 1 + size > width {
+                let chars: Vec<char> = word.chars().collect();
+                let mut word = chars.as_slice();
+                let mut columns: usize = word.iter().copied().map(Self::columns).sum();
+                if !empty && len + 1 + columns > width {
                     out.push(std::mem::take(&mut line));
                     len = 0;
                     empty = true;
@@ -403,21 +403,27 @@ impl LineHelpers {
                     line.push(' ');
                     len += 1;
                 }
-                while len + size > width {
-                    let mut fits = Self::fits(&word, width - len);
-                    if fits == 0 && len == 0 {
-                        // Wider than the whole row.
-                        fits = 1;
+                while len + columns > width {
+                    let mut fits = 0;
+                    let mut used = 0;
+                    for ch in word {
+                        let next = used + Self::columns(*ch);
+                        // A wide char on a one-column row: no row has room for it.
+                        if len + next > width && (len > 0 || fits > 0) {
+                            break;
+                        }
+                        fits += 1;
+                        used = next;
                     }
-                    let rest = word.split_off(fits.min(word.len()));
-                    line.extend(word);
+                    let (head, tail) = word.split_at(fits);
+                    line.extend(head);
                     out.push(std::mem::take(&mut line));
                     len = 0;
-                    size = rest.iter().map(|c| Self::char_cells(*c)).sum();
-                    word = rest;
+                    columns -= used;
+                    word = tail;
                 }
                 empty = empty && word.is_empty();
-                len += size;
+                len += columns;
                 line.extend(word);
             }
             out.push(line);
@@ -470,6 +476,9 @@ mod tests {
             ["aa bb", "cc", "", "abcde", "fgh"]
         );
         assert_eq!(LineHelpers::wrap("  let x = 1;", 9), ["  let x =", "1;"]);
+        // Wide chars take two columns; one that fits nowhere still ends the loop.
+        assert_eq!(LineHelpers::wrap("日本語 ab", 5), ["日本", "語 ab"]);
+        assert_eq!(LineHelpers::wrap("日本", 1), ["日", "本", ""]);
         assert_eq!(LineHelpers::wrap_hanging("  aa bb", 5), ["  aa", "  bb"]);
         assert_eq!(
             LineHelpers::wrap_hanging(" Tab  next view", 12),

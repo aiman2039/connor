@@ -67,7 +67,8 @@ impl TraceFile {
     }
 
     /// Keeps the newest calls that fit in `keep` bytes, at least one, each with a way to its
-    /// prompt.
+    /// prompt. The first one says how many lines are gone (`dropped`), so a reader can number
+    /// the calls as before.
     fn trim(path: &Path, keep: u64) -> std::io::Result<()> {
         let bytes = std::fs::read(path)?;
         let keep = usize::try_from(keep).unwrap_or(usize::MAX);
@@ -84,10 +85,12 @@ impl TraceFile {
             .count();
         let (old, new) = lines.split_at(lines.len() - kept);
         let mut prompts = HashMap::new();
+        let mut dropped = old.len() as u64;
         for line in old {
             let Ok(call) = serde_json::from_slice::<Value>(line) else {
                 continue;
             };
+            dropped += call["dropped"].as_u64().unwrap_or_default();
             if let (Some(sha), Some(system)) =
                 (call["system_sha"].as_str(), call["system"].as_str())
             {
@@ -96,12 +99,17 @@ impl TraceFile {
         }
         let mut out = Vec::new();
         for line in new {
-            if !prompts.is_empty()
+            if (dropped > 0 || !prompts.is_empty())
                 && let Ok(mut call) = serde_json::from_slice::<Value>(line)
-                && let Some(system) = call["system_sha"].as_str().and_then(|s| prompts.remove(s))
+                && call.is_object()
             {
+                if dropped > 0 {
+                    call["dropped"] = std::mem::take(&mut dropped).into();
+                }
                 // The line that had the text is gone: the first one that names it gets it.
-                call["system"] = system.into();
+                if let Some(system) = call["system_sha"].as_str().and_then(|s| prompts.remove(s)) {
+                    call["system"] = system.into();
+                }
                 out.extend(format!("{call}\n").into_bytes());
             } else {
                 out.extend_from_slice(line);
@@ -149,5 +157,7 @@ mod tests {
         let calls = calls(&path);
         assert!(calls.len() < 40 && calls.last().unwrap()["n"] == 39);
         assert_eq!(calls[0]["system"], "rules");
+        assert_eq!(calls[0]["dropped"], calls[0]["n"], "counted over all trims");
+        assert!(calls[1..].iter().all(|c| c["dropped"].is_null()));
     }
 }

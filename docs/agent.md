@@ -742,7 +742,8 @@ A lead thread starts other threads and follows them.
   prompted child must not overlap another active child either.
 - Cost cap: the children of one lead may spend `threads.costCap` USD together (default
   10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
-  children count; a child whose model has no price counts 0). Once they reach it,
+  children count; a child whose model has no price counts 0, and `thread_options` says how
+  many there are). Once they reach it,
   `spawn_thread` and `prompt_thread` are refused with the spent sum and the cap; running
   children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
   key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo
@@ -981,9 +982,14 @@ A CLI thread (an agent CLI with its own prompt) gets it in the `[context]` note
 
 ## Session inspector
 
-In `connor tui`, open `/trace`. Use ← and → to change threads, ↑ and ↓ to select a call,
-Enter to expand the prompt, / to search and f to cycle through all calls, context changes and errors.
-Press r to reload. Times are UTC.
+In `connor tui`, open `/trace`. The calls are at the left, the sections of the picked call at the right.
+→ or Enter goes to the details, ← or Esc goes back; ↑ and ↓ move in the pane that has the keys.
+In the details, Enter folds or opens the picked section, and PgUp and PgDn move one page.
+Use / to search and n or N for the next or previous match; a match opens its section.
+The search also finds the label, time and model of a call; such a match picks the call in the list.
+Use [ and ] to change threads, f to cycle through all calls, context changes and errors, and r to reload.
+Below 72 columns, one pane shows at a time; PgUp and PgDn then move through the calls while the list shows.
+Times are UTC.
 
 For saved threads, Connor stores the system sections and new inputs of each API step,
 or the prompt it passed to the CLI adapter for a turn, with the reply or error.
@@ -1041,8 +1047,9 @@ gets no pack.
   `edit_file`, `list_dir`, `load_rules`) names a path in a component below the thread's
   scope, the tool result gets a `[context]` block with that component's `AGENTS.md` (or
   other rule files), `.connor.jsonc` metadata and `.connor.md` spec (budget 1500 tokens).
-  The thread keeps the component in `loaded_components` (saved), so it is sent once, and
-  `clear_context` resets it. Paths, secrets and symlinks use the same checks as the pack.
+  The thread keeps the component in `loaded_components` (saved), so it is sent once.
+  `clear_context` resets it. When pruning, compaction or a handoff cuts the block, also in
+  part, the component is forgotten (`forget_cut_rules`) and the next access adds it again. Paths, secrets and symlinks use the same checks as the pack.
 
 ## MCP servers
 

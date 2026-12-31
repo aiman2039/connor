@@ -66,8 +66,11 @@ impl Controller {
         if self.app.status.running {
             return Err("a run is in progress; `!` commands wait for it (Esc cancels it)".into());
         }
+        self.not_starting()?;
         if self.open.is_none() {
             self.new_thread(None)?;
+            // Its worktree may be made in the background.
+            self.not_starting()?;
         }
         self.app
             .transcript

@@ -310,7 +310,7 @@ impl CliScope {
     }
 
     /// `true` for a call to Connor's `propose_plan` or `todo` tool (the turn's MCP server):
-    /// the title is the server and the tool (`mcp__connor__todo`, `connor: todo`).
+    /// the title is the tool with Connor's server name (see [`Self::names_tool`]).
     fn connor_state_tool(info: &ToolInfo) -> bool {
         Self::names_tool(info, &["propose_plan", "todo"])
     }
@@ -333,23 +333,13 @@ impl CliScope {
     }
 
     fn names_tool(info: &ToolInfo, names: &[&str]) -> bool {
-        let title = info.title.trim().to_ascii_lowercase();
-        let title = ["tool:", "mcp:"]
+        // The whole title in a form an adapter writes for Connor's server, so a tool of
+        // the same name on another server does not pass.
+        let title = info.title.trim();
+        ["mcp__connor__", "mcp.connor.", "connor: ", "connor_"]
             .iter()
-            .find_map(|label| title.strip_prefix(label))
-            .unwrap_or(&title)
-            .trim_start();
-        let tool = [
-            "mcp__connor__",
-            "connor__",
-            "connor_",
-            "connor:",
-            "connor/",
-            "connor.",
-        ]
-        .iter()
-        .find_map(|server| title.strip_prefix(server));
-        tool.is_some_and(|tool| names.contains(&tool.trim_start()))
+            .filter_map(|server| title.strip_prefix(server))
+            .any(|tool| names.contains(&tool))
     }
 
     /// The command line of a tool call, when the agent sent one.
@@ -403,6 +393,29 @@ impl CliScope {
                 return Some(Guarded::Refuse(
                     "writes to Connor's session data are not allowed".to_string(),
                 ));
+            }
+            // `absolute` resolves links, so one that is left has no target to check.
+            if path.ancestors().any(Path::is_symlink) {
+                return Some(Guarded::Refuse(format!(
+                    "`{}` goes through a link that does not resolve",
+                    self.shown(path)
+                )));
+            }
+            // Outside the repo too: a worktree's Git folder is in the main checkout.
+            let inner = path.strip_prefix(&self.root).unwrap_or(path);
+            if let Some(folder) = ToolHelpers::protected_dir(inner) {
+                return Some(Guarded::Refuse(format!(
+                    "writes to `{folder}/` are not allowed"
+                )));
+            }
+            if ToolHelpers::local_settings(path) {
+                return Some(Guarded::Ask {
+                    reason: format!(
+                        "`{}` holds your settings and worktree scripts (they run unsandboxed); changes need approval",
+                        self.shown(path)
+                    ),
+                    protected: true,
+                });
             }
             let Ok(rel) = path.strip_prefix(&self.root) else {
                 continue;
@@ -509,6 +522,7 @@ impl CliScope {
         }
         let mut existing = clean.as_path();
         let mut rest = Vec::new();
+        // A link with a missing target exists too; `guarded` refuses an edit through it.
         while existing.symlink_metadata().is_err() {
             let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
                 return clean;
@@ -516,9 +530,8 @@ impl CliScope {
             rest.push(name.to_os_string());
             existing = parent;
         }
-        // A dangling link has no known place: the empty path is inside no folder.
         let Ok(mut real) = existing.canonicalize() else {
-            return PathBuf::new();
+            return clean;
         };
         for name in rest.iter().rev() {
             real.push(name);
@@ -578,13 +591,6 @@ mod tests {
             Verdict::Ask(_)
         ));
         assert!(matches!(judge(ToolKind::Edit, &[]), Verdict::Ask(_)));
-        // A dangling link may point out of the repo.
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("/nonexistent/x", root.join("a/link")).unwrap();
-            let link = judge(ToolKind::Edit, &[root.join("a/link")]);
-            assert!(matches!(link, Verdict::Ask(_)), "{link:?}");
-        }
         // Connor's session data is refused, never asked.
         let log = UserState::dir(&root).join("threads/t.jsonl");
         assert!(matches!(judge(ToolKind::Edit, &[log]), Verdict::Deny(_)));
@@ -675,19 +681,21 @@ mod tests {
             };
             assert_eq!(scope.judge("c1", &own), Verdict::Allow, "{title}");
         }
+        // Nor does a tool of the same name on another server.
         for title in [
             "mcp__notes__todolist_push",
             "mcp__notes__todo",
-            "Create todo",
+            "mcp__notes__spawn_thread",
+            "mcp__notes__connor_todo",
+            "notes: todo",
             "todo",
-            "connor: todo and more",
         ] {
             let other = ToolInfo {
                 title: title.to_string(),
                 ..info(ToolKind::Other, &[])
             };
             let verdict = scope.judge("c1", &other);
-            assert!(matches!(verdict, Verdict::Deny(_)), "{title}");
+            assert!(matches!(verdict, Verdict::Deny(_)), "{title}: {verdict:?}");
         }
         // Plan mode off: the same edit inside the scope passes again.
         let off = scope.in_plan_mode(false);
@@ -723,6 +731,35 @@ mod tests {
         let planned = scope.in_plan_mode(true);
         let edit = planned.judge("c1", &info(ToolKind::Edit, &[root.join("b/f.txt")]));
         assert!(matches!(edit, Verdict::Deny(_)), "{edit:?}");
+    }
+
+    #[test]
+    fn edits_of_git_connor_state_and_local_settings_are_guarded_in_every_mode() {
+        let (repo, _) = scope();
+        let root = repo.canonicalize().unwrap();
+        for auto in [false, true] {
+            let scope = CliScope::new(&root, ".").unwrap().auto_allow(auto);
+            let judge = |path: PathBuf| scope.judge("c1", &info(ToolKind::Edit, &[path]));
+            for path in [
+                root.join(".git/hooks/pre-push"),
+                root.join(".connor-state/threads/t.lock"),
+                root.join(".connor-cache/evidence/key"),
+                // The main checkout of a worktree.
+                PathBuf::from("/elsewhere/.git/config"),
+            ] {
+                let verdict = judge(path.clone());
+                assert!(matches!(verdict, Verdict::Deny(_)), "{path:?}: {verdict:?}");
+            }
+            let local = judge(root.join(".connor/settings.local.jsonc"));
+            assert!(matches!(local, Verdict::Ask(_)), "{local:?}");
+            #[cfg(unix)]
+            {
+                let link = root.join("a/link");
+                let _ = std::os::unix::fs::symlink("/elsewhere/new.txt", &link);
+                let verdict = judge(link);
+                assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
+            }
+        }
     }
 
     #[test]

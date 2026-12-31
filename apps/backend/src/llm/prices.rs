@@ -140,6 +140,9 @@ impl PriceTable {
         let rows = [
             // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (accessed
             // 2026-11-10); cache writes are the 5-minute rate, Haiku the up-to-100k-token rate.
+            // The 5.6 models: the rates OpenRouter lists for them (accessed 2026-12-31).
+            ("claude-opus-5-6", p(4.0, 20.0, 0.20, 5.0)),
+            ("claude-sonnet-5-6", p(2.0, 10.0, 0.10, 2.50)),
             ("claude-opus-5-5", p(4.0, 20.0, 0.20, 5.0)),
             ("claude-sonnet-5-5", p(2.0, 10.0, 0.10, 2.50)),
             ("claude-haiku-5-5", p(0.10, 0.50, 0.01, 0.125)),
@@ -212,12 +215,13 @@ impl PriceTable {
     }
 
     /// The price of `model`: the exact id, else the id after a `vendor/` prefix
-    /// (OpenRouter).
+    /// (OpenRouter), also with the version's dot as a dash (`claude-opus-5.6`).
     fn lookup(&self, model: &str) -> Option<&Priced> {
-        self.models.get(model).or_else(|| {
-            let (_, bare) = model.rsplit_once('/')?;
-            self.models.get(bare)
-        })
+        let bare = model.rsplit_once('/').map_or(model, |(_, bare)| bare);
+        self.models
+            .get(model)
+            .or_else(|| self.models.get(bare))
+            .or_else(|| self.models.get(&bare.replace('.', "-")))
     }
 
     /// The price of `model`, when the table has one.
@@ -267,6 +271,17 @@ impl PriceTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dotted_openrouter_version_has_the_price_of_the_dashed_id() {
+        let table = PriceTable::builtin();
+        let price = table.price("claude-opus-5-6");
+        assert!(price.is_some());
+        for id in ["claude-opus-5.6", "anthropic/claude-opus-5.6"] {
+            assert_eq!(table.price(id), price, "{id}");
+        }
+        assert_eq!(table.price("anthropic/claude-opus-9.9"), None);
+    }
 
     fn usage(input: u64, output: u64, read: u64, write: u64) -> Usage {
         Usage {
