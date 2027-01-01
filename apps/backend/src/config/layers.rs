@@ -163,6 +163,7 @@ const USER_COMMENTS: CommentedFile = CommentedFile {
     keys: &USER_KEY_COMMENTS,
     old: &OLD_USER_COMMENTS,
     empty: None,
+    strings: &[],
 };
 pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
 pub const SHARED_FILE: &str = ".connor.jsonc";

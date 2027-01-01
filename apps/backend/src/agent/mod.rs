@@ -76,8 +76,7 @@ pub use memory::{MEMORY_FILE, MemoryHelpers};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use permissions::{PERMISSIONS_ENV, PermissionMode};
 pub use prompt_parts::{
-    Lasting, LastingFrom, MAX_PIN_BYTES, MAX_PINS, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile,
-    PromptParts,
+    Lasting, LastingFrom, MAX_PIN_BYTES, MESSAGE_PREFIX, MESSAGE_SUFFIX, PinnedFile, PromptParts,
 };
 pub use proposal::{PlanLink, PlanPos, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
 pub use queue::{MAX_QUEUED, MAX_WAKES, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
@@ -95,7 +94,6 @@ pub use run_phase::{
 };
 pub use runner::{
     AgentError, AgentRunner, LeadBudget, LeadCall, NOTHING_TO_WAIT, PromptPreview, ToolView,
-    WrapSource,
 };
 pub use sandbox::Sandbox;
 pub use scope_pack::{PackBudget, ScopePack};

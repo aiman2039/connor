@@ -1,13 +1,13 @@
 //! What the user gives to every message, for a thread on an agent CLI. Its agent has its own
 //! system prompt and keeps the conversation, so the texts and files go with the first
 //! message, and after that only what changed (`CliThreadRecord::lasting` says what the
-//! session has). The text before and after a message (`prompt.userPrefix`, `userSuffix`)
-//! goes around each one.
+//! session has). The text before and after a message (`userPrefix`, `userSuffix` of the
+//! user's context files) goes around each one.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::agent::{AgentThread, PromptParts};
+use crate::agent::{AgentThread, KeptContext, PromptParts};
 use crate::scope::PromptWrap;
 
 const FIRST: &str = "[context] Context for this conversation (the user's lasting context and Connor's scope context pack). Keep to it.";
@@ -29,8 +29,8 @@ pub(super) struct LastingNote {
 
 impl LastingNote {
     pub fn of(thread_root: &Path, thread: &AgentThread) -> Self {
-        let wrap = PromptWrap::collect(thread_root, &thread.scope);
-        let all = thread.prompt_parts.lasting(thread_root, &wrap.files);
+        let wrap = KeptContext::wrap(thread_root);
+        let all = thread.prompt_parts.lasting(thread_root);
         let parts = all.into_iter().filter(|part| !part.off);
         let parts = parts.filter_map(|part| {
             let file = part.is_file();
@@ -135,13 +135,18 @@ impl LastingNote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{KeptContext, KeptFor};
+    use crate::agent::KeptFor;
     use crate::scope::{META_FILE, TestRepo};
 
     fn repo() -> TestRepo {
         let root = TestRepo::new("cli-lasting").canonical();
-        let meta = r#"{ "prompt": { "userPrefix": "PRE", "userSuffix": "POST", "files": ["style.md", "gone.md"] } }"#;
-        std::fs::write(root.join(META_FILE), meta).unwrap();
+        KeptContext::change(&root, KeptFor::Project, |all| {
+            all.user_prefix = "PRE".into();
+            all.user_suffix = "POST".into();
+            all.files = vec!["style.md".into(), "gone.md".into()];
+            Ok(())
+        })
+        .unwrap();
         std::fs::write(root.join("style.md"), "STYLE_ONE\n").unwrap();
         std::fs::write(root.join("api.md"), "API_TEXT\n").unwrap();
         root

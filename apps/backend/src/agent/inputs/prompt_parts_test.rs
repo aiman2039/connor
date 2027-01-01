@@ -1,7 +1,7 @@
 use super::*;
-use crate::agent::{AgentRunner, AgentThread, ContextItem};
+use crate::agent::{AgentRunner, AgentThread, ContextItem, KeptContext, KeptFor};
 use crate::llm::Role;
-use crate::scope::{META_FILE, PromptWrap, TestRepo};
+use crate::scope::{META_FILE, TestRepo};
 use crate::spec::SPEC_FILE;
 
 const NOTE: &str = "[Connor] The scope context pack changed";
@@ -29,7 +29,7 @@ fn spec(dir: &Path, folder: &str, prose: &str) {
 }
 
 fn system(dir: &Path, thread: &mut AgentThread) -> (String, Vec<ContextItem>) {
-    let wrap = PromptWrap::collect(dir, &thread.scope);
+    let wrap = KeptContext::wrap(dir);
     AgentRunner::build_system(dir, thread, &wrap)
 }
 
@@ -109,13 +109,6 @@ fn pins_refuse_secrets_and_large_files() {
         let refused = parts.update(&dir, BTreeSet::new(), &[path.to_string()]);
         assert!(refused.is_err(), "{path} was pinned");
     }
-    let many: Vec<String> = (0..=MAX_PINS)
-        .map(|n| {
-            std::fs::write(dir.join(format!("f{n}.txt")), "x").unwrap();
-            format!("f{n}.txt")
-        })
-        .collect();
-    assert!(parts.update(&dir, BTreeSet::new(), &many).is_err());
 }
 
 /// The user may pin a file outside the repo; a repo's own `prompt.files` may not name one.
@@ -150,7 +143,7 @@ fn only_the_user_reaches_a_file_outside_the_repo() {
         let refused = parts.update(&dir, BTreeSet::new(), std::slice::from_ref(&secret));
         assert!(refused.is_err(), "{secret} was pinned");
     }
-    let files = parts.lasting(&dir, &[real, "~/x".to_string(), "../x".to_string()]);
+    let files = parts.lasting(&dir);
     assert!(files.iter().all(|f| f.text.is_err()), "{files:?}");
 }
 
@@ -182,10 +175,12 @@ fn a_spec_change_mid_thread_refreshes_the_pack_with_a_note() {
 #[test]
 fn the_message_prefix_and_suffix_can_be_turned_off_one_by_one() {
     let dir = repo("prompt-parts-message");
-    std::fs::write(
-        dir.join("a").join(META_FILE),
-        r#"{ "title": "T", "prompt": { "userPrefix": "BE_BRIEF", "userSuffix": "RUN_TESTS" } }"#,
-    )
+    std::fs::write(dir.join("a").join(META_FILE), r#"{ "title": "T" }"#).unwrap();
+    KeptContext::change(&dir, KeptFor::Project, |all| {
+        all.user_prefix = "BE_BRIEF".into();
+        all.user_suffix = "RUN_TESTS".into();
+        Ok(())
+    })
     .unwrap();
     let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
     let sent = |thread: &AgentThread| AgentRunner::preview(&dir, thread, "hi");
@@ -205,18 +200,18 @@ fn the_message_prefix_and_suffix_can_be_turned_off_one_by_one() {
     assert_eq!(one.user_message, "hi\n\nRUN_TESTS");
     // The part that is off is still listed, with its text.
     assert!(one.message[0].0.off && one.message[0].1 == "BE_BRIEF");
-    let wrap = thread
-        .prompt_parts
-        .message_wrap(PromptWrap::collect(&dir, "a"));
+    let wrap = thread.prompt_parts.message_wrap(KeptContext::wrap(&dir));
     assert!(wrap.user_prefix.is_empty() && wrap.user_suffix == "RUN_TESTS");
 }
 
 #[test]
 fn texts_and_project_files_go_with_every_message_until_they_are_off_or_gone() {
     let dir = repo("prompt-parts-lasting");
-    let meta =
-        r#"{ "title": "T", "prompt": { "files": ["style.md", "../out.md", "a/notes.txt"] } }"#;
-    std::fs::write(dir.join(META_FILE), meta).unwrap();
+    KeptContext::change(&dir, KeptFor::Project, |all| {
+        all.files = vec!["style.md".into(), "../out.md".into(), "a/notes.txt".into()];
+        Ok(())
+    })
+    .unwrap();
     std::fs::write(dir.join("style.md"), "STYLE_ONE").unwrap();
     let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
     let parts = &mut thread.prompt_parts;
@@ -235,8 +230,7 @@ fn texts_and_project_files_go_with_every_message_until_they_are_off_or_gone() {
     assert!(items.iter().any(|i| i.source == short && i.pin));
 
     // The list names a file that cannot be read, with the reason.
-    let wrap = PromptWrap::collect(&dir, "a");
-    let all = thread.prompt_parts.lasting(&dir, &wrap.files);
+    let all = thread.prompt_parts.lasting(&dir);
     let names: Vec<_> = all
         .iter()
         .map(|p| (p.name.as_str(), p.text.is_ok()))
@@ -283,8 +277,8 @@ fn a_worktree_thread_gets_the_main_memory_once_until_it_is_off() {
     assert_eq!(text.matches("NEW_LINE").count(), 1, "{text}");
     assert!(!text.contains("OLD_LINE"), "{text}");
 
-    // `prompt.files` that names it reads the same file.
-    let named = PromptParts::default().lasting(&tree, &[MEMORY_FILE.to_string()]);
+    // The memory file comes from the checkout that owns the worktree.
+    let named = PromptParts::default().lasting(&tree);
     assert_eq!(named.len(), 1, "{named:?}");
     assert!(named[0].text.as_ref().unwrap().contains("NEW_LINE"));
 
@@ -302,7 +296,7 @@ fn a_refused_memory_file_gives_a_notice_unless_it_is_off() {
     std::fs::write(dir.join(MEMORY_FILE), b"\xe9").unwrap();
     let why = parts.memory_refused(&dir).unwrap();
     assert!(why.contains(MEMORY_FILE), "{why}");
-    assert!(parts.lasting(&dir, &[])[0].text.is_err());
+    assert!(parts.lasting(&dir)[0].text.is_err());
     parts.off.insert(PromptParts::file_source(MEMORY_FILE));
     assert_eq!(parts.memory_refused(&dir), None);
 }

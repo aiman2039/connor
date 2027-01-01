@@ -84,7 +84,7 @@ impl Controller {
     /// The text or file with this `source`, and where it is kept.
     pub(super) fn kept_part(&self, source: &str) -> Result<Option<(Lasting, Holds)>, String> {
         let (thread, root) = self.context_thread()?;
-        let all = thread.prompt_parts.lasting(&root, &[]);
+        let all = thread.prompt_parts.lasting(&root);
         let part = all.into_iter().find(|p| p.source == source);
         Ok(part.and_then(|part| Holds::of(&part).map(|holds| (part, holds))))
     }
@@ -196,6 +196,56 @@ impl Controller {
             text: part.name,
         });
         Ok(true)
+    }
+
+    /// The context file that sets the text around the prompts: this project when it sets
+    /// any of it, else all projects when that one does, else this project.
+    pub(super) fn around_file(&self) -> Result<KeptFor, String> {
+        let (_, root) = self.context_thread()?;
+        let has = |kept| {
+            KeptContext::load(&root, kept).is_ok_and(|all| {
+                [
+                    all.system_prefix,
+                    all.system_suffix,
+                    all.user_prefix,
+                    all.user_suffix,
+                ]
+                .iter()
+                .any(|text| !text.trim().is_empty())
+            })
+        };
+        Ok(if has(KeptFor::Project) || !has(KeptFor::Everywhere) {
+            KeptFor::Project
+        } else {
+            KeptFor::Everywhere
+        })
+    }
+
+    /// A context file as it is now, for the in-app editor.
+    pub(in crate::tui::controller) fn kept_file_text(
+        &self,
+        kept: KeptFor,
+    ) -> Result<String, String> {
+        let (_, root) = self.context_thread()?;
+        KeptContext::file_text(&root, kept)
+    }
+
+    /// Saves a context file the user edited; refused when Connor cannot read it.
+    pub(super) fn save_kept_file(&mut self, kept: KeptFor, text: &str) -> Result<(), String> {
+        let (_, root) = self.context_thread()?;
+        KeptContext::write_text(&root, kept, text)?;
+        self.app.transcript.notice(match kept {
+            KeptFor::Project => {
+                "saved the context of this project; it counts from the next message".to_string()
+            }
+            KeptFor::Everywhere => {
+                "saved your context for every project; it counts from the next message".to_string()
+            }
+        });
+        if self.app.sheet.is_some() {
+            self.refill_context()?;
+        }
+        Ok(())
     }
 
     /// The texts of the open thread, or those kept for every thread.

@@ -306,7 +306,7 @@
   findings of the no-index stages (`CheckHelpers::findings_without_index`).
   It never reads `.env*` paths or a spec that points outside the repo.
   `ContextItem.pack` marks its parts and `PromptPreview.pack` holds its text: the TUI's `/context` list, where the user turns parts off.
-  What goes with every message (`agent/inputs/prompt_parts.rs`, `PromptParts::lasting`: texts and files of the thread, `prompt.files` of `.connor.jsonc`) is in the system prompt for Connor's loop;
+  What goes with every message (`agent/inputs/prompt_parts.rs`, `PromptParts::lasting`: texts and files of the thread, and the user's `context.json` files) is in the system prompt for Connor's loop;
   a CLI thread gets it with a message, once per session and then only what changed (`acp/client/lasting.rs`, `CliThreadRecord::lasting`), and the `[context]` notes and the message prefix and suffix too.
   At the end of a CLI turn Connor closes the agent's session (`session/close`), else the Codex process keeps it and refuses the next turn.
   The same list shows the conversation (`AgentThread::history`) and edits it in the in-app editor (`agent/threads/history_parts.rs`, `controller/commands/context_edit.rs`):
@@ -316,7 +316,8 @@
   Preview before Start, toggles and re-send on change: #728.
 - Context before Start and per-thread prompt parts (#728, docs/agent.md "Context preview"):
   `AgentThread.prompt_parts` (`agent/prompt_parts.rs`) turns rule and pack parts off and pins files (text read at pin time, so the prompt changes only on a user change).
-  The user may pin a file outside the repo (`pin_path`, kept as an absolute path); `prompt.files` may not name one.
+  The user may pin a file outside the repo (`pin_path`, kept as an absolute path); a repo file has no prompt text of its own.
+  The text around the prompts (`systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`) is the user's, in `KeptContext` (`agent/inputs/kept.rs`): the project file first, then the one for every project.
   The pack is rebuilt when `ScopePack::inputs` (scope chain specs, index file list) changes; a different pack (`pack_digest`, saved) adds a `[Connor] The scope context pack changed` note.
 - Context transfer (#728, docs/agent.md "Context across fork, compact and handoff"): a fork keeps `prompt_parts` (and the pack on the same scope); the compaction summary leaves the system prompt out; a CLI handoff seed carries the pack sections that are on and the pins.
   An accepted change request's note adds the code edges between the two components (`ScopePack::boundary`).
@@ -352,7 +353,7 @@
   `auto`: a command, an MCP call or a write outside the scope runs without asking (`PermissionMode::allows`; the runner retries the call as approved, `RunLimits::permissions`);
   `ask`: each one stops and asks.
   Always asked or refused, in both modes: plan mode, the API snapshot, the local settings file, the turn-end gate, review fields;
-  in `auto` edits to `.connor.md`, `.connor.jsonc` and tests behind `holds` run, but these ask: the unsandboxed escalation, unless an `allow` rule matches it; a change of `hooks`, `checks`, `mcp`, `scripts` or `copy` in `.connor.jsonc` (`ScopeHelpers::meta_needs_user`);
+  in `auto` edits to `.connor.md`, `.connor.jsonc` and tests behind `holds` run, and a command the sandbox stopped runs without the sandbox, unless an `ask` rule (or the built-in install rule) matches it; a change of `hooks`, `checks`, `mcp`, `scripts` or `copy` in `.connor.jsonc` (`ScopeHelpers::meta_needs_user`) always asks;
   a CLI agent's edit of that file that Connor cannot check.
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   The Nextest setup script `permission-prompts` sets `CONNOR_PERMISSIONS=ask`. Local runs use the normal settings.

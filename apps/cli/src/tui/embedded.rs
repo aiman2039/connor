@@ -11,6 +11,7 @@ use editor::vim::{Effect, Key as VimKey, ModalEngine, Mode, ViewScroll, VimEngin
 use highlight::{Language, Span as HighlightSpan};
 
 use crate::tui::system::external::{EditRequest, EditTarget};
+use connor_backend::agent::KeptFor;
 
 /// The terminal size in cells; a size not set yet uses the renderer's default.
 #[derive(Clone, Copy, Debug)]
@@ -74,7 +75,7 @@ impl EmbeddedEditor {
     pub fn new(request: EditRequest, on_disk: Option<String>) -> Self {
         let language = match &request.target {
             EditTarget::Spec { .. } | EditTarget::Plan | EditTarget::Fleet => Language::Markdown,
-            EditTarget::Meta { .. } => Language::Json,
+            EditTarget::Meta { .. } | EditTarget::Kept(_) => Language::Json,
             EditTarget::Summary | EditTarget::Context | EditTarget::Lasting { .. } => {
                 Language::Markdown
             }
@@ -115,6 +116,10 @@ impl EmbeddedEditor {
             EditTarget::Lasting { .. } => "text for every message".to_string(),
             EditTarget::History { place, .. } => format!("message {}", place.message + 1),
             EditTarget::File { path } => path.clone(),
+            EditTarget::Kept(kept) => match kept {
+                KeptFor::Project => "context.json of this project".to_string(),
+                KeptFor::Everywhere => "context.json of every project".to_string(),
+            },
         }
     }
 

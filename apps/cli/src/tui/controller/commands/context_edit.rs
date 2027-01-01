@@ -42,7 +42,12 @@ impl Controller {
         }
         let (thread, root) = self.context_thread()?;
         if Self::around(source) || ["system prefix", "system suffix"].contains(&source) {
-            self.edit_meta()?;
+            let kept = self.around_file()?;
+            let text = self.kept_file_text(kept)?;
+            self.edit = Some(EditRequest {
+                target: EditTarget::Kept(kept),
+                text,
+            });
             return Ok(true);
         }
         if source == "summary" {

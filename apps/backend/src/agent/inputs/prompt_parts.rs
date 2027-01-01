@@ -1,7 +1,7 @@
 //! The user's own changes to a thread's system prompt (#728): parts turned off (rule
 //! files, rule toggles, component statements, sections of the scope context pack), and the
-//! lasting context: texts and pinned files of this thread, and the files that `prompt.files`
-//! of a `.connor.jsonc` gives to every thread.
+//! lasting context: texts and pinned files of this thread, and what the user keeps for
+//! every thread (`kept.rs`).
 //!
 //! Saved on the thread. A pinned file's text is read once, when it is pinned, so the system
 //! prompt (and the prompt cache) changes only when the user changes these settings. A file of
@@ -20,13 +20,11 @@ use super::kept::{KeptContext, KeptFor};
 use crate::agent::{ContextItem, MEMORY_FILE, MemoryHelpers};
 use crate::scope::{PromptWrap, ScopeHelpers};
 
-/// At most this many pinned files, and this many lasting texts, per thread.
-pub const MAX_PINS: usize = 8;
 /// A larger file cannot be pinned (about 4,000 tokens).
 pub const MAX_PIN_BYTES: u64 = 16 * 1024;
-/// The source of the text before each user message (`prompt.userPrefix`).
+/// The source of the text before each user message (`context.json` `userPrefix`).
 pub const MESSAGE_PREFIX: &str = "message prefix";
-/// The source of the text after each user message (`prompt.userSuffix`).
+/// The source of the text after each user message (`context.json` `userSuffix`).
 pub const MESSAGE_SUFFIX: &str = "message suffix";
 /// How the source of a text starts.
 const TEXT: &str = "text: ";
@@ -56,7 +54,7 @@ pub enum LastingFrom {
     Pin,
     /// A text or file that the user keeps for every thread.
     Kept(KeptFor),
-    /// A file of `prompt.files`, for every thread.
+    /// A file of the user's context file, for every thread.
     Project,
 }
 
@@ -138,7 +136,7 @@ impl PromptParts {
 
     /// The parts after the user's change: `off` as given; `paths` in order, where a path
     /// that is pinned already keeps its text (the prompt does not change) and a new path is
-    /// read from `root` now. `Err` names the path or limit that is refused.
+    /// read from `root` now. `Err` names the path that is refused.
     pub fn update(
         &self,
         root: &Path,
@@ -153,9 +151,6 @@ impl PromptParts {
             let path = Self::pin_path(root, raw)?;
             if pins.iter().any(|p| p.path == path) {
                 continue;
-            }
-            if pins.len() == MAX_PINS {
-                return Err(format!("at most {MAX_PINS} files can be pinned"));
             }
             let text = match self.pins.iter().find(|p| p.path == path) {
                 Some(kept) => kept.text.clone(),
@@ -217,17 +212,14 @@ impl PromptParts {
                 }
             }
             None if text.is_empty() => return Err("write the text first".to_string()),
-            None if self.texts.len() == MAX_PINS => {
-                return Err(format!("at most {MAX_PINS} texts for every message"));
-            }
             None => self.texts.push(text.to_string()),
         }
         Ok(())
     }
 
-    /// Everything that holds for every message: the thread's texts and pins, what the user
-    /// keeps for every thread of the project and of all projects, then the `files` of `.connor.jsonc` that are not pinned, read from `root` now.
-    pub fn lasting(&self, root: &Path, files: &[String]) -> Vec<Lasting> {
+    /// Everything that holds for every message: the thread's texts and pins, then what the
+    /// user keeps for every thread of the project and of all projects.
+    pub fn lasting(&self, root: &Path) -> Vec<Lasting> {
         let part = |from, source: String, name: &str, text| Lasting {
             from,
             off: self.off.contains(&source),
@@ -271,26 +263,8 @@ impl PromptParts {
                 }
             }
         }
-        for raw in files {
-            let path = Self::clean_path(raw);
-            let name = path.as_deref().unwrap_or(raw);
-            if all.iter().any(|p| p.name == name && p.is_file()) {
-                continue;
-            }
-            let count = all.iter().filter(|p| p.from == LastingFrom::Project);
-            let text = if count.count() >= MAX_PINS {
-                Err(format!("at most {MAX_PINS} files"))
-            } else {
-                path.clone().and_then(|path| {
-                    let text = Self::read_pin(&Self::file_root(root, &path), &path)?;
-                    Ok(format!("PROJECT FILE `{path}`:\n{}", text.trim_end()))
-                })
-            };
-            let source = Self::file_source(name);
-            all.push(part(LastingFrom::Project, source, name, text));
-        }
-        // The repo's memory file holds for every thread of the repo, as `.connor.jsonc`
-        // `prompt.files` do; an agent CLI reads no rules by itself, so it goes with them.
+        // The repo's memory file holds for every thread of the repo; an agent CLI reads no
+        // rules by itself, so it goes with the lasting context.
         let source = Self::file_source(MEMORY_FILE);
         if !all.iter().any(|p| p.source == source)
             && let Some(text) = MemoryHelpers::read(root).transpose()
@@ -307,7 +281,7 @@ impl PromptParts {
     }
 
     /// Where a repo-relative file is read: the memory file comes from the checkout that owns
-    /// the worktree, also when the user or `prompt.files` names it.
+    /// the worktree, also when the user names it.
     fn file_root(root: &Path, path: &str) -> PathBuf {
         if path == MEMORY_FILE {
             MemoryHelpers::home(root)
@@ -328,7 +302,7 @@ impl PromptParts {
 
     /// The path of a file the user pins: repo-relative inside the repo; `/…`, `~/…` and
     /// `../…` may name a file outside it, kept as its absolute real path. Only the user
-    /// pins, so a repo cannot reach these files (`prompt.files` stays inside the repo).
+    /// pins, so a repo cannot reach these files.
     pub(super) fn pin_path(root: &Path, raw: &str) -> Result<String, String> {
         let raw = raw.trim();
         if !Self::names_outside(raw) {

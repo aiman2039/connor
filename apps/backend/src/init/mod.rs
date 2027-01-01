@@ -54,17 +54,6 @@ const TEMPLATE: &str = r#"  // Longer description, shown by `connor context` and
   "status": "draft",
   // Rules added to the system prompt every turn, for threads scoped here or below.
   "rules": [],
-  // Text around the prompts of threads scoped here or below: `systemPrefix` and
-  // `systemSuffix` go around the system prompt, `userPrefix` and `userSuffix` go around each
-  // user message. Each is a string or an array of strings (joined by a blank line).
-  // `files` lists repo-relative files whose text goes with every message.
-  "prompt": {
-    "systemPrefix": "",
-    "systemSuffix": "",
-    "userPrefix": "",
-    "userSuffix": "",
-    "files": []
-  },
   // Commands run on agent events: user_prompt_submit, pre_tool, post_tool, turn_end, ...
   // See docs/agent.md "Hooks".
   "hooks": [],
