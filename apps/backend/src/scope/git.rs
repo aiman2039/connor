@@ -55,6 +55,9 @@ impl GitHelpers {
         let mut command = Command::new("git");
         super::ChildEnv::scrub(&mut command)
             .args(Self::args(dir))
+            // A `status` in the background must not hold the index lock: a commit of the
+            // agent or the user at the same time would fail.
+            .env("GIT_OPTIONAL_LOCKS", "0")
             .current_dir(dir)
             .stdin(Stdio::null());
         command
@@ -172,6 +175,26 @@ mod tests {
         fn ran(&self) -> String {
             std::fs::read_to_string(&self.ran).unwrap_or_default()
         }
+    }
+
+    /// A plain `git status` writes the index again after a file's time changed.
+    #[test]
+    fn a_status_leaves_the_index_alone() {
+        let repo = crate::scope::TestRepo::new("git-status").canonical();
+        let git = |args: &[&str]| {
+            let out = GitHelpers::output(&repo, args).unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        std::fs::write(repo.join("f"), "x").unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "f"]);
+        let file = std::fs::File::options().append(true).open(repo.join("f"));
+        let past = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_hours(9000);
+        file.unwrap().set_modified(past).unwrap();
+        let index = || std::fs::read(repo.join(".git/index")).unwrap();
+        let before = index();
+        git(&["status", "--porcelain"]);
+        assert!(index() == before, "`git status` wrote the index");
     }
 
     /// A repo whose config names a marker script in each way git can run one.

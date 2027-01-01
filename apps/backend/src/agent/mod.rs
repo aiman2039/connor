@@ -2,6 +2,7 @@
 
 mod cancel;
 mod checks;
+mod cleanup;
 pub mod cli_delegate;
 mod decisions;
 mod delegate;
@@ -43,6 +44,7 @@ pub use attention::{
 };
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
+pub use cleanup::{Cleanup, Keep, PrState, TrackedWorktree};
 pub use cli_state::{
     CLI_PROVIDER_PREFIX, CliModel, CliRunState, CliStateReport, CliStates, CliThreadRecord, CliUse,
 };
@@ -124,4 +126,5 @@ pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRA
 pub use worktrees::apply::{
     ApplyAsk, ApplyCommit, ApplyConfirm, ApplyMethod, ApplyOutcome, ApplyPreview,
 };
+pub use worktrees::checkouts::{Checkout, CheckoutStatus};
 pub use worktrees::scripts::WorktreeScriptHelpers;
