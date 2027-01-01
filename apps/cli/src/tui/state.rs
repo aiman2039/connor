@@ -69,6 +69,8 @@ pub struct Status {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overlay {
     pub trace: Option<super::trace::Inspector>,
+    /// The run of `/init --auto --refresh`.
+    pub init_run: Option<Box<super::init_run::RunView>>,
     pub title: String,
     pub lines: Vec<String>,
     /// First line shown.
@@ -269,6 +271,8 @@ pub struct App {
     pub mention: Option<MentionPicker>,
     /// Drafts stashed with Ctrl+S (the bottom line shows the count).
     pub stashed: usize,
+    /// The `/init` run that goes on, for the line above the message.
+    pub init_run: Option<super::init_run::RunBrief>,
     /// The model's todo list of the open thread.
     pub todos: Vec<TodoItem>,
     /// Custom commands of the open scope; reloaded while a `/name` is typed.

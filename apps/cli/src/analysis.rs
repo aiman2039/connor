@@ -14,15 +14,16 @@ mod tests;
 #[path = "analysis_verify.rs"]
 mod verify;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
 use crate::auto::{Ask, Draft, JsonAsker};
 use crate::contracts::Contracts;
+use crate::init_run::Event;
 
 pub(crate) use verify::Verified;
 
@@ -46,30 +47,65 @@ pub(crate) struct Trouble {
 pub(crate) const DEFAULT_WORKERS: usize = 8;
 pub(crate) const MAX_WORKERS: usize = 16;
 
-/// Lets `limit` model requests run at once, over all components and ranges.
-pub(crate) struct Workers {
+/// What the workers do now, and what they may do.
+struct Places {
     limit: usize,
-    busy: Mutex<usize>,
+    busy: usize,
+    paused: bool,
+}
+
+/// Lets a limited number of model requests run at once, over all components and ranges.
+pub(crate) struct Workers {
+    /// Threads that prepare requests: as many as the limit can become.
+    threads: usize,
+    places: Mutex<Places>,
     freed: Condvar,
 }
 
 impl Workers {
     pub(crate) fn new(limit: usize) -> Self {
+        let limit = limit.clamp(1, MAX_WORKERS);
         Self {
-            limit: limit.clamp(1, MAX_WORKERS),
-            busy: Mutex::new(0),
+            threads: limit,
+            places: Mutex::new(Places {
+                limit,
+                busy: 0,
+                paused: false,
+            }),
             freed: Condvar::new(),
         }
     }
 
-    fn run<R>(&self, work: impl FnOnce() -> R) -> R {
-        let busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut busy = self
+    /// Workers whose number can change during the run.
+    pub(crate) fn changeable(limit: usize) -> Self {
+        Self {
+            threads: MAX_WORKERS,
+            ..Self::new(limit)
+        }
+    }
+
+    pub(crate) fn set_limit(&self, limit: usize) {
+        self.places().limit = limit.clamp(1, MAX_WORKERS);
+        self.freed.notify_all();
+    }
+
+    /// While paused no request starts; those that run go on.
+    pub(crate) fn pause(&self, paused: bool) {
+        self.places().paused = paused;
+        self.freed.notify_all();
+    }
+
+    fn places(&self) -> MutexGuard<'_, Places> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn run<R>(&self, work: impl FnOnce() -> R) -> R {
+        let mut places = self
             .freed
-            .wait_while(busy, |busy| *busy >= self.limit)
+            .wait_while(self.places(), |p| p.paused || p.busy >= p.limit)
             .unwrap_or_else(PoisonError::into_inner);
-        *busy += 1;
-        drop(busy);
+        places.busy += 1;
+        drop(places);
         let _slot = Slot(self);
         work()
     }
@@ -80,7 +116,7 @@ struct Slot<'a>(&'a Workers);
 
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        *self.0.busy.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        self.0.places().busy -= 1;
         self.0.freed.notify_one();
     }
 }
@@ -92,7 +128,7 @@ pub(crate) struct Analysis<'a> {
     pub(crate) remaining: AtomicUsize,
     pub(crate) tokens: AtomicUsize,
     pub(crate) rounds: usize,
-    pub(crate) workers: Workers,
+    pub(crate) workers: Arc<Workers>,
     pub(crate) dry_run: bool,
     pub(crate) legacy: bool,
     /// Review each draft, stop at the first failure, and accept no contract that a review
@@ -101,6 +137,16 @@ pub(crate) struct Analysis<'a> {
     /// Review only these components, and the parents of contracts that this run changes.
     pub(crate) only: Option<BTreeSet<String>>,
     pub(crate) trouble: Trouble,
+    /// Who follows the work on each component.
+    pub(crate) watch: Option<&'a (dyn Fn(Event<'_>) + Sync)>,
+}
+
+/// The requests of one component, without corrections and retries.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Asks {
+    pub(crate) read: usize,
+    pub(crate) write: usize,
+    pub(crate) review: usize,
 }
 
 /// What a run would ask.
@@ -114,9 +160,24 @@ pub(crate) struct Plan {
     pub(crate) ranges: usize,
     /// Estimated model requests, without corrections and retries.
     pub(crate) requests: usize,
+    /// The requests of each component in `fill` and `review`.
+    pub(crate) asks: BTreeMap<String, Asks>,
+}
+
+impl Plan {
+    fn ask(&mut self, folder: &str, asks: Asks) {
+        self.requests += asks.read + asks.write + asks.review;
+        self.asks.insert(folder.to_string(), asks);
+    }
 }
 
 impl Analysis<'_> {
+    fn tell(&self, event: Event<'_>) {
+        if let Some(watch) = self.watch {
+            watch(event);
+        }
+    }
+
     fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         mutex.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -154,15 +215,24 @@ impl Analysis<'_> {
                 if !groups.is_empty() {
                     plan.review.push(folder.clone());
                     plan.ranges += groups.iter().map(Vec::len).sum::<usize>();
-                    plan.requests += groups.len();
+                    plan.ask(
+                        folder,
+                        Asks {
+                            review: groups.len(),
+                            ..Asks::default()
+                        },
+                    );
                 }
             } else {
                 plan.fill.push(folder.clone());
                 plan.ranges += part.chunks.len();
                 let chunks: Vec<&String> = part.chunks.iter().collect();
-                plan.requests += self.unanalyzed(part)?.div_ceil(4)
-                    + 1
-                    + Self::review_groups(&chunks).len().max(1);
+                let asks = Asks {
+                    read: self.unanalyzed(part)?,
+                    write: 1,
+                    review: Self::review_groups(&chunks).len().max(1),
+                };
+                plan.ask(folder, asks);
             }
         }
         Ok(plan)
@@ -254,7 +324,7 @@ impl Analysis<'_> {
         if groups.is_empty() {
             groups.push(Vec::new());
         }
-        let reports = Self::parallel(self.workers.limit, &groups, |group| {
+        let reports = Self::parallel(self.workers.threads, &groups, |group| {
             self.review_batch(context, group)
         })?;
         Ok(reports.into_iter().flatten().collect())
@@ -318,9 +388,14 @@ impl JsonAsker for Analysis<'_> {
     }
 
     fn evidence_all(&self, folders: &[&str]) -> Result<Vec<Result<String, String>>, String> {
-        Self::parallel(self.workers.limit, folders, |folder| {
+        Self::parallel(self.workers.threads, folders, |folder| {
             match self.evidence(folder) {
                 Err(reason) if !self.keeps_going() => Err(reason),
+                Err(reason) => {
+                    let why = Some(reason.as_str());
+                    self.tell(Event::Skipped { folder, why });
+                    Ok(Err(reason))
+                }
                 found => Ok(found),
             }
         })
@@ -337,7 +412,7 @@ impl JsonAsker for Analysis<'_> {
                     .as_ref()
                     .is_err_and(|reason| !crate::auto::rejected(reason))
         };
-        Self::each(self.workers.limit, asks, |ask| self.ask(ask), stop)
+        Self::each(self.workers.threads, asks, |ask| self.ask(ask), stop)
             .unwrap_or_else(|reason| vec![(0, Err(reason))])
     }
 

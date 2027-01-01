@@ -11,6 +11,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
+use super::init_run_view::InitRunView;
 use super::lines::LineHelpers;
 use super::palette::{
     ACCENT, BAD, BOLD, CHOSEN, CODE, DIM, GOOD, OPEN_LABEL, Palette, WAITS, WAITS_LABEL,
@@ -443,6 +444,9 @@ impl Render {
         if let Some(trace) = &view.trace {
             return TraceView::lines(trace, width, height);
         }
+        if let Some(run) = &view.init_run {
+            return InitRunView(run).lines(width, height);
+        }
         let room = height.saturating_sub(2);
         let picked = view.picked().map(|(_, item)| item.line);
         let next = view.picker.as_ref().and_then(|p| {
@@ -462,10 +466,8 @@ impl Render {
                 let style = if Some(at) == picked {
                     CHOSEN
                 } else if view.title == "Init" {
-                    if line.starts_with("EGM") {
+                    if line.contains(" → ") {
                         CHOSEN
-                    } else if line.starts_with(['█', '░']) {
-                        GOOD
                     } else if line.contains("index gaps") {
                         WAITS
                     } else if line.starts_with("Stopped") {
@@ -800,6 +802,7 @@ impl Render {
     /// message.
     fn progress(app: &App, width: usize) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
+        lines.extend(app.init_run.map(|run| InitRunView::brief(run, width)));
         lines.extend(Self::activity(app, width));
         if app.status.running
             && let Some((step, text)) = Self::step(app)
@@ -986,7 +989,7 @@ impl Render {
             NAMED.contains(word)
                 || word.starts_with("Ctrl+")
                 || word.starts_with("Shift+")
-                || (!word.is_empty() && word.chars().all(|c| "↑↓←→/?".contains(c)))
+                || (!word.is_empty() && word.chars().all(|c| "↑↓←→/?+−".contains(c)))
         };
         let words = hint.split(' ').take_while(is_key);
         words
@@ -1021,6 +1024,9 @@ impl Render {
         if let Some(overlay) = &app.overlay {
             if let Some(trace) = &overlay.trace {
                 return hints(&trace.hints());
+            }
+            if let Some(run) = &overlay.init_run {
+                return hints(&run.hints());
             }
             let esc = if overlay.back.is_some() {
                 "Esc back"
@@ -1253,7 +1259,7 @@ impl Render {
         })
     }
 
-    fn short_number(n: u64) -> String {
+    pub(crate) fn short_number(n: u64) -> String {
         match n {
             0..1_000 => n.to_string(),
             1_000..10_000 => format!("{:.1}k", n as f64 / 1_000.0),

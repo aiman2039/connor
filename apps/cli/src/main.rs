@@ -53,6 +53,7 @@ mod hooks;
 mod init_auto;
 mod init_preview;
 mod init_report;
+mod init_run;
 mod instance;
 mod memory;
 mod model;

@@ -680,34 +680,74 @@ async fn an_init_that_ends_leaves_another_window_open() {
     assert!(title.is_some_and(|t| t != INIT_TITLE), "help stays open");
 }
 
-#[test]
-fn the_progress_of_a_run_fits_a_narrow_screen_and_says_what_goes_on() {
-    use std::time::{Duration, Instant};
-    let mut run = crate::init_preview::RunProgress::sample(47, 400, Duration::from_secs(750));
-    run.reviews("c1", 98, Some(true));
-    run.reviews("c2", 2, Some(false));
-    run.reviews("c3", 8, None);
-    let lines = Controller::run_lines(&run, Instant::now());
-    assert_eq!(lines[0], "47 components · 8 workers");
-    assert_eq!(
-        lines[1],
-        format!("{}{}  100 of ~400 requests", "█".repeat(6), "░".repeat(18))
-    );
-    assert!(lines[2].starts_with("12m 3"), "{lines:?}");
-    assert!(lines[2].contains(" · about 38 min left"), "{lines:?}");
-    assert_eq!(
-        lines[3..],
-        [
-            "Components: 1 in review",
-            "Failed requests: 2",
-            "Now 8 open: Review c3"
-        ]
-    );
-    assert!(lines.iter().all(|l| l.chars().count() <= 56), "{lines:?}");
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use std::sync::Arc;
 
-    // More requests than the estimate (corrections): the bar is full, and no time is left.
-    run.reviews("c1", 400, Some(true));
-    let lines = Controller::run_lines(&run, Instant::now());
-    assert!(lines[1].starts_with(&"█".repeat(24)), "{lines:?}");
-    assert!(!lines[2].contains("left"), "{lines:?}");
+    use crate::analysis::Workers;
+    use crate::init_run::{RunControl, RunProgress, Shared};
+    use crate::tui::view::render::Render;
+
+    let dir = connor_backend::scope::TestRepo::new("tui-init-run").canonical();
+    let mut c = controller(&dir, json!([]));
+    let progress = Shared::new(RunProgress::sample(
+        3,
+        40,
+        std::time::Duration::from_secs(60),
+    ));
+    let (tx, result) = std::sync::mpsc::channel();
+    let (_stop, lifetime) = tokio::sync::watch::channel(());
+    c.init = InitState::Asking(super::InitTask {
+        result,
+        preview: Some(lifetime),
+        text: "Starting…".into(),
+        runs_on: "claude".into(),
+        run: None,
+    });
+    c.poll_init();
+    assert!(c.app.init_run.is_none() && c.app.overlay.is_none());
+    let hold = RunControl::new(progress.clone(), Arc::new(Workers::changeable(8)));
+    tx.send(Ok(super::InitDone::Started(hold))).unwrap();
+    c.poll_init();
+    assert!(c.app.init_run.is_some(), "the line above the message");
+    assert!(c.app.overlay.is_none(), "a run takes no keys by itself");
+    let screen = |c: &Controller, width| {
+        let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+        terminal.draw(|f| Render::draw(f, &c.app)).unwrap();
+        terminal.backend().to_string()
+    };
+    assert!(screen(&c, 100).contains("Init 0 of ~40 requests"));
+
+    // Plain /init shows the run that goes on.
+    type_line(&mut c, "/init");
+    assert!(c.app.overlay.as_ref().unwrap().init_run.is_some());
+    for width in [60, 120] {
+        let shown = screen(&c, width);
+        for part in [
+            "Running",
+            "0 of ~40",
+            "Waiting  3",
+            "Space pause",
+            "Esc hide",
+        ] {
+            assert!(shown.contains(part), "no {part}:\n{shown}");
+        }
+    }
+    let press = |c: &mut Controller, key| {
+        c.init_run_event(&Event::Key(KeyEvent::new(key, KeyModifiers::NONE)))
+    };
+    assert!(press(&mut c, KeyCode::Char('+')) && press(&mut c, KeyCode::Char(' ')));
+    assert!(progress.lock().paused());
+    assert_eq!(progress.lock().workers, 9);
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Go on").unwrap();
+    assert!(!progress.lock().paused());
+    assert!(c.app.choice.is_none() && c.app.overlay.is_some());
+    press(&mut c, KeyCode::Char('/'));
+    c.choose("Stop the run").unwrap();
+    assert!(matches!(c.init, InitState::Idle));
+    assert!(c.app.overlay.is_none() && c.app.init_run.is_none());
 }

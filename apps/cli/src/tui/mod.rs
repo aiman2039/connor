@@ -27,6 +27,7 @@ mod ending;
 mod help;
 mod history;
 mod host;
+mod init_run;
 mod keys;
 mod mention;
 mod menu;
@@ -280,6 +281,11 @@ impl TuiCommand {
                 .as_mut()
                 .and_then(|o| o.trace.as_mut())
             && trace.handle(&event)
+        {
+            return;
+        }
+        if matches!(controller.app.focus(), state::Focus::Overlay)
+            && controller.init_run_event(&event)
         {
             return;
         }

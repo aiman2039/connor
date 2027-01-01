@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use connor_backend::acp::client::CliOneShot;
 use connor_backend::check::Diagnostic;
-use connor_backend::llm::{JsonAskInput, ModelClient, ModelPool, StructuredHelpers, SystemHost};
+use connor_backend::llm::{
+    JsonAskInput, ModelClient, ModelPool, StructuredHelpers, SystemHost, Usage,
+};
 use connor_backend::scip::ScipIndex;
 use serde_json::Value;
 
@@ -56,13 +58,14 @@ impl InitAutoCommand {
             remaining: args.max_calls.into(),
             tokens: args.max_input_tokens.into(),
             rounds: args.max_rounds,
-            workers: crate::analysis::Workers::new(args.workers),
+            workers: Arc::new(crate::analysis::Workers::new(args.workers)),
             dry_run: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
             strict: args.strict,
             only: (!args.strict && !args.all && !args.only_new && args.component.is_none())
                 .then(|| args.contracts.changed(&Draft::new(args.root, true))),
             trouble: Trouble::default(),
+            watch: None,
         };
         let result = Self::run(args, &analysis);
         let used = |counter: &std::sync::atomic::AtomicUsize| {
@@ -241,6 +244,7 @@ pub(crate) struct ApiAsker {
 impl JsonAsker for ApiAsker {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         self.ask_until(ask, std::future::pending())
+            .map(|(value, _)| value)
     }
 }
 
@@ -257,11 +261,12 @@ impl ApiAsker {
         })
     }
 
+    /// The answer and the tokens it took; `stop` cancels the request.
     pub(crate) fn ask_until(
         &self,
         ask: &Ask,
         stop: impl Future<Output = ()>,
-    ) -> Result<Value, String> {
+    ) -> Result<(Value, Usage), String> {
         self.runtime.block_on(async {
             let input = JsonAskInput {
                 client: &self.client,
@@ -276,7 +281,7 @@ impl ApiAsker {
                     () = stop => Err("preview cancelled".to_string()),
                     result = tokio::time::timeout(
                     REQUEST_TIMEOUT,
-                    StructuredHelpers::ask_json(&input),
+                    StructuredHelpers::ask_json_counted(&input),
                 ) => result.map_err(|_| "model request timed out")?
             .map_err(|err| format!("the model did not answer: {err}"))
                 }

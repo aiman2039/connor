@@ -63,12 +63,13 @@ fn analysis<'a>(
         remaining: 100.into(),
         tokens: usize::MAX.into(),
         rounds: 1,
-        workers: Workers::new(2),
+        workers: Workers::new(2).into(),
         dry_run: false,
         legacy: false,
         strict: false,
         only: None,
         trouble: Trouble::default(),
+        watch: None,
     }
 }
 
@@ -257,4 +258,66 @@ fn one_component_of_a_preview_can_be_applied_alone() {
     assert_eq!(read("b/.connor.md"), SPEC);
     assert_eq!(draft.changed(), ["b/.connor.md"]);
     assert!(draft.apply_one("a").is_err());
+}
+
+#[test]
+fn a_run_tells_how_each_component_ends() {
+    use crate::init_run::{Group, RunProgress, Shared};
+    use std::collections::HashMap;
+
+    let dir = TestRepo::new("analysis-events");
+    for folder in ["a", "b", "c"] {
+        spec(&dir, folder);
+    }
+    let contracts = contracts(&[
+        ("a", &["a.rs:1-1\none"]),
+        ("b", &["b.rs:1-1\ntwo"]),
+        ("c", &["c.rs:1-1\nthree"]),
+    ]);
+    // a: passes; b: a correction passes; c: a correction that changes nothing.
+    let model = Script::new(|ask| {
+        let wrong = ask.user.contains("Retries twice.");
+        Ok(if ask.schema["properties"].get("edits").is_some() {
+            if ask.user.starts_with("Final contract b/") {
+                json!({"edits":[{"old":"Retries twice.","new":"Retries once."}]})
+            } else {
+                json!({"edits":[]})
+            }
+        } else if wrong && !ask.user.starts_with("Final contract a/") {
+            json!({"issues":["HIGH x.rs: it retries once"]})
+        } else {
+            json!({"issues":[]})
+        })
+    });
+    let progress = Shared::new(RunProgress::sample(0, 3, std::time::Duration::ZERO));
+    struct Counted<'a>(&'a Shared, &'a (dyn JsonAsker + Sync));
+    impl JsonAsker for Counted<'_> {
+        fn ask(&self, ask: &Ask) -> Result<Value, String> {
+            self.0.request(ask, &HashMap::new(), || {
+                self.1.ask(ask).map(|v| (v, Default::default()))
+            })
+        }
+    }
+    let source = Counted(&progress, &model);
+    let watch = |event: crate::init_run::Event<'_>| progress.lock().see(&event);
+    let run = Analysis {
+        watch: Some(&watch),
+        ..analysis(&dir, &contracts, &source)
+    };
+    let mut draft = Draft::new(&dir, true);
+    run.verify_saved(&mut draft, &BTreeSet::new()).unwrap();
+    let now = progress.lock().clone();
+    assert_eq!(now.group("a"), Group::Ready);
+    assert_eq!(now.group("b"), Group::Ready);
+    assert_eq!(now.row("b").unwrap().changed(), (1, 1));
+    assert_eq!(now.group("c"), Group::NeedsYou);
+    assert!(
+        now.row("c")
+            .unwrap()
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("owner decision")),
+        "{now:?}"
+    );
+    assert_eq!((now.open(), now.failed), (0, 0));
 }

@@ -1,10 +1,9 @@
 //! `/init --auto --refresh` of `connor tui`: a scan that says what a run would ask, then
 //! the run, whose result stays in memory until the user applies it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use connor_backend::init::{InitHelpers, InitPlan};
 use connor_backend::llm::ModelClient;
@@ -16,6 +15,7 @@ use crate::auto::{Ask, AutoInit, AutoInput, DEFAULT_ROUNDS, Draft, JsonAsker};
 use crate::contracts::Contracts;
 use crate::init_auto::ApiAsker;
 use crate::init_report::AutoReport;
+use crate::init_run::{Event, RunControl, RunProgress, Shared};
 
 /// Which components the model works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +73,7 @@ pub(crate) struct AutoPlan {
 /// How to run a plan.
 pub(crate) struct PlanRun {
     pub(crate) client: Arc<ModelClient>,
+    pub(crate) provider: String,
     pub(crate) model: String,
     pub(crate) options: PreviewOptions,
     pub(crate) work: AutoWork,
@@ -117,12 +118,13 @@ impl AutoPlan {
                 remaining: 0.into(),
                 tokens: 0.into(),
                 rounds: 0,
-                workers: Workers::new(1),
+                workers: Workers::new(1).into(),
                 dry_run: true,
                 legacy: false,
                 strict: false,
                 only,
                 trouble: Trouble::default(),
+                watch: None,
             }
             .plan(&draft)
         };
@@ -166,14 +168,16 @@ impl AutoPlan {
         lines.join("\n")
     }
 
-    /// Asks the model; writes only the saved work, never a contract.
+    /// Asks the model; writes only the saved work, never a contract. `started` gets the
+    /// hold on the run before the first request.
     pub(crate) fn run(
         mut self,
         run: PlanRun,
-        progress: impl Fn(RunProgress) + Sync,
+        started: impl FnOnce(RunControl),
     ) -> Result<AutoPreview, String> {
         let PlanRun {
             client,
+            provider,
             model,
             options,
             work,
@@ -199,12 +203,21 @@ impl AutoPlan {
             AutoWork::New => &self.new,
             AutoWork::All => &self.all,
         };
+        let progress = Shared::new(RunProgress::new(
+            plan,
+            workers,
+            max_calls,
+            (&provider, &model),
+        ));
+        let workers = Arc::new(Workers::changeable(workers));
         let source = ReportingModel {
             stop,
             asker: ApiAsker::new(client, model)?,
-            progress,
-            now: Mutex::new(RunProgress::new(plan, workers, max_calls)),
+            progress: progress.clone(),
+            ranges: Shared::ranges(&self.contracts),
         };
+        started(RunControl::new(progress.clone(), workers.clone()));
+        let watch = |event: Event<'_>| progress.lock().see(&event);
         let analysis = Analysis {
             source: &source,
             contracts: &self.contracts,
@@ -212,12 +225,13 @@ impl AutoPlan {
             remaining: max_calls.unwrap_or(usize::MAX).into(),
             tokens: usize::MAX.into(),
             rounds: max_rounds,
-            workers: Workers::new(workers),
+            workers,
             dry_run: false,
             legacy: false,
             strict: false,
             only: (work == AutoWork::Changed).then(|| self.selected.clone()),
             trouble: Trouble::default(),
+            watch: Some(&watch),
         };
         let mut outcome = AutoInit::run(
             &AutoInput {
@@ -233,7 +247,7 @@ impl AutoPlan {
         let report = AutoReport::finish(&analysis, &mut outcome, true)?;
         let summary = format!(
             "{} model requests\n{}",
-            source.progress_now().sent(),
+            progress.lock().sent(),
             report.text(&outcome)
         );
         if component.is_none() {
@@ -301,247 +315,18 @@ impl AutoPreview {
     }
 }
 
-/// Answers that a run needs before it says how long the rest takes.
-const ENOUGH_ANSWERS: usize = 8;
-
-/// What a request is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Phase {
-    Analyze,
-    Draft,
-    Review,
-    Correct,
-}
-
-impl Phase {
-    /// Each kind of request asks for other fields.
-    fn of(ask: &Ask) -> Self {
-        let has = |key: &str| ask.schema["properties"].get(key).is_some();
-        if has("issues") {
-            Self::Review
-        } else if has("edits") {
-            Self::Correct
-        } else if has("range") || has("ranges") {
-            Self::Analyze
-        } else {
-            Self::Draft
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Analyze => "Analyze",
-            Self::Draft => "Draft",
-            Self::Review => "Review",
-            Self::Correct => "Correct",
-        }
-    }
-}
-
-/// How far a run is.
-#[derive(Clone, Debug)]
-pub(crate) struct RunProgress {
-    started: Instant,
-    /// The components of the plan.
-    components: BTreeSet<String>,
-    pub(crate) workers: usize,
-    pub(crate) max_calls: Option<usize>,
-    /// Requests the plan expects, without corrections and retries.
-    pub(crate) estimate: usize,
-    pub(crate) answered: usize,
-    pub(crate) failed: usize,
-    /// Requests that wait for the model, oldest first.
-    open: Vec<(usize, Phase, String)>,
-    /// The next number for `open`.
-    next: usize,
-    /// The components with an answer, by phase.
-    reached: BTreeSet<(Phase, String)>,
-}
-
-impl RunProgress {
-    fn new(plan: &Plan, workers: usize, max_calls: Option<usize>) -> Self {
-        Self {
-            started: Instant::now(),
-            components: plan.fill.iter().chain(&plan.review).cloned().collect(),
-            workers,
-            max_calls,
-            estimate: plan.requests,
-            answered: 0,
-            failed: 0,
-            open: Vec::new(),
-            next: 0,
-            reached: BTreeSet::new(),
-        }
-    }
-
-    fn begin(&mut self, ask: &Ask) -> usize {
-        let id = self.next;
-        self.next += 1;
-        let target = Self::folders(&ask.user)
-            .next()
-            // An analysis starts with the label of its first range (`a/lib.rs:1-20`).
-            .or_else(|| ask.user.lines().next().map(str::to_string))
-            .unwrap_or_default();
-        self.open.push((id, Phase::of(ask), target));
-        id
-    }
-
-    fn end(&mut self, id: usize, ask: &Ask, answered: bool) {
-        self.open.retain(|(open, ..)| *open != id);
-        if !answered {
-            self.failed += 1;
-            return;
-        }
-        self.answered += 1;
-        let phase = Phase::of(ask);
-        let folders = Self::folders(&ask.user).filter(|f| self.components.contains(f));
-        self.reached.extend(folders.map(|folder| (phase, folder)));
-    }
-
-    /// The component folders that a request names.
-    fn folders(user: &str) -> impl Iterator<Item = String> {
-        user.lines().filter_map(|line| {
-            if let Some(rest) = line.strip_prefix("### Component `") {
-                return rest.strip_suffix('`').map(str::to_string);
-            }
-            let path = line.strip_prefix("Final contract ")?.strip_suffix(':')?;
-            Draft::spec_folder(path)
-        })
-    }
-
-    /// Requests sent so far.
-    pub(crate) fn sent(&self) -> usize {
-        self.next
-    }
-
-    pub(crate) fn components(&self) -> usize {
-        self.components.len()
-    }
-
-    /// The components with at least one answer in `phase`.
-    pub(crate) fn reached(&self, phase: Phase) -> usize {
-        self.reached.iter().filter(|(p, _)| *p == phase).count()
-    }
-
-    /// How many requests wait for the model, and what the oldest one is for.
-    pub(crate) fn open(&self) -> Option<(usize, Phase, &str)> {
-        let (_, phase, target) = self.open.first()?;
-        Some((self.open.len(), *phase, target))
-    }
-
-    pub(crate) fn elapsed(&self, now: Instant) -> Duration {
-        now.saturating_duration_since(self.started)
-    }
-
-    /// About how long the rest of the estimate takes; `None` while it is a guess.
-    pub(crate) fn left(&self, now: Instant) -> Option<Duration> {
-        let ended = self.answered + self.failed;
-        let rest = self.estimate.checked_sub(ended).filter(|rest| *rest > 0)?;
-        if ended < ENOUGH_ANSWERS {
-            return None;
-        }
-        let (rest, ended) = (u32::try_from(rest).ok()?, u32::try_from(ended).ok()?);
-        Some(self.elapsed(now).checked_mul(rest)? / ended)
-    }
-}
-
 /// The model, with the progress of the run.
-struct ReportingModel<F> {
+struct ReportingModel {
     stop: tokio::sync::watch::Sender<()>,
     asker: ApiAsker,
-    progress: F,
-    now: Mutex<RunProgress>,
+    progress: Shared,
+    ranges: HashMap<String, String>,
 }
 
-impl<F: Fn(RunProgress)> ReportingModel<F> {
-    fn progress_now(&self) -> RunProgress {
-        self.now
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Changes the progress and reports it, in the order of the changes.
-    fn update<T>(&self, change: impl FnOnce(&mut RunProgress) -> T) -> T {
-        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
-        let out = change(&mut now);
-        (self.progress)(now.clone());
-        out
-    }
-}
-
-impl<F: Fn(RunProgress)> JsonAsker for ReportingModel<F> {
+impl JsonAsker for ReportingModel {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
-        let (id, task) = self.update(|now| {
-            let id = now.begin(ask);
-            let target = now.open.last().map_or("", |(.., target)| target);
-            (id, format!("{} · {target}", Phase::of(ask).name()))
-        });
-        let answer = self.asker.ask_until(ask, self.stop.closed());
-        self.update(|now| now.end(id, ask, answer.is_ok()));
-        answer.map_err(|e| format!("{task}: {e}"))
-    }
-}
-
-#[cfg(test)]
-impl RunProgress {
-    /// A run that started `ago`, of components `c0`, `c1`, …
-    pub(crate) fn sample(components: usize, estimate: usize, ago: Duration) -> Self {
-        let plan = Plan {
-            fill: (0..components).map(|n| format!("c{n}")).collect(),
-            review: vec!["c0".to_string()],
-            ranges: 0,
-            requests: estimate,
-        };
-        let mut progress = Self::new(&plan, 8, None);
-        progress.started = Instant::now().checked_sub(ago).unwrap();
-        progress
-    }
-
-    /// `count` requests for the review of component `folder`, which end so; `None`: open.
-    pub(crate) fn reviews(&mut self, folder: &str, count: usize, answered: Option<bool>) {
-        let ask = Ask {
-            system: String::new(),
-            user: format!("Final contract {folder}/.connor.md:\nx\n"),
-            schema: serde_json::json!({ "properties": { "issues": {} } }),
-        };
-        for _ in 0..count {
-            let id = self.begin(&ask);
-            if let Some(answered) = answered {
-                self.end(id, &ask, answered);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_counts_when_it_is_answered_and_a_component_once() {
-        let mut run = RunProgress::sample(3, 40, Duration::from_secs(100));
-        assert_eq!(run.components(), 3, "one to fill and to review counts once");
-        run.reviews("c0", 3, None);
-        assert_eq!((run.sent(), run.answered), (3, 0));
-        assert_eq!(run.open(), Some((3, Phase::Review, "c0")));
-        run.reviews("c1", 2, Some(true));
-        run.reviews("c2", 1, Some(false));
-        run.reviews("not-in-the-plan", 1, Some(true));
-        assert_eq!((run.answered, run.failed), (3, 1));
-        assert_eq!(run.reached(Phase::Review), 1);
-        assert_eq!(run.reached(Phase::Draft), 0);
-    }
-
-    #[test]
-    fn the_time_left_needs_some_answers_and_ends_with_the_estimate() {
-        let mut run = RunProgress::sample(1, 40, Duration::from_secs(100));
-        run.reviews("c0", 7, Some(true));
-        assert_eq!(run.left(Instant::now()), None);
-        run.reviews("c0", 3, Some(true));
-        let left = run.left(Instant::now()).unwrap().as_secs();
-        assert!((300..310).contains(&left), "{left}");
-        run.reviews("c0", 30, Some(true));
-        assert_eq!(run.left(Instant::now()), None);
+        self.progress.request(ask, &self.ranges, || {
+            self.asker.ask_until(ask, self.stop.closed())
+        })
     }
 }

@@ -26,14 +26,19 @@ impl Analysis<'_> {
             return Ok(part.chunks.join("\n"));
         }
         let groups = Self::groups(&part.chunks);
-        Ok(Self::parallel(self.workers.limit, &groups, |group| self.analyze(group))?.concat())
+        Ok(Self::parallel(self.workers.threads, &groups, |group| self.analyze(group))?.concat())
     }
 
-    /// The ranges of a component that have no saved analysis.
+    /// The requests for the ranges of a component that have no saved analysis.
     pub(super) fn unanalyzed(&self, part: &Evidence) -> Result<usize, String> {
         let mut count = 0;
-        for chunk in &part.chunks {
-            count += usize::from(self.saved_note(chunk)?.is_none());
+        for group in Self::groups(&part.chunks) {
+            for chunk in group {
+                if self.saved_note(chunk)?.is_none() {
+                    count += 1;
+                    break;
+                }
+            }
         }
         Ok(count)
     }
