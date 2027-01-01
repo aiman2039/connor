@@ -433,11 +433,11 @@
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
   Limits (constants, `agent/runner_threads.rs`): 5 children working or blocked at once, 10 `spawn_thread` + `prompt_thread` calls per user turn,
-  depth 1, no overlap with a child that works or is blocked.
+  depth 1; consecutive `spawn_thread` calls run at the same time (`agent/runner_spawns.rs`), since each child has its own worktree.
   Plan mode refuses `spawn_thread` (unless `plan: true`) and `prompt_thread`.
 - Lead spawn options (#782): `spawn_thread { from: <child id> }` branches the new worktree from that child's tip (refused while it works or is blocked, or if not this lead's child);
-  `spawn_thread { plan: true }` makes a read-only child (`AgentThread::plan_locked`: plan mode for every run, `/plan off` refused; exempt from no-overlap), the only kind a plan-mode lead may start;
-  `thread_options {}` lists the providers and models `spawn_thread` accepts (key from `ThreadHost::pool`, managed locks via `model_conflict_in`), the refused ones and why, the working budget and the cost-cap state.
+  `spawn_thread { plan: true }` makes a read-only child (`AgentThread::plan_locked`: plan mode for every run, `/plan off` refused), the only kind a plan-mode lead may start;
+  `thread_options {}` lists the providers and models `spawn_thread` accepts (key from `ThreadHost::pool`, managed locks via `model_conflict_in`), the refused ones and why, the working budget and the threads' spend.
 - Lead wait: `wait_threads` waits in the call on the attention signal and a 5 s tick, at most 900 s, with no model call
   (`connor tui` shows "waiting on N threads" from the display-only `threads_waiting` event);
   a cancel ends it.
@@ -445,8 +445,6 @@
   a child's requests go to the user (blocked state, notifications, Fleet, where the child sits under its lead) and do not mark the lead blocked.
 - Lead stop: Fleet's "Stop children" (after a confirm) cancels a lead's working spawned children, also for a lead with no card of its own;
   Stop on the lead stops only the lead.
-- Lead cost cap: the user-level `threads.costCap` (USD, default 10, `off`; `CONNOR_THREADS_COST_CAP`; no repo file)
-  on the children's estimated spend refuses `spawn_thread` and `prompt_thread` once reached.
 - Lead CLI runs (#783): children on CLI instances report no tokens, so each run of one the lead starts (spawn or prompt; a queued prompt counts when queued) counts toward the user-level `threads.cliRuns` (default 10, `0` = none; `CONNOR_THREADS_CLI_RUNS`; no repo file),
   kept in `<lead>.cli_runs.json` (`CliStates::take_cli_run`), on top of the 5-at-once and depth-1 limits; `connor tui` runs CLI children and CLI leads.
   A CLI lead in `connor tui` gets the six lead tools from its turn's MCP server (`agent/cli_delegate/lead.rs`, one implementation with API leads: `LeadCall`);
@@ -460,7 +458,7 @@
   a new message instead drops the wait,
   and a replayed `prompt_thread` is caught by the child's `prompted_by_call`.
 - Lead threads in `connor tui` (#657): `tui/host/mod.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/fleet` is the one command for leads and their threads, and what can be done with one is in its menu there;
-  children run in the terminal's process holding their writer lock, with the same limits, cost cap and plan-mode refusal (all in the runner);
+  children run in the terminal's process holding their writer lock, with the same limits and plan-mode refusal (all in the runner);
   the menu of a thread in the list answers a child's request in the background, stops a lead's children here (after a confirm) and resumes an interrupted wait;
   quitting stops the children and waits until they saved;
   SIGHUP and SIGTERM do the same within a time limit (`tui/ending.rs`, #905): the UI loop has its own thread, since crossterm's `poll` never returns once the terminal is gone;
@@ -480,7 +478,7 @@
 - Unsaved text of the in-app editor (`tui/system/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; its first line names the edited file; the next start and the next edit of that file say where it is.
 - A run task of the TUI that panics (`Bridge::watch`) ends its run with an error, and the thread comes back from its log.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it ("Continue it when its threads end" in the lead's menu in `/fleet`), never a tool.
-  A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first, cost cap not reached), else a running lead takes it when its run ends done or it waits for the user.
+  A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first), else a running lead takes it when its run ends done or it waits for the user.
   After a restart the switch stays and nothing fires by itself; a CLI-instance lead in `connor tui` wakes the same way; the wake run starts only for the open lead.
 - Lead stop_thread (#779): `stop_thread { id, reason? }` cancels a working child the lead started through `ThreadHost::cancel` (the user's cancel path),
   waits until it saved, and adds a `[context]` note `stopped by lead[: reason]` that `list_threads`/`read_thread` show;
@@ -606,14 +604,15 @@
 - API instance base URL (#609 §1, docs/agent.md "API instances"): an API instance in the user-level providers file may set `baseUrl` (http/https, no credentials; `ProviderInstance::refused_base_url`), which wins over the provider's `*_BASE_URL` for that instance only (`ModelSettings::overridden_var`); shown by `connor config show --origin` and `connor providers`.
 - Spec Mermaid check marks (#135, docs/components.md "Render the specs"): `classDef finding` (red) on a component with a `violated` claim, `classDef open` (dashed) on one with only `open` claims; machine transitions read `event [guard] / updates`; `connor spec mermaid --plain` skips the check. A transitive C0010 names the path (`` `a` → `b` → `c` ``) before the hops.
 - Thread message queue (#781, docs/agent.md "Message queue"): messages sent during a run wait in `~/.connor/repos/<repo>/threads/<id>.queue.json` (`agent/threads/queue.rs`, `ThreadQueue`, at most 20; `QueuedMessage` names `user`, `cli` or `lead`); the thread view has `queued`.
-  A run that ends done or at the step limit hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel, a hook block or an error keep the queue.
-  `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit, cost cap and call-id replay check).
+  A run that ends done, at the step limit, on an error or a hook block hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause or a cancel keep the queue.
+  `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
-- Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`).
+- Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, `connor chat`, ACP sessions, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`); it never aborts a tool call in flight.
   `/queue add` items (`QueuedFrom::Later`), lead, CLI and wake items wait for the next run.
+  An ACP session queues a prompt that comes while a turn runs.
   A turn of a CLI instance takes the user's messages at its start and during it (`acp/client/steer.rs`, `_session/steering`; without background work never while a tool call runs, or the command is lost); an agent without it gets one message per run (`CliThreadRecord.steers`).
   The thread is saved with the item's id (`AgentThread::steered`) before the queue file loses the item; `ThreadQueue` hides ids that the log has.
-  A user message ends an open `wait_threads` (`agent/runner_wait.rs`); the threads go on.
+  A user message does not end an open `wait_threads` (`agent/runner_wait.rs`): the wait goes on and the next step reads the message with its result.
 - Background work (docs/agent.md "Background work"): a `connor tui` run stays open while the agent's commands or sub-agents go on (`AgentEvent::Background`; `waits` = the agent is done and only that work runs).
   API models: `run_command` with `background` and `command_output` (`agent/toolbox/jobs.rs`), processes in `ProcessJobs` (`process/jobs.rs`, `AgentThread::jobs`), the wait in `AgentRunner::wait_for_jobs`.
   CLI instances: `acp/client/background.rs` (Claude's `asyncTasks` reports, OpenCode's results, else a `[background]` note to the agent); `CliThreadTurn.background` turns it on.

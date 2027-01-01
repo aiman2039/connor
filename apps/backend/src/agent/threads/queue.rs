@@ -2,15 +2,14 @@
 //! beside the thread log, so they survive a restart and every frontend sees the same list.
 //!
 //! The process that runs the thread (`connor tui`) starts the first queued
-//! message as the next run when a run ends done or at the step limit
-//! ([`ThreadQueue::drains_after`]). The user's own messages go earlier: a run of an API
-//! thread takes them between two steps ([`ThreadSaver::deliver`]), and a turn of an agent
-//! CLI takes them as it starts and while it runs (`acp/client/steer.rs`). A pause for an approval, a cancel, a hook block or an
-//! error keeps the queue: the user decides. Nothing drains at start-up: after a restart a
-//! queue waits until the user acts (sends a message, sends the queue, or drops items), as
-//! an interrupted wait waits for Resume.
+//! message as the next run when a run ends (done, step limit, error or a hook block)
+//! ([`ThreadQueue::drains_after`]). The user's own messages go earlier: a steered run
+//! takes them between two steps ([`ThreadSaver::deliver`]), and a turn of an agent
+//! CLI takes them as it starts and while it runs (`acp/client/steer.rs`). A pause for an
+//! approval or a cancel keeps the queue: the user decides. Nothing drains at start-up:
+//! after a restart a queue waits until the user acts (sends a message, sends the queue,
+//! or drops items), as an interrupted wait waits for Resume.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -115,10 +114,10 @@ impl<'s> ThreadQueue<'s> {
         QUEUED.subscribe()
     }
 
-    /// True when a run that ended so starts the next queued message: done or at the step
-    /// limit. A pause for an approval, a cancel, a hook block or an error keeps the queue.
+    /// True when a run that ended so starts the next queued message: every end but a
+    /// pause for an approval and a cancel of the user.
     pub fn drains_after(end: &RunEnd) -> bool {
-        matches!(end, RunEnd::Done(_) | RunEnd::StepLimit)
+        !matches!(end, RunEnd::Paused(_) | RunEnd::Cancelled)
     }
 
     /// The thread's queued messages, oldest first; none when it has no queue file.
@@ -279,29 +278,6 @@ impl ThreadSaver {
             .find(|q| q.from == QueuedFrom::User && !thread.steered.contains(&q.id))
     }
 
-    /// Returns once a message of the user waits for `id`, ignoring `steered` ids.
-    pub(in crate::agent) async fn message_waits_for(&self, id: &str, steered: &BTreeSet<u64>) {
-        let Some(store) = self.steers() else {
-            std::future::pending::<()>().await;
-            return;
-        };
-        let mut queued = QUEUED.subscribe();
-        queued.borrow_and_update();
-        loop {
-            if queued.changed().await.is_err() {
-                std::future::pending::<()>().await;
-            }
-            let waiting = ThreadQueue::open(store)
-                .items(id)
-                .unwrap_or_default()
-                .into_iter()
-                .any(|q| q.from == QueuedFrom::User && !steered.contains(&q.id));
-            if waiting {
-                return;
-            }
-        }
-    }
-
     /// Returns once a message of the user waits for `thread`.
     pub(in crate::agent) async fn message_waits(&self, thread: &AgentThread) {
         let mut queued = QUEUED.subscribe();
@@ -438,15 +414,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_run_that_ends_done_or_at_the_step_limit_drains_the_queue() {
+    fn a_run_drains_the_queue_unless_it_pauses_for_an_approval_or_the_user_stopped_it() {
         assert!(ThreadQueue::drains_after(&RunEnd::Done(
             StopReason::EndTurn
         )));
         assert!(ThreadQueue::drains_after(&RunEnd::StepLimit));
-        assert!(!ThreadQueue::drains_after(&RunEnd::Cancelled));
-        assert!(!ThreadQueue::drains_after(&RunEnd::Blocked(
+        assert!(ThreadQueue::drains_after(&RunEnd::Blocked(
             "hook".to_string()
         )));
+        assert!(!ThreadQueue::drains_after(&RunEnd::Cancelled));
         let approval = crate::agent::Approval::Write {
             path: "x".to_string(),
             reason: "r".to_string(),

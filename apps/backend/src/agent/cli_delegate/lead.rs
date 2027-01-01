@@ -4,9 +4,9 @@
 //! MCP server, beside `delegate`.
 //!
 //! - One implementation with API leads ([`LeadCall`]): the same checks, limits (5 working
-//!   children, 10 `spawn_thread` + `prompt_thread` calls per turn, depth 1, no overlap),
-//!   the cost cap and the CLI run cap (`threads.cliRuns`: each run of a child on a CLI
-//!   instance counts, since such a child reports no tokens).
+//!   children, 10 `spawn_thread` + `prompt_thread` calls per turn, depth 1) and the CLI
+//!   run cap (`threads.cliRuns`: each run of a child on a CLI instance counts, since such
+//!   a child reports no tokens).
 //! - There is no approve, deny or grant tool: a child's requests go to the user (Fleet).
 //! - `wait_threads` waits in the MCP call; a stopped turn or a cancelled call ends it.
 //!   The threads it waits on are kept in `<id>.lead_wait.json`: a restart loses the call

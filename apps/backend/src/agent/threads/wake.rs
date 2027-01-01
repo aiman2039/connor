@@ -9,16 +9,14 @@
 //! (the #781 queue rule). The lead holds no run open while it waits.
 //!
 //! The wake never starts when the user must act first: a request waits for an approval,
-//! the lead has an interrupted wait, another message waits before the wake item (a queue
-//! kept after a restart, an error or a cancel), or the children's cost cap is reached.
-//! The note then waits in the queue for the user, as after a restart: nothing drains
-//! at start-up.
+//! the lead has an interrupted wait, or another message waits before the wake item (a
+//! queue kept after a restart, an error or a cancel). The note then waits in the queue
+//! for the user, as after a restart: nothing drains at start-up.
 
 use std::time::Duration;
 
 use super::queue::{QueuedFrom, ThreadQueue};
-use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore, ThreadSummary};
-use crate::agent::AgentRunner;
+use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore};
 use crate::agent::thread::RunEnd;
 
 /// The first line of a wake item; each ended child adds one line below it.
@@ -115,29 +113,14 @@ impl LeadWake {
 
     /// True when the lead `lead`, which has no run (the caller holds its run lock), may
     /// start its wake item now: the switch is on, no request waits for the user, no
-    /// interrupted wait waits for Resume, the first queued item is the wake item, and
-    /// [`Self::within_cap`].
-    pub fn ready(
-        store: &ThreadStore,
-        lead: &str,
-        rows: &[ThreadSummary],
-    ) -> Result<bool, StoreError> {
+    /// interrupted wait waits for Resume, and the wake item is first in the queue.
+    pub fn ready(store: &ThreadStore, lead: &str) -> Result<bool, StoreError> {
         let (header, thread, _) = store.load(lead)?;
         if !header.wake_on_child_done || thread.pending.is_some() || thread.parked_wait.is_some() {
             return Ok(false);
         }
         let first = ThreadQueue::open(store).items(lead)?.into_iter().next();
-        if first.is_none_or(|q| q.from != QueuedFrom::Wake) {
-            return Ok(false);
-        }
-        Ok(Self::within_cap(rows, lead))
-    }
-
-    /// False once the children of `lead` spent the user's cost cap (`threads.costCap`;
-    /// `rows`: the thread list): a wake item then waits for the user, also at the end of
-    /// a lead run.
-    pub fn within_cap(rows: &[ThreadSummary], lead: &str) -> bool {
-        !AgentRunner::cost_cap_reached(rows, lead)
+        Ok(first.is_some_and(|q| q.from == QueuedFrom::Wake))
     }
 }
 

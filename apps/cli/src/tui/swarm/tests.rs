@@ -95,7 +95,6 @@ fn threads() -> Vec<ThreadSummary> {
 fn list(app: &mut App, threads: &[ThreadSummary]) {
     let budget = LeadBudget {
         spent: 480_000,
-        cost_cap: Some(10_000_000),
         cli_runs: 2,
         cli_cap: 10,
     };
@@ -157,7 +156,7 @@ fn a_lead_shows_its_total_and_one_row_per_worker_at_each_width() {
     assert_eq!(
         group(&app, 110),
         [
-            "   5 workers: 1 needs you, 2 working, 1 stopped, 1 done                       ~$0.48 of $10, 2 of 10 CLI runs",
+            "   5 workers: 1 needs you, 2 working, 1 stopped, 1 done                              ~$0.48, 2 of 10 CLI runs",
             "     needs you  apps/web                     Wants to run git push                                     3m ago",
             "     working    apps/backend                 Editing apps/backend/src/parser.rs, todo 2/5              3m ago",
             "     working    apps/cli/src/tui/controller  Thinking                                                  3m ago",
@@ -169,7 +168,7 @@ fn a_lead_shows_its_total_and_one_row_per_worker_at_each_width() {
     assert_eq!(
         group(&app, 80),
         [
-            "   1 needs you, 2 working, 1 stopped, 1 done    ~$0.48 of $10, 2 of 10 CLI runs",
+            "   1 needs you, 2 working, 1 stopped, 1 done           ~$0.48, 2 of 10 CLI runs",
             "     needs you  apps/web              Wants to run git push              3m ago",
             "     working    apps/backend          Editing parser.rs, todo 2/5        3m ago",
             "     working    …/src/tui/controller  Thinking                           3m ago",
@@ -180,7 +179,7 @@ fn a_lead_shows_its_total_and_one_row_per_worker_at_each_width() {
     assert_eq!(
         group(&app, 60),
         [
-            "   1 needs you, 2 working, 1 stopped, 1 done     ~$0.48/$10",
+            "   1 needs you, 2 working, 1 stopped, 1 done         ~$0.48",
             "     needs you  apps/web         Wants to run gi…    3m ago",
             "     working    apps/backend     Editing par… 2/5    3m ago",
             "     working    …tui/controller  Thinking            3m ago",
@@ -191,7 +190,7 @@ fn a_lead_shows_its_total_and_one_row_per_worker_at_each_width() {
     assert_eq!(
         group(&app, 48),
         [
-            "   1 needs you, 2 working, 1 stopp…  ~$0.48/$10",
+            "   1 needs you, 2 working, 1 stopped, …  ~$0.48",
             "     needs you  apps/web      Wants to run git…",
             "     working    apps/backend  Editing pars… 2/5",
             "     working    …/controller  Thinking",

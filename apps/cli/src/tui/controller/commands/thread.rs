@@ -97,7 +97,7 @@ impl Controller {
             return;
         };
         self.threads.mark(&mut rows);
-        if LeadWake::ready(&self.store, id, &rows).unwrap_or(false)
+        if LeadWake::ready(&self.store, id).unwrap_or(false)
             && let Err(reason) = self.send_first_queued()
         {
             self.app.transcript.notice(reason);

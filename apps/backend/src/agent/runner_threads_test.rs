@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio::sync::watch;
@@ -30,6 +30,8 @@ struct FakeHost {
     cli: bool,
     /// The threads `cancel` was called on.
     cancels: Mutex<Vec<String>>,
+    /// How long a spawn takes, to see that spawns of one message run at the same time.
+    delay: Duration,
 }
 
 impl FakeHost {
@@ -45,7 +47,15 @@ impl FakeHost {
             pool: None,
             cli: false,
             cancels: Mutex::default(),
+            delay: Duration::ZERO,
         })
+    }
+
+    /// A host whose spawns take 200 ms.
+    fn slow(root: &Path) -> Arc<Self> {
+        let mut host = Arc::into_inner(Self::new(root, ThreadRunStatus::Working)).unwrap();
+        host.delay = Duration::from_millis(200);
+        Arc::new(host)
     }
 
     /// A host that runs CLI threads, as `connor tui` does.
@@ -75,6 +85,7 @@ impl FakeHost {
 impl ThreadHost for FakeHost {
     fn spawn(&self, mut spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>> {
         Box::pin(async move {
+            tokio::time::sleep(self.delay).await;
             if let Some(model) = spawn.model.take() {
                 spawn.header.provider = model.provider.unwrap_or(spawn.header.provider);
                 spawn.header.model = model.model.unwrap_or(spawn.header.model);
@@ -515,7 +526,7 @@ async fn a_sixth_working_child_is_refused() {
 
 #[tokio::test]
 async fn at_most_ten_spawn_calls_per_turn() {
-    // Children that end at once neither count toward the cap nor overlap.
+    // Children that end at once do not count toward the cap.
     let batch = (1..=11)
         .map(|n| spawn_call(&format!("s{n}"), "a"))
         .collect();
@@ -529,8 +540,33 @@ async fn at_most_ten_spawn_calls_per_turn() {
     assert_eq!(lead.children().len(), 10);
 }
 
+/// The `spawn_thread` calls of one message do not wait for each other: three spawns that
+/// each take 200 ms take about 200 ms, not 600 ms.
 #[tokio::test]
-async fn an_overlapping_active_child_is_refused() {
+async fn spawn_calls_of_one_message_start_at_the_same_time() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            spawn_call("s1", "a"),
+            spawn_call("s2", "a/c"),
+            spawn_call("s3", "b"),
+        ]),
+        text("ok"),
+    ]);
+    let host = FakeHost::slow(&lead.root);
+    let started = Instant::now();
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(results.iter().all(|(_, err)| !err), "{results:?}");
+    assert_eq!(lead.children().len(), 3);
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "the spawns took {:?}, so they waited for each other",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn active_children_on_one_component_all_start() {
     let mut lead = Lead::new(vec![
         calls(vec![
             spawn_call("s1", "a"),
@@ -543,18 +579,8 @@ async fn an_overlapping_active_child_is_refused() {
     let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
     lead.send(Some(&*host)).await;
     let results = lead.results();
-    let first = lead
-        .children()
-        .into_iter()
-        .find(|h| matches!(&h.origin, ThreadOrigin::Spawned { call, .. } if call == "s1"))
-        .unwrap();
-    assert!(!results[0].1);
-    for refused in &results[1..3] {
-        assert!(refused.1);
-        assert!(refused.0.contains("overlaps"), "{}", refused.0);
-        assert!(refused.0.contains(&first.id), "names the child");
-    }
-    assert!(!results[3].1, "`b` does not overlap `a`");
+    assert!(results.iter().all(|(_, err)| !err), "{results:?}");
+    assert_eq!(lead.children().len(), 4);
 }
 
 /// A child's run that ended, as its log says.
@@ -620,13 +646,13 @@ fn a_thread_row_keeps_how_the_run_ended_and_its_speed_after_the_user_saw_it() {
     assert_eq!(row("off").ended, Some(RunOutcome::Cancelled));
     assert_eq!(row("off").speed.per_second(), Some(30.0));
     assert_eq!(row("new").ended, None);
-    // The caps count what the lead's threads used.
+    // The cap counts what the lead's threads used.
     crate::agent::CliStates::new(&lead.root)
         .take_cli_run("lead", 10)
         .unwrap();
     let budget = AgentRunner::lead_budget(&lead.root, &rows, "lead");
     assert_eq!((budget.cli_runs, budget.cli_cap), (1, 10));
-    assert_eq!(budget.cost_cap, Some(10_000_000));
+    assert_eq!(budget.spent, 0);
 }
 
 /// A child whose run ended writes nothing more: its component is free, also before the
@@ -717,9 +743,10 @@ async fn a_blocked_child_stays_blocked_and_its_request_never_reaches_the_lead() 
     assert_ne!(status("lead"), ThreadRunStatus::Blocked);
 }
 
-/// The user's message ends the wait by a signal; the threads go on.
+/// The user's message does not end the wait: the wait goes on, and the run takes the
+/// message at its next step, with the result.
 #[tokio::test]
-async fn a_message_of_the_user_ends_the_wait_and_the_model_reads_it() {
+async fn a_message_of_the_user_does_not_end_the_wait_and_the_model_reads_it() {
     use crate::agent::{NewQueued, QueuedFrom};
     let wait = json!({ "until": "all", "timeout_secs": 900 });
     let mut lead = Lead::new(vec![
@@ -729,6 +756,7 @@ async fn a_message_of_the_user_ends_the_wait_and_the_model_reads_it() {
     lead.child("kid", "a", None);
     let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
     host.set("kid", ThreadRunStatus::Working);
+    let later = Arc::clone(&host);
     let store = ThreadStore::new(&lead.root);
     let id = lead.thread.id.clone();
     tokio::spawn(async move {
@@ -736,18 +764,20 @@ async fn a_message_of_the_user_ends_the_wait_and_the_model_reads_it() {
         ThreadQueue::open(&store)
             .push(&id, NewQueued::new("stop there", QueuedFrom::User))
             .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        later.set("kid", ThreadRunStatus::Done);
     });
     let started = Instant::now();
     let saver = ThreadSaver::new(ThreadStore::new(&lead.root), 0).steered();
     lead.run(Some(&*host), Some(&saver), false).await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(4), "no 5 s tick");
+    assert!(
+        started.elapsed() >= Duration::from_millis(350),
+        "the message did not end the wait"
+    );
     let results = lead.results();
     let (result, is_error) = &results[0];
-    assert!(
-        !is_error && result.contains("the user sent a message"),
-        "{result}"
-    );
-    assert!(result.contains("`kid` working"), "{result}");
+    assert!(!is_error && result.starts_with("wait ended"), "{result}");
+    assert!(result.contains("`kid` done"), "{result}");
     assert!(host.cancels.lock().unwrap().is_empty(), "the child goes on");
     assert!(lead.thread.parked_wait.is_none());
     let sent = format!("{:?}", lead.requests()[1].messages.last());
@@ -1153,98 +1183,6 @@ async fn a_replayed_prompt_thread_queues_once_on_a_working_child() {
 }
 
 #[test]
-fn the_cost_cap_is_ten_dollars_unless_the_user_sets_it() {
-    assert_eq!(ThreadTools::cost_cap(None), Some(10_000_000));
-    assert_eq!(ThreadTools::cost_cap(Some("2.5")), Some(2_500_000));
-    assert_eq!(ThreadTools::cost_cap(Some("off")), None);
-    for bad in ["-1", "0", "lots", "NaN"] {
-        assert_eq!(ThreadTools::cost_cap(Some(bad)), Some(10_000_000), "{bad}");
-    }
-    // A user-level key: a repo file cannot set it.
-    let home = crate::scope::TestRepo::new("lead-cap-home");
-    let root = crate::scope::TestRepo::new("lead-cap-repo");
-    std::fs::create_dir_all(home.join(".connor")).unwrap();
-    std::fs::create_dir_all(root.join(".connor")).unwrap();
-    std::fs::write(
-        root.join(".connor.jsonc"),
-        r#"{ "threads": { "costCap": 1000 } }"#,
-    )
-    .unwrap();
-    std::fs::write(
-        root.join(".connor/settings.local.jsonc"),
-        r#"{ "threads": { "costCap": "off" } }"#,
-    )
-    .unwrap();
-    let key = LayeredSettings::key_of_env(COST_CAP_ENV).unwrap();
-    let resolve = || {
-        LayeredSettings::load(Some(&home), &root)
-            .unwrap()
-            .resolve(key, &|_| None)
-            .value
-    };
-    assert_eq!(resolve(), None, "repo files are ignored");
-    std::fs::write(
-        home.join(".connor/settings.jsonc"),
-        r#"{ "threads": { "costCap": 3 } }"#,
-    )
-    .unwrap();
-    assert_eq!(resolve().as_deref(), Some("3"));
-}
-
-#[tokio::test]
-async fn the_cost_cap_refuses_spawns_and_prompts() {
-    let mut lead = Lead::new(vec![
-        calls(vec![
-            ("l1".to_string(), "list_threads", json!({})),
-            spawn_call("s1", "b"),
-            prompt_call("p1", "kid"),
-        ]),
-        text("ok"),
-    ]);
-    lead.child("kid", "a", None);
-    lead.child("old", "c1", None);
-    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
-    host.set("kid", ThreadRunStatus::Done);
-    host.set("old", ThreadRunStatus::Done);
-    // $6 + $4 = the default cap of $10.
-    host.costs.lock().unwrap().extend([
-        ("kid".to_string(), 6_000_000),
-        ("old".to_string(), 4_000_000),
-    ]);
-    lead.send(Some(&*host)).await;
-    let results = lead.results();
-    assert!(
-        results[0]
-            .0
-            .contains("spent by your threads: about $10.00 of the user's cap of $10.00"),
-        "{}",
-        results[0].0
-    );
-    for refused in &results[1..] {
-        assert!(refused.1);
-        assert!(refused.0.contains("cost cap reached"), "{}", refused.0);
-    }
-    assert_eq!(lead.children().len(), 2, "no new child");
-    assert!(host.prompts.lock().unwrap().is_empty());
-
-    // Under the cap, both run.
-    let mut lead = Lead::new(vec![
-        calls(vec![spawn_call("s1", "b"), prompt_call("p1", "kid")]),
-        text("ok"),
-    ]);
-    lead.child("kid", "a", None);
-    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
-    host.set("kid", ThreadRunStatus::Done);
-    host.costs
-        .lock()
-        .unwrap()
-        .insert("kid".to_string(), 9_990_000);
-    lead.send(Some(&*host)).await;
-    let results = lead.results();
-    assert!(results.iter().all(|(_, err)| !err), "{results:?}");
-}
-
-#[test]
 fn a_child_model_is_checked_against_the_managed_locks() {
     let home = crate::scope::TestRepo::new("lead-lock-home");
     let root = crate::scope::TestRepo::new("lead-lock-repo");
@@ -1459,7 +1397,7 @@ async fn spawn_thread_from_a_stopped_child_starts_at_its_branch() {
 }
 
 #[tokio::test]
-async fn a_plan_lead_spawns_only_read_only_children_and_they_overlap_nothing() {
+async fn a_plan_lead_spawns_only_read_only_children() {
     let mut lead = Lead::new(vec![
         calls(vec![
             spawn_with("s1", "a", json!({ "plan": true })),
@@ -1570,7 +1508,7 @@ async fn thread_options_lists_providers_with_a_key_and_why_others_are_refused() 
 }
 
 #[test]
-fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
+fn thread_options_follows_the_managed_locks_and_the_spend_of_the_threads() {
     let home = crate::scope::TestRepo::new("lead-options-home");
     let root = crate::scope::TestRepo::new("lead-options-repo");
     std::fs::create_dir_all(home.join(".connor")).unwrap();
@@ -1596,7 +1534,7 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
     rows[0].cost.micro_usd = Some(3_000_000);
     let children: Vec<&ThreadSummary> = rows.iter().collect();
     let locks = settings.managed_locks();
-    let options_with = |cap: Option<u64>, settings: Option<&LayeredSettings>, cli_runs| {
+    let options_with = |settings: Option<&LayeredSettings>, cli_runs| {
         ThreadTools::options(&OptionsInput {
             lead: &lead,
             pool: Some(&pool),
@@ -1606,30 +1544,32 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
                 .find(|l| l.key == "model.name")
                 .map(|l| l.value.as_str()),
             children: &children,
-            cap,
             cli_runs,
             plan: false,
         })
     };
-    let options = |cap: Option<u64>| options_with(cap, Some(&settings), Some((0, 10)));
-    assert!(!options(None).contains("without a price"));
-    let text = options(Some(10_000_000));
+    let options = || options_with(Some(&settings), Some((0, 10)));
+    let text = options();
     // The managed provider lock refuses CLI instances too (#783).
     assert!(
         text.contains("- CLI instances (`cli:<id>`): `model.provider` is locked"),
         "{text}"
     );
+    assert!(
+        text.contains("spent by your threads: about $3.00 (estimates)"),
+        "{text}"
+    );
     // Without a lock: the CLI run cap, or a host that runs no CLI threads.
-    let text = options_with(None, None, Some((3, 10)));
+    let text = options_with(None, Some((3, 10)));
     assert!(text.contains("3 of the user's 10 CLI runs used"), "{text}");
-    let text = options_with(None, None, Some((10, 10)));
+    let text = options_with(None, Some((10, 10)));
     assert!(
         text.contains("CLI run cap reached (10 of the user's 10 runs)"),
         "{text}"
     );
-    let text = options_with(None, None, None);
+    let text = options_with(None, None);
     assert!(text.contains("this frontend does not run them"), "{text}");
-    let text = options(Some(10_000_000));
+    let text = options();
     assert!(
         text.contains("- `anthropic`: only `m` (managed lock)"),
         "{text}"
@@ -1638,13 +1578,6 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
         text.contains("- `openai`: `model.provider` is locked"),
         "{text}"
     );
-    assert!(
-        text.contains("about $3.00 of the user's cap of $10.00 ($7.00 left)"),
-        "{text}"
-    );
-    let text = options(Some(2_000_000));
-    assert!(text.contains("cost cap reached"), "{text}");
-    assert!(options(None).contains("(no cost cap)"));
 }
 
 fn stop_call(id: &str, child: &str, reason: Option<&str>) -> (String, &'static str, Value) {

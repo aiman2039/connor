@@ -2103,18 +2103,6 @@
       {
         "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
         "kind": "StaticMethod",
-        "name": "cost_cap",
-        "signature": "pub fn cost_cap() -> Option<u64>"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
-        "kind": "StaticMethod",
-        "name": "cost_cap_reached",
-        "signature": "pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
-        "kind": "StaticMethod",
         "name": "lead_budget",
         "signature": "pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget"
       },
@@ -2129,12 +2117,6 @@
         "kind": "Field",
         "name": "cli_runs",
         "signature": "pub cli_runs: u32"
-      },
-      {
-        "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
-        "kind": "Field",
-        "name": "cost_cap",
-        "signature": "pub cost_cap: Option<u64>"
       },
       {
         "path": "connor_backend::agent::runner::thread_tools::LeadBudget",
@@ -7744,19 +7726,13 @@
         "path": "connor_backend::agent::threads::wake::LeadWake",
         "kind": "StaticMethod",
         "name": "ready",
-        "signature": "pub fn ready(store: &ThreadStore, lead: &str, rows: &[ThreadSummary]) -> Result<bool, StoreError>"
+        "signature": "pub fn ready(store: &ThreadStore, lead: &str) -> Result<bool, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::wake::LeadWake",
         "kind": "StaticMethod",
         "name": "set",
         "signature": "pub fn set(store: &ThreadStore, id: &str, on: bool) -> Result<ThreadHeader, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::threads::wake::LeadWake",
-        "kind": "StaticMethod",
-        "name": "within_cap",
-        "signature": "pub fn within_cap(rows: &[ThreadSummary], lead: &str) -> bool"
       }
     ],
     "apps/backend/src/agent/toolbox": [
@@ -8855,6 +8831,12 @@
       {
         "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
         "kind": "StaticMethod",
+        "name": "local_settings",
+        "signature": "pub fn local_settings(path: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
         "name": "plan_allows_line",
         "signature": "pub fn plan_allows_line(command: &str) -> bool"
       },
@@ -8863,6 +8845,12 @@
         "kind": "StaticMethod",
         "name": "preview_write",
         "signature": "pub fn preview_write(workspace_root: &Path, name: &str, input: &Value) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "protected_dir",
+        "signature": "pub fn protected_dir(path: &Path) -> Option<&'static str>"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::ToolHelpers",

@@ -45,12 +45,15 @@ mod hook_runs;
 mod prompt;
 #[path = "runner_reads.rs"]
 mod reads;
+#[path = "runner_spawns.rs"]
+mod spawns;
 #[path = "runner_threads.rs"]
 mod thread_tools;
 
 use delegates::DelegateBatch;
 use hook_runs::{HookedCall, JobWait};
 use reads::ReadBatch;
+use spawns::SpawnBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
 
@@ -864,6 +867,14 @@ impl AgentRunner<'_> {
                 index += reads;
                 continue;
             }
+            // So do consecutive `spawn_thread` calls: each child starts in its own worktree.
+            let spawns = SpawnBatch::len(&calls[index..], &ahead);
+            if spawns > 1 {
+                let batch = &calls[index..index + spawns];
+                results.extend(self.run_spawns(thread, hooks, batch, on_event).await);
+                index += spawns;
+                continue;
+            }
             // So do consecutive `delegate` calls to components that do not overlap.
             let delegates =
                 DelegateBatch::len(self.workspace_root, thread, &calls[index..], &ahead);
@@ -1049,8 +1060,6 @@ impl AgentRunner<'_> {
                 };
             }
             let cancel = thread.cancel.clone();
-            let thread_id = thread.id.clone();
-            let steered = thread.steered.clone();
             let mut gate = gate;
             let outcome = loop {
                 let ctx = ToolContext {
@@ -1071,20 +1080,11 @@ impl AgentRunner<'_> {
                         None => std::future::pending().await,
                     }
                 };
-                let message = async {
-                    match self.saver {
-                        Some(saver) => saver.message_waits_for(&thread_id, &steered).await,
-                        None => std::future::pending().await,
-                    }
-                };
+                // A message of the user does not stop the call: the run takes it at its next
+                // step (`take_messages`), with the results of this step.
                 let outcome = tokio::select! {
                     biased;
                     () = cancelled => break 'run (format!("not finished: {CANCELLED}"), true, true),
-                    () = message => break 'run (
-                        "not finished: the user sent a new message, which is next".to_string(),
-                        true,
-                        true,
-                    ),
                     outcome = work => outcome,
                 };
                 // `permissions: auto` (#848): the call runs as if the user allowed it once,

@@ -282,34 +282,40 @@ messages). Each message has an id, its text, who queued it (`user`; `later` for
 `/queue add`; `cli`; `wake`; or `lead` with the lead's id) and when. The TUI composer and a lead's `prompt_thread` add to the same
 queue, and the thread view lists it (`queued`), so it survives a restart.
 
-- Steering: a run of an API thread in `connor tui` reads your messages (`user`) between two
-  steps: after the tool results, before the next model call. It takes all that wait, in
+- Steering: a steered run (`connor tui`, `connor chat`, `connor acp`) reads your messages
+  (`user`) between two steps: after the tool results, before the next model call. It takes all that wait, in
   order. The other messages keep their order and wait for the next run.
-  - A command or a model call that runs is not interrupted; Esc stops it. Nothing is read
-    while the thread waits for your approval, or before the first step of a new message.
+  - A command or a model call that runs is not interrupted by a message; Esc stops it.
+    Nothing is read while the thread waits for your approval, or before the first step of a
+    new message.
   - The `user_prompt_submit` hooks run on each message. A block drops only that message,
     with a notice. A cancel in a hook keeps it in the queue.
-  - Your message ends an open `wait_threads` at once. The threads go on, and the result
-    says how each one stands.
+  - Your message does not end an open `wait_threads`: the wait goes on, and the run reads
+    the message with the result. The threads go on.
   - The turn stays one turn: its limits, checks and gate do not start again. Compaction
     keeps your message with the first request.
   - The thread is saved with the message and its queue id before the queue loses it, so a
     crash does not lose a message or send it twice.
   - `/queue add <text>` keeps a message for after the run.
   - A thread on a CLI instance: Claude and Codex take the messages through
-    `_session/steering`. In `connor tui` they get it at once: Claude moves a command that
-    runs to the background and answers. A run without background work (`connor chat`) waits
-    for the command, because the end of the turn would stop it. What
-    waits when a turn starts goes along with its prompt. A message leaves the queue only when
-    the agent took it. An agent without `_session/steering` gets one message per run.
-  - `connor acp`, and `connor chat` with an API thread, do not read the queue.
-- When a run ends done or at the step limit, the process that ran it (`connor tui`) starts
-  the first queued message as the next run. The run hands its run lock to the next run, so
-  no other message or client gets in between.
+    `_session/steering`. The turns of `connor tui` (the open thread and its children) and
+    of `connor acp` keep background work on, so they get the message also while a command
+    runs: Claude moves the command to the background and answers. A run without background
+    work (`connor chat`) waits for the command, because the end of the turn would stop it.
+    What waits when a turn starts goes along with its prompt. A message leaves the queue
+    only when the agent took it. An agent without `_session/steering` gets one message per
+    run.
+  - `connor chat` and `connor acp` read the queue too (their runs are steered). A prompt
+    that an editor sends while its session runs a turn joins the thread's queue instead of
+    an error; the answer waits for the end of that turn.
+- When a run ends, the process that ran it (`connor tui`) starts the first queued message
+  as the next run (`ThreadQueue::drains_after`): also after a hook block and after an
+  error. The run hands its run lock to the next run, so no other message or client gets in
+  between.
 - A pause for an approval does not drain the queue: the queue waits until the user
-  decides. Then the run reads the user's messages after that step. A cancel, a hook block or an error keeps the queue for
-  the user (the TUI says so); nothing is put back in the input. A cancel that comes as
-  the run ends keeps the queue too.
+  decides. Then the run reads the user's messages after that step. A cancel keeps the
+  queue for the user (the TUI says so); nothing is put back in the input. A cancel that
+  comes as the run ends keeps the queue too.
 - No model call after a restart without the user: nothing drains at start-up. After
   opening a thread in `connor tui` a kept queue waits, the same way an interrupted
   `wait_threads` waits for Resume. It goes on only when the user acts: Send now
@@ -685,15 +691,18 @@ A lead thread starts other threads and follows them.
     plan mode and stays in it (`plan_locked` in its state record): every run turns plan
     mode back on, the model has no way out, and the user's `/plan off` (in the TUI) is
     refused; fork it to change files. It still gets its own worktree. It writes
-    nothing, so it does not count for the no-overlap rule (as the new child or as an
-    active one); it does count toward the 5 working children and the cost cap.
+    nothing; it counts toward the 5 working children.
     `list_threads` marks it `read-only`.
+    The `spawn_thread` calls of one message start at the same time
+    (`agent/runner_spawns.rs`): each child has its own worktree, so they do not wait for
+    each other (or for an active child on the same component). The working children of
+    the lead count once for the whole message: the calls past the limit are refused.
   - `thread_options {}` (#782): what `spawn_thread` accepts now: the lead's own
     model (the default), each provider and API instance with a key and its models (the
     short list `/model` shows; a managed `model.name` lock shows only that model), the
     ones refused and why (a managed lock via `LayeredSettings::model_conflict_in`, no
     key; CLI instances when the host runs none or the CLI run cap is reached), the working
-    children left of 5, the spend against `threads.costCap` (or "cost cap reached") and
+    children left of 5, the estimated spend of your threads and
     the CLI runs used of `threads.cliRuns`. Keys come from the host's model pool
     (`ThreadHost::pool`). Read-only; runs in plan mode.
   - `list_threads {}`: the lead's children: status, how the last run ended (`done`,
@@ -706,7 +715,9 @@ A lead thread starts other threads and follows them.
     the threads stop working (done, error, blocked or idle), on the same attention
     signal (a run here starts or ends, a thread is seen) and every 5 s. `ids` default: the working children. `timeout_secs` is at most 900
     (`STALL_AFTER_TOOL`, so a waiting lead is not flagged stalled). No model call is made
-    while it waits; a cancel of the lead ends the wait at once. While it waits, the run
+    while it waits; a cancel of the lead ends the wait at once. A message of the user does
+    not end it: the wait goes on, and the run reads the message at its next step, with
+    the result. While it waits, the run
     sends `threads_waiting { tool_call_id, threads }` (display only, not saved):
     `connor tui` shows "waiting on N threads" until the call's result.
     The wait is saved in the lead (`parked_wait` in its state record: the call id, the
@@ -721,8 +732,7 @@ A lead thread starts other threads and follows them.
     Refused for an archived child and for a thread the lead did not start. The child's
     header keeps the call id (`prompted_by_call`, saved before its run starts) and a
     queued message keeps it too, so a replayed call (same call id) sends or queues
-    nothing twice. A queued prompt counts toward the 10 calls per turn and is checked
-    against the cost cap when it is queued.
+    nothing twice. A queued prompt counts toward the 10 calls per turn.
   - `stop_thread { id, reason? }` (#779): stops a working child the lead started, through
     `ThreadHost::cancel`: the same path as the user's Stop (the child's `RunCancel` in
     `connor tui`), so the child's run ends `cancelled`
@@ -737,32 +747,25 @@ A lead thread starts other threads and follows them.
 - Limits (constants, not settings): 5 children working or waiting for approval at once
   per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
   `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
-  keeps `delegate` with its own limits). A new child must not overlap an active child
-  (one that works or waits for your approval): neither may be the other or inside it (`.` holds all). A
-  prompted child must not overlap another active child either.
-- Cost cap: the children of one lead may spend `threads.costCap` USD together (default
-  10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
-  children count; a child whose model has no price counts 0, and `thread_options` says how
-  many there are). Once they reach it,
-  `spawn_thread` and `prompt_thread` are refused with the spent sum and the cap; running
-  children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
-  key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo
-  file cannot set it, so a repo cannot raise it.
-- CLI run cap (#783): a child on a CLI instance reports no tokens, so the cost cap cannot
-  hold it. Instead each run of such a child that the lead starts (`spawn_thread` or
+  keeps `delegate` with its own limits). There is no rule that children must not overlap
+  each other: each child writes in its own worktree, and merging is the user's step.
+  `list_threads` ends with the estimated spend of the children (nothing refuses a child
+  for its cost).
+- CLI run cap (#783): a child on a CLI instance reports no tokens, so each run of such a
+  child that the lead starts (`spawn_thread` or
   `prompt_thread`) counts, and one lead may start `threads.cliRuns` of them (default 10;
   `0` = no CLI children), on top of the 5-at-once and depth-1 limits. Once reached, a
   spawn or prompt of a CLI child is refused with the count and the cap; API children go
   on. The count is kept in `~/.connor/repos/<repo>/threads/<lead>.cli_runs.json` (a restart does
   not reset it; a child that failed to start gives its run back). A prompt queued on a working or blocked CLI child (#781) counts when it is queued, even if the queue later drops it. Runs the user starts in
-  the child do not count. Like the cost cap it is a user-level key
+  the child do not count. It is a user-level key
   (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_CLI_RUNS`); no repo file
   sets it.
 - CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate`
   set) gets the six tools from its turn's MCP server (see
   "CLI instances": `delegate` over MCP), beside `delegate`. The implementation is the one
-  of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits, cost
-  cap and CLI run cap; its children default to the lead's CLI instance. In plan mode
+  of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits and
+  CLI run cap; its children default to the lead's CLI instance. In plan mode
   the permission gate refuses the lead tools (see [Plan mode](#plan-mode)). `wait_threads` waits inside the MCP call (the adapter's own MCP
   timeout may end it sooner; pass a shorter `timeout_secs`); a stopped turn or a
   cancelled call ends it. Approvals stay with the user as above: no MCP tool approves,
@@ -813,11 +816,10 @@ A lead thread starts other threads and follows them.
   comes while it waits joins it. After 2 s (`LeadWake::SETTLE`, so children that end
   close together give one run) the wake item starts as a lead run when the lead has no
   run, no request waits for the user's approval, it has no interrupted wait, the wake
-  item is first in the queue (no kept message waits before it) and the children's cost
-  cap is not reached (`LeadWake::ready`). A lead that runs takes the note when its run
-  ends done, like any queued message; once the cap is reached a wake item does not start
-  there either. So there is one wake run at a time per lead, and the lead holds no run
-  open while it waits. Otherwise the note waits in the lead's queue for the user (Send
+  item is first in the queue (no kept message waits before it) (`LeadWake::ready`). A
+  lead that runs takes the note when its run ends, like any queued message. So there is
+  one wake run at a time per lead, and the lead holds no run open while it waits.
+  Otherwise the note waits in the lead's queue for the user (Send
   now, `/queue send`, or drop it). After a restart the switch stays, but nothing fires
   by itself: a note kept over the restart waits for the user, as an interrupted wait
   waits for Resume (#746). Turning the switch on starts a note that already waits, when
@@ -1288,7 +1290,6 @@ first source that sets it, highest first:
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned indexers (rust-analyzer, scip-typescript, scip-python, scip-go) without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `permissions` | `CONNOR_PERMISSIONS` | `auto` (calls that need approval run without asking; `ask`: they stop and ask; see [Permissions](#permissions-auto-or-ask)) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only; the `mode` of `~/.connor/permissions.jsonc` comes after the variable and before `~/.connor/settings.jsonc` |
-| `threads.costCap` | `CONNOR_THREADS_COST_CAP` | `10` (USD the children of one lead thread may spend, estimated; `off` = no cap; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `threads.cliRuns` | `CONNOR_THREADS_CLI_RUNS` | `10` (runs of children on CLI instances one lead thread may start; `0` = none; see "Lead threads") | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `rules.budgetTokens` | `CONNOR_RULES_BUDGET_TOKENS` | `128000` (estimated tokens of the rule files before the warning that they are re-sent every turn; see [Rules](#rules)) | yes |
 | `steps` | `CONNOR_STEPS` | `short` (`each`: one line for each step; `full`: with its output; how the TUI shows the agent's steps at the start, Ctrl+O switches) | no |
