@@ -2999,6 +2999,76 @@ async fn a_todo_item_left_in_progress_is_pending_when_the_run_ends() {
 }
 
 #[tokio::test]
+async fn a_paused_run_keeps_its_todo_item_in_progress() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [{ "text": "write", "status": "in_progress" }] }),
+        ),
+        call(
+            "c2",
+            "write_file",
+            json!({ "path": "b/new.txt", "content": "x" }),
+        ),
+        text("written"),
+    ]);
+    assert!(matches!(f.send("write b").await, RunEnd::Paused(_)));
+    assert_eq!(
+        f.thread.todos[0].status,
+        crate::agent::TodoStatus::InProgress,
+        "a run that waits still works on its step"
+    );
+    assert_eq!(
+        f.resume(Decision::Deny).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
+async fn a_command_run_lowers_a_stale_todo_item() {
+    let mut f = Fixture::new(Vec::new());
+    f.thread.todos = vec![crate::agent::TodoItem {
+        text: "read".to_string(),
+        status: crate::agent::TodoStatus::InProgress,
+    }];
+    assert_eq!(
+        f.command(&["ls", "a"]).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
+async fn a_gate_override_lowers_the_todo_item_of_the_run() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [{ "text": "add", "status": "in_progress" }] }),
+        ),
+        write_manifest(),
+        text("done"),
+        text("still done"),
+    ]);
+    gated_repo(&f);
+    assert!(matches!(
+        f.send("add a package").await,
+        RunEnd::Paused(Approval::TurnGate { .. })
+    ));
+    assert_eq!(
+        f.thread.todos[0].status,
+        crate::agent::TodoStatus::InProgress
+    );
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
 async fn a_todo_item_in_progress_in_a_saved_thread_is_pending_on_its_next_run() {
     let mut f = Fixture::new(vec![text("ok")]);
     f.thread.todos = vec![crate::agent::TodoItem {

@@ -214,6 +214,8 @@ impl AgentRunner<'_> {
             },
         );
         self.run_checks(thread, on_event).await;
+        // The run ends here: no item stays `in_progress`.
+        Self::rest_todos(thread, on_event);
         if thread.cancel_requested() {
             return Self::end_cancelled(thread, on_event);
         }

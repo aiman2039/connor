@@ -395,6 +395,7 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
+        Self::rest_todos(thread, on_event);
         if thread.cancel_requested() {
             return Self::end_cancelled(thread, on_event);
         }
@@ -548,6 +549,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Command)?;
+        Self::rest_todos(thread, on_event);
         Self::step(thread, RunEvent::Command, on_event)?;
         let call = ToolCall {
             id: format!("cmd_{}", crate::scope::NewId::next()),
@@ -1471,6 +1473,7 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
+        Self::rest_todos(thread, on_event);
         Self::recover(thread)?;
         let Some(cut) = Self::compact_cut(thread) else {
             Self::emit(

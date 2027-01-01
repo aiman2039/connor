@@ -52,7 +52,7 @@ impl TodoHelpers {
     pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "todo".to_string(),
-            description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when you finish it. Mark the last item `done` (or clear the list) before your turn ends: no item stays `in_progress` after a turn. The user sees the list.".to_string(),
+            description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when you finish it. Mark the last item `done` (or clear the list) before your turn ends: a run that ends lowers an item left `in_progress` back to `pending`. The user sees the list.".to_string(),
             input_schema: json!({ "type": "object", "properties": {
                 "items": { "type": "array", "items": { "type": "object", "properties": {
                     "text": { "type": "string" },
