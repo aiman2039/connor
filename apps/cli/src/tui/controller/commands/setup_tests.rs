@@ -679,3 +679,35 @@ async fn an_init_that_ends_leaves_another_window_open() {
     let title = c.app.overlay.as_ref().map(|o| o.title.clone());
     assert!(title.is_some_and(|t| t != INIT_TITLE), "help stays open");
 }
+
+#[test]
+fn the_progress_of_a_run_fits_a_narrow_screen_and_says_what_goes_on() {
+    use std::time::{Duration, Instant};
+    let mut run = crate::init_preview::RunProgress::sample(47, 400, Duration::from_secs(750));
+    run.reviews("c1", 98, Some(true));
+    run.reviews("c2", 2, Some(false));
+    run.reviews("c3", 8, None);
+    let lines = Controller::run_lines(&run, Instant::now());
+    assert_eq!(lines[0], "47 components · 8 workers");
+    assert_eq!(
+        lines[1],
+        format!("{}{}  100 of ~400 requests", "█".repeat(6), "░".repeat(18))
+    );
+    assert!(lines[2].starts_with("12m 3"), "{lines:?}");
+    assert!(lines[2].contains(" · about 38 min left"), "{lines:?}");
+    assert_eq!(
+        lines[3..],
+        [
+            "Components: 1 in review",
+            "Failed requests: 2",
+            "Now 8 open: Review c3"
+        ]
+    );
+    assert!(lines.iter().all(|l| l.chars().count() <= 56), "{lines:?}");
+
+    // More requests than the estimate (corrections): the bar is full, and no time is left.
+    run.reviews("c1", 400, Some(true));
+    let lines = Controller::run_lines(&run, Instant::now());
+    assert!(lines[1].starts_with(&"█".repeat(24)), "{lines:?}");
+    assert!(!lines[2].contains("left"), "{lines:?}");
+}

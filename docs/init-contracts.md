@@ -49,7 +49,7 @@ Esc hides the progress window and the work goes on, also when you open another t
 The preview sends source text to the selected model. There is no default call limit.
 Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
 Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API model.
-The progress bar counts requests against the estimate. Files without indexed definitions still get source review and appear as warnings.
+The progress bar counts answered requests against the estimate; corrections and retries can go past it. The window also shows the time, about how long the rest takes, the components in each step and failed requests. Files without indexed definitions still get source review and appear as warnings.
 If components need setup, apply that preview first and repeat the command.
 The TUI shows progress and reviews the final contracts before it offers the diff.
 When a review rejects prose, the model makes small corrections, and all source ranges of the component are reviewed again with the new text. The correction stays only when all of them pass.

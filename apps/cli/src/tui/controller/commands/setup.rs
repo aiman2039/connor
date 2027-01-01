@@ -8,27 +8,41 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
 
 use connor_backend::commands::{CustomCommand, CustomCommands, ParsedCommand};
 use connor_backend::init::{
     ApplyProposal, InitTarget, RefreshInput, SpecInitHelpers, SpecProposal,
 };
-use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
+use connor_backend::llm::{JsonAskInput, ModelClient, RateLimit, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
 use crate::analysis::{DEFAULT_WORKERS, MAX_WORKERS};
-use crate::init_preview::{AutoPlan, AutoPreview, AutoWork, PlanRun, PreviewOptions, Scanned};
+use crate::init_preview::{
+    AutoPlan, AutoPreview, AutoWork, Phase, PlanRun, PreviewOptions, RunProgress, Scanned,
+};
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
+use crate::tui::view::render::Render;
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
+
+/// The cells of the progress bar.
+const BAR_CELLS: usize = 24;
+
+/// What a repository preview does now: `text` first, then how far its run is.
+#[derive(Clone)]
+pub struct InitProgress {
+    text: String,
+    run: Option<RunProgress>,
+}
 
 /// What a finished `/init` task found.
 pub enum InitDone {
     Created { file: String, content: String },
     Proposal(SpecProposal),
-    Progress(String),
+    Progress(Box<InitProgress>),
     Planned(Box<AutoRun>),
     Preview(AutoPreview),
 }
@@ -61,7 +75,7 @@ impl AutoRun {
         self,
         work: AutoWork,
         stop: tokio::sync::watch::Sender<()>,
-        progress: &(dyn Fn(String) + Sync),
+        progress: &(dyn Fn(InitProgress) + Sync),
     ) -> Result<InitDone, String> {
         let Self {
             label,
@@ -77,8 +91,13 @@ impl AutoRun {
             work,
             stop,
         };
-        plan.run(run, |line| progress(format!("{label}\n{line}")))
-            .map(InitDone::Preview)
+        plan.run(run, |run| {
+            progress(InitProgress {
+                text: label.clone(),
+                run: Some(run),
+            });
+        })
+        .map(InitDone::Preview)
     }
 }
 
@@ -87,8 +106,8 @@ pub struct InitTask {
     /// The only receiver, for a repository preview: dropping it (`/init --stop`, or the end
     /// of the UI) cancels all its requests.
     preview: Option<tokio::sync::watch::Receiver<()>>,
-    /// The last progress text.
-    progress: String,
+    /// The last progress.
+    progress: InitProgress,
 }
 
 /// What the background task needs.
@@ -182,10 +201,10 @@ impl Controller {
     /// Runs `work` in the background and shows its progress in the window.
     fn auto_task(
         &mut self,
-        progress: String,
+        text: String,
         work: impl FnOnce(
             tokio::sync::watch::Sender<()>,
-            &(dyn Fn(String) + Sync),
+            &(dyn Fn(InitProgress) + Sync),
         ) -> Result<InitDone, String>
         + Send
         + 'static,
@@ -193,11 +212,12 @@ impl Controller {
         let (tx, rx) = std::sync::mpsc::channel();
         let (stop, lifetime) = tokio::sync::watch::channel(());
         self.bridge.handle().spawn_blocking(move || {
-            let result = work(stop, &|line| {
-                let _ = tx.send(Ok(InitDone::Progress(line)));
+            let result = work(stop, &|progress| {
+                let _ = tx.send(Ok(InitDone::Progress(Box::new(progress))));
             });
             let _ = tx.send(result);
         });
+        let progress = InitProgress { text, run: None };
         self.app.overlay = Some(Self::progress_window(&progress));
         self.set_init_aside();
         // A new run of the repository replaces what the last one left.
@@ -354,18 +374,73 @@ impl Controller {
         Ok((agent, options))
     }
 
-    fn progress_window(progress: &str) -> Overlay {
-        Overlay::new(
-            INIT_TITLE,
-            progress
-                .lines()
-                .chain([
-                    "Preview only · No files applied",
-                    "Esc hides this, and the work goes on · /init --stop cancels it",
-                ])
-                .map(str::to_owned)
-                .collect(),
-        )
+    fn progress_window(progress: &InitProgress) -> Overlay {
+        let mut lines: Vec<String> = progress.text.lines().map(str::to_owned).collect();
+        if let Some(run) = &progress.run {
+            lines.extend(Self::run_lines(run, Instant::now()));
+        }
+        lines.extend(
+            [
+                "",
+                "No file changes before you apply the preview.",
+                "Esc hides this, and the work goes on.",
+                "/init --stop ends it; the next run asks only what is left.",
+            ]
+            .map(str::to_owned),
+        );
+        Overlay::new(INIT_TITLE, lines)
+    }
+
+    /// How far the run is, in lines that stay whole on a narrow screen.
+    fn run_lines(run: &RunProgress, now: Instant) -> Vec<String> {
+        let limit = run
+            .max_calls
+            .map_or_default(|n| format!(" · at most {n} requests"));
+        let ended = run.answered + run.failed;
+        let cells = (ended * BAR_CELLS)
+            .checked_div(run.estimate)
+            .unwrap_or_default()
+            .min(BAR_CELLS);
+        let left = run.left(now).map_or_default(|left| {
+            let ms = u64::try_from(left.as_millis()).unwrap_or(u64::MAX);
+            format!(" · about {} left", RateLimit::span(ms))
+        });
+        let mut lines = vec![
+            format!(
+                "{} components · {} workers{limit}",
+                run.components(),
+                run.workers
+            ),
+            format!(
+                "{}{}  {ended} of ~{} requests",
+                "█".repeat(cells),
+                "░".repeat(BAR_CELLS - cells),
+                run.estimate
+            ),
+            format!("{}{left}", Render::clock(run.elapsed(now).as_secs())),
+        ];
+        let reached: Vec<String> = [
+            (Phase::Draft, "drafted"),
+            (Phase::Review, "in review"),
+            (Phase::Correct, "corrected"),
+        ]
+        .into_iter()
+        .filter_map(|(phase, name)| {
+            let count = run.reached(phase);
+            (count > 0).then(|| format!("{count} {name}"))
+        })
+        .collect();
+        if !reached.is_empty() {
+            lines.push(format!("Components: {}", reached.join(" · ")));
+        }
+        if run.failed > 0 {
+            lines.push(format!("Failed requests: {}", run.failed));
+        }
+        if let Some((count, phase, target)) = run.open() {
+            let target: String = target.chars().take(140).collect();
+            lines.push(format!("Now {count} open: {} {target}", phase.name()));
+        }
+        lines
     }
 
     /// `/init --stop`: the open model requests end, and no more start. Finished analyses
@@ -463,7 +538,10 @@ impl Controller {
         self.init = InitState::Asking(InitTask {
             result: rx,
             preview: None,
-            progress: String::new(),
+            progress: InitProgress {
+                text: String::new(),
+                run: None,
+            },
         });
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
@@ -560,18 +638,27 @@ impl Controller {
         let InitState::Asking(task) = &mut self.init else {
             return;
         };
-        let result = match task.result.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
-        };
-        if let Ok(InitDone::Progress(line)) = &result {
-            task.progress.clone_from(line);
-            if self.overlay_is(INIT_TITLE) {
-                self.app.overlay = Some(Self::progress_window(line));
+        let result = loop {
+            match task.result.try_recv() {
+                Ok(Ok(InitDone::Progress(progress))) => task.progress = *progress,
+                Ok(result) => break result,
+                Err(TryRecvError::Empty) => {
+                    // Also without news: the time goes on.
+                    if task.preview.is_some()
+                        && let Some(view) = &self.app.overlay
+                        && view.title == INIT_TITLE
+                    {
+                        let scroll = view.scroll;
+                        let window = Self::progress_window(&task.progress);
+                        self.app.overlay = Some(Overlay { scroll, ..window });
+                    }
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    break Err("the /init task stopped".to_string());
+                }
             }
-            return;
-        }
+        };
         self.init = InitState::Idle;
         let waiting = matches!(self.app.focus(), Focus::Overlay) && self.overlay_is(INIT_TITLE);
         match result {
