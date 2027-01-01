@@ -285,6 +285,8 @@
   and when the main checkout is dirty (`.connor-state/` excluded), mid-merge/rebase or detached;
   a conflict aborts and leaves the main checkout unchanged;
   optional worktree removal after success (branch kept).
+- Worktree clean-up: `/worktree list` and `/worktree clean [--all] [--builds]` (`controller/commands/cleanup.rs`) are `connor worktree list|clean` in the TUI, without an open thread; `clean` removes only after a confirm.
+- Slash commands that need an open thread only for some actions use `needs_thread_but` (`CommandSpec::asks_for_thread`); require a thread only when the action works on it.
 - Worktree scripts: the main checkout's root `.connor.jsonc` (or its `.connor/settings.local.jsonc`) may set
   `copy` (git-ignored paths copied into a new worktree)
   `scripts.setup` / `scripts.archive` (string = `sh -c`, array = argv; `timeoutSecs`, default 900)
@@ -339,7 +341,7 @@
   each redirect hop checked again (at most 5), 2 MB of body and 20 s per request, HTML as main-content Markdown or plain text,
   decoded in its own charset (the header, the `<meta>` or a BOM, any label of the Encoding Standard through `encoding_rs`),
   other text types as they are, anything else an error that names the type, a 15-minute process cache, and a result that says the text is untrusted data.
-  Read-only: it runs in plan mode and at the same time as other reads, and asks nothing.
+  Read-only: it runs in plan mode and at the same time as other reads; it asks nothing, but with `permissions: ask` it asks once for each new host (not in plan mode).
 - TypeScript verify commands (#646, docs/agent.md "Tools"): in a trusted repo with an OS sandbox,
   `run_command` runs `tsc --noEmit`, `vitest run` and `eslint` (no `--fix`) without asking:
   the tool itself, `npx --no-install <tool>` or `<dir>/node_modules/.bin/<tool>`, never `npm run`/`npm test`.
@@ -350,7 +352,8 @@
   `auto`: a command, an MCP call or a write outside the scope runs without asking (`PermissionMode::allows`; the runner retries the call as approved, `RunLimits::permissions`);
   `ask`: each one stops and asks.
   Always asked or refused, in both modes: plan mode, the API snapshot, the local settings file, the turn-end gate, review fields;
-  in `auto` edits to `.connor.md`, `.connor.jsonc` and tests behind `holds` run, and the unsandboxed escalation runs unless an `ask` rule names it.
+  in `auto` edits to `.connor.md`, `.connor.jsonc` and tests behind `holds` run, but these ask: the unsandboxed escalation, unless an `allow` rule matches it; a change of `hooks`, `checks`, `mcp`, `scripts` or `copy` in `.connor.jsonc` (`ScopeHelpers::meta_needs_user`);
+  a CLI agent's edit of that file that Connor cannot check.
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   The Nextest setup script `permission-prompts` sets `CONNOR_PERMISSIONS=ask`. Local runs use the normal settings.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
@@ -611,7 +614,7 @@
 - API instance base URL (#609 §1, docs/agent.md "API instances"): an API instance in the user-level providers file may set `baseUrl` (http/https, no credentials; `ProviderInstance::refused_base_url`), which wins over the provider's `*_BASE_URL` for that instance only (`ModelSettings::overridden_var`); shown by `connor config show --origin` and `connor providers`.
 - Spec Mermaid check marks (#135, docs/components.md "Render the specs"): `classDef finding` (red) on a component with a `violated` claim, `classDef open` (dashed) on one with only `open` claims; machine transitions read `event [guard] / updates`; `connor spec mermaid --plain` skips the check. A transitive C0010 names the path (`` `a` → `b` → `c` ``) before the hops.
 - Thread message queue (#781, docs/agent.md "Message queue"): messages sent during a run wait in `~/.connor/repos/<repo>/threads/<id>.queue.json` (`agent/threads/queue.rs`, `ThreadQueue`, at most 20; `QueuedMessage` names `user`, `cli` or `lead`); the thread view has `queued`.
-  A run that ends done, at the step limit, on an error or a hook block hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause or a cancel keep the queue.
+  A run that ends done, at the step limit, or on a hook block hands its run lock to a run of the first queued message (`TuiThreads::next_queued`, the TUI's `after_run`); an approval pause, a cancel or an error keep the queue.
   `prompt_thread` on a working or blocked child queues (`ThreadHost::queue`; same turn limit and call-id replay check).
   Nothing drains at start-up: after a restart a kept queue waits until the user acts (Send now / `/queue send`, a new message, or drop), like an interrupted wait's Resume.
 - Steering a run (docs/agent.md "Message queue"): a run whose `ThreadSaver` is `steered()` (`connor tui`, `connor chat`, ACP sessions, API threads) takes the user's queued messages between two steps (`AgentRunner::take_messages`, `ThreadSaver::deliver`); it never aborts a tool call in flight.
