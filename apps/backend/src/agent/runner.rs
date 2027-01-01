@@ -424,6 +424,8 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
+        // Every cancel ends the run, also the ones that never reach `drive`.
+        Self::rest_todos(thread, on_event);
         Self::emit(
             thread,
             on_event,

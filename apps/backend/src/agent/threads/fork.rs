@@ -1,5 +1,6 @@
 //! Forking a thread: a new thread that starts from a finished turn of another.
 
+use crate::agent::TodoHelpers;
 use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
 use crate::scope::ScopeHelpers;
@@ -68,6 +69,8 @@ impl ForkHelpers {
         thread.summary.clone_from(&source.summary);
         thread.plan = source.plan;
         thread.todos.clone_from(&source.todos);
+        // The new thread has no run: an item the source left `in_progress` is `pending` here.
+        TodoHelpers::rest(&mut thread.todos);
         thread.proposal.clone_from(&source.proposal);
         thread.carry_context_from(source);
         Ok(thread)
@@ -165,6 +168,37 @@ mod tests {
             fork(Some(2), None)
                 .unwrap_err()
                 .contains("cannot fork at message 2")
+        );
+    }
+
+    #[test]
+    fn a_fork_rests_an_item_left_in_progress() {
+        let mut src = source();
+        src.todos = vec![
+            crate::agent::TodoItem {
+                text: "read".into(),
+                status: crate::agent::TodoStatus::Done,
+            },
+            crate::agent::TodoItem {
+                text: "fix".into(),
+                status: crate::agent::TodoStatus::InProgress,
+            },
+        ];
+        let fork = ForkHelpers::fork(ForkInput {
+            source: &src,
+            new_id: "new".into(),
+            keep: None,
+            scope: None,
+            goal: None,
+        })
+        .unwrap();
+        let statuses: Vec<_> = fork.todos.iter().map(|i| i.status).collect();
+        assert_eq!(
+            statuses,
+            [
+                crate::agent::TodoStatus::Done,
+                crate::agent::TodoStatus::Pending
+            ]
         );
     }
 }

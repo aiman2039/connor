@@ -694,7 +694,7 @@ async fn delegate_inner() {
 }
 
 /// #1026: a CLI turn that ends with an item `in_progress` leaves it `pending` on the saved
-/// thread, and the TUI gets the changed list.
+/// thread and in the TUI.
 #[test]
 fn a_cli_turn_lowers_a_stale_todo_item_at_its_end() {
     let dir = config_dir("todo");
@@ -727,6 +727,8 @@ async fn todo_inner() {
         items,
         [("read", TodoStatus::Pending), ("fix", TodoStatus::Pending)]
     );
+    let shown: Vec<TodoStatus> = c.app.todos.iter().map(|item| item.status).collect();
+    assert_eq!(shown, [TodoStatus::Pending, TodoStatus::Pending]);
 }
 
 /// #783: a lead on a CLI instance gets the lead tools over its turn's MCP server. Its CLI
