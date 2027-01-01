@@ -23,7 +23,8 @@ const MAX_REVIEW_DIFF_BYTES: usize = 60_000;
 const MAX_REVIEW_FILE_BYTES: usize = 20_000;
 /// Findings kept from one reply.
 const MAX_FINDINGS: usize = 50;
-const REVIEW_MAX_TOKENS: u32 = 8_000;
+/// No limit but the model's own.
+const REVIEW_MAX_TOKENS: u32 = 0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReviewError {

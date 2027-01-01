@@ -1029,17 +1029,32 @@ async fn step_limit_stops_the_run() {
 }
 
 #[tokio::test]
-async fn max_tokens_with_tool_use_closes_the_calls() {
+async fn a_cut_off_reply_closes_its_calls_and_goes_on() {
     let mut truncated = call("c1", "list_dir", json!({ "path": "a" }));
     truncated.stop = StopReason::MaxTokens;
     let mut f = Fixture::new(vec![truncated, text("ok")]);
-    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::MaxTokens));
-    let results = tool_results(f.thread.messages.last().unwrap());
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    let results = tool_results(&f.thread.messages[2]);
     assert_eq!(results.len(), 1);
     assert!(results[0].1);
-    // The next user message joins that unsent turn instead of starting a new one.
-    f.send("continue").await;
+    // The note is in the same message, and it starts no user turn.
     assert_eq!(f.thread.messages[2].content.len(), 2);
+    assert_eq!(f.thread.turn_start(), 0);
+}
+
+#[tokio::test]
+async fn replies_that_are_always_cut_off_end_the_run() {
+    let cut = || {
+        let mut reply = text("part");
+        reply.stop = StopReason::MaxTokens;
+        reply
+    };
+    let mut f = Fixture::new((0..20).map(|_| cut()).collect());
+    let mut runner = runner(&f.client, &f.root, &f.config);
+    runner.limits.max_steps = 10;
+    let end = runner.send(&mut f.thread, "go", &mut |_| {}).await.unwrap();
+    assert_eq!(end, RunEnd::Done(StopReason::MaxTokens));
+    assert_eq!(f.requests().len(), 6);
 }
 
 #[tokio::test]

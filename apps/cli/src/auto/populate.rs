@@ -76,16 +76,27 @@ impl Populate<'_> {
         let rules_note = Self::rules_note(draft);
         let mut pending = Vec::new();
         for component in self.order() {
-            if let Some(item) = self.prepare(component, draft, &mut outcome)? {
-                pending.push(item);
+            match self.prepare(component, draft, &mut outcome) {
+                Ok(item) => pending.extend(item),
+                Err(reason) if self.asker.keeps_going() => outcome
+                    .skipped
+                    .push(format!("{}: {reason}", component.folder)),
+                Err(reason) => return Err(reason),
             }
         }
         let folders: Vec<&str> = pending.iter().map(|p| p.folder.as_str()).collect();
         let evidence = self.asker.evidence_all(&folders)?;
-        for (item, excerpts) in pending.iter_mut().zip(&evidence) {
-            item.part = Self::part(item, excerpts);
+        let mut ready = Vec::new();
+        for (mut item, excerpts) in pending.into_iter().zip(evidence) {
+            match excerpts {
+                Ok(excerpts) => {
+                    item.part = Self::part(&item, &excerpts);
+                    ready.push(item);
+                }
+                Err(reason) => outcome.skipped.push(format!("{}: {reason}", item.folder)),
+            }
         }
-        let batches = Self::batches(pending, |p| (p.folder.as_str(), p.part.len()));
+        let batches = Self::batches(ready, |p| (p.folder.as_str(), p.part.len()));
         let mut rejected = Vec::new();
         // The asks of one depth go together; a parent's prompt has its children's drafts.
         let depth = |batch: &[Pending]| batch.first().map(|p| Self::depth(&p.folder));
@@ -106,6 +117,11 @@ impl Populate<'_> {
                     }
                     Err(reason) => reason,
                 };
+                if self.asker.keeps_going() {
+                    let skipped = batch.iter().map(|p| format!("{}: {reason}", p.folder));
+                    outcome.skipped.extend(skipped);
+                    continue;
+                }
                 if !super::rejected(&reason) {
                     rejected.push(reason);
                     fatal = true;

@@ -116,7 +116,7 @@ impl AgentRunner<'_> {
             system: "You write concise engineering handoff summaries.",
             messages: std::slice::from_ref(&request),
             tools: &[],
-            max_tokens: 4_000,
+            max_tokens: self.limits.max_tokens,
         };
         let call = Box::pin(self.client.complete(&ask));
         let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {

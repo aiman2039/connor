@@ -349,7 +349,7 @@ impl Transcript {
             }
             AgentEvent::Done { stop } => match stop {
                 StopReason::EndTurn | StopReason::ToolUse => {}
-                StopReason::MaxTokens => self.notice("stopped: output token limit".to_string()),
+                StopReason::MaxTokens => self.notice("stopped: the model's output limit".to_string()),
                 StopReason::Refusal(why) => self.notice(format!("declined: {why}")),
             },
             AgentEvent::StepLimit { steps } => self.notice(format!(

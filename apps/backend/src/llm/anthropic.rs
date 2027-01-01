@@ -30,6 +30,9 @@ use super::{
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1";
 const API_VERSION: &str = "2026-10-21";
 const BETAS: &str = "thinking-binding-controls-2026-08-01,server-side-fallback-2026-07-01";
+/// The API needs `max_tokens`. A request without a limit asks for this many; a model that
+/// allows fewer names its maximum in the error, and the call goes again with that.
+const OPEN_MAX_TOKENS: u32 = 128_000;
 
 pub struct AnthropicClient {
     http: reqwest::Client,
@@ -38,6 +41,8 @@ pub struct AnthropicClient {
     effort: String,
     /// True for `api.anthropic.com`; enables first-party-only request fields.
     first_party: bool,
+    /// The largest `max_tokens` of the models that allow less than [`OPEN_MAX_TOKENS`].
+    output_caps: std::sync::Mutex<std::collections::HashMap<String, u32>>,
 }
 
 impl AnthropicClient {
@@ -65,15 +70,58 @@ impl AnthropicClient {
             api_key,
             effort: effort.to_string(),
             first_party: base == DEFAULT_BASE_URL,
+            output_caps: std::sync::Mutex::default(),
         })
     }
 
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
-        let body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
-        let value = HttpHelpers::post_json(self.builder(), &self.url, &body)
-            .await
-            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        let mut body = self.body(request);
+        let value = loop {
+            match HttpHelpers::post_json(self.builder(), &self.url, &body).await {
+                Err(err) if self.fit_output(request, &mut body, &err) => {}
+                result => break result,
+            }
+        }
+        .map_err(|err| HttpHelpers::image_error(request, err))?;
         AnthropicMapping::parse_response(&value, request.model)
+    }
+
+    fn body(&self, request: &ModelRequest<'_>) -> Value {
+        let mut body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
+        if request.max_tokens == 0
+            && let Ok(caps) = self.output_caps.lock()
+            && let Some(cap) = caps.get(request.model)
+        {
+            body["max_tokens"] = json!(cap);
+        }
+        body
+    }
+
+    /// True when `err` says that `max_tokens` is too large for the model or its context and
+    /// `body` now has the most that fits. It only gets smaller, so a retry loop ends.
+    fn fit_output(&self, request: &ModelRequest<'_>, body: &mut Value, err: &LlmError) -> bool {
+        let LlmError::Http {
+            status: 400,
+            body: reason,
+            ..
+        } = err
+        else {
+            return false;
+        };
+        let asked = body["max_tokens"].as_u64().unwrap_or(0);
+        let Some(fit) = AnthropicMapping::output_room(reason)
+            .filter(|room| request.max_tokens == 0 && room.tokens > 0)
+            .filter(|room| u64::from(room.tokens) < asked)
+        else {
+            return false;
+        };
+        body["max_tokens"] = json!(fit.tokens);
+        if fit.of_model
+            && let Ok(mut caps) = self.output_caps.lock()
+        {
+            caps.insert(request.model.to_string(), fit.tokens);
+        }
+        true
     }
 
     /// [`Self::complete`] over a stream: `on_delta` gets the text and thinking pieces as
@@ -83,11 +131,17 @@ impl AnthropicClient {
         request: &ModelRequest<'_>,
         on_delta: &mut (dyn FnMut(ModelDelta) + Send),
     ) -> Result<ModelResponse, LlmError> {
-        let mut body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
+        let mut body = self.body(request);
         body["stream"] = json!(true);
-        let value = SseHelpers::post::<AnthropicStream>(self.builder(), &self.url, &body, on_delta)
-            .await
-            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        let value = loop {
+            match SseHelpers::post::<AnthropicStream>(self.builder(), &self.url, &body, on_delta)
+                .await
+            {
+                Err(err) if self.fit_output(request, &mut body, &err) => {}
+                result => break result,
+            }
+        }
+        .map_err(|err| HttpHelpers::image_error(request, err))?;
         AnthropicMapping::parse_response(&value, request.model)
     }
 
@@ -289,9 +343,37 @@ impl StreamAssembler for AnthropicStream {
     }
 }
 
+/// The output tokens an error message leaves room for.
+#[derive(Debug, PartialEq, Eq)]
+struct OutputRoom {
+    tokens: u32,
+    /// The model's own maximum, not what is left of the context for this request.
+    of_model: bool,
+}
+
 struct AnthropicMapping;
 
 impl AnthropicMapping {
+    /// Reads `max_tokens: 128000 > 64000, which is the maximum …` and `input length and
+    /// `max_tokens` exceed context limit: 150000 + 128000 > 200000, …`.
+    fn output_room(reason: &str) -> Option<OutputRoom> {
+        let (_, reason) = reason.split_once("max_tokens")?;
+        let (left, right) = reason.split_once(" > ")?;
+        let digits: String = right.chars().take_while(char::is_ascii_digit).collect();
+        let limit: u32 = digits.parse().ok()?;
+        let Some((input, _)) = left.rsplit_once(" + ") else {
+            return Some(OutputRoom {
+                tokens: limit,
+                of_model: true,
+            });
+        };
+        let input: u32 = input.rsplit(' ').next()?.parse().ok()?;
+        Some(OutputRoom {
+            tokens: limit.checked_sub(input)?,
+            of_model: false,
+        })
+    }
+
     fn request_body(request: &ModelRequest<'_>, effort: &str, first_party: bool) -> Value {
         let ModelRequest {
             model,
@@ -302,7 +384,7 @@ impl AnthropicMapping {
         } = *request;
         let mut body = json!({
             "model": model,
-            "max_tokens": max_tokens,
+            "max_tokens": if max_tokens == 0 { OPEN_MAX_TOKENS } else { max_tokens },
             "messages": Self::messages(messages),
             "thinking": { "type": "adaptive" },
             "output_config": { "effort": effort },
@@ -729,6 +811,56 @@ mod tests {
                 "turn served by fallback model `claude-opus-4-8`",
             ]
         );
+    }
+
+    #[test]
+    fn output_errors_name_the_room() {
+        let room = AnthropicMapping::output_room;
+        assert_eq!(
+            room("max_tokens: 128000 > 64000, which is the maximum allowed"),
+            Some(OutputRoom {
+                tokens: 64_000,
+                of_model: true
+            })
+        );
+        assert_eq!(
+            room(
+                "input length and `max_tokens` exceed context limit: 150000 + 128000 > 200000, decrease"
+            ),
+            Some(OutputRoom {
+                tokens: 50_000,
+                of_model: false
+            })
+        );
+        assert_eq!(room("prompt is too long: 210000 > 200000"), None);
+    }
+
+    /// No limit: the client asks for much, and takes the model's maximum from the error.
+    #[tokio::test]
+    async fn an_open_limit_falls_back_to_the_maximum_of_the_model() {
+        use crate::llm::sse::tests::{serve, sse_body, sse_reply};
+        let error = r#"{"error":{"message":"max_tokens: 128000 > 64000, which is the maximum"}}"#;
+        let refused = format!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{error}",
+            error.len()
+        );
+        let (base, hits) = serve(vec![refused, sse_reply(&sse_body(&stream_events()))]);
+        let client = AnthropicClient::from_vars("low", &|name| match name {
+            "ANTHROPIC_API_KEY" => Some("k".to_string()),
+            "ANTHROPIC_BASE_URL" => Some(base.clone()),
+            _ => None,
+        })
+        .unwrap();
+        let request = ModelRequest {
+            model: "small",
+            system: "S",
+            messages: &[],
+            tools: &[],
+            max_tokens: 0,
+        };
+        client.stream(&request, &mut |_| {}).await.unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(client.body(&request)["max_tokens"], json!(64_000));
     }
 
     #[test]

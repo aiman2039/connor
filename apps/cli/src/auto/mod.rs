@@ -64,10 +64,21 @@ pub trait JsonAsker {
         Ok(String::new())
     }
     /// The evidence of each folder, in order.
-    fn evidence_all(&self, folders: &[&str]) -> Result<Vec<String>, String> {
-        folders.iter().map(|folder| self.evidence(folder)).collect()
+    /// A failure ends it, unless the run [`Self::keeps_going`].
+    fn evidence_all(&self, folders: &[&str]) -> Result<Vec<Result<String, String>>, String> {
+        folders
+            .iter()
+            .map(|folder| match self.evidence(folder) {
+                Err(reason) if !self.keeps_going() => Err(reason),
+                found => Ok(found),
+            })
+            .collect()
     }
     fn ask(&self, ask: &Ask) -> Result<Value, String>;
+    /// True when a component that fails is reported and the run goes on with the others.
+    fn keeps_going(&self) -> bool {
+        false
+    }
     /// Asks that do not need each other's answers, each answer with the index of its ask.
     /// After an error that is no rejected review, the asks not sent yet have no answer.
     fn ask_all(&self, asks: &[Ask]) -> Vec<(usize, Result<Value, String>)> {

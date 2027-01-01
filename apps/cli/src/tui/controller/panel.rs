@@ -120,6 +120,15 @@ impl Controller {
                 Ok(())
             }
             PanelAct::WriteProposal => self.write_proposal(),
+            PanelAct::RunInit(work) => {
+                self.run_init_plan(work);
+                Ok(())
+            }
+            PanelAct::PickInit => {
+                self.pick_init_component();
+                Ok(())
+            }
+            PanelAct::ApplyInit(folder) => self.apply_init_component(&folder),
             PanelAct::DropProposal => {
                 self.drop_proposal();
                 Ok(())

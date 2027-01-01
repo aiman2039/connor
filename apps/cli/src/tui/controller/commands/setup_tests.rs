@@ -190,24 +190,30 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     std::fs::write(dir.join("run.sh"), "echo hello\n").unwrap();
     let range =
         reply(r#"{"range":"run.sh:1-1","facts":"Prints hello","uncertainty":"Unknown caller"}"#);
-    let mut c = controller(
-        &dir,
-        json!([range, reply(&proposal.to_string()), review, review]),
-    );
+    let mut c = controller(&dir, json!([range, reply(&proposal.to_string()), review]));
     c.defaults.scope = ".".into();
     type_line(&mut c, "/new refresh");
     type_line(&mut c, "/init --auto --refresh --max-calls 0");
     wait_init(&mut c).await;
+    let plan = c.app.overlay.as_ref().unwrap().lines.join("\n");
     assert!(
-        notices(&c)
-            .iter()
-            .any(|line| line.contains("model call budget exhausted"))
+        plan.contains("1 to fill") && plan.contains("~3 requests"),
+        "{plan}"
     );
+    c.choose("Run the changed components").unwrap();
+    wait_init(&mut c).await;
+    let shown = c.app.overlay.as_ref().map(|view| view.lines.join("\n"));
+    let said = format!("{shown:?} {:?}", notices(&c));
+    assert!(said.contains("model call budget exhausted"), "{said}");
+    c.drop_proposal();
+    c.app.choice = None;
     assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
     type_line(
         &mut c,
         "/init --auto --refresh --agent thread --max-calls 4",
     );
+    wait_init(&mut c).await;
+    c.choose("Run the changed components").unwrap();
     wait_init(&mut c).await;
     assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
     assert!(
@@ -219,7 +225,7 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     let diff = c.app.overlay.as_ref().unwrap().lines.join("\n");
     assert!(
         diff.contains("Example overview.")
-            && diff.contains("4 model requests")
+            && diff.contains("3 model requests")
             && diff.contains("run.sh: no indexed definitions"),
         "{diff}"
     );
@@ -229,14 +235,11 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_refresh_asks_what_to_do_stops_and_keeps_its_preview() {
+async fn a_refresh_checks_its_options_stops_and_keeps_its_preview() {
     let dir = connor_backend::scope::TestRepo::new("tui-refresh-control").canonical();
     let mut c = controller(&dir, json!([]));
     c.defaults.scope = ".".into();
     type_line(&mut c, "/new refresh");
-    type_line(&mut c, "/init --auto --refresh");
-    assert!(c.app.choice.is_some() && matches!(c.init, InitState::Idle));
-    c.app.choice = None;
     for bad in ["--workers 0", "--workers 17", "--workers", "--some"] {
         type_line(&mut c, &format!("/init --auto --refresh {bad}"));
         assert!(

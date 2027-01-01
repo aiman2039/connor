@@ -69,7 +69,15 @@ impl Repair<'_> {
             }
             outcome.rounds += 1;
             for batch in Populate::batches(targets, |t| (t.folder.as_str(), t.part.len())) {
-                self.ask(&batch, draft, findings, &mut outcome)?;
+                if let Err(reason) = self.ask(&batch, draft, findings, &mut outcome) {
+                    if !self.asker.keeps_going() {
+                        return Err(reason);
+                    }
+                    let folders: Vec<&str> = batch.iter().map(|t| t.folder.as_str()).collect();
+                    outcome
+                        .dropped
+                        .push(format!("{}: repair: {reason}", folders.join(", ")));
+                }
             }
             let after = self.repairable(draft, findings).len();
             if after >= before {

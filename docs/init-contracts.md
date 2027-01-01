@@ -23,32 +23,39 @@ Use `connor check --evidence` for current test results.
 Missing symbols can indicate an unsupported language, an empty module or an incomplete index.
 The effects list covers direct file, network and process references only.
 
-Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, draft review and repair.
+Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model analysis, review and correction.
+By default a run works on the components without a complete contract and on those whose code changed since the evidence in their contract.
+Use `--component FOLDER` for one folder, or `--all` to review every contract that has no passed review.
 
 In a root thread in `connor tui`, use `/init --auto --refresh` to preview the main checkout with the thread's model.
-Without options it asks what to refresh. With options it starts at once:
+First Connor scans the code without a model. It shows the components to fill and to review, and the estimated requests.
+Then choose **Run the changed components**, **New components only**, **Review all components** or **Cancel**.
+With `--new` or `--all` the run starts after the scan without this question.
 
 | Option | Effect |
 |---|---|
 | `--new` | only components whose `.connor.md` is missing or not filled yet; their parents get new evidence, but no review |
-| `--all` | all components (the default when you give another option) |
+| `--all` | every contract that has no passed review |
 | `--component <folder>` | only this component and the ones inside it |
 | `--workers <1-16>` | model requests at once (default 8) |
 | `--max-calls <n>` | model requests in total (default: no limit) |
 | `--max-rounds <n>` | repair rounds (default 3) |
 | `--agent <thread, cli:id or provider/model>` | the model of this run |
 
-`connor init --auto` has the same `--new`, `--component`, `--workers`, `--max-calls` and `--max-rounds`.
-Esc hides the progress window and the work goes on, also when you open another thread. Repeat `/init --auto --refresh` to see the progress or the finished preview.
-`/init --stop` cancels the run: open requests end, nothing is written, and finished analyses stay saved.
+`connor init --auto` has the same options, except `--agent`.
+A parent whose own code also changed keeps its old evidence with `--new`, so the next run still reviews it.
+Esc hides the progress window and the work goes on, also when you open another thread. Repeat `/init --auto --refresh` to see the progress, the plan or the finished preview.
+`/init --stop` cancels the run: open requests end, no contract is written, and the finished work stays saved for the next run.
 The preview sends source text to the selected model. There is no default call limit.
 Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
 Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API model.
 The progress bar counts requests against the estimate. Files without indexed definitions still get source review and appear as warnings.
 If components need setup, apply that preview first and repeat the command.
-The TUI shows progress and checks the final contracts before it offers the diff.
-Choose **Apply changes** to write the displayed files or **Drop changes** to discard them.
-The TUI saves range analyses and successful final reviews in `.connor-state/`. It skips final reviews when the contract, evidence and child claims match.
+The TUI shows progress and reviews the final contracts before it offers the diff.
+When a review rejects prose, the model makes small corrections, and the ranges that found the problem are read again.
+A correction never changes the checked block or a generated section. What is not corrected shows as drift, most severe first.
+Choose **Apply changes** to write the displayed files, **Apply one component…** to write one contract, or **Drop changes** to discard them.
+The TUI saves range analyses and successful final reviews in `.connor-state/`. A review is skipped for each range that this contract already passed. Line numbers do not count, so an edit above a range does not repeat its review.
 Use `--instance ID` for a configured CLI provider.
 This sends eligible source, tests, documentation and manifests to the provider.
 Review the files for embedded secrets first.
@@ -59,21 +66,22 @@ If a run fails, the summary includes attempted model calls and estimated input t
 Requests blocked by a budget count toward neither total.
 Use `--max-input-tokens 50000` to limit the estimated input across requests.
 This does not limit the provider invoice or the actual token count.
-Each request has a 180 second timeout. A prompt over 256 KB requires a smaller component.
+Each request has a 15 minute timeout. Its answer has no output limit but the model's own. A prompt over 256 KB requires a smaller component.
 Up to eight requests run at once (`--workers`). Components of the same depth are drafted together, children before parents. Each analysis request covers up to four ranges. Independent reviews run in parallel. A dry run can still use paid calls for existing components.
 With `--auto --strict --dry-run`, a saved contract without a matching review checkpoint also requires review.
-CLI `--dry-run` reads checkpoints but saves none. Set `--max-calls 0` to fail before any paid request.
+CLI `--dry-run` reads checkpoints but saves none. Set `--max-calls 0` to stop before any paid request.
 No model approves a component.
 
 For CI, run `connor init --strict --dry-run` and `connor check` on a trusted checkout.
 Use `connor init --auto --strict --refresh` for a reviewed generation run.
 A missing index, incomplete range, edited evidence section or failed review requires attention.
-After a rejection, Connor completes the other reviews in that phase and lists the failed components.
-If a shared draft fails, the report lists all folders in that draft. A failed draft phase blocks final review.
+When an answer is not usable, Connor asks again for that range alone. If that fails too, the range becomes a gap in the report and the run goes on.
+A component that did not pass keeps its old evidence, so the next run works on it again.
+With `--strict` there are no corrections or gaps: a failed range, draft or review ends the run with an error.
 After interruption, repeat the command. Local files in `.connor-state/` cache successful range analysis by input hash and completed reviews by contract and evidence hash.
 Connor reviews the final Markdown after rule selection and repair before it saves a review checkpoint.
 The parent review includes direct child claims and owner notes.
-Changing them requires another parent review on the next run that includes the parent.
+Children are reviewed first. A parent is reviewed again only when the text of a child contract changes, not when only its evidence changes.
 The first run after this change reviews older checkpoints again. A rejected document stays on disk for owner review.
-Review findings about existing prose require an owner decision.
+Drift that the model could not correct requires an owner decision.
 Only the owner can run `connor approve`.

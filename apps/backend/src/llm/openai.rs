@@ -263,15 +263,18 @@ impl OpenAiMapping {
                 })
             })
             .collect();
-        json!({
+        let mut body = json!({
             "model": model,
             "instructions": system,
             "input": Self::input_items(messages, provider),
             "tools": tools,
-            "max_output_tokens": max_tokens,
             "store": false,
             "include": ["reasoning.encrypted_content"],
-        })
+        });
+        if max_tokens > 0 {
+            body["max_output_tokens"] = json!(max_tokens);
+        }
+        body
     }
 
     fn input_items(messages: &[Message], provider: Provider) -> Vec<Value> {

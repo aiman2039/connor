@@ -54,6 +54,10 @@ use reads::ReadBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
 
+/// Replies in a row that may reach the model's output limit before the run ends.
+const MAX_CUTS: usize = 5;
+pub(super) const CUT_NOTE: &str = "[Connor] Your reply reached the model's output limit and was cut off; tool calls in it did not run. Go on from there. Use smaller steps, for example several small edits instead of one large file.";
+
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
     #[error(transparent)]
@@ -647,6 +651,7 @@ impl AgentRunner<'_> {
         let hooks = self.hooks(thread, on_event);
         let cancel = thread.cancel.clone();
         let mut steps = 0;
+        let mut cuts = 0;
         let mut first = true;
         while self.limits.max_steps == 0 || steps < self.limits.max_steps {
             let step = usize::from(!std::mem::take(&mut first));
@@ -740,7 +745,35 @@ impl AgentRunner<'_> {
                 calls.iter().map(|c| (c.name.as_str(), &c.input)),
                 thread.scope_pack.as_ref(),
             );
-            thread.messages.push(response.message);
+            let mut message = response.message;
+            if response.stop == StopReason::MaxTokens {
+                Self::drop_cut_parts(&mut message);
+                if !message.content.is_empty() {
+                    thread.messages.push(message);
+                }
+                Self::close_unanswered(thread, &calls, &response.stop);
+                cuts += 1;
+                if cuts <= MAX_CUTS {
+                    // First the notice: a reopened thread shows it right after the reply.
+                    let text = "the reply reached the model's output limit; it goes on".to_string();
+                    Self::emit(thread, on_event, AgentEvent::Notice { text });
+                    thread.push_user_blocks(vec![ContentBlock::Text {
+                        text: CUT_NOTE.to_string(),
+                    }]);
+                    continue;
+                }
+                Self::emit(
+                    thread,
+                    on_event,
+                    AgentEvent::Done {
+                        stop: response.stop.clone(),
+                    },
+                );
+                Self::step(thread, RunEvent::EndTurn, on_event)?;
+                return Ok(RunEnd::Done(response.stop));
+            }
+            cuts = 0;
+            thread.messages.push(message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
                 Self::close_unanswered(thread, &calls, &response.stop);
                 if response.stop == StopReason::EndTurn && calls.is_empty() {
@@ -1367,6 +1400,15 @@ impl AgentRunner<'_> {
             }
         }
         calls
+    }
+
+    /// A reply that was cut off goes back as plain blocks: its raw turn can end in a
+    /// thinking block without a signature or half a tool input, which a provider refuses.
+    fn drop_cut_parts(message: &mut crate::llm::Message) {
+        message.raw = None;
+        message
+            .content
+            .retain(|b| !matches!(b, ContentBlock::Text { text } if text.trim().is_empty()));
     }
 
     /// A turn that ended with tool calls it will not run (e.g. `max_tokens`) still needs a

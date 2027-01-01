@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use connor_backend::acp::client::CliOneShot;
 use connor_backend::check::Diagnostic;
@@ -13,17 +14,21 @@ use connor_backend::llm::{JsonAskInput, ModelClient, ModelPool, StructuredHelper
 use connor_backend::scip::ScipIndex;
 use serde_json::Value;
 
-use crate::auto::{Ask, AutoInit, AutoInput, AutoOutcome, JsonAsker};
+use crate::analysis::{Analysis, Trouble};
+use crate::auto::{Ask, AutoInit, AutoInput, AutoOutcome, Draft, JsonAsker};
+use crate::init_report::AutoReport;
 use crate::model::{ModelArgs, ModelHelpers};
 
-/// Tokens one answer may use (a batch of up to six components).
-const MAX_TOKENS: u32 = 16_000;
+/// The longest wait for one answer: its length has no limit.
+const REQUEST_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// What `connor init --auto` reads from its flags.
 pub(crate) struct InitAutoArgs<'a> {
     pub(crate) contracts: crate::contracts::Contracts,
     pub(crate) refresh: bool,
     pub(crate) strict: bool,
+    /// Review every contract without a passed review, not only the changed ones.
+    pub(crate) all: bool,
     pub(crate) max_calls: usize,
     pub(crate) max_input_tokens: usize,
     pub(crate) root: &'a Path,
@@ -44,7 +49,7 @@ impl InitAutoCommand {
     /// The model is picked (and its key checked) before anything is written.
     pub(crate) fn execute(args: &InitAutoArgs<'_>) -> Result<ExitCode, String> {
         let asker = Self::asker(args)?;
-        let analysis = crate::analysis::Analysis {
+        let analysis = Analysis {
             source: asker.as_ref(),
             contracts: &args.contracts,
             root: args.root,
@@ -54,6 +59,10 @@ impl InitAutoCommand {
             workers: crate::analysis::Workers::new(args.workers),
             dry_run: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
+            strict: args.strict,
+            only: (!args.strict && !args.all && !args.only_new && args.component.is_none())
+                .then(|| args.contracts.changed(&Draft::new(args.root, true))),
+            trouble: Trouble::default(),
         };
         let result = Self::run(args, &analysis);
         let used = |counter: &std::sync::atomic::AtomicUsize| {
@@ -75,10 +84,7 @@ impl InitAutoCommand {
         result
     }
 
-    fn run(
-        args: &InitAutoArgs<'_>,
-        analysis: &crate::analysis::Analysis<'_>,
-    ) -> Result<ExitCode, String> {
+    fn run(args: &InitAutoArgs<'_>, analysis: &Analysis<'_>) -> Result<ExitCode, String> {
         let scip = ScipIndex::new();
         let mut outcome = AutoInit::run(
             &AutoInput {
@@ -91,17 +97,11 @@ impl InitAutoCommand {
             },
             analysis,
         )?;
-        let gaps = args.contracts.render(&mut outcome.draft, args.refresh)?;
-        if (!args.dry_run || args.strict)
-            && gaps.is_empty()
-            && outcome.populate.skipped.is_empty()
-            && !outcome.failed()
-        {
-            analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
-        }
+        let report = AutoReport::finish(analysis, &mut outcome, args.refresh)?;
         Self::print(&outcome);
+        let _ = write!(std::io::stdout(), "{}", report.lines());
         if args.strict
-            && (!gaps.is_empty()
+            && (!report.gaps.is_empty()
                 || !outcome.populate.skipped.is_empty()
                 || !outcome.notes.is_empty())
         {
@@ -109,7 +109,7 @@ impl InitAutoCommand {
                 "incomplete evidence or review; rerun init --auto --refresh --strict".into(),
             );
         }
-        Ok(if outcome.failed() {
+        Ok(if outcome.failed() || report.incomplete() {
             ExitCode::from(crate::EXIT_FINDINGS)
         } else {
             ExitCode::SUCCESS
@@ -117,39 +117,24 @@ impl InitAutoCommand {
     }
 
     fn asker(args: &InitAutoArgs<'_>) -> Result<Box<dyn JsonAsker + Sync>, String> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|err| format!("cannot start runtime: {err}"))?;
         if let Some(id) = args.instance {
             // A CLI instance (#513, #671): read-only one-shot turns in an empty folder,
             // every permission refused; the answer is parsed as an API model's.
             let asker = CliOneShot::for_instance(id, &SystemHost).map_err(|reason| {
                 format!("{reason}; `connor providers` lists the configured ones")
             })?;
-            return Ok(Box::new(ApiAsker {
-                client: asker.client(),
-                model: String::new(),
-                runtime,
-            }));
+            return Ok(Box::new(ApiAsker::new(asker.client(), String::new())?));
         }
         if let Some(path) = args.scripted {
-            return Ok(Box::new(ApiAsker {
-                client: crate::chat::ChatCommand::scripted_client(path)?,
-                model: "scripted".to_string(),
-                runtime,
-            }));
+            let client = crate::chat::ChatCommand::scripted_client(path)?;
+            return Ok(Box::new(ApiAsker::new(client, "scripted".to_string())?));
         }
         let settings = ModelHelpers::settings(args.model, &ModelHelpers::env)?;
         ModelHelpers::require_key(settings.provider)?;
         let client = ModelPool::from_env(&settings.effort)
             .client_with_effort(settings.provider, Some(&settings.effort))
             .map_err(|err| err.to_string())?;
-        Ok(Box::new(ApiAsker {
-            client,
-            model: settings.model,
-            runtime,
-        }))
+        Ok(Box::new(ApiAsker::new(client, settings.model)?))
     }
 
     fn print(outcome: &AutoOutcome) {
@@ -212,7 +197,7 @@ impl InitAutoCommand {
     }
 
     /// The findings left, in three groups, each with its `--explain` hint.
-    fn report(out: &mut impl Write, outcome: &AutoOutcome) {
+    pub(crate) fn report(out: &mut impl Write, outcome: &AutoOutcome) {
         let left = &outcome.repair.left;
         let (warnings, errors): (Vec<&Diagnostic>, Vec<&Diagnostic>) =
             outcome.findings.iter().partition(|d| d.code.is_warning());
@@ -244,7 +229,7 @@ impl InitAutoCommand {
 
 /// A model client (an API provider, a script, or a CLI instance) through the structured
 /// JSON ask.
-struct ApiAsker {
+pub(crate) struct ApiAsker {
     client: Arc<ModelClient>,
     model: String,
     runtime: tokio::runtime::Runtime,
@@ -257,7 +242,23 @@ impl JsonAsker for ApiAsker {
 }
 
 impl ApiAsker {
-    fn ask_until(&self, ask: &Ask, stop: impl Future<Output = ()>) -> Result<Value, String> {
+    pub(crate) fn new(client: Arc<ModelClient>, model: String) -> Result<Self, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start runtime: {err}"))?;
+        Ok(Self {
+            client,
+            model,
+            runtime,
+        })
+    }
+
+    pub(crate) fn ask_until(
+        &self,
+        ask: &Ask,
+        stop: impl Future<Output = ()>,
+    ) -> Result<Value, String> {
         self.runtime.block_on(async {
             let input = JsonAskInput {
                 client: &self.client,
@@ -265,257 +266,17 @@ impl ApiAsker {
                 system: &ask.system,
                 user: &ask.user,
                 schema: &ask.schema,
-                max_tokens: MAX_TOKENS,
+                max_tokens: 0,
             };
             tokio::select! {
                     biased;
                     () = stop => Err("preview cancelled".to_string()),
                     result = tokio::time::timeout(
-                    std::time::Duration::from_secs(180),
+                    REQUEST_TIMEOUT,
                     StructuredHelpers::ask_json(&input),
                 ) => result.map_err(|_| "model request timed out")?
             .map_err(|err| format!("the model did not answer: {err}"))
                 }
         })
-    }
-}
-
-/// What the user chose for a preview.
-pub(crate) struct PreviewOptions {
-    /// Only components whose contract is missing or not filled yet.
-    pub(crate) only_new: bool,
-    /// Only this component and the ones inside it.
-    pub(crate) component: Option<String>,
-    pub(crate) workers: usize,
-    pub(crate) max_calls: Option<usize>,
-    pub(crate) max_rounds: usize,
-}
-
-impl Default for PreviewOptions {
-    fn default() -> Self {
-        Self {
-            only_new: false,
-            component: None,
-            workers: crate::analysis::DEFAULT_WORKERS,
-            max_calls: None,
-            max_rounds: crate::auto::DEFAULT_ROUNDS,
-        }
-    }
-}
-
-/// A repository preview owns the exact bytes shown for confirmation.
-pub(crate) struct AutoPreview {
-    draft: crate::auto::Draft,
-    pub(crate) setup: bool,
-    pub(crate) summary: String,
-}
-
-struct ReportingModel<F> {
-    stop: tokio::sync::watch::Sender<()>,
-    asker: ApiAsker,
-    calls: std::sync::atomic::AtomicUsize,
-    progress: F,
-    estimate: usize,
-    status: String,
-}
-
-impl<F: Fn(String)> JsonAsker for ReportingModel<F> {
-    fn ask(&self, ask: &Ask) -> Result<Value, String> {
-        let count = self
-            .calls
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            + 1;
-        let target = ask
-            .user
-            .lines()
-            .find(|line| line.starts_with("Final contract ") || line.starts_with("### Component "))
-            .or_else(|| ask.user.lines().next())
-            .unwrap_or_default();
-        let phase = if ask.schema["properties"].get("issues").is_some() {
-            "Review"
-        } else if ask.schema["properties"].get("range").is_some()
-            || ask.schema["properties"].get("ranges").is_some()
-        {
-            "Analyze"
-        } else {
-            "Draft"
-        };
-        let done = (count - 1)
-            .saturating_mul(24)
-            .checked_div(self.estimate)
-            .unwrap_or(0)
-            .min(24);
-        let task = format!("{phase} · {}", target.chars().take(140).collect::<String>());
-        (self.progress)(format!(
-            "{}\n{}{}  {count} / ~{} requests\n{task}",
-            self.status,
-            "█".repeat(done),
-            "░".repeat(24 - done),
-            self.estimate
-        ));
-        self.asker
-            .ask_until(ask, self.stop.closed())
-            .map_err(|e| format!("{task}: {e}"))
-    }
-}
-
-impl AutoPreview {
-    pub(crate) fn prepare(
-        root: &Path,
-        (client, model): (Arc<ModelClient>, String),
-        options: &PreviewOptions,
-        stop: tokio::sync::watch::Sender<()>,
-        progress: impl Fn(String) + Sync,
-    ) -> Result<Self, String> {
-        use crate::auto::Draft;
-        let component = options.component.as_deref();
-        let scip = ScipIndex::new();
-        let plan =
-            connor_backend::init::InitHelpers::plan(root, &scip).map_err(|e| e.to_string())?;
-        let setup = plan
-            .files
-            .iter()
-            .any(|file| file.path.ends_with(".connor.jsonc"));
-        let (mut draft, summary) = if setup {
-            let mut draft = Draft::new(root, true);
-            for file in &plan.files {
-                draft.record(&file.path, None, &file.content);
-            }
-            (draft,"Create the missing components first. Repeat /init --auto --refresh after applying this setup.".to_string())
-        } else {
-            progress("Scanning repository evidence…".into());
-            let mut log = Vec::new();
-            let mut contracts =
-                crate::contracts::Contracts::scan_to(root, &scip, &plan, component, &mut log)?;
-            if options.only_new && contracts.only_new(root) == 0 {
-                return Ok(Self {
-                    draft: Draft::new(root, true),
-                    setup,
-                    summary: "No new components".to_string(),
-                });
-            }
-            let parts: Vec<_> = contracts
-                .parts
-                .iter()
-                .filter(|(folder, _)| contracts.reviews(folder))
-                .map(|(_, part)| part)
-                .collect();
-            let ranges: usize = parts.iter().map(|p| p.chunks.len()).sum();
-            let estimate = parts
-                .iter()
-                .map(|p| crate::analysis::Analysis::groups(&p.chunks).len())
-                .sum::<usize>()
-                + parts.len()
-                + 2 * parts
-                    .iter()
-                    .map(|p| p.chunks.len().div_ceil(8).max(1))
-                    .sum::<usize>();
-            let budget = options
-                .max_calls
-                .map_or_else(|| "unlimited".to_string(), |n| n.to_string());
-            let warnings = contracts
-                .gaps
-                .iter()
-                .filter(|g| g.ends_with(": no indexed definitions"))
-                .cloned()
-                .collect::<Vec<_>>();
-            let status = format!(
-                "{} {}components · {ranges} ranges · {} workers · limit {budget}\n{} index gaps · source review continues",
-                parts.len(),
-                if options.only_new { "new " } else { "" },
-                options.workers,
-                warnings.len()
-            );
-            progress(status.clone());
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?;
-            let source = ReportingModel {
-                stop,
-                asker: ApiAsker {
-                    client,
-                    model,
-                    runtime,
-                },
-                calls: 0.into(),
-                progress,
-                estimate,
-                status,
-            };
-            let analysis = crate::analysis::Analysis {
-                source: &source,
-                contracts: &contracts,
-                root,
-                remaining: options.max_calls.unwrap_or(usize::MAX).into(),
-                tokens: usize::MAX.into(),
-                rounds: options.max_rounds,
-                workers: crate::analysis::Workers::new(options.workers),
-                dry_run: false,
-                legacy: false,
-            };
-            let mut outcome = AutoInit::run(
-                &AutoInput {
-                    root,
-                    scip: &scip,
-                    dry_run: true,
-                    component,
-                    only_new: options.only_new,
-                    max_rounds: options.max_rounds,
-                },
-                &analysis,
-            )?;
-            let mut gaps = contracts.render_to(&mut outcome.draft, true, &mut log)?;
-            gaps.retain(|g| !warnings.contains(g));
-            if outcome.failed()
-                || !gaps.is_empty()
-                || !outcome.populate.skipped.is_empty()
-                || !outcome.notes.is_empty()
-            {
-                let mut report = Vec::new();
-                InitAutoCommand::report(&mut report, &outcome);
-                return Err(format!(
-                    "Incomplete review. {} {} {} {}",
-                    gaps.join(", "),
-                    outcome.populate.skipped.join(", "),
-                    outcome.notes.join(", "),
-                    String::from_utf8_lossy(&report)
-                ));
-            }
-            (source.progress)("Checking final contracts…".into());
-            analysis.verify_saved(&outcome.draft, &outcome.populate.filled)?;
-            (
-                outcome.draft,
-                format!(
-                    "{} components, {} model requests · {} index warnings\n{}",
-                    parts.len(),
-                    source.calls.into_inner(),
-                    warnings.len(),
-                    warnings.join("\n")
-                ),
-            )
-        };
-        if !plan.gitignore.is_empty() {
-            let mut text = draft.read(".gitignore").unwrap_or_default();
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str(&plan.gitignore.join("\n"));
-            text.push('\n');
-            draft.write(".gitignore", &text)?;
-        }
-        Ok(Self {
-            draft,
-            setup,
-            summary,
-        })
-    }
-
-    pub(crate) fn diff(&self) -> String {
-        self.draft.diff()
-    }
-
-    pub(crate) fn apply(self) -> Result<usize, String> {
-        self.draft.apply_preview()
     }
 }

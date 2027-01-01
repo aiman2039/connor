@@ -217,6 +217,7 @@ pub struct ModelRequest<'a> {
     pub messages: &'a [Message],
     /// Fixed for the whole thread.
     pub tools: &'a [ToolSpec],
+    /// Output tokens of this call. `0` = only the model's own maximum.
     pub max_tokens: u32,
 }
 

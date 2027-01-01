@@ -3,7 +3,7 @@
 //!
 //! - A `[command] $ argv` note is the `!cmd` it came from: the command and its result.
 //! - `[context] [file …]` notes of `@path` mentions are one "attached: …" line.
-//! - `[hook]` and `[check]` notes are not shown: the logged hook and check events are.
+//! - `[hook]`, `[check]` and cut-off reply notes are not shown: their logged events are.
 //! - Logged notices (see [`super::ThreadNotice`]) show where they happened.
 
 use super::mentions::{MentionReport, MentionSkip};
@@ -16,7 +16,7 @@ const COMMAND_NOTE: &str = "[command] $ ";
 const FILE_NOTE: &str = "[context] [file ";
 const CONTEXT_NOTE: &str = "[context] ";
 /// Notes whose events are logged and shown instead.
-const HIDDEN_NOTES: [&str; 2] = ["[hook]", "[check]"];
+const HIDDEN_NOTES: [&str; 3] = ["[hook]", "[check]", super::runner::CUT_NOTE];
 
 /// One line (or group) of a saved thread.
 #[derive(Clone, Debug, PartialEq)]

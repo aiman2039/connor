@@ -39,13 +39,17 @@ impl StructuredHelpers {
         let mut usage = Usage::default();
         for _ in 0..2 {
             let response = client
-                .complete(&ModelRequest {
-                    model,
-                    system,
-                    messages: &messages,
-                    tools: &[],
-                    max_tokens,
-                })
+                // Streamed: a long answer must not run into the timeout of a plain call.
+                .stream(
+                    &ModelRequest {
+                        model,
+                        system,
+                        messages: &messages,
+                        tools: &[],
+                        max_tokens,
+                    },
+                    &mut |_| {},
+                )
                 .await?;
             usage.add(response.usage);
             let text = Self::text(&response.message);

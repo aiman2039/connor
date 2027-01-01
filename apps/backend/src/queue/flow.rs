@@ -19,7 +19,8 @@ use crate::scope::{
 };
 use crate::spec::{MODEL_REASON, SPEC_FILE, StatementProposal, StatementWriter};
 
-const QUEUE_MAX_TOKENS: u32 = 8_000;
+/// No limit but the model's own.
+const QUEUE_MAX_TOKENS: u32 = 0;
 
 /// The thread a queue belongs to, for prompts.
 #[derive(Clone, Copy)]

@@ -23,6 +23,12 @@ pub(crate) struct Evidence {
     pub(crate) chunks: Vec<String>,
     pub(crate) body: String,
 }
+/// How [`Contracts::render_to`] writes the evidence.
+pub(crate) struct RenderInput<'a> {
+    pub(crate) refresh: bool,
+    /// Components whose contract did not pass its review: their old evidence stays.
+    pub(crate) held: &'a BTreeSet<String>,
+}
 struct ChildUpdate<'a> {
     parent: &'a str,
     child: &'a str,
@@ -171,20 +177,48 @@ impl Contracts {
     /// hold them: those get new evidence (it lists the child) but no review. The number of
     /// new components.
     pub(crate) fn only_new(&mut self, root: &Path) -> usize {
-        let new: BTreeSet<String> = self
-            .parts
-            .keys()
-            .filter(|folder| {
-                std::fs::read_to_string(root.join(Draft::spec_path(folder)))
-                    .map_or(true, |text| !Draft::is_filled(folder, &text))
-            })
-            .cloned()
-            .collect();
+        let new = self.unfilled(&Draft::new(root, true));
         self.parts
             .retain(|folder, _| new.iter().any(|child| inside(child, folder)));
         let count = new.len();
         self.reviewed = Some(new);
         count
+    }
+
+    /// True when the component has a contract with every section and a real `purpose`.
+    pub(crate) fn filled(folder: &str, draft: &Draft) -> bool {
+        draft
+            .read(&Draft::spec_path(folder))
+            .is_some_and(|text| Draft::is_filled(folder, &text))
+    }
+
+    pub(crate) fn unfilled(&self, draft: &Draft) -> BTreeSet<String> {
+        self.parts
+            .keys()
+            .filter(|folder| !Self::filled(folder, draft))
+            .cloned()
+            .collect()
+    }
+
+    /// Components this run does not review and whose evidence differs in more than the
+    /// list of their children: new evidence would hide the change from the next run.
+    pub(crate) fn unreviewed_changes(&self, draft: &Draft) -> BTreeSet<String> {
+        let own = |body: &str| {
+            Self::own_evidence(body)
+                .lines()
+                .filter(|line| !line.starts_with("- [") && *line != "None.")
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        self.parts
+            .iter()
+            .filter(|(folder, _)| !self.reviews(folder))
+            .filter(|(folder, part)| {
+                let text = draft.read(&Draft::spec_path(folder)).unwrap_or_default();
+                Self::evidence_body(&text).map(own) != Some(own(&part.body))
+            })
+            .map(|(folder, _)| folder.clone())
+            .collect()
     }
 
     pub(crate) fn folders(&self) -> impl Iterator<Item = &str> {
@@ -568,18 +602,38 @@ impl Contracts {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn of_parts(parts: BTreeMap<String, Evidence>) -> Self {
+        Self {
+            missing: Vec::new(),
+            ancestors: Vec::new(),
+            reviewed: None,
+            folders: parts.keys().cloned().collect(),
+            parts,
+            gaps: Vec::new(),
+        }
+    }
+
     pub(crate) fn render(&self, draft: &mut Draft, refresh: bool) -> Result<Vec<String>, String> {
-        self.render_to(draft, refresh, &mut std::io::stderr())
+        let input = RenderInput {
+            refresh,
+            held: &BTreeSet::new(),
+        };
+        self.render_to(draft, &input, &mut std::io::stderr())
     }
 
     pub(crate) fn render_to(
         &self,
         draft: &mut Draft,
-        refresh: bool,
+        input: &RenderInput<'_>,
         log: &mut dyn std::io::Write,
     ) -> Result<Vec<String>, String> {
+        let RenderInput { refresh, held } = *input;
         let mut gaps = self.gaps.clone();
         for (folder, part) in &self.parts {
+            if held.contains(folder) {
+                continue;
+            }
             let path = Draft::spec_path(folder);
             let Some(old) = draft.read(&path) else {
                 gaps.push(format!("missing {path}"));
@@ -625,6 +679,9 @@ impl Contracts {
         }
         if refresh && gaps.is_empty() {
             for (parent, child) in &self.ancestors {
+                if held.contains(child) {
+                    break;
+                }
                 let path = Draft::spec_path(parent);
                 let Some(old) = draft.read(&path) else { break };
                 let updated = draft.read(&Draft::spec_path(child)).and_then(|text| {
@@ -646,6 +703,45 @@ impl Contracts {
             }
         }
         Ok(gaps)
+    }
+
+    /// The evidence of the component itself, without line numbers: child digests change
+    /// with every child edit, and line numbers with every edit above them.
+    pub(crate) fn own_evidence(body: &str) -> String {
+        body.lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with("Child evidence for "))
+            .map(|line| {
+                let mut parts = line.split(':');
+                let mut out = parts.next().unwrap_or_default().to_string();
+                for part in parts {
+                    out.push(':');
+                    out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+                }
+                out
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Components without a complete contract, or whose own evidence is not the one in
+    /// their contract.
+    pub(crate) fn changed(&self, draft: &Draft) -> BTreeSet<String> {
+        self.parts
+            .iter()
+            .filter(|(folder, part)| {
+                let text = draft.read(&Draft::spec_path(folder)).unwrap_or_default();
+                !Self::filled(folder, draft)
+                    || Self::evidence_body(&text).map(Self::own_evidence)
+                        != Some(Self::own_evidence(&part.body))
+            })
+            .map(|(folder, _)| folder.clone())
+            .collect()
+    }
+
+    /// The component that directly holds `folder`.
+    pub(crate) fn parent(&self, folder: &str) -> Option<&str> {
+        let names = self.parts.keys().map(String::as_str).collect::<Vec<_>>();
+        owner_of_parent(folder, &names)
     }
 
     fn evidence_body(text: &str) -> Option<&str> {
