@@ -1707,7 +1707,8 @@ mod tests {
         // A step left in progress by a run that ended is not shown when no run goes on.
         app.status.running = false;
         app.todos[1].status = TodoStatus::InProgress;
-        assert!(!screen(&app).contains("Step 2"), "{text}");
+        let text = screen(&app);
+        assert!(!text.contains("Step 2"), "{text}");
     }
 
     #[test]

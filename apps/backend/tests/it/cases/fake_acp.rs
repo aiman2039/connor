@@ -486,6 +486,40 @@ impl FakeAgent {
         Ok(StopReason::EndTurn)
     }
 
+    /// A `todo` call over the turn's MCP server (#1026): the agent ends its turn with an
+    /// item still `in_progress`.
+    async fn todo_turn(
+        &self,
+        session: &SessionId,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        self.mcp_call(
+            "initialize",
+            serde_json::json!({
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": { "name": "fake", "version": "1" }
+            }),
+        )
+        .await;
+        let result = self
+            .mcp_call(
+                "tools/call",
+                serde_json::json!({ "name": "todo", "arguments": { "items": [
+                    { "text": "read", "status": "in_progress" },
+                    { "text": "fix", "status": "pending" }
+                ] } }),
+            )
+            .await;
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        cx.send_notification(SessionNotification::new(
+            session.clone(),
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                TextContent::new(format!("todo error={} {text}", result["isError"])),
+            ))),
+        ))?;
+        Ok(StopReason::EndTurn)
+    }
+
     /// A lead on a CLI instance (#783): the lead (scope `a`) spawns a child on `a/c` over
     /// MCP, a second spawn meets the CLI run cap, and `wait_threads` returns once the child
     /// asks the user. The child (folder `a/c`) asks to write outside `a/c`.
@@ -729,6 +763,9 @@ impl FakeAgent {
         }
         if self.scenario == "lead" {
             return self.lead_turn(session, cx).await;
+        }
+        if self.scenario == "todo" {
+            return self.todo_turn(session, cx).await;
         }
         if self.scenario == "hang" {
             std::future::pending::<()>().await;
