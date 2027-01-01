@@ -180,6 +180,8 @@ pub struct Controller {
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
     init: commands::InitState,
+    /// What other `/init` runs left for the user.
+    init_aside: Vec<commands::InitState>,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
     fleet: commands::FleetJobs,
@@ -318,6 +320,7 @@ impl Controller {
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
             init: commands::InitState::default(),
+            init_aside: Vec::new(),
             review: commands::ReviewJobs::default(),
             fleet: commands::FleetJobs::default(),
             lists,
@@ -725,7 +728,7 @@ impl Controller {
             Action::Redraw => self.redraw = true,
             Action::Suspend => self.request_suspend(),
             Action::Stash => self.stash_draft(),
-            Action::EscapeEmpty => {}
+            Action::RecentClose => self.app.recent_cursor = None,
             Action::MentionUp => self.move_mention(-1),
             Action::MentionDown => self.move_mention(1),
             Action::MentionPick => self.pick_mention(),
@@ -1084,7 +1087,8 @@ impl Controller {
                 Err(err) => self.app.transcript.notice(err.to_string()),
             }
         }
-        if let Err(err) = ThreadQueue::open(&self.store).settle(&mut thread) {
+        if let Err(err) = connor_backend::agent::ThreadQueue::open(&self.store).settle(&mut thread)
+        {
             self.app.transcript.notice(err.to_string());
         }
         // The thread's own counts (compaction and pruning change the context size).

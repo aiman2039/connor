@@ -356,6 +356,51 @@ fn refresh_preserves_owner_notes_and_detects_drift() {
     assert_eq!(edited, std::fs::read_to_string(&path).unwrap());
 }
 
+/// A gap that has nothing to do with the child's contract does not leave the parent stale.
+#[test]
+fn a_component_refresh_updates_its_parent_also_with_gaps() {
+    let dir = fixture(&[
+        ("a/package.json", "{}"),
+        ("a/b/package.json", "{}"),
+        ("a/b/README.md", "first"),
+        ("a/b/index.mjs", "export const a = 1;"),
+    ]);
+    let first = connor(&dir, &["init"]);
+    assert!(first.status.success(), "{}", text(&first));
+    let parent = || std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+    let before = parent();
+    std::fs::write(dir.join("a/b/README.md"), "changed").unwrap();
+    let refreshed = connor(&dir, &["init", "--component", "a/b", "--refresh"]);
+    let report = text(&refreshed);
+    assert!(
+        report.contains("index.mjs: no indexed definitions"),
+        "{report}"
+    );
+    let after = parent();
+    assert_ne!(before, after, "{report}");
+    let digest = |doc: &str| {
+        let line = doc
+            .lines()
+            .find(|l| l.starts_with("Child evidence for a/b"));
+        line.unwrap().rsplit(' ').next().unwrap().to_string()
+    };
+    let child = std::fs::read_to_string(dir.join("a/b/.connor.md")).unwrap();
+    assert!(child.contains(&format!("<!-- connor:evidence {} -->", digest(&after))));
+
+    // A parent that cannot be updated is named.
+    std::fs::write(
+        dir.join("a/.connor.md"),
+        after.replace("Child evidence for a/b", "Child evidence for x"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("a/b/README.md"), "again").unwrap();
+    let report = text(&connor(&dir, &["init", "--component", "a/b", "--refresh"]));
+    assert!(
+        report.contains("a/.connor.md: cannot update child evidence safely"),
+        "{report}"
+    );
+}
+
 #[test]
 fn rejected_draft_does_not_stop_the_next_batch() {
     let dir = fixture(&[("a/package.json", "{}"), ("b/package.json", "{}")]);

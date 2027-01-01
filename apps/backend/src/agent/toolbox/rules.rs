@@ -245,7 +245,7 @@ impl CommandRules {
     /// The tool result of a command a `deny` rule refused.
     pub fn denial(prefix: &str) -> String {
         format!(
-            "denied by the user's permission rule `{prefix}` (Settings > Permissions, ~/{PERMISSIONS_FILE}): do not run it again; if the task needs it, tell the user"
+            "denied by the user's permission rule `{prefix}` (/permissions, ~/{PERMISSIONS_FILE}): do not run it again; if the task needs it, tell the user"
         )
     }
 }
@@ -785,7 +785,7 @@ impl PermissionStore {
         Self::validate(file)?;
         let body = serde_json::to_string_pretty(file).map_err(|err| err.to_string())?;
         let text = format!(
-            "// Connor permissions (#848): written by Settings > Permissions. First matching rule wins.\n{body}\n"
+            "// Connor permissions (#848): written by /permissions. First matching rule wins.\n{body}\n"
         );
         AtomicFile::write(&self.path, text.as_bytes())
             .map_err(|err| format!("cannot write {}: {err}", self.path.display()))

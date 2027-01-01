@@ -129,6 +129,11 @@ impl Controller {
             return Ok(());
         }
         // Options start a new run; without them, what waits shows again.
+        if line.trim() == "--refresh" {
+            self.take_init(|waiting| {
+                matches!(waiting, InitState::Preview(_) | InitState::Planned(_))
+            });
+        }
         let waits = match &self.init {
             InitState::Preview(preview) => Some(Self::auto_window(preview)),
             InitState::Planned(run) => Some(Self::plan_window(run)),
@@ -198,6 +203,10 @@ impl Controller {
             let _ = tx.send(result);
         });
         self.app.overlay = Some(Self::progress_window(&progress));
+        self.set_init_aside();
+        // A new run of the repository replaces what the last one left.
+        self.init_aside
+            .retain(|waiting| matches!(waiting, InitState::Proposed(_)));
         self.init = InitState::Asking(InitTask {
             result: rx,
             preview: Some(lifetime),
@@ -420,9 +429,10 @@ impl Controller {
         }
         let target = SpecInitHelpers::target(&self.root, &self.scope(), component)
             .map_err(|err| err.to_string())?;
-        if let InitState::Proposed(proposal) = &self.init
-            && proposal.file == target.file
-        {
+        let waits = self.take_init(
+            |waiting| matches!(waiting, InitState::Proposed(p) if p.file == target.file),
+        );
+        if waits && let InitState::Proposed(proposal) = &self.init {
             let (view, ask) = Self::proposal_window(proposal);
             self.app.overlay = Some(view);
             self.app.choice = Some(ask);
@@ -453,6 +463,7 @@ impl Controller {
         self.bridge.handle().spawn(async move {
             let _ = tx.send(Self::init_work(work).await);
         });
+        self.set_init_aside();
         self.init = InitState::Asking(InitTask {
             result: rx,
             preview: None,
@@ -466,6 +477,41 @@ impl Controller {
             ],
         ));
         Ok(())
+    }
+
+    /// Keeps the proposal or preview that waits, before another `/init` takes its place.
+    fn set_init_aside(&mut self) {
+        let again = match &self.init {
+            InitState::Idle | InitState::Asking(_) => return,
+            InitState::Proposed(proposal) => {
+                format!(
+                    "The /init proposal for `{}` still waits: the same /init shows it",
+                    proposal.file
+                )
+            }
+            InitState::Planned(_) | InitState::Preview(_) => {
+                "The /init preview still waits: /init --auto --refresh shows it".to_string()
+            }
+        };
+        self.app.transcript.notice(again);
+        self.init_aside.push(std::mem::take(&mut self.init));
+    }
+
+    /// Makes what `wanted` names the current `/init`, also when it was set aside. `false`
+    /// when nothing like it waits.
+    fn take_init(&mut self, wanted: impl Fn(&InitState) -> bool) -> bool {
+        if wanted(&self.init) {
+            return true;
+        }
+        let Some(at) = self.init_aside.iter().position(wanted) else {
+            return false;
+        };
+        let found = self.init_aside.remove(at);
+        let current = std::mem::replace(&mut self.init, found);
+        if !matches!(current, InitState::Idle) {
+            self.init_aside.push(current);
+        }
+        true
     }
 
     /// The open thread's client and model (a refresh asks it).
@@ -689,21 +735,21 @@ impl Controller {
                 return Ok(());
             }
         };
-        let SpecProposal {
-            component,
-            base,
-            content,
-            ..
-        } = proposal;
-        let file = SpecInitHelpers::apply(
-            &self.root,
-            &ApplyProposal {
-                component,
-                base,
-                content,
-            },
-        )
-        .map_err(|err| format!("/init did not write: {err}"))?;
+        let apply = ApplyProposal {
+            component: proposal.component.clone(),
+            base: proposal.base.clone(),
+            content: proposal.content.clone(),
+        };
+        let file = match SpecInitHelpers::apply(&self.root, &apply) {
+            Ok(file) => file,
+            Err(err) => {
+                let (view, ask) = Self::proposal_window(&proposal);
+                self.app.overlay = Some(view);
+                self.app.choice = Some(ask);
+                self.init = InitState::Proposed(proposal);
+                return Err(format!("/init did not write: {err}"));
+            }
+        };
         self.app.transcript.notice(format!("/init wrote `{file}`"));
         Ok(())
     }

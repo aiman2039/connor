@@ -58,6 +58,18 @@ pub enum ApiCommands {
     },
 }
 
+impl ApiCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Snapshot { root }
+            | Self::Diff { root, .. }
+            | Self::Semver { root, .. }
+            | Self::Expose { root, .. } => root.as_deref(),
+        }
+    }
+}
+
 pub struct ApiCommand;
 
 impl ApiCommand {

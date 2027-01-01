@@ -9,8 +9,8 @@ use connor_backend::llm::{
 
 #[derive(clap::Args)]
 pub(crate) struct ModelArgs {
-    /// Provider. Default: `CONNOR_PROVIDER`, else anthropic. With `chat --resume`,
-    /// `--provider` / `--model` move the thread to that model from now on.
+    /// Provider. Default: `CONNOR_PROVIDER`, else anthropic. With `chat --resume`
+    /// or `chat --fork`, `--provider` / `--model` move the thread to that model from now on.
     #[arg(long, value_enum)]
     pub(crate) provider: Option<ProviderArg>,
     /// Model id (OpenRouter ids look like `anthropic/claude-sonnet-5-5`). Default:

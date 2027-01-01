@@ -445,7 +445,8 @@ holds the thread's scope, or the named component folder, in the main tree:
   `n` / `q` drops). Nothing is written before you confirm, and Apply refuses when the
   file changed since the proposal or the block changed other than in `uses`. If you opened
   another window meanwhile, the proposal waits: a notice names it, and the same `/init` shows
-  it without a new model call.
+  it without a new model call. It waits next to a preview of `/init --auto --refresh`, and it
+  stays when the write fails.
 
 The first run can take a while (it builds the code index).
 

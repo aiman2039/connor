@@ -40,7 +40,6 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Shift+Tab", "Plan first, without editing. Again to edit"),
             ("Ctrl+O", "Show steps in short, each, or in full"),
-            ("Esc Esc", "Go back to an earlier reply"),
             ("Ctrl+C", "Clear the message, stop the run, or twice: quit"),
             ("Ctrl+Q", "Quit"),
             ("Ctrl+L", "Draw the screen again"),

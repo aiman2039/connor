@@ -177,7 +177,7 @@ the thread (a fork keeps it; a new thread starts without it, unless it
 was turned on in the start screen of the TUI).
 While it is on:
 
-- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `scip_query` without
+- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `web_fetch`, `scip_query` without
   `refresh` (the index on disk only; no indexer runs), and `run_command`
   with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
   `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
@@ -623,7 +623,8 @@ Start a thread from an issue or a pull request:
 
 - `connor chat --issue 123` (also `#123`, `owner/repo#123` or a GitHub URL). The goal is
   `#123 <title>` and the issue text is the first message. With a message, the issue
-  text is a `[context]` note of that message.
+  text is a `[context]` note of that message. It needs an API model: a CLI instance
+  refuses it (`/issue` in `connor tui` works there).
 - `/issue 123` in `connor tui`: the issue text is a `[context]` note of your next
   message.
 - The worktree branch is `connor/123-<title-slug>` (`-<id>` is added when the name is
@@ -645,7 +646,8 @@ not carried over.
 
 - CLI: `connor chat --fork <thread> "message"` copies the thread to a new thread with a
   new ID and the source as its parent, and continues there. Like `--resume`, but on the
-  copy. The TUI has no fork command.
+  copy, also with `--provider` and `--model`: they move the copy and leave the source as it
+  is. A thread on a CLI instance refuses these two flags. The TUI has no fork command.
 
 ## Sub-agents (`delegate`)
 

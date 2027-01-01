@@ -117,7 +117,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Ctrl+Q | everywhere | quit (during a run: stop, then quit). A second Ctrl+Q, or 10 s, ends without waiting for the runs; no run starts after the first one. Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
-| @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |
+| @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes. The list keeps its height while you type (see [`@path` mentions](#path-mentions)) |
 | ? | empty message | help: every key and command |
 | Enter | message, during a run | send the message: Connor reads it after its current step. An agent CLI other than Claude or Codex may not take it: then it starts when the run ends done |
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |

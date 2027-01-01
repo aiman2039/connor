@@ -361,6 +361,63 @@ async fn a_failed_apply_of_all_changes_keeps_what_is_not_written() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn one_component_and_a_repository_preview_wait_side_by_side() {
+    let root = repo();
+    let answer =
+        json!({ "overview": "New words.", "invariants": [], "sideEffects": "None.", "notes": "" });
+    let mut c = controller(&root, json!([reply(&answer.to_string())]));
+    type_line(&mut c, "/new one");
+    let mut draft = Draft::new(&root, true);
+    draft.write("b/.connor.md", "new b\n").unwrap();
+    c.init = InitState::Preview(AutoPreview::of_draft(draft));
+
+    type_line(&mut c, "/init a");
+    wait_init(&mut c).await;
+    assert!(
+        matches!(c.init, InitState::Proposed(_)),
+        "{:?} {:?}",
+        notices(&c),
+        c.app.flash
+    );
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|n| n.contains("preview still waits"))
+    );
+
+    // A failed write keeps the proposal.
+    let spec = root.join("a/.connor.md");
+    std::fs::write(&spec, "owner edit").unwrap();
+    assert!(c.write_proposal().is_err());
+    assert!(matches!(c.init, InitState::Proposed(_)) && c.app.choice.is_some());
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), "owner edit");
+    std::fs::write(&spec, A_SPEC).unwrap();
+    c.app.choice = None;
+
+    // Each one shows again, and each one can be written.
+    type_line(&mut c, "/init --auto --refresh");
+    assert!(matches!(c.init, InitState::Preview(_)), "{:?}", c.app.flash);
+    c.choose("Apply changes").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("b/.connor.md")).unwrap(),
+        "new b\n"
+    );
+    type_line(&mut c, "/init a");
+    assert!(
+        matches!(c.init, InitState::Proposed(_)),
+        "{:?}",
+        c.app.flash
+    );
+    c.choose("Write it").unwrap();
+    assert!(
+        std::fs::read_to_string(&spec)
+            .unwrap()
+            .contains("New words.")
+    );
+    assert!(matches!(c.init, InitState::Idle) && c.init_aside.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn no_run_of_the_old_thread_starts_while_a_new_one_is_set_up() {
     let dir = connor_backend::scope::TestRepo::new("tui-starting").canonical();
     git_repo(&dir);

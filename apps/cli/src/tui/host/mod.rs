@@ -678,13 +678,10 @@ impl TuiThreads {
         if lock.is_ok()
             && let Ok((_, mut thread, saved)) = store.load(id)
         {
-            if let Err(err) = ThreadQueue::open(&store).settle(&mut thread) {
-                tracing::warn!("cannot read the queue of {id}: {err}");
-            }
-            if thread.close_crashed(reason).is_ok()
-                && let Err(err) = store.save(&mut thread, saved)
-            {
-                tracing::warn!("cannot save the end of {id}: {err}");
+            // A queue file that cannot be read stays as it is: nothing of it is lost.
+            let _ = ThreadQueue::open(&store).settle(&mut thread);
+            if thread.close_crashed(reason).is_ok() {
+                let _ = store.save(&mut thread, saved);
             }
         }
         let mut map = runs.lock();
@@ -708,7 +705,6 @@ impl TuiThreads {
         let Err(err) = saver.save(thread) else {
             return end;
         };
-        tracing::warn!("cannot save thread {}: {err}", thread.id);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -783,10 +779,9 @@ impl TuiThreads {
                     Ok(None)
                 }
             })
-            .unwrap_or_else(|err| {
-                tracing::warn!("cannot read the queue of {}: {err}", thread.id);
-                None
-            });
+            // A queue file that cannot be read stays as it is, and its thread says so when
+            // it is open.
+            .unwrap_or_default();
         let id = thread.id.as_str();
         let Some(item) = next else {
             // Off the list before the lock ends, so a new run never sees both.
@@ -915,7 +910,7 @@ impl TuiThreads {
             branch: header.worktree.as_ref().map(|wt| wt.branch.clone()),
             model: format!("{}/{}", header.provider, header.model),
         };
-        if let Err(reason) = self.launch(lock, header, ChildJob::Send(prompt)) {
+        if let Err(mut reason) = self.launch(lock, header, ChildJob::Send(prompt)) {
             // Connor quit meanwhile: a thread without a run would count as started.
             if self.runs.open_for_runs().is_err()
                 && let Err(err) = ThreadLifecycle::delete(DeleteInput {
@@ -924,7 +919,7 @@ impl TuiThreads {
                     force: true,
                 })
             {
-                tracing::warn!("cannot delete the unused thread {}: {err}", spawned.id);
+                reason = format!("{reason}; the unused thread {} is left: {err}", spawned.id);
             }
             return Err(reason);
         }
@@ -1257,7 +1252,7 @@ mod tests {
         ThreadQueue::open(&store)
             .push("kid", NewQueued::new("next", QueuedFrom::Lead))
             .unwrap();
-        let log = store.side_file("kid", "jsonl");
+        let log = connor_backend::scope::UserState::dir(&host.input.root).join("threads/kid.jsonl");
         let mode = |mode| {
             let mode = std::fs::Permissions::from_mode(mode);
             std::fs::set_permissions(&log, mode).unwrap();
@@ -1290,7 +1285,7 @@ mod tests {
         let (lock, text) =
             TuiThreads::next_queued(root, &mut thread, true, lock, &host.runs).unwrap();
         assert_eq!(text, "next");
-        let file = store.side_file("kid", "queue.json");
+        let file = connor_backend::scope::UserState::dir(root).join("threads/kid.queue.json");
         let in_file = || std::fs::read_to_string(&file).unwrap().contains("next\"");
         assert!(in_file(), "a crash now does not lose it");
         store.save(&mut thread, saved).unwrap();
