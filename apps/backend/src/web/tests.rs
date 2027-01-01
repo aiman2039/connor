@@ -418,6 +418,8 @@ fn a_table_and_a_code_block_of_a_page_keep_their_lines() {
     );
     let (_, text) = extract::html(RICH, WebFormat::Text).unwrap();
     assert!(text.contains("one\ntwo"), "{text}");
+    assert!(text.contains("h1 h2\n"), "{text}");
+    assert!(text.contains("a b\n"), "{text}");
     assert!(text.contains("fn f() {\n    g(1,  2);\n}"), "{text}");
 }
 

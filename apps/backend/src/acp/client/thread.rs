@@ -18,10 +18,11 @@ use std::path::{Path, PathBuf};
 use tokio::sync::{mpsc, oneshot};
 
 use super::lasting::LastingNote;
+use super::steer::WORKER_IDLE;
 use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
     AgentEvent, AgentThread, AttachmentStore, CliStates, GateInput, GateVerdict, PermissionMode,
-    RunCancel, RunEvent, ThreadHeader, TodoHelpers, TurnGateHelpers, WorktreeHelpers,
+    RunCancel, RunEvent, ThreadHeader, ThreadOrigin, TodoHelpers, TurnGateHelpers, WorktreeHelpers,
 };
 use crate::llm::{
     ContentBlock, ImageRef, InstanceHost, Message, ProviderInstances, RateLimit, Role,
@@ -99,7 +100,7 @@ impl CliThreadTurn<'_> {
                 if !crate::scope::RepoTrust::is_trusted(self.workspace_root) {
                     return Err(start("Cursor needs a trusted repository".to_string()));
                 }
-                launch.argv.insert(1, "--trust".to_string());
+                launch.trust_cursor();
                 if self.thread.plan {
                     launch.mode = "plan".to_string();
                 }
@@ -234,6 +235,7 @@ impl CliThreadTurn<'_> {
             events: &events,
             mcp: self.mcp,
             background: self.background,
+            worker: self.header.origin != ThreadOrigin::Root,
             lasting: LastingNote::of(self.thread_root, self.thread),
             thread_root: self.thread_root,
         };
@@ -350,6 +352,8 @@ struct Pass<'p> {
     events: &'p mpsc::UnboundedSender<CliEvent>,
     mcp: Option<&'p CliMcp>,
     background: bool,
+    /// A lead started the thread.
+    worker: bool,
     lasting: LastingNote,
     /// Where `@path` files are.
     thread_root: &'p Path,
@@ -384,7 +388,13 @@ impl Pass<'_> {
             .or_else(|| state.model.and_then(|m| m.model));
         let inbox = CliInbox::new(self.quota_root, self.id)
             .with_wrap(self.lasting.wrap().clone())
-            .with_files(self.thread_root);
+            .with_files(self.thread_root)
+            .without(thread.steered.clone());
+        let inbox = if self.worker {
+            inbox.for_worker(WORKER_IDLE)
+        } else {
+            inbox
+        };
         let (turn, mut rx) = if let Some(Waiting {
             prompt: send,
             events,

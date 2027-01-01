@@ -117,7 +117,7 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Ctrl+Q | everywhere | quit (during a run: stop, then quit). A second Ctrl+Q, or 10 s, ends without waiting for the runs; no run starts after the first one. Closing the terminal and SIGTERM do the same, for at most about 10 s |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | message | new line |
 | `!cmd` + Enter | message | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
-| @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes (see [`@path` mentions](#path-mentions)) |
+| @ | message | file picker: ↑ ↓ choose, Enter or Tab inserts `@path `, Esc closes. The list keeps its height while you type (see [`@path` mentions](#path-mentions)) |
 | ? | empty message | help: every key and command |
 | Enter | message, during a run | send the message: Connor reads it after its current step. An agent CLI other than Claude or Codex may not take it: then it starts when the run ends done |
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |
@@ -234,6 +234,8 @@ task: Show the limit.
 - **Start:** Connor asks after the editor closes. Nothing starts before you confirm.
 - **`after: N`** (one worker): the worker starts from the last commit of worker N, when N is done
   and has no uncommitted changes. Else the lead's details say what it waits for.
+- **A deleted worker:** a worker that waits for it does not start by itself. The lead's `/` menu
+  starts it without that work, or cancels it.
 - **`mode: plan only`:** the worker reads and plans, and changes nothing.
 - **Limits:** 5 workers at once and the CLI run cap of a lead apply.
 - **After a restart** no worker starts by itself: use "Start the workers that wait" in the lead's

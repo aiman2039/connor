@@ -113,8 +113,8 @@ pub enum Action {
     Suspend,
     /// Ctrl+S: stash the draft; on an empty input, restore the last stash.
     Stash,
-    /// Esc on an empty input when idle (nothing to close, stop or go back to).
-    EscapeEmpty,
+    /// Esc in the recent threads of the start screen: close them.
+    RecentClose,
     /// The `@` file picker: move, insert the selected path, close.
     MentionUp,
     MentionDown,
@@ -166,6 +166,8 @@ pub struct KeyContext {
     pub search: bool,
     /// The `@` file picker lists at least one file.
     pub mention: bool,
+    /// It is open and no file matches: only Esc is its key.
+    pub mention_empty: bool,
     /// The `/login` key prompt is open.
     pub secret: bool,
 }
@@ -230,14 +232,16 @@ impl KeyMap {
 
     /// Nothing is open over the view.
     fn escape(ctx: KeyContext) -> Option<Action> {
-        if ctx.view != View::Chat {
+        if ctx.mention_empty {
+            Some(Action::MentionClose)
+        } else if ctx.view != View::Chat {
             Some(Action::Back)
         } else if ctx.request {
             Some(Action::PanelOpen)
         } else if ctx.running {
             Some(Action::Cancel)
         } else {
-            ctx.input_empty.then_some(Action::EscapeEmpty)
+            ctx.recent.then_some(Action::RecentClose)
         }
     }
 
@@ -626,7 +630,7 @@ mod tests {
         };
         assert_eq!(act(recent, KeyCode::Up), Some(Action::RecentUp));
         assert_eq!(act(recent, KeyCode::Enter), Some(Action::RecentOpen));
-        assert_eq!(act(recent, KeyCode::Esc), Some(Action::EscapeEmpty));
+        assert_eq!(act(recent, KeyCode::Esc), Some(Action::RecentClose));
         let typing = KeyContext {
             input_empty: false,
             ..start
@@ -660,7 +664,7 @@ mod tests {
     }
 
     #[test]
-    fn mention_picker_redraw_suspend_stash_and_esc_esc() {
+    fn mention_picker_redraw_suspend_stash_and_esc() {
         let input = ctx(View::Chat);
         assert_eq!(KeyMap::action(input, ctrl('l')), Some(Action::Redraw));
         assert_eq!(
@@ -668,7 +672,14 @@ mod tests {
             Some(Action::Suspend)
         );
         assert_eq!(KeyMap::action(input, ctrl('s')), Some(Action::Stash));
-        assert_eq!(act(input, KeyCode::Esc), Some(Action::EscapeEmpty));
+        assert_eq!(act(input, KeyCode::Esc), None, "nothing to close or stop");
+        let no_match = KeyContext {
+            mention_empty: true,
+            input_empty: false,
+            ..input
+        };
+        assert_eq!(act(no_match, KeyCode::Esc), Some(Action::MentionClose));
+        assert_eq!(act(no_match, KeyCode::Enter), Some(Action::Send));
         let typing = KeyContext {
             input_empty: false,
             ..input

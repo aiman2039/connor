@@ -127,3 +127,48 @@ fn a_broken_user_file_stops_the_command() {
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out).contains("is not valid JSONC"), "{}", text(&out));
 }
+
+/// Each command with `--root` reads the settings of that repo, not of the current folder.
+#[test]
+fn every_command_reads_the_settings_of_its_root() {
+    let home = folder("config-home", &[]);
+    let good = folder("config-cwd", &[]);
+    let bad = folder("config-root", &[(".connor/settings.local.jsonc", "{ nope")]);
+    let root = bad.to_str().unwrap();
+    for args in [
+        &["check"][..],
+        &["chat", "--list"],
+        &["context", "."],
+        &["init", "--dry-run"],
+        &["spec", "mermaid"],
+        &["spec", "migrate"],
+        &["spec", "replay"],
+        &["api", "snapshot"],
+        &["api", "diff"],
+        &["api", "semver"],
+        &["api", "expose", "a"],
+        &["trace", "import", "x.jsonl"],
+        &["trace", "verify", "x.jsonl", "--machine", "m"],
+        &["approve", "a"],
+        &["hooks", "install"],
+        &["hooks", "uninstall"],
+        &["config", "show"],
+        &["usage"],
+        &["tools", "install"],
+        &["memory", "list"],
+        &["memory", "add", "text"],
+        &["worktree", "list"],
+        &["worktree", "clean"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_connor"))
+            .env("HOME", &*home)
+            .current_dir(&*good)
+            .args(args)
+            .args(["--root", root])
+            .output()
+            .unwrap();
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {shown}");
+        assert!(shown.contains("is not valid JSONC"), "{args:?}: {shown}");
+    }
+}

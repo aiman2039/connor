@@ -3,6 +3,7 @@
 use super::*;
 use crate::agent::AgentThread;
 use crate::agent::thread::ParkedWait;
+use crate::agent::threads::queue::MAX_WAKES;
 use crate::llm::StopReason;
 
 fn header(id: &str, origin: ThreadOrigin, orchestrate: bool) -> ThreadHeader {
@@ -179,4 +180,37 @@ fn a_wake_waits_for_the_user_after_an_interrupted_wait_or_a_kept_queue() {
         .unwrap();
     drop(queue);
     assert!(!LeadWake::ready(&store, "lead").unwrap());
+}
+
+#[test]
+fn ten_wakes_in_a_row_wait_for_the_user_also_after_a_restart() {
+    let dir = crate::scope::TestRepo::new("wake-limit");
+    let store = store(&dir);
+    LeadWake::set(&store, "lead", true).unwrap();
+    let wake = || {
+        LeadWake::child_ended(&store, "k1", &ChildEnd::Done).unwrap();
+        if !LeadWake::ready(&store, "lead").unwrap() {
+            return false;
+        }
+        let (_, mut thread, saved) = store.load("lead").unwrap();
+        ThreadQueue::open(&store)
+            .start_first(&mut thread)
+            .unwrap()
+            .unwrap();
+        store.save(&mut thread, saved).unwrap();
+        true
+    };
+    for n in 0..MAX_WAKES {
+        assert!(wake(), "wake {n}");
+    }
+    assert!(!wake());
+    // The count is in the file, and the note is still there.
+    let file = std::fs::read_to_string(store.queue_path("lead").unwrap()).unwrap();
+    assert!(file.contains("\"wakes\": 10"), "{file}");
+    assert!(ThreadQueue::open(&store).wakes_spent("lead").unwrap());
+    assert_eq!(ThreadQueue::open(&store).items("lead").unwrap().len(), 1);
+
+    // The user acts: the kept note may start a run.
+    ThreadQueue::open(&store).user_acted("lead").unwrap();
+    assert!(wake());
 }

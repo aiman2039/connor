@@ -66,6 +66,7 @@ impl Controller {
         );
         if on && is_open {
             // A note that already waits starts now when nothing else waits for the user.
+            self.user_acted();
             self.wake_lead(id);
         }
         Ok(())
@@ -89,7 +90,7 @@ impl Controller {
         self.wake_lead(&id);
     }
 
-    fn wake_lead(&mut self, id: &str) {
+    pub(super) fn wake_lead(&mut self, id: &str) {
         if self.quit.asked() || self.app.status.running || self.app.request.is_some() {
             return;
         }
@@ -97,6 +98,10 @@ impl Controller {
             return;
         };
         self.threads.mark(&mut rows);
+        if self.wakes_spent() {
+            self.reload_queue();
+            return;
+        }
         if LeadWake::ready(&self.store, id).unwrap_or(false)
             && let Err(reason) = self.send_first_queued()
         {

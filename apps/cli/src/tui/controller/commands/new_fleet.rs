@@ -25,7 +25,6 @@ use crate::tui::swarm::worker::{LeadTotal, SwarmRow, WorkerState};
 use crate::tui::system::external::{EditRequest, EditTarget};
 use crate::tui::tree::TreeRow;
 
-const DRAFT_TOKENS: u32 = 8_000;
 const DRAFT_SYSTEM: &str = "You split a goal into tasks for coding agents that work at the same time. Each works in one component of the repository and cannot change files outside it. Use as few workers as the goal needs. Give a worker `after` only when it needs the result of that worker. Two workers on the same component, or on one inside the other, must be ordered with `after`. Each task says what to do and how to check it.";
 
 #[derive(Default)]
@@ -236,7 +235,7 @@ impl Controller {
             system: DRAFT_SYSTEM,
             user: &format!("Goal:\n{goal}\n\nComponents:\n{}", components.join("\n")),
             schema: &FleetPlan::draft_schema(),
-            max_tokens: DRAFT_TOKENS,
+            max_tokens: 0,
         })
         .await
         .map_err(|err| format!("the model did not draft the workers: {err}"))?;
@@ -291,6 +290,47 @@ impl Controller {
                 let rows = self.store.summaries().unwrap_or_default();
                 !plan.waiting(None, &rows, lead).is_empty()
             })
+    }
+
+    /// Workers of `lead` wait for one whose thread is deleted.
+    pub(in crate::tui::controller) fn fleet_stuck(&self, lead: &str) -> bool {
+        FleetPlan::load(&self.store, lead).is_some_and(|plan| {
+            let rows = self.store.summaries().unwrap_or_default();
+            !plan.stuck(&rows, lead).is_empty()
+        })
+    }
+
+    /// The user's choice for the workers that wait for a deleted one: they start without
+    /// it, or never.
+    pub(in crate::tui::controller) fn end_fleet_wait(
+        &mut self,
+        lead: &str,
+        start: bool,
+    ) -> Result<(), String> {
+        if start {
+            self.not_quitting()?;
+        }
+        // The look that goes on writes the plan too.
+        if self.fleet.pass.is_some() {
+            return Err("Connor looks for workers to start: try again in a moment".to_string());
+        }
+        let mut plan = FleetPlan::load(&self.store, lead).ok_or("this lead has no fleet")?;
+        let rows = self.store.summaries().map_err(|err| err.to_string())?;
+        let stuck = plan.stuck(&rows, lead);
+        if start {
+            plan.start_without(&stuck);
+        } else {
+            plan.cancel_waiting(&stuck);
+        }
+        plan.save(&self.store, lead)?;
+        self.fleet.waiting.remove(lead);
+        if start {
+            self.resume_fleet(lead);
+        } else {
+            self.refresh_threads();
+            self.app.flash = Some("The workers that waited for it do not start".to_string());
+        }
+        Ok(())
     }
 
     /// Looks for workers that can start now, off this thread.

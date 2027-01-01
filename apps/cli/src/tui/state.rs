@@ -411,6 +411,7 @@ impl App {
             recent: self.recent_cursor.is_some(),
             search: self.search.is_some(),
             mention: typing && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
+            mention_empty: typing && self.mention.as_ref().is_some_and(|m| m.items.is_empty()),
             secret: matches!(focus, Focus::Secret),
         }
     }
@@ -534,6 +535,9 @@ impl App {
                     ..SheetItem::default()
                 }),
             );
+        }
+        if rows.is_empty() && !self.threads.is_empty() {
+            rows.push(SheetRow::Text("Nothing matches".to_string()));
         }
         if !rows.is_empty() {
             rows.push(SheetRow::Text(String::new()));
@@ -898,6 +902,11 @@ mod tests {
         app.thread_query = "thread one".into();
         app.thread_cursor = 0;
         assert_eq!(app.selected_thread().as_deref(), Some("one"));
+        let nothing = SheetRow::Text("Nothing matches".to_string());
+        assert!(!app.thread_rows().contains(&nothing));
+        app.thread_query = "zzz".into();
+        assert!(app.thread_rows().contains(&nothing));
+        assert_eq!(app.selected_thread(), None);
     }
 
     #[test]

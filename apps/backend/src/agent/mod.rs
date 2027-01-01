@@ -80,7 +80,7 @@ pub use prompt_parts::{
     PromptParts,
 };
 pub use proposal::{PlanLink, PlanPos, PlanProposal, PlanStep, PlanStepKind, ProposalHelpers};
-pub use queue::{MAX_QUEUED, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
+pub use queue::{MAX_QUEUED, MAX_WAKES, NewQueued, QueuedFrom, QueuedMessage, ThreadQueue};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
     RequestStatus, RequestStore,

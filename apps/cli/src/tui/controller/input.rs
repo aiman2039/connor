@@ -3,7 +3,7 @@
 
 use super::Controller;
 use crate::tui::history::{HistorySearch, Recall};
-use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
+use connor_backend::agent::{MAX_WAKES, NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
 
 use crate::tui::queue::{QueueLines, RunOutcome};
 
@@ -112,22 +112,59 @@ impl Controller {
             }
             return;
         }
+        if self.wakes_spent() {
+            return;
+        }
         if let Err(reason) = self.send_first_queued() {
             self.app.transcript.notice(reason);
         }
     }
 
-    /// Takes the first queued message off the queue and sends it.
+    /// The user acted on the open thread: its wake notes may start runs again.
+    pub(in crate::tui::controller) fn user_acted(&mut self) {
+        // A thread that is not saved yet has no queue and no wakes.
+        if let Ok(id) = self.queue_thread() {
+            let _ = ThreadQueue::open(&ThreadStore::new(&self.root)).user_acted(&id);
+        }
+    }
+
+    /// True when a wake note of the open thread waits for the user after too many wakes in
+    /// a row; the chat says so.
+    pub(in crate::tui::controller) fn wakes_spent(&mut self) -> bool {
+        let store = ThreadStore::new(&self.root);
+        let spent = self
+            .queue_thread()
+            .is_ok_and(|id| ThreadQueue::open(&store).wakes_spent(&id).unwrap_or(false));
+        if spent {
+            self.app.transcript.notice(format!(
+                "Its threads started it {MAX_WAKES} times in a row, so it now waits for you: send a message or /queue send"
+            ));
+        }
+        spent
+    }
+
+    /// Sends the first queued message.
     pub(in crate::tui::controller) fn send_first_queued(&mut self) -> Result<(), String> {
         self.not_starting()?;
         let id = self.queue_thread()?;
         let store = ThreadStore::new(&self.root);
+        // The queue file keeps the message until the run saved the thread with it.
+        let thread = self
+            .open
+            .as_mut()
+            .filter(|open| open.header.id == id)
+            .and_then(|open| open.run.thread_mut())
+            .ok_or("a run is in progress")?;
         let item = ThreadQueue::open(&store)
-            .take_first(&id)
+            .start_first(thread)
             .map_err(|err| err.to_string())?
             .ok_or("nothing is queued")?;
         let restore = |this: &mut Self, item: &connor_backend::agent::QueuedMessage| {
-            let _ = ThreadQueue::open(&store).put_back(&id, item.clone());
+            if let Some(thread) = this.open.as_mut().and_then(|open| open.run.thread_mut())
+                && let Err(err) = ThreadQueue::open(&store).not_started(thread, item.id)
+            {
+                this.app.transcript.notice(err.to_string());
+            }
             this.reload_queue();
         };
         if let Some(call) = &item.call
@@ -140,7 +177,7 @@ impl Controller {
                 return Err(err.to_string());
             }
         }
-        if let Err(err) = self.send(item.text.clone()) {
+        if let Err(err) = self.send_text(item.text.clone()) {
             restore(self, &item);
             return Err(err);
         }
@@ -175,6 +212,7 @@ impl Controller {
                 if self.app.request.is_some() {
                     return Err("answer the permission request first".to_string());
                 }
+                self.user_acted();
                 self.send_first_queued()
             }
             (Some("drop"), Some(n)) => {

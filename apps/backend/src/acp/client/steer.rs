@@ -2,7 +2,12 @@
 //! starts go along with its prompt, and one that comes later joins the turn between two steps
 //! (`_session/steering`, which `claude-agent-acp` and `codex-acp` offer). A message leaves
 //! the queue only when the agent took it.
+//!
+//! A worker of a lead ([`CliInbox::for_worker`]) also takes the messages of its lead while
+//! only background work goes on, and its turn ends when that work is quiet for too long:
+//! else a server that it left open would keep the turn, and the lead, waiting for ever.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,12 +17,16 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use super::lasting::LastingNote;
-use crate::agent::{MentionHelpers, QueuedFrom, QueuedMessage, ThreadQueue, ThreadStore};
+use crate::agent::{
+    MentionHelpers, QueuedFrom, QueuedMessage, ThreadHeader, ThreadQueue, ThreadStore,
+};
 use crate::scope::PromptWrap;
 
 const METHOD: &str = "_session/steering";
 /// Time for the adapter to say whether it took the messages.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the background work of a worker may be quiet before its turn ends.
+pub(super) const WORKER_IDLE: Duration = Duration::from_mins(10);
 
 /// The queue of one thread, for its running turn.
 pub struct CliInbox {
@@ -27,6 +36,10 @@ pub struct CliInbox {
     wrap: PromptWrap,
     /// Where the files are that a message names with `@path`.
     thread_root: PathBuf,
+    /// Messages that the thread has: one started this turn.
+    known: BTreeSet<u64>,
+    /// A worker of a lead: how long its background work may be quiet.
+    idle: Option<Duration>,
 }
 
 impl CliInbox {
@@ -36,7 +49,27 @@ impl CliInbox {
             id: id.to_string(),
             wrap: PromptWrap::default(),
             thread_root: workspace_root.to_path_buf(),
+            known: BTreeSet::new(),
+            idle: None,
         }
+    }
+
+    /// The thread is a worker of a lead: while only background work goes on, its turn also
+    /// takes the lead's messages, and ends when that work has no news for `idle`.
+    #[must_use]
+    pub fn for_worker(self, idle: Duration) -> Self {
+        Self {
+            idle: Some(idle),
+            ..self
+        }
+    }
+
+    pub(super) fn idle(&self) -> Option<Duration> {
+        self.idle
+    }
+
+    pub(super) fn without(self, known: BTreeSet<u64>) -> Self {
+        Self { known, ..self }
     }
 
     pub(super) fn with_wrap(self, wrap: PromptWrap) -> Self {
@@ -72,21 +105,28 @@ impl CliInbox {
     }
 
     /// The user's messages that wait, oldest first: not `/queue add`, a lead's message or
-    /// a wake note, which start a run of their own.
-    pub(super) fn waiting(&self) -> Vec<QueuedMessage> {
+    /// a wake note, which start a run of their own. `between`: the agent's turn is over and
+    /// only background work goes on, so a worker takes its lead's messages too.
+    pub(super) fn waiting(&self, between: bool) -> Vec<QueuedMessage> {
         let mut items = ThreadQueue::open(&self.store)
             .items(&self.id)
             .unwrap_or_default();
-        items.retain(|item| item.from == QueuedFrom::User);
+        let lead = between && self.idle.is_some();
+        items.retain(|item| {
+            let ours = item.from == QueuedFrom::User || (lead && item.from == QueuedFrom::Lead);
+            ours && !self.known.contains(&item.id)
+        });
         items
     }
 
     /// Returns once messages of the user wait and no tool call runs; never for `None`.
     /// `claude-agent-acp` moves a command that runs to the background when a message comes,
     /// and the end of the turn would then stop that command.
+    /// `between`: see [`Self::waiting`].
     pub(super) async fn next(
         inbox: Option<&Self>,
         mut in_tool: watch::Receiver<bool>,
+        between: bool,
     ) -> Vec<QueuedMessage> {
         let Some(inbox) = inbox else {
             return std::future::pending().await;
@@ -97,7 +137,7 @@ impl CliInbox {
                 return std::future::pending().await;
             }
             changes.borrow_and_update();
-            let items = inbox.waiting();
+            let items = inbox.waiting(between);
             if !items.is_empty() {
                 return items;
             }
@@ -113,6 +153,19 @@ impl CliInbox {
         for item in items {
             if let Err(err) = queue.remove(&self.id, item.id) {
                 tracing::warn!("cannot take a message off the queue of {}: {err}", self.id);
+            }
+        }
+        // A lead's replayed call sees that its message ran.
+        let call = items.iter().rev().find_map(|item| item.call.clone());
+        if call.is_some()
+            && let Ok(header) = self.store.header(&self.id)
+        {
+            let header = ThreadHeader {
+                prompted_by_call: call,
+                ..header
+            };
+            if let Err(err) = self.store.set_header(&header) {
+                tracing::warn!("cannot save the lead's call of {}: {err}", self.id);
             }
         }
     }
@@ -158,7 +211,7 @@ impl CliInbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{AgentThread, NewQueued, ThreadHeader, ThreadOrigin};
+    use crate::agent::{AgentThread, NewQueued, ThreadOrigin};
 
     #[tokio::test]
     async fn a_message_waits_for_the_running_tool_call() {
@@ -186,7 +239,7 @@ mod tests {
             .unwrap();
         let inbox = CliInbox::new(&root, "t1");
         let in_tool = watch::Sender::new(true);
-        let next = CliInbox::next(Some(&inbox), in_tool.subscribe());
+        let next = CliInbox::next(Some(&inbox), in_tool.subscribe(), false);
         tokio::pin!(next);
         let wait = Duration::from_millis(100);
         assert!(tokio::time::timeout(wait, &mut next).await.is_err());

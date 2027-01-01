@@ -75,6 +75,8 @@ applies the rules to a plain command line. In a line with a shell operator, subs
 or redirect (`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets), a `deny` or `ask` rule
 for any of its commands counts (`cd app && git push`, also in `sh -c '…'`); `deny` wins.
 An `allow` rule does not count there, because it says nothing about the rest of the line.
+Comments and the text of a here-document are not commands, except when a shell reads the
+here-document. Redirects do not hide a command (`>/dev/null git push`).
 This catches ordinary commands, not hidden ones (`eval`, a script file, `env git push`):
 the sandbox is the boundary.
 
@@ -177,7 +179,7 @@ the thread (a fork keeps it; a new thread starts without it, unless it
 was turned on in the start screen of the TUI).
 While it is on:
 
-- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `scip_query` without
+- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `propose_plan`, `web_fetch`, `scip_query` without
   `refresh` (the index on disk only; no indexer runs), and `run_command`
   with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
   `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
@@ -361,8 +363,12 @@ stops the work and ends the run. When the work ends, the agent hears it and can 
   `[background]` message.
 - The end-of-turn checks and the gate run once, when no work is left. Until then the
   thread counts as running, so you cannot switch to another thread.
-- `connor chat`, one-shot asks and the threads that a lead starts do not wait for
-  background work: it stops with the turn.
+- A worker of a lead that runs on an agent CLI also stays open, and its lead's messages join
+  the run while only background work goes on. When that work has no news for 10 min, Connor
+  stops it and ends the run. The lead reads what was stopped in `list_threads`, `wait_threads`
+  and `read_thread`. A thread that you started has no such limit.
+- `connor chat`, one-shot asks and the workers on an API model do not wait for background
+  work: it stops with the turn.
 
 ### Stalled runs
 
@@ -622,7 +628,8 @@ Start a thread from an issue or a pull request:
 
 - `connor chat --issue 123` (also `#123`, `owner/repo#123` or a GitHub URL). The goal is
   `#123 <title>` and the issue text is the first message. With a message, the issue
-  text is a `[context]` note of that message.
+  text is a `[context]` note of that message. It needs an API model: a CLI instance
+  refuses it (`/issue` in `connor tui` works there).
 - `/issue 123` in `connor tui`: the issue text is a `[context]` note of your next
   message.
 - The worktree branch is `connor/123-<title-slug>` (`-<id>` is added when the name is
@@ -644,7 +651,8 @@ not carried over.
 
 - CLI: `connor chat --fork <thread> "message"` copies the thread to a new thread with a
   new ID and the source as its parent, and continues there. Like `--resume`, but on the
-  copy. The TUI has no fork command.
+  copy, also with `--provider` and `--model`: they move the copy and leave the source as it
+  is. A thread on a CLI instance refuses these two flags. The TUI has no fork command.
 
 ## Sub-agents (`delegate`)
 
@@ -860,6 +868,9 @@ A lead thread starts other threads and follows them.
   item is first in the queue (no kept message waits before it) (`LeadWake::ready`). A
   lead that runs takes the note when its run ends, like any queued message. So there is
   one wake run at a time per lead, and the lead holds no run open while it waits.
+  After 10 wake runs in a row (`MAX_WAKES`) with no message from you, the lead stops, the note
+  stays in the queue and the chat says so. Your message, `/queue send` or turning the switch
+  on starts the count again; a restart does not.
   Otherwise the note waits in the lead's queue for the user (Send
   now, `/queue send`, or drop it). After a restart the switch stays, but nothing fires
   by itself: a note kept over the restart waits for the user, as an interrupted wait
@@ -1143,6 +1154,8 @@ provider reports it; a CLI instance sets its own window).
    cut is at a finished tool step inside the turn: the last 4 steps stay, and the
    history then starts with a note "[Connor] Earlier steps of this turn were
    summarized; continue the task." that repeats your prompt verbatim.
+   A summary that is cut off is asked for once more, shorter. When that one is cut off too,
+   or the model refuses, the thread keeps its messages and the run ends with an error.
 
 The thread saves where the turn starts, and which tools it called and files it wrote in
 the steps that a cut removed (`agent/threads/turn.rs`), so limits and checks still count

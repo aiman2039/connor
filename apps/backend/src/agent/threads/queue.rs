@@ -25,6 +25,9 @@ use crate::scope::AtomicFile;
 /// Messages kept on one thread at most; a longer queue refuses the next one.
 pub const MAX_QUEUED: usize = 20;
 
+/// Wake notes (#780) that start a lead's run in a row without a message of the user.
+pub const MAX_WAKES: u32 = 10;
+
 /// One read-modify-write of a queue file at a time in this process.
 static QUEUE_LOCK: Mutex<()> = Mutex::new(());
 /// Changes when a message is queued in this process, so an open `wait_threads` hears it.
@@ -91,7 +94,35 @@ struct QueueFile {
     /// The id of the next message.
     next: u64,
     items: Vec<QueuedMessage>,
+    /// Messages whose run started and is not saved yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    started: Vec<StartedMessage>,
+    /// Runs that wake notes started since the user last acted on the thread.
+    #[serde(default, skip_serializing_if = "Self::none")]
+    wakes: u32,
 }
+
+impl QueueFile {
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    fn none(wakes: &u32) -> bool {
+        *wakes == 0
+    }
+}
+
+/// A message that started a run. It leaves the file when the thread log has its id
+/// ([`AgentThread::steered`]), and it is queued again when its process ended before that.
+#[derive(Serialize, Deserialize)]
+struct StartedMessage {
+    /// [`PROCESS`] of the process that runs it.
+    process: String,
+    item: QueuedMessage,
+}
+
+/// Tells this process from the one that ran the thread before.
+static PROCESS: LazyLock<String> = LazyLock::new(crate::scope::NewId::next);
 
 /// The queues of one store, held for one read-modify-write: keep the value while a check
 /// and the change that depends on it must not interleave with another (a run that ends
@@ -146,6 +177,9 @@ impl<'s> ThreadQueue<'s> {
             queued_ms: Self::now_ms(),
         };
         file.next += 1;
+        if matches!(item.from, QueuedFrom::User | QueuedFrom::Later) {
+            file.wakes = 0;
+        }
         file.items.push(item.clone());
         self.write(id, &file)?;
         QUEUED.send_modify(|v| *v += 1);
@@ -193,6 +227,84 @@ impl<'s> ThreadQueue<'s> {
         Ok(Some(first))
     }
 
+    /// Starts the first message: the caller runs `thread` with its text. The file keeps the
+    /// message until the thread is saved with its id, so a crash before that does not lose
+    /// it, and a save with the id never lets it run again.
+    pub fn start_first(
+        &self,
+        thread: &mut AgentThread,
+    ) -> Result<Option<QueuedMessage>, StoreError> {
+        let mut file = self.read(&thread.id)?;
+        let Some(at) = file
+            .items
+            .iter()
+            .position(|q| !thread.steered.contains(&q.id))
+        else {
+            return Ok(None);
+        };
+        let item = file.items.remove(at);
+        if item.from == QueuedFrom::Wake {
+            file.wakes = file.wakes.saturating_add(1);
+        }
+        file.started.push(StartedMessage {
+            process: PROCESS.clone(),
+            item: item.clone(),
+        });
+        self.write(&thread.id, &file)?;
+        thread.steered.insert(item.id);
+        Ok(Some(item))
+    }
+
+    /// The user acted on the thread: wake notes may start [`MAX_WAKES`] runs again.
+    pub fn user_acted(&self, id: &str) -> Result<(), StoreError> {
+        let mut file = self.read(id)?;
+        if file.wakes == 0 {
+            return Ok(());
+        }
+        file.wakes = 0;
+        self.write(id, &file)
+    }
+
+    /// True when the first message is a wake note that must wait for the user:
+    /// [`MAX_WAKES`] of them already started a run with no message of the user between.
+    pub fn wakes_spent(&self, id: &str) -> Result<bool, StoreError> {
+        let file = self.read(id)?;
+        let first = file.items.first();
+        Ok(file.wakes >= MAX_WAKES && first.is_some_and(|q| q.from == QueuedFrom::Wake))
+    }
+
+    /// The run of the started message `item` did not start: it is first in the queue again.
+    pub fn not_started(&self, thread: &mut AgentThread, item: u64) -> Result<(), StoreError> {
+        let mut file = self.read(&thread.id)?;
+        if let Some(at) = file.started.iter().position(|s| s.item.id == item) {
+            let item = file.started.remove(at).item;
+            if item.from == QueuedFrom::Wake {
+                file.wakes = file.wakes.saturating_sub(1);
+            }
+            file.items.insert(0, item);
+            self.write(&thread.id, &file)?;
+        }
+        thread.steered.remove(&item);
+        Ok(())
+    }
+
+    /// The run of `thread` ended and the caller saved the thread: a started message that the
+    /// log does not have is queued again.
+    pub fn settle(&self, thread: &mut AgentThread) -> Result<(), StoreError> {
+        if thread.steered.is_empty() && self.read_file(&thread.id)?.started.is_empty() {
+            return Ok(());
+        }
+        let mut file = self.read(&thread.id)?;
+        let unsaved = std::mem::take(&mut file.started);
+        file.items.splice(0..0, unsaved.into_iter().map(|s| s.item));
+        self.write(&thread.id, &file)?;
+        // An id that is not in the log yet stays for the next save.
+        if !file.items.iter().any(|q| thread.steered.contains(&q.id)) {
+            thread.steered.clear();
+        }
+        Ok(())
+    }
+
     /// Puts a taken message back first, with its id: its run did not start.
     pub fn put_back(&self, id: &str, item: QueuedMessage) -> Result<(), StoreError> {
         let mut file = self.read(id)?;
@@ -211,12 +323,19 @@ impl<'s> ThreadQueue<'s> {
 
     /// The stored queue without the messages that the thread log already has: a crash can
     /// come between the save of the thread and the write of the queue. The next write
-    /// removes them from the file.
+    /// removes them from the file. A message that another process started and did not save
+    /// is queued again.
     fn read(&self, id: &str) -> Result<QueueFile, StoreError> {
         let mut file = self.read_file(id)?;
-        if !file.items.is_empty() {
+        if !file.items.is_empty() || !file.started.is_empty() {
             let steered = self.store.steered(id)?;
             file.items.retain(|q| !steered.contains(&q.id));
+            file.started.retain(|s| !steered.contains(&s.item.id));
+            let (ours, lost): (Vec<_>, Vec<_>) = std::mem::take(&mut file.started)
+                .into_iter()
+                .partition(|s| s.process == *PROCESS);
+            file.started = ours;
+            file.items.splice(0..0, lost.into_iter().map(|s| s.item));
         }
         Ok(file)
     }
@@ -412,6 +531,57 @@ mod tests {
         );
         assert_eq!(queue.clear("t1").unwrap(), MAX_QUEUED);
         assert!(queue.items("t1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_started_message_stays_until_the_thread_is_saved_with_it_and_never_runs_twice() {
+        let dir = crate::scope::TestRepo::new("thread-queue-start");
+        let store = saved_thread(&dir, "t1");
+        let queue = ThreadQueue::open(&store);
+        for text in ["one", "two"] {
+            queue
+                .push("t1", NewQueued::new(text, QueuedFrom::User))
+                .unwrap();
+        }
+        let texts = |queue: &ThreadQueue<'_>| -> Vec<String> {
+            let items = queue.items("t1").unwrap();
+            items.into_iter().map(|q| q.text).collect()
+        };
+        let (_, mut thread, saved) = store.load("t1").unwrap();
+        let first = queue.start_first(&mut thread).unwrap().unwrap();
+        assert_eq!(first.text, "one");
+        assert_eq!(texts(&queue), ["two"], "its run has it");
+        queue.not_started(&mut thread, first.id).unwrap();
+        assert_eq!(texts(&queue), ["one", "two"]);
+
+        // The process ends before the first save: the next one finds the message.
+        queue.start_first(&mut thread).unwrap().unwrap();
+        let path = queue.path("t1").unwrap();
+        let other = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace(PROCESS.as_str(), "other");
+        std::fs::write(&path, other).unwrap();
+        assert_eq!(texts(&queue), ["one", "two"]);
+
+        // Saved with the message: it is gone, also when the process ends now.
+        let (_, mut thread, _) = store.load("t1").unwrap();
+        queue.start_first(&mut thread).unwrap().unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
+        let other = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace(PROCESS.as_str(), "other");
+        std::fs::write(&path, other).unwrap();
+        assert_eq!(texts(&queue), ["two"]);
+        queue.settle(&mut thread).unwrap();
+        assert!(thread.steered.is_empty());
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(texts(&queue), ["two"]);
+
+        // The save failed: it is queued again, but this thread has it already.
+        queue.start_first(&mut thread).unwrap().unwrap();
+        queue.settle(&mut thread).unwrap();
+        assert_eq!(texts(&queue), ["two"]);
+        assert!(queue.start_first(&mut thread).unwrap().is_none());
     }
 
     #[test]

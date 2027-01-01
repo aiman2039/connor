@@ -77,7 +77,7 @@ Connor stays a standalone binary on `PATH`.
 
 - [Getting started](docs/getting-started.md): install, `connor init`, first check, `connor tui`.
 - [Components](docs/components.md): `.connor.jsonc`, `.connor.md` and the `connor` block.
-- [connor check](docs/check.md): stages, codes C0001–C0020, `--fix`, `connor api`, CI.
+- [connor check](docs/check.md): stages, codes C0001–C0040, `--fix`, `connor api`, CI.
 - [The agent](docs/agent.md): scope, worktrees, forks, delegation, hooks, MCP, providers.
 - [Interfaces](docs/interfaces.md): `connor chat`, `connor tui`, Terminator, Zed (`connor acp`).
 - [Troubleshooting](docs/troubleshooting.md).

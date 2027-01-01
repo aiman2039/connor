@@ -44,6 +44,15 @@ pub(crate) enum WorktreeCommands {
     },
 }
 
+impl WorktreeCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::List { root } | Self::Clean { root, .. } => root.as_deref(),
+        }
+    }
+}
+
 pub(crate) struct WorktreeCommand;
 
 impl WorktreeCommand {

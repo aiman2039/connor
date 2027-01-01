@@ -27,6 +27,15 @@ pub(crate) enum ConfigCommands {
     },
 }
 
+impl ConfigCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Show { root, .. } => root.as_deref(),
+        }
+    }
+}
+
 pub(crate) struct ConfigCommand;
 
 impl ConfigCommand {

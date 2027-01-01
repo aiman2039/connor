@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{ForgeError, ForgeLink, Gh, GitNetwork, ThreadForge, slug};
+use super::{ForgeError, ForgeLink, Gh, GitWaits, ThreadForge, slug};
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::scope::{GitHelpers, RepoTrust};
 
@@ -176,7 +176,7 @@ impl PrHelpers {
         }
         if uncommitted > 0 {
             Self::git(&dir, &["add", "-A"])?;
-            Self::git(&dir, &["commit", "-q", "-m", title])?;
+            GitWaits::run(&dir, &["commit", "-q", "-m", title])?;
         }
         if Self::commits(&dir, &worktree.base)?.is_empty() {
             return Err(Self::invalid(
@@ -189,7 +189,7 @@ impl PrHelpers {
             _ => "origin".to_string(),
         };
         let target = format!("HEAD:refs/heads/{}", input.branch);
-        GitNetwork::run(&dir, &["push", "-q", &remote, &target])?;
+        GitWaits::run(&dir, &["push", "-q", &remote, &target])?;
         if forge.pr.is_some() {
             return Ok(forge);
         }

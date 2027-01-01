@@ -12,6 +12,10 @@
 //! the lead has an interrupted wait, or another message waits before the wake item (a
 //! queue kept after a restart, an error or a cancel). The note then waits in the queue
 //! for the user, as after a restart: nothing drains at start-up.
+//!
+//! After [`MAX_WAKES`](super::queue::MAX_WAKES) wake runs in a row the next note waits for
+//! the user too ([`ThreadQueue::wakes_spent`]), so a lead and its children cannot keep each
+//! other going with nobody there. A message of the user starts the count again.
 
 use std::time::Duration;
 
@@ -113,14 +117,16 @@ impl LeadWake {
 
     /// True when the lead `lead`, which has no run (the caller holds its run lock), may
     /// start its wake item now: the switch is on, no request waits for the user, no
-    /// interrupted wait waits for Resume, and the wake item is first in the queue.
+    /// interrupted wait waits for Resume, and the wake item is first in the queue and
+    /// within the limit of wakes in a row.
     pub fn ready(store: &ThreadStore, lead: &str) -> Result<bool, StoreError> {
         let (header, thread, _) = store.load(lead)?;
         if !header.wake_on_child_done || thread.pending.is_some() || thread.parked_wait.is_some() {
             return Ok(false);
         }
-        let first = ThreadQueue::open(store).items(lead)?.into_iter().next();
-        Ok(first.is_some_and(|q| q.from == QueuedFrom::Wake))
+        let queue = ThreadQueue::open(store);
+        let first = queue.items(lead)?.into_iter().next();
+        Ok(first.is_some_and(|q| q.from == QueuedFrom::Wake) && !queue.wakes_spent(lead)?)
     }
 }
 

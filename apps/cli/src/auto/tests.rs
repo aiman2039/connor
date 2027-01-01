@@ -278,6 +278,68 @@ fn a_dry_run_writes_nothing_and_prints_the_diff() {
     assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
 }
 
+/// A contract that has every section but no purpose yet: the sections are replaced, the
+/// owner's text stays once, and an answer without a purpose changes nothing.
+#[test]
+fn a_contract_without_a_purpose_gets_one_and_its_text_does_not_double() {
+    struct NoPurpose;
+    impl JsonAsker for NoPurpose {
+        fn ask(&self, ask: &Ask) -> Result<Value, String> {
+            let item = &ask.schema["properties"]["components"]["items"];
+            assert!(
+                item["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("purpose"))
+            );
+            let mut answer = ScriptedAsker::answer("a");
+            answer.as_object_mut().unwrap().remove("purpose");
+            Ok(json!({ "components": [answer] }))
+        }
+    }
+    let dir = fixture(&[
+        (".connor.jsonc", r#"{ "title": "R" }"#),
+        ("a/.connor.jsonc", r#"{ "title": "A" }"#),
+        (
+            "a/.connor.md",
+            "# A\n\n```connor\ncomponent a\npurpose \"TODO: one line\"\n```\n",
+        ),
+    ]);
+    run(&dir, false, Some("a"));
+    let filled = read(&dir, "a/.connor.md");
+    let old = filled
+        .replace("purpose \"Does a\"", "purpose \"TODO: one line\"")
+        .replace("# A\n", "# A\n\nThe owner's words.\n");
+    assert_ne!(old, filled);
+    std::fs::write(dir.join("a/.connor.md"), &old).unwrap();
+
+    let scip = ScipIndex::new();
+    let input = AutoInput {
+        root: &dir,
+        scip: &scip,
+        dry_run: false,
+        component: Some("a"),
+        only_new: false,
+        max_rounds: 0,
+    };
+    let outcome = AutoInit::run(&input, &NoPurpose).unwrap();
+    assert_eq!(outcome.populate.skipped, ["a: the model gave no purpose"]);
+    assert_eq!(read(&dir, "a/.connor.md"), old);
+
+    let (outcome, _) = run(&dir, false, Some("a"));
+    assert_eq!(outcome.populate.filled, ["a"]);
+    let text = read(&dir, "a/.connor.md");
+    for once in [
+        "The owner's words.",
+        "## Overview",
+        "a does its work.",
+        "## Notes for agents",
+    ] {
+        assert_eq!(text.matches(once).count(), 1, "{once}\n{text}");
+    }
+    assert!(text.contains("purpose \"Does a\""), "{text}");
+}
+
 #[test]
 fn an_unusable_answer_leaves_the_spec_as_it_is() {
     struct Empty;

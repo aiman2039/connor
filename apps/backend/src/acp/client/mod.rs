@@ -166,6 +166,8 @@ struct Shared {
 /// What follows a reply of the agent that ended its turn.
 enum AfterTurn {
     End,
+    /// The background work of a worker had no news for this long.
+    Idle(Duration),
     /// Connor's note about work that ended, and the messages of the user.
     Prompt(Option<String>, Vec<QueuedMessage>),
 }
@@ -399,7 +401,7 @@ impl CliTurn<'_> {
         shared.report(CliRunState::Working, Some(session.0.to_string()));
         // An agent that takes no messages inside a turn gets one message per turn.
         let mut inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
-        let waiting = inbox.map_or_default(CliInbox::waiting);
+        let waiting = inbox.map_or_default(|inbox| inbox.waiting(false));
         let texts = std::iter::once(self.prompt.to_string()).chain(self.worded(&waiting));
         let mut prompt = Self::prompt_of(&session, texts);
         // After the user's own message, before the queued ones.
@@ -409,7 +411,7 @@ impl CliTurn<'_> {
             shared.release(waiting);
         }
         let mut cancel = self.cancel;
-        let (stop, cancelled) = loop {
+        let ((stop, cancelled), idle) = loop {
             let ended = self
                 .one_turn(shared, cx, (&session, prompt), (&mut inbox, &mut cancel))
                 .await?;
@@ -419,9 +421,16 @@ impl CliTurn<'_> {
             } else {
                 self.after_turn(shared, cx, &session).await
             };
-            let AfterTurn::Prompt(note, items) = next else {
-                self.check_mode(shared)?;
-                break ended;
+            let (note, items) = match next {
+                AfterTurn::Prompt(note, items) => (note, items),
+                AfterTurn::End => {
+                    self.check_mode(shared)?;
+                    break (ended, None);
+                }
+                AfterTurn::Idle(limit) => {
+                    self.check_mode(shared)?;
+                    break (ended, Some(limit));
+                }
             };
             inbox = self.inbox.filter(|_| shared.steers.load(Ordering::Relaxed));
             let texts = note.into_iter().chain(self.worded(&items));
@@ -431,7 +440,7 @@ impl CliTurn<'_> {
                 shared.release(items);
             }
         };
-        self.stop_work(shared, cx, &session).await;
+        self.stop_work(shared, cx, &session, idle).await;
         Self::close(shared, cx, &session).await;
         shared.report(CliRunState::Idle, Some(session.0.to_string()));
         shared.emit(AgentEvent::Done { stop: stop.clone() });
@@ -525,7 +534,7 @@ impl CliTurn<'_> {
                         .map_err(Self::protocol)?;
                     (*cancel, *inbox) = (None, None);
                 }
-                items = CliInbox::next(*inbox, self.wait_for_tools(shared)) => {
+                items = CliInbox::next(*inbox, self.wait_for_tools(shared), false) => {
                     shared.hold();
                     let taken = match *inbox {
                         Some(to) => to.send(cx, session, &items).await,
@@ -595,12 +604,22 @@ impl CliTurn<'_> {
         }
         let steers = shared.steers.load(Ordering::Relaxed);
         loop {
-            let (settles, quiet_at, in_turn) = {
+            let (settles, quiet_at, in_turn, last) = {
                 let Some(work) = shared.work() else {
                     return AfterTurn::End;
                 };
-                (work.can_settle(), work.quiet_at(), work.in_turn())
+                let in_turn = work.in_turn();
+                (
+                    work.can_settle(),
+                    work.quiet_at(),
+                    in_turn,
+                    work.last_news(),
+                )
             };
+            let idle_limit = self
+                .inbox
+                .and_then(CliInbox::idle)
+                .filter(|_| !in_turn && !settles);
             if shared.mapper().left_mode.is_some() {
                 return AfterTurn::End;
             }
@@ -615,13 +634,21 @@ impl CliTurn<'_> {
                 tokio::time::sleep_until(quiet_at).await;
                 drop(shared.asking.lock().await);
             };
+            let idle = async {
+                let Some(limit) = idle_limit else {
+                    return std::future::pending().await;
+                };
+                tokio::time::sleep_until(last + limit).await;
+                drop(shared.asking.lock().await);
+                limit
+            };
             tokio::select! {
                 biased;
                 () = cancelled => {
                     shared.flush();
                     return AfterTurn::End;
                 }
-                items = CliInbox::next(self.inbox, self.wait_for_tools(shared)) => {
+                items = CliInbox::next(self.inbox, self.wait_for_tools(shared), !in_turn) => {
                     // It works on its own: the message joins that turn.
                     if in_turn && steers && let Some(to) = self.inbox {
                         shared.hold();
@@ -636,6 +663,13 @@ impl CliTurn<'_> {
                     return AfterTurn::Prompt(note, items);
                 }
                 () = shared.work_news.notified() => {}
+                limit = idle => {
+                    if shared.work().is_some_and(|work| work.last_news() > last) {
+                        continue;
+                    }
+                    shared.flush();
+                    return AfterTurn::Idle(limit);
+                }
                 () = quiet, if settles => {
                     let news = shared.work().is_some_and(|work| work.quiet_at() > quiet_at);
                     if news {
@@ -662,8 +696,14 @@ impl CliTurn<'_> {
         }
     }
 
-    /// Stops what still runs in the background.
-    async fn stop_work(&self, shared: &Shared, cx: &ConnectionTo<Agent>, session: &SessionId) {
+    /// Stops what still runs in the background; `idle`: because it had no news for so long.
+    async fn stop_work(
+        &self,
+        shared: &Shared,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+        idle: Option<Duration>,
+    ) {
         let tasks = shared.work().map_or_default(|mut work| work.drain());
         if tasks.is_empty() {
             return;
@@ -674,8 +714,14 @@ impl CliTurn<'_> {
             waits: false,
         });
         let names: Vec<_> = tasks.iter().map(|t| format!("`{}`", t.name)).collect();
+        let why = idle.map_or_default(|limit| {
+            format!(
+                " (no activity for {} min; it does not run any more)",
+                limit.as_secs().div_ceil(60)
+            )
+        });
         shared.emit(AgentEvent::Notice {
-            text: format!("stopped in the background: {}", names.join(", ")),
+            text: format!("stopped in the background: {}{why}", names.join(", ")),
         });
     }
 

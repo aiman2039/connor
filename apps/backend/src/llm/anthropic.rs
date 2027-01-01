@@ -508,6 +508,9 @@ impl AnthropicMapping {
         })
     }
 
+    /// Connor sends no server tools, no output schema and no strict tools, so the API does
+    /// not answer with `pause_turn` or `schema_enforcement_failed`: a request that adds one
+    /// of these must handle its stop reason here.
     fn stop_reason(value: &Value) -> StopReason {
         match value.get("stop_reason").and_then(Value::as_str) {
             Some("tool_use") => StopReason::ToolUse,

@@ -489,6 +489,7 @@
 - A run task of the TUI that panics (`Bridge::watch`) ends its run with an error, and the thread comes back from its log.
 - Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it ("Continue it when its threads end" in the lead's menu in `/fleet`), never a tool.
   A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first), else a running lead takes it when its run ends done or it waits for the user.
+  After `MAX_WAKES` (10) wake runs in a row with no message of the user the note waits for them (`ThreadQueue::wakes_spent`; the count is in the queue file, `user_acted` resets it).
   After a restart the switch stays and nothing fires by itself; a CLI-instance lead in `connor tui` wakes the same way; the wake run starts only for the open lead.
 - Lead stop_thread (#779): `stop_thread { id, reason? }` cancels a working child the lead started through `ThreadHost::cancel` (the user's cancel path),
   waits until it saved, and adds a `[context]` note `stopped by lead[: reason]` that `list_threads`/`read_thread` show;

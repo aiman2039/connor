@@ -341,6 +341,8 @@ impl Render {
         };
         let about = if app.status.scope == "." || app.status.scope.is_empty() {
             format!("It can read and edit files in {scope}.")
+        } else if app.status.permission == "auto" {
+            format!("It works in {scope}. It can also edit other files without asking.")
         } else {
             format!("It can edit files in {scope} and asks before touching anything else.")
         };
@@ -593,8 +595,17 @@ impl Render {
             lines.extend(Self::menu(app, width, room.clamp(1, MENU_ROWS)));
             lines
         } else {
-            let mut lines = Self::mention(app, width);
-            lines.extend(Self::progress(app, width));
+            let progress = Self::progress(app, width);
+            let text = Self::input_rows(
+                app.input.text(),
+                app.input.cursor(),
+                width.saturating_sub(4),
+            );
+            let text = text.0.len().min(INPUT_ROWS);
+            // The title of the list, the rule, the message and the blank row.
+            let room = height.saturating_sub(TOP + MIN_BODY + progress.len() + text + 3 + FOOT);
+            let mut lines = Self::mention(app, width, room.clamp(1, MENTION_ROWS));
+            lines.extend(progress);
             lines
         };
         // A draft keeps the keys, so the request says here what it wants.
@@ -905,21 +916,16 @@ impl Render {
         Some((format!("Step {} of {}", at + 1, app.todos.len()), text))
     }
 
-    /// The `@` picker: matching files above the message.
-    fn mention(app: &App, width: usize) -> Vec<Line<'static>> {
-        let Some(picker) = app.mention.as_ref().filter(|m| !m.items.is_empty()) else {
+    /// The `@` picker: its title, then the matching files in exactly `height` rows, so
+    /// nothing moves while the user types.
+    fn mention(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
+        let Some(picker) = app.mention.as_ref() else {
             return Vec::new();
         };
-        let selected = picker.selected.min(picker.items.len() - 1);
-        let skip = (selected + 1).saturating_sub(MENTION_ROWS);
+        let selected = picker.selected.min(picker.items.len().saturating_sub(1));
+        let skip = (selected + 1).saturating_sub(height);
         let mut lines = vec![Line::styled(" Attach a file", DIM)];
-        for (at, path) in picker
-            .items
-            .iter()
-            .enumerate()
-            .skip(skip)
-            .take(MENTION_ROWS)
-        {
+        for (at, path) in picker.items.iter().enumerate().skip(skip).take(height) {
             let (mark, style) = if at == selected {
                 ("›", CHOSEN)
             } else {
@@ -928,6 +934,10 @@ impl Render {
             let path = LineHelpers::cut(path, width.saturating_sub(4));
             lines.push(Line::styled(format!(" {mark} {path}"), style));
         }
+        if picker.items.is_empty() {
+            lines.push(Line::styled("   Nothing matches", DIM));
+        }
+        lines.resize(height + 1, Line::raw(""));
         lines
     }
 
@@ -1804,6 +1814,40 @@ mod tests {
     }
 
     #[test]
+    fn the_file_list_keeps_its_height_and_leaves_room_on_a_short_screen() {
+        let mut app = app();
+        app.input.restore("see @m".into());
+        let files = |count: usize| {
+            Some(crate::tui::mention::MentionPicker {
+                start: 4,
+                query: "m".into(),
+                items: (0..count)
+                    .map(|n| format!("src/a/long/path/to/some/module/file{n}.rs"))
+                    .collect(),
+                selected: count.saturating_sub(1),
+            })
+        };
+        for (width, height) in [(96, 28), (60, 16), (30, 24), (30, 12)] {
+            let mut at = None;
+            for count in [20, 3, 1, 0] {
+                app.mention = files(count);
+                let rows = sized(&app, width, height);
+                let row = |text: &str| rows.iter().position(|r| r.contains(text));
+                let message = row("› see @m");
+                assert!(message.is_some(), "{width}x{height} {count}: {rows:#?}");
+                assert_eq!(*at.get_or_insert(message), message, "{count}: {rows:#?}");
+                let chosen = if count == 0 {
+                    "Nothing matches"
+                } else {
+                    "› src/a"
+                };
+                assert!(row(chosen) > row("Attach a file"), "{rows:#?}");
+                assert!(row(chosen) < message, "{rows:#?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_thread_list_and_the_start_screen_offer_threads() {
         let mut app = app();
         app.view = View::Threads;
@@ -1837,6 +1881,14 @@ mod tests {
             ],
         );
         assert!(!rows.join("\n").contains("Recent threads"), "{rows:#?}");
+        assert!(
+            rows.join("\n").contains("asks before touching"),
+            "{rows:#?}"
+        );
+        app.status.permission = "auto".into();
+        let text = sized(&app, 60, 24).join(" ");
+        assert!(!text.contains("asks before"), "{text}");
+        assert!(text.contains("without asking"), "{text}");
         app.move_recent(1);
         shows(
             &sized(&app, 60, 24).join("\n"),
