@@ -817,7 +817,10 @@ impl SpecParser {
         None
     }
 
-    /// A repo-relative folder: `.` or `a/b-c_d` segments of letters, digits, `.`, `_`, `-`.
+    /// A repo-relative folder: `.` or segments of letters, digits and the route-folder
+    /// characters `.`, `_`, `-`, `(`, `)`, `[`, `]`, `@`, `$`, `+`.
+    /// Characters of the DSL (comma, `#`, whitespace, `:`, `=`, `|`, `<`, `>`) are not
+    /// allowed, so a folder never reads as syntax.
     pub(super) fn folder(text: &str) -> Option<String> {
         // Empty text would normalize to `.` (the root); it is never a folder here.
         if text.trim().is_empty() {
@@ -829,9 +832,9 @@ impl SpecParser {
                 !seg.is_empty()
                     && seg != "."
                     && seg != ".."
-                    && seg
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                    && seg.chars().all(|c| {
+                        c.is_ascii_alphanumeric() || "._-()[]@$+".contains(c)
+                    })
             });
         ok.then_some(folder)
     }
@@ -842,26 +845,27 @@ impl SpecParser {
     }
 
     /// `folder` or `folder.symbol`; the symbol is after the last `.` of the last segment
-    /// and may be qualified (`Type::method`).
+    /// and may be qualified (`Type::method`). A last segment whose `.` names no symbol
+    /// (`[...slug]`, `[[...slug]]`, `(.)photo`) is a folder alone.
     pub(super) fn endpoint(text: &str) -> Option<Endpoint> {
         let text = text.trim();
         let last_slash = text.rfind('/').map_or(0, |i| i + 1);
-        let (folder, symbol) = match text[last_slash..].rfind('.') {
-            Some(dot) if text != "." => {
-                let dot = last_slash + dot;
-                let folder = if dot == 0 { "." } else { &text[..dot] };
-                (folder, Some(&text[dot + 1..]))
+        if let Some(dot) = text[last_slash..].rfind('.').filter(|_| text != ".") {
+            let dot = last_slash + dot;
+            let folder = if dot == 0 { "." } else { &text[..dot] };
+            let symbol = &text[dot + 1..];
+            if symbol.split("::").all(Self::is_name) {
+                if let Some(folder) = Self::folder(folder) {
+                    return Some(Endpoint {
+                        folder,
+                        symbol: Some(symbol.to_string()),
+                    });
+                }
             }
-            _ => (text, None),
-        };
-        let symbol = match symbol {
-            Some(s) if s.split("::").all(Self::is_name) => Some(s.to_string()),
-            Some(_) => return None,
-            None => None,
-        };
+        }
         Some(Endpoint {
-            folder: Self::folder(folder)?,
-            symbol,
+            folder: Self::folder(text)?,
+            symbol: None,
         })
     }
 
@@ -1366,6 +1370,112 @@ flow chat
                 .contains("comma-separated list of folders")
         );
         assert!(SpecParser::parse_dsl("component .\nuses a/b-c_d.e\n", ".").is_ok());
+    }
+
+    #[test]
+    fn route_folders_parse_in_lists_and_endpoints() {
+        let text = concat!(
+            "component web/src/routes/(auth)\n",
+            "uses web/src/routes/(errors), web/src/routes/[...slug], web/src/routes/@modal\n",
+            "never web/src/routes/$id\n",
+            "entry web/src/routes/(auth).AuthPage::render\n",
+            "flow sign_in\n",
+            "  web/src/routes/(auth) -> web/src/routes/[...slug].Loader\n",
+            "  web/src/routes/[[...slug]] -> web/src/routes/(.)photo\n",
+            "holds \"a\"\n",
+            "  by web/src/routes/(auth).tests::keeps_x\n",
+        );
+        let spec = SpecParser::parse_dsl(text, "web/src/routes/(auth)").unwrap();
+        let uses: Vec<&str> = spec.uses.iter().map(|r| r.folder.as_str()).collect();
+        assert_eq!(
+            uses,
+            [
+                "web/src/routes/(errors)",
+                "web/src/routes/[...slug]",
+                "web/src/routes/@modal"
+            ]
+        );
+        assert_eq!(spec.never[0].folder, "web/src/routes/$id");
+        assert_eq!(
+            spec.entries[0].endpoint.text(),
+            "web/src/routes/(auth).AuthPage::render"
+        );
+        let steps = &spec.flows[0].steps;
+        assert_eq!(steps[0].from.folder, "web/src/routes/(auth)");
+        assert_eq!(steps[0].from.symbol, None);
+        assert_eq!(steps[0].to.folder, "web/src/routes/[...slug]");
+        assert_eq!(steps[0].to.symbol.as_deref(), Some("Loader"));
+        assert_eq!(steps[1].from.folder, "web/src/routes/[[...slug]]");
+        assert_eq!(steps[1].to.folder, "web/src/routes/(.)photo");
+        assert_eq!(steps[1].to.symbol, None);
+        let by = &spec.holds[0].by[0];
+        assert_eq!(by.text(), "web/src/routes/(auth).tests::keeps_x");
+    }
+
+    #[test]
+    fn route_folder_guard_and_machine_endpoints_parse() {
+        let text = concat!(
+            "component web/src/routes/(auth)\n",
+            "guard web/src/routes/(auth) -> web/src/routes/[...slug] via web/src/routes/(.)photo\n",
+            "machine m\n",
+            "  enum web/src/routes/(auth).Phase\n",
+            "  table web/src/routes/(auth).TABLE\n",
+            "  initial idle\n",
+            "  terminal done\n",
+            "  idle -> done on send\n",
+        );
+        let spec = SpecParser::parse_dsl(text, "web/src/routes/(auth)").unwrap();
+        assert_eq!(spec.guards[0].from.folder, "web/src/routes/(auth)");
+        assert_eq!(spec.guards[0].sink.folder, "web/src/routes/[...slug]");
+        assert_eq!(spec.guards[0].gate.folder, "web/src/routes/(.)photo");
+        assert_eq!(spec.machines[0].states_enum.folder, "web/src/routes/(auth)");
+        assert_eq!(spec.machines[0].states_enum.symbol.as_deref(), Some("Phase"));
+    }
+
+    #[test]
+    fn folders_never_hold_dsl_syntax() {
+        for bad in [
+            "a,b",
+            "a#b",
+            "a b",
+            "a<b",
+            "a>b",
+            "a:b",
+            "a=b",
+            "a|b",
+            "a\tb",
+        ] {
+            assert!(!SpecParser::folder_is_valid(bad), "{bad}");
+        }
+        for ok in ["(auth)", "[...slug]", "[[...slug]]", "(.)photo", "@modal", "$id", "a+b"] {
+            assert!(SpecParser::folder_is_valid(&format!("web/{ok}")), "{ok}");
+        }
+    }
+
+    #[test]
+    fn init_spec_document_parses_for_a_route_group() {
+        use crate::scope::ConnorFolderMeta;
+        use crate::spec::MigrateHelpers;
+        let folder = "web/src/routes/(auth)";
+        let meta = ConnorFolderMeta {
+            title: Some("Auth routes".to_string()),
+            one_liner: Some("Sign in and SSO routes.".to_string()),
+            declared_deps: vec![
+                "web/src/features/auth/sign-in".to_string(),
+                "web/src/features/auth/sso".to_string(),
+            ],
+            ..ConnorFolderMeta::default()
+        };
+        let document = MigrateHelpers::spec_document(folder, &meta);
+        let spec = SpecParser::parse(&document, folder).unwrap_or_else(|e| {
+            panic!("{e:?}\n{document}");
+        });
+        assert_eq!(spec.component, folder);
+        let uses: Vec<&str> = spec.uses.iter().map(|r| r.folder.as_str()).collect();
+        assert_eq!(
+            uses,
+            ["web/src/features/auth/sign-in", "web/src/features/auth/sso"]
+        );
     }
 
     const MACHINE: &str = "component a\nmachine run\n  enum a.Phase\n  table a.TABLE\n  initial idle\n  terminal done\n  idle -> busy on send\n  busy -> done on finish\n  invariant idle -> done via busy\n  invariant never done -> idle\nflow f\n  a -> a\n";

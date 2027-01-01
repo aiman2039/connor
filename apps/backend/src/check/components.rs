@@ -163,11 +163,14 @@ impl ComponentHelpers {
 
     /// C0001: a folder with a package manifest or source files but no `.connor.jsonc` file.
     /// A package's `src` belongs to the package, and test and fixture folders need none.
+    /// A folder whose name the spec DSL cannot express (a route group `(auth)`, `[...slug]`)
+    /// needs none either: its code belongs to the enclosing component. `connor init` reads
+    /// this list, so it never writes a component the parser rejects.
     /// The nearest enclosing component may allow it.
     pub(super) fn missing_connor(folders: &[FolderFacts]) -> Vec<Diagnostic> {
         folders
             .iter()
-            .filter(|f| !f.has_connor)
+            .filter(|f| !f.has_connor && SpecParser::folder_is_valid(&f.folder))
             .filter_map(|f| {
                 let (marker, what) = Self::marker(f, folders)?;
                 let enclosing = folders
@@ -588,6 +591,30 @@ mod tests {
         assert!(!ComponentHelpers::is_inside("ab/c", "a"));
         assert!(!ComponentHelpers::is_inside("a", "a/b"));
         assert!(!ComponentHelpers::is_inside(".", "."));
+    }
+
+    #[test]
+    fn folders_the_spec_cannot_name_are_not_c0001() {
+        let facts = |folder: &str, manifest: Option<&'static str>, sources: &[&str]| FolderFacts {
+            folder: folder.to_string(),
+            has_connor: false,
+            has_spec: false,
+            manifest,
+            sources: sources.iter().map(|s| s.to_string()).collect(),
+        };
+        let folders = vec![
+            facts("web/routes/[a:b]", None, &["page.tsx"]),
+            facts("web/a, b", None, &["page.tsx"]),
+            facts("web/a|b", None, &["page.tsx"]),
+            facts("web/routes/(auth)", None, &["page.tsx"]),
+            facts("apps/cli", Some("Cargo.toml"), &[]),
+        ];
+        let targets: Vec<String> = ComponentHelpers::missing_connor(&folders)
+            .into_iter()
+            .filter_map(|d| d.target)
+            .collect();
+        // A route group is a component now: only the folders the DSL cannot name are skipped.
+        assert_eq!(targets, ["web/routes/(auth)", "apps/cli"]);
     }
 
     #[test]
