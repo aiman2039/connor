@@ -1,3 +1,5 @@
+pub(crate) mod sarif;
+
 use std::collections::BTreeMap;
 
 use connor_backend::check::{

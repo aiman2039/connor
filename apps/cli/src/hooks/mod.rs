@@ -275,5 +275,4 @@ impl HooksCommand {
 }
 
 #[cfg(test)]
-#[path = "hooks_tests.rs"]
 mod tests;

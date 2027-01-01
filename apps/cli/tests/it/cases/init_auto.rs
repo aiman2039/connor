@@ -18,7 +18,8 @@ fn fixture(files: &[(&str, &str)]) -> TestRepo {
     dir
 }
 
-/// One model answer per ask, in order: the components each ask names.
+/// One model answer per ask, in order: the components each ask names. A run with more than
+/// one ask at a time takes the answers in any order, so such tests set `--workers 1`.
 fn script(dir: &Path, asks: &[&[&str]]) -> std::path::PathBuf {
     let turns: Vec<Value> = asks
         .iter()
@@ -386,6 +387,8 @@ fn rejected_draft_does_not_stop_the_next_batch() {
             "init",
             "--auto",
             "--strict",
+            "--workers",
+            "1",
             "--refresh",
             "--max-rounds",
             "0",
@@ -416,6 +419,8 @@ fn rejected_draft_does_not_stop_the_next_batch() {
                 "init",
                 "--auto",
                 "--strict",
+                "--workers",
+                "1",
                 "--refresh",
                 "--max-rounds",
                 "0",
@@ -448,6 +453,8 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
                 "init",
                 "--auto",
                 "--strict",
+                "--workers",
+                "1",
                 "--refresh",
                 "--max-calls",
                 budget,
@@ -507,6 +514,8 @@ fn strict_auto_resumes_ranges_after_budget_stop() {
                 "init",
                 "--auto",
                 "--strict",
+                "--workers",
+                "1",
                 "--dry-run",
                 "--max-calls",
                 budget,
@@ -568,6 +577,8 @@ fn batch_validation_and_partial_cache_hits() {
                 "init",
                 "--auto",
                 "--strict",
+                "--workers",
+                "1",
                 "--refresh",
                 "--max-calls",
                 "1",
@@ -657,6 +668,8 @@ fn review_stops_on_missing_evidence_rejection_or_unchanged_repair() {
                 "init",
                 "--auto",
                 "--strict",
+                "--workers",
+                "1",
                 "--refresh",
                 "--max-rounds",
                 rounds,

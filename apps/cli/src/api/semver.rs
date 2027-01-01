@@ -40,8 +40,8 @@ impl SemverResult {
             Self::Checked {
                 outcome: SemverOutcome::Breaking { .. },
                 ..
-            } => super::EXIT_FINDINGS,
-            _ => super::EXIT_FAILURE,
+            } => crate::EXIT_FINDINGS,
+            _ => crate::EXIT_FAILURE,
         }
     }
 
