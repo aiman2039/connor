@@ -1057,6 +1057,54 @@ async fn replies_that_are_always_cut_off_end_the_run() {
     assert_eq!(f.requests().len(), 6);
 }
 
+fn full(mut reply: ModelResponse) -> ModelResponse {
+    reply.stop = StopReason::ContextFull;
+    reply
+}
+
+#[tokio::test]
+async fn a_reply_that_fills_the_context_window_compacts_and_goes_on() {
+    let cut = full(call("c1", "list_dir", json!({ "path": "a" })));
+    let mut f = Fixture::new(vec![text("one"), cut, text("SUMMARY"), text("ok")]);
+    f.send("first").await;
+    assert_eq!(f.send("second").await, RunEnd::Done(StopReason::EndTurn));
+    let requests = f.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2].tool_names.is_empty(), "the summary call");
+    assert!(requests[3].system.contains("SUMMARY"));
+    let last = &requests[3].messages;
+    assert!(!format!("{last:?}").contains("first"));
+    assert_valid_history(last);
+    assert!(
+        tool_results(last.last().unwrap())[0].1,
+        "the call did not run"
+    );
+    assert!(format!("{:?}", last.last()).contains("filled the context window"));
+}
+
+#[tokio::test]
+async fn a_full_context_window_inside_a_long_turn_compacts_its_earlier_steps() {
+    let mut f = long_turn(
+        6,
+        0,
+        vec![full(text("part")), text("SUMMARY"), text("done")],
+    );
+    send_with_threshold(&mut f, "do the task", 0).await;
+    let requests = f.requests();
+    assert_eq!(requests.len(), 9);
+    let last = &requests[8].messages;
+    assert!(last.len() < requests[6].messages.len());
+    assert!(format!("{:?}", last[0]).contains("do the task"));
+    assert_valid_history(last);
+}
+
+#[tokio::test]
+async fn a_full_context_window_with_nothing_to_compact_ends_the_run_as_cut_off() {
+    let mut f = Fixture::new(vec![full(text("part"))]);
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::ContextFull));
+    assert_eq!(f.requests().len(), 1);
+}
+
 #[tokio::test]
 async fn rule_change_adds_a_note_to_the_next_user_turn() {
     let mut f = Fixture::new(vec![text("one"), text("two")]);

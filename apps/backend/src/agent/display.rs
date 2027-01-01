@@ -16,7 +16,12 @@ const COMMAND_NOTE: &str = "[command] $ ";
 const FILE_NOTE: &str = "[context] [file ";
 const CONTEXT_NOTE: &str = "[context] ";
 /// Notes whose events are logged and shown instead.
-const HIDDEN_NOTES: [&str; 3] = ["[hook]", "[check]", super::runner::CUT_NOTE];
+const HIDDEN_NOTES: [&str; 4] = [
+    "[hook]",
+    "[check]",
+    super::runner::CUT_NOTE,
+    super::runner::FULL_NOTE,
+];
 
 /// One line (or group) of a saved thread.
 #[derive(Clone, Debug, PartialEq)]

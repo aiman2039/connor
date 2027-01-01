@@ -119,6 +119,9 @@ impl EventMapper {
                 StopReason::MaxTokens => Some(Self::thought(
                     "Stopped: the model's output limit was reached.".to_string(),
                 )),
+                StopReason::ContextFull => Some(Self::thought(
+                    "Stopped: the model's context window is full.".to_string(),
+                )),
                 StopReason::Refusal(why) => Some(Self::message(format!("Declined: {why}"))),
             },
             AgentEvent::StepLimit { steps } => Some(Self::thought(format!(

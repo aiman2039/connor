@@ -192,8 +192,8 @@ impl Analysis<'_> {
         groups.into_iter().map(move |chunks| Job { target, chunks })
     }
 
-    /// Corrects the prose of rejected contracts. A correction stays only when the ranges
-    /// that found the problems then pass.
+    /// Corrects the prose of rejected contracts. A correction stays only when every range
+    /// passes with it: a range that passed with the old text says nothing about the new one.
     fn correct_all(
         &self,
         rejected: &[(&Target<'_>, Answer<'_>)],
@@ -207,7 +207,8 @@ impl Analysis<'_> {
         for ((target, answer), edit) in rejected.iter().zip(edits) {
             match edit {
                 Ok(document) => {
-                    let mut groups = Self::review_groups(&answer.chunks);
+                    let chunks: Vec<&String> = target.part.chunks.iter().collect();
+                    let mut groups = Self::review_groups(&chunks);
                     if groups.is_empty() {
                         groups.push(Vec::new());
                     }
@@ -232,9 +233,6 @@ impl Analysis<'_> {
             }
             draft.write(&target.path, &target.document)?;
             outcome.corrected.push(target.folder.to_string());
-            // The correction is small: the ranges that already passed stay passed.
-            let (_, passed) = self.saved_review(before)?;
-            self.pass(target, passed)?;
         }
         Ok(())
     }

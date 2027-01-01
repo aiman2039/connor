@@ -177,6 +177,33 @@ fn rejected_prose_is_corrected_and_only_changes_are_reviewed_again() {
 }
 
 #[test]
+fn a_correction_that_a_passed_range_contradicts_is_not_kept() {
+    let dir = TestRepo::new("analysis-correct-all");
+    spec(&dir, "a");
+    // Nine ranges are two review requests; only the first one rejects the old text.
+    let chunks: Vec<String> = (1..=9).map(|i| format!("a/{i}.rs:1-1\ncode{i}")).collect();
+    let chunks: Vec<&str> = chunks.iter().map(String::as_str).collect();
+    let parts = contracts(&[("a", &chunks)]);
+    let model = Script::new(|ask| {
+        Ok(if ask.schema["properties"].get("edits").is_some() {
+            json!({"edits": [{"old": "Retries twice.", "new": "Retries once."}]})
+        } else if ask.user.contains("Retries twice.") == ask.user.contains("code1") {
+            json!({"issues": ["HIGH wrong"]})
+        } else {
+            json!({"issues": []})
+        })
+    });
+    let mut draft = Draft::new(&dir, true);
+    let done = analysis(&dir, &parts, &model)
+        .verify_saved(&mut draft, &BTreeSet::new())
+        .unwrap();
+    assert!(done.corrected.is_empty() && draft.changed().is_empty());
+    assert_eq!(done.held, BTreeSet::from(["a".to_string()]));
+    // Two reviews, the correction, and both reviews again.
+    assert_eq!(model.count(), 5);
+}
+
+#[test]
 fn an_uncorrected_contract_is_drift_and_the_others_still_pass() {
     let dir = TestRepo::new("analysis-drift");
     for folder in ["a", "b"] {
@@ -219,10 +246,15 @@ fn one_component_of_a_preview_can_be_applied_alone() {
     let mut draft = Draft::new(&dir, true);
     draft.write("a/.connor.md", "new a").unwrap();
     draft.write("b/.connor.md", "new b").unwrap();
-    draft.take("a").unwrap().apply_preview().unwrap();
+    // A failed write keeps the change.
+    std::fs::write(dir.join("a/.connor.md"), "owner edit").unwrap();
+    assert!(draft.apply_one("a").is_err());
+    assert_eq!(draft.changed(), ["a/.connor.md", "b/.connor.md"]);
+    std::fs::write(dir.join("a/.connor.md"), SPEC).unwrap();
+    draft.apply_one("a").unwrap();
     let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
     assert_eq!(read("a/.connor.md"), "new a");
     assert_eq!(read("b/.connor.md"), SPEC);
     assert_eq!(draft.changed(), ["b/.connor.md"]);
-    assert!(draft.take("a").is_none());
+    assert!(draft.apply_one("a").is_err());
 }

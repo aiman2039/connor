@@ -269,6 +269,15 @@ impl Controller {
         );
     }
 
+    /// Esc in the list of components: back to the whole preview.
+    pub(in crate::tui::controller) fn show_init_preview(&mut self) {
+        if let InitState::Preview(preview) = &self.init {
+            let (view, panel) = Self::auto_window(preview);
+            self.app.overlay = Some(view);
+            self.app.choice = Some(panel);
+        }
+    }
+
     /// Writes one component's contract and shows what is left.
     pub(in crate::tui::controller) fn apply_init_component(
         &mut self,

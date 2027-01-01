@@ -512,6 +512,7 @@ impl AnthropicMapping {
         match value.get("stop_reason").and_then(Value::as_str) {
             Some("tool_use") => StopReason::ToolUse,
             Some("max_tokens") => StopReason::MaxTokens,
+            Some("model_context_window_exceeded") => StopReason::ContextFull,
             Some("refusal") => {
                 let details = value.get("stop_details");
                 let explanation = details
@@ -873,6 +874,10 @@ mod tests {
         assert_eq!(
             stop(json!({ "stop_reason": "max_tokens" })),
             StopReason::MaxTokens
+        );
+        assert_eq!(
+            stop(json!({ "stop_reason": "model_context_window_exceeded" })),
+            StopReason::ContextFull
         );
         assert_eq!(
             stop(

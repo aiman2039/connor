@@ -19,6 +19,49 @@ impl AgentRunner<'_> {
         Ok(())
     }
 
+    /// Prepares the next request after a reply that was cut off; `false` when the run cannot
+    /// go on, because the context window is full and there is nothing to compact.
+    pub(super) async fn after_cut(
+        &self,
+        thread: &mut AgentThread,
+        stop: &StopReason,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<bool, AgentError> {
+        let full = *stop == StopReason::ContextFull;
+        let cut = if full {
+            Self::compact_cut(thread)
+        } else {
+            None
+        };
+        if full && cut.is_none() {
+            return Ok(false);
+        }
+        let (text, note) = if full {
+            (
+                "the reply filled the model's context window; Connor compacts the thread, then it goes on",
+                FULL_NOTE,
+            )
+        } else {
+            (
+                "the reply reached the model's output limit; it goes on",
+                CUT_NOTE,
+            )
+        };
+        // First the notice: a reopened thread shows it right after the reply.
+        let text = text.to_string();
+        Self::emit(thread, on_event, AgentEvent::Notice { text });
+        if let Some(cut) = cut
+            && !self.compact_at(thread, None, &cut, on_event).await?
+        {
+            // Cancelled: the loop sees it next and ends the run.
+            return Ok(true);
+        }
+        thread.push_user_blocks(vec![ContentBlock::Text {
+            text: note.to_string(),
+        }]);
+        Ok(true)
+    }
+
     /// Shortens old tool results of the current turn until the estimated context is under
     /// `target_tokens`, and records the edits for the store.
     pub(super) fn prune(

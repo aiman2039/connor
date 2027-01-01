@@ -72,14 +72,23 @@ impl Draft {
             .to_string()
     }
 
-    /// Moves the change of one component's contract into its own draft.
-    pub fn take(&mut self, folder: &str) -> Option<Self> {
-        let (path, change) = self.changes.remove_entry(&Self::spec_path(folder))?;
-        Some(Self {
+    /// Writes the change of one component's contract. It leaves the draft only after the
+    /// write: a failed one can be tried again.
+    pub fn apply_one(&mut self, folder: &str) -> Result<usize, String> {
+        let path = Self::spec_path(folder);
+        let change = self
+            .changes
+            .get(&path)
+            .cloned()
+            .ok_or_else(|| format!("{folder} has no change"))?;
+        let one = Self {
             root: self.root.clone(),
             dry_run: self.dry_run,
-            changes: BTreeMap::from([(path, change)]),
-        })
+            changes: BTreeMap::from([(path.clone(), change)]),
+        };
+        let count = one.apply_preview()?;
+        self.changes.remove(&path);
+        Ok(count)
     }
 
     /// True when the contract `text` has every section and a real `purpose`; one that does
