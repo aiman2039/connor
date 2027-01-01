@@ -106,7 +106,7 @@
   (PATH or `~/.cargo/bin`, never downloaded; missing = not checked)
   against the last commit that changed `connor-api.json`,
   only in a trusted repo and in the agent's sandbox (it builds rustdoc, which runs build scripts);
-  `api/semver.rs` parses, `apps/cli/src/semver.rs` runs.
+  `api/semver.rs` parses, `apps/cli/src/api/semver.rs` runs.
 
 ## Trust and security
 

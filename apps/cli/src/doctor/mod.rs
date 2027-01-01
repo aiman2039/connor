@@ -7,10 +7,8 @@
 //!
 //! Exit codes: 0 = no `fail`, 1 = at least one `fail`, 2 = could not run.
 
-#[path = "doctor_probes.rs"]
 mod probes;
 #[cfg(test)]
-#[path = "doctor_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};

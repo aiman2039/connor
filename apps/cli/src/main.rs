@@ -55,8 +55,6 @@ mod model;
 mod mutants;
 mod notify;
 mod render;
-mod sarif;
-mod semver;
 mod state;
 mod tools;
 mod trace;
@@ -90,8 +88,8 @@ use context::{ContextArgs, ContextCommand};
 use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
 use memory::{MemoryCommand, MemoryCommands};
+use render::sarif::SarifHelpers;
 use render::{FixView, RenderHelpers};
-use sarif::SarifHelpers;
 use state::{SessionData, StateCommand, StateCommands};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
@@ -615,7 +613,7 @@ impl CheckCommand {
         if !*semver {
             return Self::finish(&output, &report);
         }
-        let result = crate::semver::SemverRun::run(&root, semver_baseline.as_deref());
+        let result = crate::api::semver::SemverRun::run(&root, semver_baseline.as_deref());
         let output = match format {
             CheckFormat::Text => output + &result.text(),
             CheckFormat::Json => {

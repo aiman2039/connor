@@ -1,5 +1,7 @@
 //! `connor api`: the approved public-API baseline (`connor-api.json`) and the drift from it.
 
+pub(crate) mod semver;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -79,7 +81,7 @@ impl ApiCommand {
     ) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
         crate::trust::TrustGate::ensure(&root)?;
-        let result = crate::semver::SemverRun::run(&root, baseline);
+        let result = semver::SemverRun::run(&root, baseline);
         let output = match format {
             Format::Text => result.text(),
             Format::Json => Self::json(&serde_json::json!({ "semver": result }))?,
