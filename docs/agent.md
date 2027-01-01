@@ -1001,7 +1001,9 @@ your messages:
 ```
 
 Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`, and `files` (see
-[What goes with your messages](#what-goes-with-your-messages-context)). Values from the root
+[What goes with your messages](#what-goes-with-your-messages-context)). Each text field is
+a string, or an array of strings joined by a blank line. `files` lists repo-relative files
+whose text goes with every message, in the system prompt. Values from the root
 down to the scope are joined, root first. With the example above, the message "hello" is
 sent as:
 
@@ -1337,7 +1339,10 @@ first source that sets it, highest first:
 3. repo-local `.connor/settings.local.jsonc` (git-ignored, this machine only);
 4. repo-shared `.connor.jsonc` at the repo root (committed);
 5. user `~/.connor/settings.jsonc` (the first `connor tui` or `connor chat` makes it, with
-   examples as comments);
+   examples as comments). `connor init` and each `connor tui`, `connor chat`, `connor usage`,
+   `connor worktree` and `connor spec replay` start add the comments of the keys the file does
+   not have yet, as values nor as comments; they never change, move or remove a line that is
+   there, and a file that does not parse is left alone;
 6. the built-in default.
 
 | Key | Variable | Default | In `.connor.jsonc` |

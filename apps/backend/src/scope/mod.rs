@@ -192,17 +192,52 @@ pub struct ComponentCheck {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptWrap {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    /// Text before the system prompt. A string, or an array of strings (joined by a blank line).
+    #[serde(
+        default,
+        deserialize_with = "text_or_texts",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub system_prefix: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "text_or_texts",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub system_suffix: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    /// Text before each user message. A string, or an array of strings (joined by a blank line).
+    #[serde(
+        default,
+        deserialize_with = "text_or_texts",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub user_prefix: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "text_or_texts",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub user_suffix: String,
-    /// Repo-relative files whose text goes with every message of every thread.
+    /// Repo-relative files whose text goes with every message of every thread (system prompt).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+}
+
+/// One string, or an array of strings joined by a blank line (`prompt` fields).
+fn text_or_texts<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(text) => text,
+        OneOrMany::Many(texts) => texts.join("\n\n"),
+    })
 }
 
 impl PromptWrap {
@@ -1162,6 +1197,18 @@ mod tests {
         assert_eq!(wrap.wrap_user("hi"), "root pre\n\na pre\n\nhi\n\nb post");
         assert_eq!(PromptWrap::default().wrap_user("hi"), "hi");
         assert!(PromptWrap::collect(&root, "c").user_suffix.is_empty());
+    }
+
+    #[test]
+    fn prompt_fields_take_a_string_or_an_array() {
+        let wrap: PromptWrap = serde_json::from_str(
+            r#"{ "userPrefix": ["one", "two"], "userSuffix": "three", "systemSuffix": ["s1", "s2"] }"#,
+        )
+        .unwrap();
+        assert_eq!(wrap.user_prefix, "one\n\ntwo");
+        assert_eq!(wrap.user_suffix, "three");
+        assert_eq!(wrap.system_suffix, "s1\n\ns2");
+        assert_eq!(wrap.wrap_user("hi"), "one\n\ntwo\n\nhi\n\nthree");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::check::CheckHelpers;
 use crate::error::BackendError;
@@ -45,6 +45,44 @@ const GITIGNORE_LINES: [&str; 3] = [
     ".connor-cache/",
     ".connor/settings.local.jsonc",
 ];
+
+/// The fields of `.connor.jsonc` `connor init` writes, each with a comment above it. The
+/// tool-written fields stay as comments: `factsHash` and `facts` come from `connor approve`.
+const TEMPLATE: &str = r#"  // Longer description, shown by `connor context` and in the terminal UI.
+  "paragraph": "",
+  // "draft" while it is not reviewed; "approved" only by the owner with `connor approve`.
+  "status": "draft",
+  // Rules added to the system prompt every turn, for threads scoped here or below.
+  "rules": [],
+  // Text around the prompts of threads scoped here or below: `systemPrefix` and
+  // `systemSuffix` go around the system prompt, `userPrefix` and `userSuffix` go around each
+  // user message. Each is a string or an array of strings (joined by a blank line).
+  // `files` lists repo-relative files whose text goes with every message.
+  "prompt": {
+    "systemPrefix": "",
+    "systemSuffix": "",
+    "userPrefix": "",
+    "userSuffix": "",
+    "files": []
+  },
+  // Commands run on agent events: user_prompt_submit, pre_tool, post_tool, turn_end, ...
+  // See docs/agent.md "Hooks".
+  "hooks": [],
+  // Commands that verify this component after an agent turn wrote here. A failure warns the
+  // model and never blocks the turn.
+  "checks": [],
+  // MCP servers whose tools the agent can call (each call asks the user first).
+  // See docs/agent.md "MCP servers".
+  "mcp": {},
+  // Root only: commands for thread worktrees (`setup`, `archive`, `run.<name>`).
+  "scripts": {},
+  // Root only: git-ignored paths (such as `.env`) copied into a new thread worktree.
+  "copy": []
+  // Written by Connor, not by hand: `spec` (old statements; use `holds` in `.connor.md`),
+  // `declaredDeps` (old; use `uses`), `inferredEdges`, `factsHash` and `facts`
+  // (`connor approve`).
+}
+"#;
 
 const AGENTS_TEXT: &str = "# Agent Rules
 
@@ -269,15 +307,24 @@ impl InitHelpers {
         }
     }
 
-    /// A `.connor.jsonc` with a comment line, `title`, `oneLiner` (only when given) and
-    /// status `draft`.
+    /// A `.connor.jsonc` with every field of the file, each with a comment above it that
+    /// says what it does; `oneLiner` is a field only when given.
     pub fn connor_text(title: &str, one_liner: Option<&str>) -> String {
-        let value = match one_liner {
-            Some(one_liner) => json!({ "title": title, "oneLiner": one_liner, "status": "draft" }),
-            None => json!({ "title": title, "status": "draft" }),
-        };
-        let body = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
-        format!("// {title} component metadata (JSONC), written by `connor init`\n{body}\n")
+        let quote = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string());
+        let mut out = format!("// {title} component metadata (JSONC), written by `connor init`.\n");
+        out.push_str(
+            "// The comment above each field says what it does. Remove the fields you do not need.\n{\n",
+        );
+        out.push_str("  // Short name of the component. Required.\n");
+        out.push_str(&format!("  \"title\": {},\n", quote(title)));
+        if let Some(one_liner) = one_liner {
+            out.push_str(
+                "  // One sentence about the component. Optional: the `purpose` in `.connor.md` is the\n  // summary line; `oneLiner` is read only when the spec has no `purpose`.\n",
+            );
+            out.push_str(&format!("  \"oneLiner\": {},\n", quote(one_liner.trim())));
+        }
+        out.push_str(TEMPLATE);
+        out
     }
 
     /// The `description` of a `Cargo.toml` `[package]`, a `package.json` or a

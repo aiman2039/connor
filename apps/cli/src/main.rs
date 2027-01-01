@@ -891,6 +891,7 @@ impl InitCommand {
             return Ok(ExitCode::SUCCESS);
         }
         InitHelpers::write(&root, &plan).map_err(|err| err.to_string())?;
+        SessionData::update_settings();
         let mut writer = auto::Draft::new(&root, false);
         for path in draft.changed() {
             if let Some(before) = draft.before(path)

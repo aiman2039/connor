@@ -35,18 +35,117 @@ use serde_json::Value;
 
 pub const MANAGED_FILE: &str = ".connor/settings.managed.jsonc";
 pub const USER_FILE: &str = ".connor/settings.jsonc";
-/// A new [`USER_FILE`]: the defaults of common keys, as comments.
-const USER_TEMPLATE: &str = r#"// Your Connor settings, for every repo. Remove `//` before a line to change it.
-// All keys: https://github.com/aiman2039/connor/blob/master/docs/agent.md#settings
-{
-  // "model": { "provider": "anthropic", "effort": "high" },
-  // "permissions": "auto", // "ask": stop before each call that needs approval
-  // "notify": true,
-  // "steps": "short", // the agent's steps in the chat: "each" (one line each), "full"
-  // "worktrees": true,
-  // "threads": { "cliRuns": 10 } // runs of CLI children of one lead
+/// The first two lines of a new [`USER_FILE`].
+const USER_HEADER: &str = "// Your Connor settings, for every repo. Remove `//` before a line to change it.\n// All keys: https://github.com/aiman2039/connor/blob/master/docs/agent.md#settings\n";
+
+/// Every key of [`USER_FILE`]: the top-level key, the comment above its example, and the
+/// example as a comment (the template). [`LayeredSettings::update_user_file`] adds the
+/// lines of a key that a file has neither as a value nor as a comment.
+const USER_KEY_COMMENTS: [(&str, &[&str]); 12] = [
+    (
+        "model",
+        &[
+            "  // The model of new threads: `provider` (anthropic, openai, openrouter,",
+            "  // <provider>:<id>, cli:<id>), `name`, `effort`, and `fallback` (targets to start",
+            "  // a new thread on when the provider is rate limited; off by default).",
+            "  // \"model\": { \"provider\": \"anthropic\", \"effort\": \"high\" },",
+        ],
+    ),
+    (
+        "context",
+        &[
+            "  // Conversation tokens kept before Connor compacts the thread.",
+            "  // \"context\": { \"window\": 150000 },",
+        ],
+    ),
+    (
+        "permissions",
+        &[
+            "  // A command, MCP call or write outside the scope: \"auto\" runs it without",
+            "  // asking, \"ask\" stops before each call that needs approval.",
+            "  // \"permissions\": \"auto\",",
+        ],
+    ),
+    (
+        "notify",
+        &[
+            "  // Notifications when a thread needs you or ends: true, false, or",
+            "  // { \"kinds\": \"blocked\" } (or \"done\").",
+            "  // \"notify\": true,",
+        ],
+    ),
+    (
+        "steps",
+        &[
+            "  // The agent's steps in the chat: \"short\" folds reads and commands into",
+            "  // one line; one line for each step is \"each\"; with their output is \"full\".",
+            "  // \"steps\": \"short\",",
+        ],
+    ),
+    (
+        "worktrees",
+        &[
+            "  // A git worktree for each new agent thread.",
+            "  // \"worktrees\": true,",
+        ],
+    ),
+    (
+        "feedback",
+        &[
+            "  // Record your decisions on machine suggestions in the repo's feedback log.",
+            "  // \"feedback\": true,",
+        ],
+    ),
+    (
+        "tools",
+        &[
+            "  // Fetch a missing pinned indexer: \"ask\" (the default) or \"on\" (never ask).",
+            "  // \"tools\": { \"fetch\": \"ask\" },",
+        ],
+    ),
+    (
+        "index",
+        &[
+            "  // Indexers to leave off on purpose, comma-separated: rust, typescript, python, go.",
+            "  // \"index\": { \"skip\": \"python,go\" },",
+        ],
+    ),
+    (
+        "rules",
+        &[
+            "  // Estimated tokens of rule files before Connor warns that they are too long.",
+            "  // \"rules\": { \"budgetTokens\": 128000 },",
+        ],
+    ),
+    (
+        "threads",
+        &[
+            "  // Runs of CLI children that one lead thread may start.",
+            "  // \"threads\": { \"cliRuns\": 10 },",
+        ],
+    ),
+    (
+        "mcp",
+        &[
+            "  // Provider key variables an MCP server may receive (docs/agent.md \"MCP servers\").",
+            "  // \"mcp\": { \"passKeys\": { \"docs\": [\"ANTHROPIC_API_KEY\"] } }",
+        ],
+    ),
+];
+
+/// A new [`USER_FILE`]: every key as a comment, so it sets nothing.
+fn user_template() -> String {
+    let mut out = String::from(USER_HEADER);
+    out.push_str("{\n");
+    for (_, lines) in USER_KEY_COMMENTS {
+        for line in lines {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str("}\n");
+    out
 }
-"#;
 pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
 pub const SHARED_FILE: &str = ".connor.jsonc";
 
@@ -315,10 +414,134 @@ impl LayeredSettings {
             std::fs::create_dir_all(dir)?;
         }
         match std::fs::File::create_new(&path) {
-            Ok(mut file) => file.write_all(USER_TEMPLATE.as_bytes()).map(|()| true),
+            Ok(mut file) => file.write_all(user_template().as_bytes()).map(|()| true),
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(err) => Err(err),
         }
+    }
+
+    /// Adds the commented lines ([`USER_KEY_COMMENTS`]) of the keys that [`USER_FILE`] does
+    /// not have yet, as values nor as comments; makes the file when it is missing. Never
+    /// changes, moves or removes anything already in the file: lines are added before its
+    /// closing `}`, and only after the old and the new text parse to the same values. A
+    /// file that is not a valid JSONC object is left alone. True when it changed the file.
+    pub fn update_user_file(home: &Path) -> std::io::Result<bool> {
+        let path = home.join(USER_FILE);
+        // The file can be a link into a dotfiles folder: the link stays.
+        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let text = match std::fs::read_to_string(&real) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Self::create_user_file(home);
+            }
+            Err(err) => return Err(err),
+        };
+        let Some(new) = Self::added_user_text(&text) else {
+            return Ok(false);
+        };
+        crate::scope::AtomicFile::write(&real, new.as_bytes())?;
+        Ok(true)
+    }
+
+    /// `text` with the comment lines of the keys it has neither as a value nor as a comment,
+    /// added before the closing `}` of its top-level object. `None` when there is nothing to
+    /// add, the text is not a JSONC object, or the check before writing fails.
+    fn added_user_text(text: &str) -> Option<String> {
+        let Value::Object(have) =
+            jsonc_parser::parse_to_serde_value(text, &Default::default()).ok()??
+        else {
+            return None;
+        };
+        let commented = |key: &str| {
+            let named = format!("\"{key}\"");
+            text.lines().any(|line| {
+                let line = line.trim_start();
+                line.starts_with("//") && line.contains(&named)
+            })
+        };
+        let mut add: Vec<&str> = Vec::new();
+        for (key, lines) in USER_KEY_COMMENTS {
+            if have.contains_key(key) || commented(key) {
+                continue;
+            }
+            add.extend_from_slice(lines);
+        }
+        if add.is_empty() {
+            return None;
+        }
+        let close = Self::root_close(text)?;
+        let (before, after) = text.split_at(close);
+        let mut inserted = String::new();
+        if !before.ends_with('\n') {
+            inserted.push('\n');
+        }
+        for line in &add {
+            inserted.push_str(line);
+            inserted.push('\n');
+        }
+        let new = format!("{before}{inserted}{after}");
+        // The check before a write: the new text without the added lines is the old text,
+        // byte for byte, and both parse to the same JSON value, so no value the user set
+        // changed. Any doubt leaves the file as it is.
+        let old_value = jsonc_parser::parse_to_serde_value(text, &Default::default()).ok()?;
+        let new_value = jsonc_parser::parse_to_serde_value(&new, &Default::default()).ok()?;
+        let same_text = before.len() + after.len() == text.len()
+            && new.len() == before.len() + inserted.len() + after.len()
+            && new.starts_with(before)
+            && new[before.len() + inserted.len()..] == *after
+            && new[before.len()..before.len() + inserted.len()] == *inserted;
+        (same_text && old_value == new_value).then_some(new)
+    }
+
+    /// `text`'s top-level object closing `}`: skips strings and comments (`//`, `/* */`) and
+    /// counts the braces. `None` when the braces do not balance.
+    fn root_close(text: &str) -> Option<usize> {
+        let bytes = text.as_bytes();
+        let mut depth = 0usize;
+        let mut i = 0;
+        let mut in_string = false;
+        let mut escaped = false;
+        while i < bytes.len() {
+            let byte = bytes[i];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    in_string = false;
+                }
+                i += 1;
+                continue;
+            }
+            match byte {
+                b'"' => in_string = true,
+                b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                    continue;
+                }
+                b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                    i += 2;
+                    while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                        i += 1;
+                    }
+                    i = (i + 2).min(bytes.len());
+                    continue;
+                }
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        None
     }
 
     /// Writes `values` (dotted key, value) into the user file; `None` removes the key. The
@@ -330,7 +553,7 @@ impl LayeredSettings {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         let old = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => USER_TEMPLATE.to_string(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => user_template(),
             Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
         };
         let root = CstRootNode::parse(&old, &Default::default())

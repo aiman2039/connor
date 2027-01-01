@@ -16,7 +16,8 @@ Every folder with a `Cargo.toml` or a `package.json` must be a component (C0001)
 
 ## `.connor.jsonc`
 
-JSON with comments. Only `title` is required.
+JSON with comments. Only `title` is required. `connor init` writes every field with a
+comment above it that says what it does; remove the fields you do not need.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -26,7 +27,7 @@ JSON with comments. Only `title` is required.
 | `spec` | string[] | Old: short statements about the component. Not checked, and a warning (C0031): write them as `holds` or `unverified` in `.connor.md` (`connor spec migrate` moves them). Read for one more release. |
 | `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve`). Any other value is an error. An agent can never change it, not even with approval. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
-| `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages; `files`: repo files that go with every message. Root first, joined by a blank line. |
+| `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages; each is a string or an array of strings (joined by a blank line). `files`: repo files whose text goes with every message (in the system prompt). Root first, joined by a blank line. |
 | `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |
 | `checks` | object[] | Commands run after an agent turn that wrote here. See [agent.md](agent.md#component-checks). |
 | `mcp` | object | MCP servers for the agent. See [agent.md](agent.md#mcp-servers). |

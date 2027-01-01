@@ -64,18 +64,34 @@ impl StateCommand {
 pub(crate) struct SessionData;
 
 impl SessionData {
+    /// Adds the keys that `~/.connor/settings.jsonc` does not have yet, as comments; the
+    /// file is made when it is missing. Prints nothing when all is well; never changes what
+    /// is already in the file.
+    pub(crate) fn update_settings() {
+        let Some(home) = UserHome::dir() else {
+            return;
+        };
+        if let Err(reason) = LayeredSettings::update_user_file(&home) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: cannot update ~/.connor/settings.jsonc: {reason}"
+            );
+        }
+    }
+
     /// Makes the user's settings file on the first start, finds the session data of the repo,
     /// and moves what an older version kept in
     /// `.connor-state`. Prints what moved and what did not; the command goes on.
     pub(crate) fn prepare(root: &Path) {
         let mut err = std::io::stderr();
-        if let Some(home) = UserHome::dir()
-            && let Err(reason) = LayeredSettings::create_user_file(&home)
-        {
-            let _ = writeln!(
-                err,
-                "warning: cannot make ~/.connor/settings.jsonc: {reason}"
-            );
+        if let Some(home) = UserHome::dir() {
+            let made = LayeredSettings::create_user_file(&home);
+            if let Err(reason) = made.and_then(|_| LayeredSettings::update_user_file(&home)) {
+                let _ = writeln!(
+                    err,
+                    "warning: cannot make ~/.connor/settings.jsonc: {reason}"
+                );
+            }
         }
         match UserState::prepare(root) {
             Ok(done) => {
