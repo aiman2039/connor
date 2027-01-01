@@ -22,7 +22,7 @@ impl Controller {
     fn memory_command(&mut self, arg: Option<&str>) -> Result<(), String> {
         match arg.unwrap_or_default().trim() {
             "" | "list" => {
-                let text = MemoryHelpers::read(&self.root)
+                let text = MemoryHelpers::read(&self.root)?
                     .unwrap_or_else(|| "No memory yet. Use /memory add <text>.".to_string());
                 let lines = text.lines().map(str::to_owned).collect();
                 self.app.overlay = Some(Overlay::new("Repo memory", lines));

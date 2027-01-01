@@ -270,3 +270,39 @@ fn texts_and_project_files_go_with_every_message_until_they_are_off_or_gone() {
     assert!(!parts.off.contains(&short));
     assert!(parts.set_text(Some(&short), "x").is_err());
 }
+
+#[test]
+fn a_worktree_thread_gets_the_main_memory_once_until_it_is_off() {
+    let main = repo("prompt-parts-memory");
+    let tree = main.join(".connor-state/worktrees/t1");
+    std::fs::create_dir_all(tree.join("a")).unwrap();
+    std::fs::write(tree.join(MEMORY_FILE), "- OLD_LINE\n").unwrap();
+    MemoryHelpers::add(&main, "NEW_LINE").unwrap();
+    let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
+    let (text, _) = system(&tree, &mut thread);
+    assert_eq!(text.matches("NEW_LINE").count(), 1, "{text}");
+    assert!(!text.contains("OLD_LINE"), "{text}");
+
+    // `prompt.files` that names it reads the same file.
+    let named = PromptParts::default().lasting(&tree, &[MEMORY_FILE.to_string()]);
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(named[0].text.as_ref().unwrap().contains("NEW_LINE"));
+
+    let source = PromptParts::file_source(MEMORY_FILE);
+    thread.prompt_parts.off.insert(source);
+    let (text, _) = system(&tree, &mut thread);
+    assert!(!text.contains("NEW_LINE"), "{text}");
+}
+
+#[test]
+fn a_refused_memory_file_gives_a_notice_unless_it_is_off() {
+    let dir = repo("prompt-parts-memory-refused");
+    let mut parts = PromptParts::default();
+    assert_eq!(parts.memory_refused(&dir), None, "no file");
+    std::fs::write(dir.join(MEMORY_FILE), b"\xe9").unwrap();
+    let why = parts.memory_refused(&dir).unwrap();
+    assert!(why.contains(MEMORY_FILE), "{why}");
+    assert!(parts.lasting(&dir, &[])[0].text.is_err());
+    parts.off.insert(PromptParts::file_source(MEMORY_FILE));
+    assert_eq!(parts.memory_refused(&dir), None);
+}

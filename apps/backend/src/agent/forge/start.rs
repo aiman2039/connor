@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{ForgeError, ForgeLink, Gh, ThreadForge, slug};
+use super::{ForgeError, ForgeLink, Gh, GitNetwork, ThreadForge, slug};
 use crate::agent::worktree::{NewWorktree, ThreadWorktree, WorktreeHelpers};
 use crate::scope::GitHelpers;
 
@@ -196,22 +196,12 @@ impl ForgeStart {
             format!("https://github.com/{}.git", link.repo)
         };
         let reference = format!("refs/pull/{}/head", link.number);
-        let out =
-            GitHelpers::output(root, ["fetch", "-q", &remote, &reference]).map_err(|err| {
-                ForgeError::Git {
-                    reason: err.to_string(),
-                }
-            })?;
-        if !out.status.success() {
-            return Err(ForgeError::Git {
-                reason: format!(
-                    "cannot fetch pull request #{}: {}",
-                    link.number,
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ),
-            });
-        }
-        Ok(())
+        GitNetwork::run(root, &["fetch", "-q", &remote, &reference]).map_err(|err| match err {
+            ForgeError::Git { reason } => ForgeError::Git {
+                reason: format!("cannot fetch pull request #{}: {reason}", link.number),
+            },
+            err => err,
+        })
     }
 
     fn branch_exists(root: &Path, name: &str) -> bool {

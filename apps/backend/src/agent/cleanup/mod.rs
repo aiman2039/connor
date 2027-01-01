@@ -68,6 +68,7 @@ pub enum Keep {
     Foreign,
     Locked,
     InUse,
+    Nested,
     Uncommitted,
     Detached,
     NotMerged,
@@ -80,6 +81,7 @@ impl Keep {
             Self::Foreign => "not made by Connor (--all includes them)",
             Self::Locked => "locked",
             Self::InUse => "in use",
+            Self::Nested => "another worktree is in it",
             Self::Uncommitted => "uncommitted changes",
             Self::Detached => "no branch",
             Self::NotMerged => "not merged at this commit",
@@ -99,6 +101,8 @@ pub struct TrackedWorktree {
     pub dead_lock: bool,
     /// Who uses it, for people.
     pub in_use: Option<String>,
+    /// Another checkout in its folder, which a removal would delete too.
+    pub nested: Option<PathBuf>,
     pub uncommitted: usize,
     /// Ignored files that a removal deletes, without the build folders.
     pub ignored: Vec<String>,
@@ -122,6 +126,7 @@ impl TrackedWorktree {
                 Keep::Locked,
             ),
             (self.in_use.is_some(), Keep::InUse),
+            (self.nested.is_some(), Keep::Nested),
             (self.unreadable, Keep::Unreadable),
             (self.uncommitted > 0, Keep::Uncommitted),
             (self.checkout.branch.is_none(), Keep::Detached),
@@ -188,6 +193,8 @@ impl Cleanup {
         let worktrees = worktrees
             .into_iter()
             .map(|mut worktree| {
+                let folder = std::slice::from_ref(&worktree.checkout.path);
+                worktree.nested = Self::checkout_in(folder, &main, &checkouts);
                 if let Some(branch) = &worktree.checkout.branch {
                     worktree.pr = PrState::of(branch, &worktree.checkout.head, &prs);
                 }
@@ -245,6 +252,7 @@ impl Cleanup {
                 .as_deref()
                 .is_some_and(Machine::lock_is_dead),
             in_use,
+            nested: None,
             uncommitted: status.uncommitted,
             ignored,
             builds,
@@ -254,6 +262,26 @@ impl Cleanup {
             unreadable,
             checkout: checkout.clone(),
         }
+    }
+
+    /// A checkout of the repo, still on disk, strictly inside one of `folders`. Its files are
+    /// git-ignored in the outer checkout, so `git status` and `git worktree remove` of that
+    /// one do not see them.
+    fn checkout_in(folders: &[PathBuf], main: &Path, checkouts: &[Checkout]) -> Option<PathBuf> {
+        let real = |path: &Path| path.canonicalize().ok();
+        let folders: Vec<PathBuf> = folders.iter().filter_map(|path| real(path)).collect();
+        checkouts
+            .iter()
+            .map(|checkout| checkout.path.as_path())
+            .chain([main])
+            .find(|path| {
+                real(path).is_some_and(|inner| {
+                    folders
+                        .iter()
+                        .any(|outer| inner != *outer && inner.starts_with(outer))
+                })
+            })
+            .map(Path::to_path_buf)
     }
 
     /// A real folder (not a link) with a cache mark.
@@ -294,7 +322,8 @@ impl Cleanup {
     /// Removes the worktree, or its entry when the folder is gone; the branch stays. Looks
     /// again first: an error when it changed since the scan.
     pub fn remove(&self, worktree: &TrackedWorktree, all: bool) -> Result<(), String> {
-        let _locks = self.still_free(worktree)?;
+        let folder = std::slice::from_ref(&worktree.checkout.path);
+        let _locks = self.still_free(worktree, folder)?;
         if let Some(why) = worktree.keep(all) {
             return Err(why.label().to_string());
         }
@@ -307,7 +336,7 @@ impl Cleanup {
 
     /// Deletes the build folders and keeps the worktree.
     pub fn remove_builds(&self, worktree: &TrackedWorktree, all: bool) -> Result<(), String> {
-        let _locks = self.still_free(worktree)?;
+        let _locks = self.still_free(worktree, &worktree.builds)?;
         if let Some(why) = worktree.keep_builds(all) {
             return Err(why.label().to_string());
         }
@@ -318,13 +347,20 @@ impl Cleanup {
         Ok(())
     }
 
-    /// The same commit, branch and lock as in the scan, and nobody uses it. Gives the locks
-    /// of its threads, to hold during the removal.
-    fn still_free(&self, worktree: &TrackedWorktree) -> Result<Vec<ThreadLock>, String> {
-        let (_, now) = Checkout::list(&self.main).map_err(|err| err.to_string())?;
+    /// The same commit, branch and lock as in the scan, nobody uses it, and no other checkout
+    /// is in the `doomed` folders. Gives the locks of its threads, to hold during the removal.
+    fn still_free(
+        &self,
+        worktree: &TrackedWorktree,
+        doomed: &[PathBuf],
+    ) -> Result<Vec<ThreadLock>, String> {
+        let (main, now) = Checkout::list(&self.main).map_err(|err| err.to_string())?;
         if !now.contains(&worktree.checkout) || worktree.checkout.path.exists() == worktree.missing
         {
             return Err("it changed since the scan".to_string());
+        }
+        if let Some(inner) = Self::checkout_in(doomed, &main, &now) {
+            return Err(format!("{}: {}", Keep::Nested.label(), inner.display()));
         }
         if !worktree.missing
             && let Some(who) = Machine::worker_in(&Machine::workers()?, &worktree.checkout.path)

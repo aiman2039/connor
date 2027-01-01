@@ -217,6 +217,11 @@ impl CliThreadTurn<'_> {
             self.thread.note(&notice);
             let _ = events.send(CliEvent::Agent(notice));
         }
+        if let Some(text) = self.thread.prompt_parts.memory_refused(self.thread_root) {
+            let notice = AgentEvent::Notice { text };
+            self.thread.note(&notice);
+            let _ = events.send(CliEvent::Agent(notice));
+        }
         // A command of the agent CLI goes alone; what else waits goes with the next message.
         let command = LastingNote::is_command(text);
         let pass = Pass {

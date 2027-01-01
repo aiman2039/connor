@@ -239,10 +239,11 @@ impl RunActions {
             let status = child.wait();
             // Children it left behind in its group end with it.
             drop(group);
-            // The group is gone, so all its output is in the pipes, before the mark. When
-            // each reader reaches the mark, everything before it is in `output`: the end
-            // state never comes before the output, and no timer decides it. A process
-            // outside the group that still holds a pipe only adds output after it.
+            // The drop waited until the group got SIGKILL (at most `END_LIMIT`), so its
+            // output is in the pipes, before the mark. When each reader reaches the mark,
+            // everything before it is in `output`: the end state comes after the output. A
+            // process that outlives the limit, or one outside the group that still holds a
+            // pipe, only adds output after it.
             for mut writer in [out_write, err_write] {
                 Self::write_mark(&mut writer, &mark);
             }
