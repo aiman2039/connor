@@ -55,7 +55,7 @@ impl InitAutoCommand {
             source: asker.as_ref(),
             contracts: &args.contracts,
             root: args.root,
-            remaining: args.max_calls.into(),
+            remaining: Arc::new(args.max_calls.into()),
             tokens: args.max_input_tokens.into(),
             rounds: args.max_rounds,
             workers: Arc::new(crate::analysis::Workers::new(args.workers)),
@@ -66,6 +66,7 @@ impl InitAutoCommand {
                 .then(|| args.contracts.changed(&Draft::new(args.root, true))),
             trouble: Trouble::default(),
             watch: None,
+            steer: Arc::default(),
         };
         let result = Self::run(args, &analysis);
         let used = |counter: &std::sync::atomic::AtomicUsize| {

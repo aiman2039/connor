@@ -45,17 +45,34 @@ With `--new` or `--all` the run starts after the scan without this question.
 `connor init --auto` has the same options, except `--agent`.
 A parent whose own code also changed keeps its old evidence with `--new`, so the next run still reviews it.
 While the run goes on, its window shows the time, about how long the rest takes, the tokens and the estimated cost, and one row for each component. An agent CLI does not tell tokens, so the window shows no cost for it.
-The rows are in groups: **Needs you**, **Working**, **Ready to apply**, **Waiting** and **Skipped**. The four marks of a row are its steps read, write, review and fix: `●` done, `◐` now, `○` open, `✕` failed, `·` not needed.
+The rows are in groups: **Needs you**, **Working**, **Ready to apply**, **Waiting**, **Applied** and **Skipped**. The four marks of a row are its steps read, write, review and fix: `●` done, `◐` now, `○` open, `✕` failed, `·` not needed.
 The details of the chosen component show its steps, what the review says, the last error and the change of its contract. From 100 columns they are next to the list.
 
 | Key | Effect |
 |---|---|
 | ↑ ↓ | choose a component |
-| Enter | the details in the whole window; ↑ ↓ PgUp PgDn scroll, Esc goes back |
+| Enter | what you can do with the component (see below) |
+| → | the details in the whole window; ↑ ↓ PgUp PgDn scroll, ← or Esc goes back |
 | Space | pause or go on; open requests end, and no new one starts |
 | + − | one worker more or less, from 1 to 16 |
-| / | the run menu: pause, workers, stop |
+| / | the run menu: pause, apply all that are ready, workers, limits, model, stop |
 | Esc | hide the window; the work goes on, also when you open another thread |
+
+Enter on a component:
+
+- **Apply it now** writes a contract that is ready; the run goes on. Its evidence comes with the preview at the end. A file that changed since is not overwritten.
+- **Try again** reviews a contract again that did not pass, and corrects it if needed. **Try again with a note…** also gives your words to the review and the correction: say what is right, or what to change.
+- **Add a note for the model…** is for a component that is not finished; its next requests have the note.
+- **Do it next** puts it before the others of the same step. Inner components still come before their parents.
+- **Skip it** leaves its contract as it was. The next run asks again.
+
+The run menu:
+
+- **Limit the requests…** sets the most requests of the whole run, with those already sent. At the limit the run ends.
+- **Limit the cost…** pauses the run at an estimated cost. Open requests can go a little past it. Going on removes the limit. An agent CLI has no cost, so the option is not there.
+- **Change the model…** is for the next requests: `provider/model`, `cli:<id>` or `thread`.
+
+When all work is done and a contract still needs you, the run waits for you. Try it again, give a note or skip it, or press Space to end the run and see the preview.
 
 While the window is hidden, one line above the message shows how far the run is. `/init` shows the window again. Repeat `/init --auto --refresh` to see the plan or the finished preview.
 `/init --stop` cancels the run: open requests end, no contract is written, and the finished work stays saved for the next run.

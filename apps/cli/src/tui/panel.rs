@@ -28,6 +28,8 @@ pub enum AskFor {
     Line(String),
     /// A message to the worker with this thread id.
     Worker(String),
+    /// Something that the `/init` run needs.
+    InitRun(super::init_run::RunAsk),
 }
 
 /// What `Controller::ask` asks for.

@@ -2,6 +2,8 @@
 
 use serde_json::json;
 
+use std::path::Path;
+
 use super::*;
 use crate::analysis::Asks;
 
@@ -39,12 +41,38 @@ impl RunProgress {
         }
     }
 
+    /// `folder` is ready, with a contract that is not on disk yet.
+    pub(crate) fn ready(&mut self, folder: &str) {
+        self.see(&Event::Review {
+            folder,
+            of: 1,
+            diff: "+new\n".into(),
+            change: (None, "new\n".into()),
+            fixed: false,
+        });
+        let result = Ok(Vec::new());
+        self.see(&Event::Reviewed {
+            folder,
+            result: &result,
+        });
+    }
+
     pub(crate) fn used(&mut self, input_tokens: u64, output_tokens: u64) {
         self.usage = Usage {
             input_tokens,
             output_tokens,
             ..Usage::default()
         };
+    }
+}
+
+pub(crate) fn control(progress: Shared, workers: Arc<Workers>, root: &Path) -> RunControl {
+    RunControl {
+        root: root.to_path_buf(),
+        progress,
+        workers,
+        steer: Arc::new(Steer::of_user(HashMap::new())),
+        remaining: Arc::new(usize::MAX.into()),
     }
 }
 
@@ -100,6 +128,7 @@ fn a_rejected_contract_is_ready_after_its_correction_passes_or_needs_the_user() 
             folder,
             of,
             diff,
+            change: (None, String::new()),
             fixed,
         });
     };
@@ -183,11 +212,11 @@ fn a_pause_does_not_count_as_time() {
 fn a_paused_run_goes_on_when_nobody_holds_it() {
     let workers = Arc::new(Workers::changeable(1));
     let progress = Shared::new(RunProgress::sample(1, 4, Duration::ZERO));
-    let hold = RunControl::new(progress, workers.clone());
+    let hold = control(progress, workers.clone(), Path::new("/"));
     hold.add_workers(100);
-    assert_eq!(hold.progress().workers, MAX_WORKERS);
+    assert_eq!(hold.poll().workers, MAX_WORKERS);
     hold.add_workers(-100);
-    assert_eq!(hold.progress().workers, 1);
+    assert_eq!(hold.poll().workers, 1);
     hold.toggle_pause();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || workers.run(|| tx.send(())));
@@ -195,4 +224,34 @@ fn a_paused_run_goes_on_when_nobody_holds_it() {
     assert!(rx.recv_timeout(wait).is_err(), "a paused run sends nothing");
     drop(hold);
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn a_call_limit_counts_what_is_sent_and_a_cost_limit_pauses_once() {
+    let progress = Shared::new(RunProgress::sample(1, 4, Duration::ZERO));
+    let hold = control(
+        progress.clone(),
+        Arc::new(Workers::changeable(1)),
+        Path::new("/"),
+    );
+    let left = || hold.remaining.load(Ordering::SeqCst);
+    hold.remaining.fetch_sub(10, Ordering::SeqCst);
+    hold.limit_calls(Some(15));
+    assert_eq!(left(), 5);
+    hold.limit_calls(Some(3));
+    assert_eq!(left(), 0, "more are sent than the limit allows");
+
+    hold.limit_cost(Some(1_000_000));
+    assert!(!hold.poll().paused());
+    progress.lock().used(10_000_000, 0);
+    assert!(hold.poll().paused());
+    hold.toggle_pause();
+    assert!(!hold.poll().paused(), "the user goes on past the limit");
+
+    // The cost of the old model stays when the next one has no price.
+    let before = progress.lock().cost();
+    progress
+        .lock()
+        .use_model("cli:claude".into(), "opus".into());
+    assert_eq!(progress.lock().cost(), before);
 }

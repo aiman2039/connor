@@ -70,7 +70,9 @@ impl InitRunView<'_> {
 
     /// The state and the time; the model at the right when it fits.
     fn title(&self, width: usize, now: Instant) -> Line<'static> {
-        let (state, label) = if self.0.run.paused() {
+        let (state, label) = if self.0.run.waits() {
+            (" Needs you ", WAITS_LABEL)
+        } else if self.0.run.paused() {
             (" Paused ", WAITS_LABEL)
         } else {
             (" Running ", OPEN_LABEL)
@@ -135,7 +137,9 @@ impl InitRunView<'_> {
             n => format!("{n} workers"),
         };
         parts.push((0, workers, Style::new()));
-        if run.paused() {
+        if run.waits() {
+            parts.push((1, "nothing else to do".to_string(), WAITS));
+        } else if run.paused() {
             let open = match run.open() {
                 0 => "nothing open".to_string(),
                 n => format!("{n} still open"),
@@ -146,6 +150,16 @@ impl InitRunView<'_> {
         }
         if let Some(most) = run.max_calls {
             parts.push((2, format!("at most {most} requests"), Style::new()));
+        }
+        if let Some(most) = run.max_cost {
+            let most = CostEstimate::dollars(most);
+            let most = most.trim_start_matches('~');
+            let (text, style) = if run.over_cost() {
+                (format!("{most} limit reached"), WAITS)
+            } else {
+                (format!("pause at {most}"), Style::new())
+            };
+            parts.push((2, text, style));
         }
         if run.failed > 0 {
             parts.push((0, format!("{} failed", run.failed), BAD));
@@ -183,7 +197,7 @@ impl InitRunView<'_> {
             let style = match group {
                 Group::NeedsYou => WAITS,
                 Group::Working => ACCENT,
-                Group::Ready => GOOD,
+                Group::Ready | Group::Applied => GOOD,
                 Group::Waiting | Group::Skipped => DIM,
             };
             lines.push(Line::from(vec![
@@ -293,10 +307,13 @@ impl InitRunView<'_> {
                 (0, 0) => ("no change".to_string(), DIM),
                 (added, removed) => (format!("+{added} −{removed}"), GOOD),
             },
+            Group::Waiting if row.again => ("again, soon".to_string(), ACCENT),
             Group::Waiting => {
                 let next = self.0.run.next(folder).map_or("", Phase::name);
-                (format!("next: {next}"), DIM)
+                let soon = if row.first { ", first" } else { "" };
+                (format!("next: {next}{soon}"), DIM)
             }
+            Group::Applied => ("written".to_string(), DIM),
             Group::Skipped => ("not done".to_string(), DIM),
         }
     }
@@ -334,6 +351,10 @@ impl InitRunView<'_> {
             lines.extend(Self::wrapped(&self.sentence(folder, row, now), width, DIM));
             lines.push(Line::raw(""));
             lines.extend(Phase::ALL.map(|phase| self.step_line(folder, row, phase, width)));
+            if let Some(note) = &row.note {
+                lines.extend([Line::raw(""), Line::styled(" Your note", BOLD)]);
+                lines.extend(Self::wrapped(note, width, Style::new()));
+            }
             if !row.issues.is_empty() {
                 lines.extend([Line::raw(""), Line::styled(" The review says", BOLD)]);
                 for issue in &row.issues {
@@ -397,7 +418,7 @@ impl InitRunView<'_> {
     fn sentence(&self, folder: &str, row: &Row, now: Instant) -> String {
         match self.0.run.group(folder) {
             Group::NeedsYou => {
-                "The review rejected claims that the model did not correct. Decide when you see the preview.".into()
+                "The review rejected claims that the model did not correct. Enter: try again, give a note, or skip it.".into()
             }
             Group::Working => self.0.run.now(folder).map_or_default(|(phase, since)| {
                 let time = Render::clock(now.saturating_duration_since(since).as_secs());
@@ -405,6 +426,10 @@ impl InitRunView<'_> {
             }),
             Group::Ready if row.issues.is_empty() => "The review passed.".into(),
             Group::Ready => "The model corrected the text, and the review passed.".into(),
+            Group::Applied => {
+                "Written to the main checkout. Its evidence comes with the preview at the end.".into()
+            }
+            Group::Waiting if row.again => "Waits for another review.".into(),
             Group::Waiting if self.0.run.paused() => "Waits: the run is paused.".into(),
             Group::Waiting => {
                 "Waits for a free worker. A review also waits for the components inside it.".into()
@@ -449,9 +474,10 @@ impl InitRunView<'_> {
             left_ms,
             need_you,
             paused,
+            waits,
         } = run;
         let left = left_ms.map(RateLimit::span);
-        let (mark, style) = if paused {
+        let (mark, style) = if paused || waits {
             ("‖", WAITS)
         } else {
             ("◐", ACCENT)
@@ -481,6 +507,12 @@ impl InitRunView<'_> {
                 String::new()
             };
             (format!(" Init {ended}/{estimate}{left}"), need)
+        };
+        let (long, short) = if waits {
+            let text = " Init is done and waits for you".to_string();
+            ((text, long.1), (" Init waits".to_string(), short.1))
+        } else {
+            (long, short)
         };
         let show = "/init shows it";
         let cells = |(text, need): &(String, String)| {

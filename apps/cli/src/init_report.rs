@@ -42,6 +42,9 @@ impl AutoReport {
             let unreviewed = analysis.contracts.unreviewed_changes(&outcome.draft);
             verified.held.extend(unreviewed);
         }
+        verified
+            .held
+            .extend(analysis.steer.settle(&mut outcome.draft));
         let input = RenderInput {
             refresh,
             held: &verified.held,

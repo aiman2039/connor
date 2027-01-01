@@ -15,8 +15,12 @@ impl Analysis<'_> {
         target: &Target<'_>,
         answer: &Answer<'_>,
     ) -> Result<String, String> {
+        let note = self
+            .steer
+            .note(target.folder)
+            .map_or_default(|note| format!("The owner decided this; follow it:\n{note}\n"));
         let mut user = format!(
-            "Final contract {}:\n{}\nReview issues:\n{}\nSource:\n",
+            "Final contract {}:\n{}\nReview issues:\n{}\n{note}Source:\n",
             target.path,
             Draft::claims(&target.document),
             answer.issues.join("\n")
