@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use connor_backend::agent::AttachmentHelpers;
+use connor_backend::agent::{AttachmentHelpers, KeptContext};
 use connor_backend::config::LayeredSettings;
 use connor_backend::scope::{SavedRepo, UserHome, UserState};
 
@@ -64,35 +64,32 @@ impl StateCommand {
 pub(crate) struct SessionData;
 
 impl SessionData {
-    /// Brings Connor's comments in `~/.connor/settings.jsonc` up to date; the file is made
-    /// when it is missing. Prints nothing when all is well; never changes a value or a
-    /// comment of the user.
-    pub(crate) fn update_settings() {
+    /// Brings Connor's comments in `~/.connor/settings.jsonc` and `~/.connor/context.json` up
+    /// to date; a missing file is made. Prints nothing when all is well; never changes a
+    /// value or a comment of the user.
+    pub(crate) fn update_user_files() {
         let Some(home) = UserHome::dir() else {
             return;
         };
-        if let Err(reason) = LayeredSettings::update_user_file(&home) {
-            let _ = writeln!(
-                std::io::stderr(),
-                "warning: cannot update ~/.connor/settings.jsonc: {reason}"
-            );
-        }
-    }
-
-    /// Makes the user's settings file on the first start, finds the session data of the repo,
-    /// and moves what an older version kept in
-    /// `.connor-state`. Prints what moved and what did not; the command goes on.
-    pub(crate) fn prepare(root: &Path) {
-        let mut err = std::io::stderr();
-        if let Some(home) = UserHome::dir() {
-            let made = LayeredSettings::create_user_file(&home);
-            if let Err(reason) = made.and_then(|_| LayeredSettings::update_user_file(&home)) {
+        for (name, updated) in [
+            ("settings.jsonc", LayeredSettings::update_user_file(&home)),
+            ("context.json", KeptContext::update_user_file(&home)),
+        ] {
+            if let Err(reason) = updated {
                 let _ = writeln!(
-                    err,
-                    "warning: cannot make ~/.connor/settings.jsonc: {reason}"
+                    std::io::stderr(),
+                    "warning: cannot update ~/.connor/{name}: {reason}"
                 );
             }
         }
+    }
+
+    /// Updates the user's files ([`Self::update_user_files`]), finds the session data of the
+    /// repo, and moves what an older version kept in
+    /// `.connor-state`. Prints what moved and what did not; the command goes on.
+    pub(crate) fn prepare(root: &Path) {
+        let mut err = std::io::stderr();
+        Self::update_user_files();
         match UserState::prepare(root) {
             Ok(done) => {
                 if done.moved > 0 {

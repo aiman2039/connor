@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+mod commented;
 mod env;
 mod layers;
 mod notify;
+pub use commented::{CommentedFile, EmptyValue};
 pub use env::EnvFlag;
 pub use layers::{
     IgnoredSetting, LOCAL_FILE, LayeredSettings, MANAGED_FILE, MCP_PASS_KEYS, McpPassKeys,

@@ -295,7 +295,7 @@ fn managed_mcp_pass_keys_lock_a_server() {
 fn the_first_start_makes_a_settings_file_that_sets_nothing() {
     let home = crate::scope::TestRepo::new("settings-home");
     let path = home.join(USER_FILE);
-    assert!(LayeredSettings::create_user_file(&home).unwrap());
+    assert!(LayeredSettings::update_user_file(&home).unwrap());
     let made = std::fs::read_to_string(&path).unwrap();
     let settings = LayeredSettings::load(Some(&home), &home).unwrap();
     let set = |settings: &LayeredSettings| {
@@ -328,7 +328,7 @@ fn the_first_start_makes_a_settings_file_that_sets_nothing() {
     assert_eq!(set(&settings), 12, "{:?}", set_keys(&settings));
     // A file that exists stays.
     std::fs::write(&path, "{}").unwrap();
-    assert!(!LayeredSettings::create_user_file(&home).unwrap());
+    assert!(!USER_COMMENTS.create(&path).unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
 }
 
@@ -362,7 +362,7 @@ fn saving_user_values_keeps_the_rest_of_the_file() {
     for exists in [true, false] {
         std::fs::remove_file(&path).unwrap();
         if exists {
-            LayeredSettings::create_user_file(&home).unwrap();
+            LayeredSettings::update_user_file(&home).unwrap();
         }
         save(&[("model.effort", Some("low"))]).unwrap();
         assert_eq!(value("model.effort").as_deref(), Some("low"));
@@ -382,7 +382,10 @@ fn updating_the_user_file_adds_missing_keys_as_comments_only() {
     let path = home.join(USER_FILE);
     // No file: it makes the whole template; a second time adds nothing.
     assert!(LayeredSettings::update_user_file(&home).unwrap());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), user_template());
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        USER_COMMENTS.template()
+    );
     assert!(!LayeredSettings::update_user_file(&home).unwrap());
 }
 
@@ -452,7 +455,7 @@ fn updating_the_user_file_replaces_old_connor_comments() {
   // "context": { "window": 150000 },
 }
 "#;
-    let new = LayeredSettings::updated_user_text(old).unwrap();
+    let new = USER_COMMENTS.updated(old).unwrap();
     assert!(!new.contains("costCap"), "{new}");
     for (key, _) in USER_KEY_COMMENTS {
         assert_eq!(new.matches(&block(key)).count(), 1, "{key} in {new}");
@@ -470,16 +473,16 @@ fn updating_the_user_file_replaces_old_connor_comments() {
     ] {
         assert!(new.contains(&part), "{part} in {new}");
     }
-    assert_eq!(LayeredSettings::updated_user_text(&new), None);
+    assert_eq!(USER_COMMENTS.updated(&new), None);
     // Windows line ends, and lines in a block comment, which are the user's.
     let odd = "{\r\n  // \"notify\": true,\r\n  /*\n  // \"steps\": \"short\",\n  */\r\n}\r\n";
-    let new = LayeredSettings::updated_user_text(odd).unwrap();
+    let new = USER_COMMENTS.updated(odd).unwrap();
     assert!(
         new.contains("/*\n  // \"steps\": \"short\",\n  */"),
         "{new}"
     );
     assert_eq!(new.matches("\"notify\"").count(), 1, "{new}");
-    assert_eq!(LayeredSettings::updated_user_text(&new), None);
+    assert_eq!(USER_COMMENTS.updated(&new), None);
 }
 
 #[test]

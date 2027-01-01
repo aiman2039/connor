@@ -33,6 +33,8 @@ use std::sync::OnceLock;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::commented::CommentedFile;
+
 pub const MANAGED_FILE: &str = ".connor/settings.managed.jsonc";
 pub const USER_FILE: &str = ".connor/settings.jsonc";
 /// The first two lines of a new [`USER_FILE`].
@@ -155,19 +157,13 @@ const OLD_USER_COMMENTS: [(&str, &str); 5] = [
     ),
 ];
 
-/// A new [`USER_FILE`]: every key as a comment, so it sets nothing.
-fn user_template() -> String {
-    let mut out = String::from(USER_HEADER);
-    out.push_str("{\n");
-    for (_, lines) in USER_KEY_COMMENTS {
-        for line in lines {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out.push_str("}\n");
-    out
-}
+/// [`USER_FILE`]: every key is a comment, so a new file sets nothing.
+const USER_COMMENTS: CommentedFile = CommentedFile {
+    header: USER_HEADER,
+    keys: &USER_KEY_COMMENTS,
+    old: &OLD_USER_COMMENTS,
+    empty: None,
+};
 pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
 pub const SHARED_FILE: &str = ".connor.jsonc";
 
@@ -427,167 +423,10 @@ impl LayeredSettings {
         Ok(())
     }
 
-    /// Makes the user file on the first start, with every line a comment, so it sets
-    /// nothing. Never changes a file that exists. True when it was made.
-    pub fn create_user_file(home: &Path) -> std::io::Result<bool> {
-        use std::io::Write as _;
-        let path = home.join(USER_FILE);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        match std::fs::File::create_new(&path) {
-            Ok(mut file) => file.write_all(user_template().as_bytes()).map(|()| true),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-            Err(err) => Err(err),
-        }
-    }
-
     /// Brings the comments of [`USER_FILE`] up to date with [`USER_KEY_COMMENTS`]; makes the
-    /// file when it is missing. Only lines that Connor wrote are replaced: values and the
-    /// user's own comments stay. A file that is not a valid JSONC object is left alone. True
-    /// when it changed the file.
+    /// file, which then sets nothing, when it is missing. See [`CommentedFile::update`].
     pub fn update_user_file(home: &Path) -> std::io::Result<bool> {
-        let path = home.join(USER_FILE);
-        // The file can be a link into a dotfiles folder: the link stays.
-        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let text = match std::fs::read_to_string(&real) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Self::create_user_file(home);
-            }
-            Err(err) => return Err(err),
-        };
-        let Some(new) = Self::updated_user_text(&text) else {
-            return Ok(false);
-        };
-        crate::scope::AtomicFile::write(&real, new.as_bytes())?;
-        Ok(true)
-    }
-
-    /// `text` with the current comment lines of every key. A key whose lines are all there
-    /// stays as it is. Else its Connor lines go, and the current ones are put above the
-    /// key's value, or where its comment was, or before the closing `}`. `None` when there is
-    /// nothing to change, the text is not a JSONC object, or a value would change.
-    fn updated_user_text(text: &str) -> Option<String> {
-        use jsonc_parser::common::Ranged as _;
-        use jsonc_parser::{CollectOptions, CommentCollectionStrategy};
-        let value = |text: &str| {
-            jsonc_parser::parse_to_serde_value(text, &Default::default())
-                .ok()
-                .flatten()
-        };
-        let old_value = value(text)?;
-        let collect = CollectOptions {
-            comments: CommentCollectionStrategy::Separate,
-            tokens: false,
-        };
-        let parsed = jsonc_parser::parse_to_ast(text, &collect, &Default::default()).ok()?;
-        let Some(jsonc_parser::ast::Value::Object(top)) = parsed.value else {
-            return None;
-        };
-        // The start of the line of `at`, when only spaces are before it.
-        let line_start = |at: usize| {
-            let start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
-            text[start..at].trim().is_empty().then_some(start)
-        };
-        // The `//` lines of the top-level object itself: line start to (line end, comment).
-        let mut comments: BTreeMap<usize, (usize, &str)> = BTreeMap::new();
-        for comment in parsed.comments.iter().flat_map(|map| map.values()) {
-            for comment in comment.iter() {
-                let range = comment.range();
-                let inside = |outer: &jsonc_parser::common::Range| {
-                    outer.start < range.start && range.end < outer.end
-                };
-                if comment.kind() != jsonc_parser::ast::CommentKind::Line
-                    || !inside(&top.range)
-                    || top.properties.iter().any(|prop| inside(&prop.range))
-                {
-                    continue;
-                }
-                if let Some(start) = line_start(range.start) {
-                    let end = text[range.end..]
-                        .find('\n')
-                        .map_or(text.len(), |newline| range.end + newline + 1);
-                    comments.insert(start, (end, text[range.start..range.end].trim_end()));
-                }
-            }
-        }
-        let connor_line = |key: &str, line: &str| {
-            USER_KEY_COMMENTS
-                .iter()
-                .any(|(k, lines)| *k == key && lines.iter().any(|own| own.trim() == line))
-                || OLD_USER_COMMENTS.contains(&(key, line))
-        };
-        let close = top.range.end - 1;
-        // (from, to, new text), and per place in the order of the template.
-        let mut edits: Vec<(usize, usize, String)> = Vec::new();
-        for (key, lines) in USER_KEY_COMMENTS {
-            let found: Vec<&str> = comments.values().map(|(_, line)| *line).collect();
-            if found
-                .windows(lines.len())
-                .any(|found| found.iter().zip(lines).all(|(a, b)| *a == b.trim()))
-            {
-                continue;
-            }
-            let stale: Vec<(usize, usize)> = comments
-                .iter()
-                .filter(|(_, (_, line))| connor_line(key, line))
-                .map(|(start, (end, _))| (*start, *end))
-                .collect();
-            let above_value = top
-                .properties
-                .iter()
-                .find(|prop| prop.name.as_str() == key)
-                .and_then(|prop| line_start(prop.range.start))
-                .map(|mut at| {
-                    // The user's own comment stays next to the value.
-                    while let Some((start, (_, line))) = comments.range(..at).next_back()
-                        && comments[start].0 == at
-                        && !USER_KEY_COMMENTS.iter().any(|(k, _)| connor_line(k, line))
-                    {
-                        at = *start;
-                    }
-                    at
-                });
-            let users_comment = || {
-                let named = format!("\"{key}\"");
-                comments
-                    .iter()
-                    .find(|(_, (_, line))| {
-                        line.trim_start_matches('/')
-                            .trim_start()
-                            .starts_with(&named)
-                    })
-                    .map(|(start, _)| *start)
-            };
-            let at = above_value
-                .or_else(|| stale.first().map(|(start, _)| *start))
-                .or_else(users_comment)
-                .unwrap_or(close);
-            edits.push((at, at, format!("{}\n", lines.join("\n"))));
-            edits.extend(
-                stale
-                    .into_iter()
-                    .map(|(from, to)| (from, to, String::new())),
-            );
-        }
-        if edits.is_empty() {
-            return None;
-        }
-        // Stable: at one place the new lines keep their order and go before a removal.
-        edits.sort_by_key(|(from, to, _)| (*from, *to));
-        let mut new = String::new();
-        let mut done = 0;
-        for (from, to, lines) in edits {
-            new.push_str(&text[done..from]);
-            if !lines.is_empty() && !new.is_empty() && !new.ends_with('\n') {
-                new.push('\n');
-            }
-            new.push_str(&lines);
-            done = to;
-        }
-        new.push_str(&text[done..]);
-        (value(&new)? == old_value).then_some(new)
+        USER_COMMENTS.update(&home.join(USER_FILE))
     }
 
     /// Writes `values` (dotted key, value) into the user file; `None` removes the key. The
@@ -599,7 +438,7 @@ impl LayeredSettings {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         let old = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => user_template(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => USER_COMMENTS.template(),
             Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
         };
         let root = CstRootNode::parse(&old, &Default::default())

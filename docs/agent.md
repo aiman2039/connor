@@ -1259,6 +1259,17 @@ subcommands. Nothing can change while a run is in progress or a request waits.
       "files": ["docs/style.md"]
     }
 
+Both `context.json` files can have comments, and you can edit them by hand. The commands that
+update the comments of `~/.connor/settings.jsonc` (see [Settings](#settings)) also make
+`~/.connor/context.json`, with every key and its comment, and keep those comments up to date.
+The file of a project is made when you first add something for it:
+
+    // ~/.connor/context.json
+    {
+      "texts": ["Be brief and concise."],
+      "files": ["~/notes/style.md"]
+    }
+
 Limits: 8 texts and 8 files for each group, 8 files in `.connor.jsonc` (root to scope), 16 KB
 each; never a `.env*`, `.git`, `.ssh` or `.gnupg` path. `prompt.files` cannot name a file
 outside the repo: only you can add one, so a repo cannot read your files. A file of the thread is sent as it was when you
