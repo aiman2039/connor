@@ -595,8 +595,9 @@ A fork copies a thread up to a finished reply and continues from there on a new 
 It branches from the source branch tip; uncommitted changes in the source worktree are
 not carried over.
 
-- TUI: `/fork` forks after the last finished reply; `/rewind` (or Esc Esc) picks an earlier
-  finished reply to fork from.
+- CLI: `connor chat --fork <thread> "message"` copies the thread to a new thread with a
+  new ID and the source as its parent, and continues there. Like `--resume`, but on the
+  copy. The TUI has no fork command.
 
 ## Sub-agents (`delegate`)
 
@@ -1131,7 +1132,7 @@ In `connor tui`:
 | Command | Does |
 | --- | --- |
 | `/compact` | Compact now. |
-| `/summary` | Print the summary. |
+| `/context summary` | Print the summary (`/context summary edit` edits it). |
 | `/handoff` | Start a new thread with the same scope and goal, seeded with the summary, and switch to it. Your queued messages go along. A handoff that you cancel, or that fails, makes no thread. |
 
 Attached images go to the summarizer as `[image: name, W×H]` only (no bytes).

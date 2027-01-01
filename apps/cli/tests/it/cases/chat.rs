@@ -259,6 +259,65 @@ fn two_processes_cannot_write_one_thread() {
     );
 }
 
+/// `--fork`: a copy of the thread with a new ID and the source as its parent; the message
+/// runs on the copy and the source stays as it is.
+#[test]
+fn fork_copies_the_thread_to_a_new_id_and_continues() {
+    let dir = repo();
+    let first = serde_json::json!([
+        { "content": [{ "type": "text", "text": "one" }], "stop": "end_turn" }
+    ]);
+    let second = serde_json::json!([
+        { "content": [{ "type": "text", "text": "two" }], "stop": "end_turn" }
+    ]);
+    let first = script(&dir, "one.json", &first);
+    let second = script(&dir, "two.json", &second);
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "a",
+            "--goal",
+            "say hi",
+            "--no-worktree",
+            "--scripted",
+            first.to_str().unwrap(),
+            "first",
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let source = thread_id(&out);
+
+    let out = chat(
+        &dir,
+        &[
+            "--fork",
+            &source,
+            "--scripted",
+            second.to_str().unwrap(),
+            "second",
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let fork = thread_id(&out);
+    assert_ne!(fork, source);
+    assert!(
+        stdout(&out).contains(&format!("forked from {source}")),
+        "{}",
+        stdout(&out)
+    );
+
+    let store = connor_backend::agent::ThreadStore::new(&dir);
+    let (header, thread, _) = store.load(&fork).unwrap();
+    assert_eq!(header.origin.parent(), Some(source.as_str()));
+    assert_eq!((header.goal.as_str(), thread.goal.as_str()), ("say hi", "say hi"));
+    assert_eq!(thread.messages.len(), 4, "the copy keeps the source history");
+    let (_, original, _) = store.load(&source).unwrap();
+    assert_eq!(original.messages.len(), 2, "the source thread is unchanged");
+}
+
 #[test]
 fn no_input_denies() {
     let dir = repo();

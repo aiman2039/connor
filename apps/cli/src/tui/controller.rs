@@ -26,10 +26,9 @@ use std::sync::Arc;
 use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
-    ForgeStart, ForkHelpers, ForkInput, Gh, HookHelpers, ImportedThreadModel, LegacyThreadImport,
-    ModelFallback, NewWorktree, PromptParts, ProposalHelpers, RunCancel, RunEnd, ThreadHeader,
-    ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
-    WorktreeHelpers,
+    ForgeStart, Gh, HookHelpers, ImportedThreadModel, LegacyThreadImport, ModelFallback,
+    NewWorktree, PromptParts, ProposalHelpers, RunCancel, RunEnd, ThreadHeader, ThreadHost,
+    ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -201,8 +200,6 @@ pub struct Controller {
     mention_closed: Option<usize>,
     /// Ctrl+S drafts, newest last.
     stash: Vec<String>,
-    /// The last key was Esc on an empty input (a second one opens `/rewind`).
-    esc_armed: bool,
     /// Ctrl+L / Ctrl+Z for the main loop.
     redraw: bool,
     suspend: bool,
@@ -329,7 +326,6 @@ impl Controller {
             files: None,
             mention_closed: None,
             stash: Vec::new(),
-            esc_armed: false,
             apply_preview: None,
             starting: None,
             redraw: false,
@@ -385,10 +381,9 @@ impl Controller {
         if action != Action::QuitAsk {
             self.app.quit_armed = false;
         }
-        let esc_armed = std::mem::take(&mut self.esc_armed);
         let before = self.app.transcript.entries.len();
         let typed = action == Action::Send || !self.app.input.text().is_empty();
-        let result = self.apply(action, esc_armed);
+        let result = self.apply(action);
         // Nothing is typed any more (sent or deleted): what waits for the user comes back.
         // Its guard time starts now, so a second Enter does not answer it.
         if typed
@@ -651,7 +646,7 @@ impl Controller {
         }
     }
 
-    fn apply(&mut self, action: Action, esc_armed: bool) -> Result<(), String> {
+    fn apply(&mut self, action: Action) -> Result<(), String> {
         match action {
             Action::Quit => self.quit(),
             Action::QuitAsk => self.quit_ask(),
@@ -730,7 +725,7 @@ impl Controller {
             Action::Redraw => self.redraw = true,
             Action::Suspend => self.request_suspend(),
             Action::Stash => self.stash_draft(),
-            Action::EscapeEmpty => self.escape_empty(esc_armed)?,
+            Action::EscapeEmpty => {}
             Action::MentionUp => self.move_mention(-1),
             Action::MentionDown => self.move_mention(1),
             Action::MentionPick => self.pick_mention(),
@@ -1349,63 +1344,8 @@ impl Controller {
         Ok(())
     }
 
-    /// A new thread from the open thread's last finished reply, on a branch from its tip.
-    fn fork(&mut self) -> Result<(), String> {
-        self.fork_at(None)
-    }
-
-    /// A new thread with the open thread's messages up to `keep` (a fork point; `None` =
-    /// the last finished reply), branched like [`Self::fork`]. Opens it.
-    fn fork_at(&mut self, keep: Option<usize>) -> Result<(), String> {
-        self.not_running("fork")?;
-        let open = self.open.as_ref().ok_or("open a thread to fork it")?;
-        let source = open.run.thread().ok_or("a run is in progress")?;
-        let id = Self::new_id();
-        let thread = ForkHelpers::fork(ForkInput {
-            source,
-            new_id: id.clone(),
-            keep,
-            scope: None,
-            goal: None,
-        })?;
-        let source_header = open.header.clone();
-        let worktree = self.follow_worktree(&id, source_header.worktree.as_ref())?;
-        let from = source_header.id.clone();
-        let header = ThreadHeader {
-            id,
-            goal: thread.goal.clone(),
-            created_ms: Self::now_ms(),
-            origin: connor_backend::agent::ThreadOrigin::Forked {
-                parent: from.clone(),
-            },
-            worktree,
-            ..source_header
-        };
-        self.store
-            .create(&header, &thread)
-            .map_err(|err| err.to_string())?;
-        // `create` wrote the copied messages (a fork always ends with a finished reply).
-        let saved = thread.messages.len();
-        let lock = self.lock_thread(&header.id)?;
-        self.show(ShowThread {
-            lock,
-            header,
-            thread,
-            saved,
-        })?;
-        let at = if keep.is_some() {
-            "at the picked reply; that thread is unchanged"
-        } else {
-            "after its last finished reply"
-        };
-        self.app
-            .transcript
-            .notice(format!("forked from {from} {at}"));
-        Ok(())
-    }
-
-    /// Branches the fork's worktree from the source branch tip; uncommitted changes in
-    /// the source stay there.
+    /// Branches a child thread's worktree from the source branch tip; uncommitted changes
+    /// in the source stay there.
     fn follow_worktree(
         &mut self,
         id: &str,

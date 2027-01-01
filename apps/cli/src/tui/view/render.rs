@@ -1136,7 +1136,6 @@ impl Render {
     fn pick_verb(kind: PickKind) -> &'static str {
         match kind {
             PickKind::Findings | PickKind::ReviewFindings => "Enter show the code",
-            PickKind::Rewind => "Enter continue from it",
             PickKind::Components => "Enter start a thread there",
             PickKind::Queue => "Enter answer",
             PickKind::Requests => "Enter accept or dismiss",
@@ -1566,15 +1565,15 @@ mod tests {
             let line = row(" › /").unwrap();
             assert!(row("› Model") < Some(line), "{rows:#?}");
             // The list keeps its height and the message its row while the list gets short.
-            app.input.restore("/undo".into());
+            app.input.restore("/help".into());
             let after = sized(&app, width, height);
-            assert_eq!(after[line], " › /undo", "{after:#?}");
+            assert_eq!(after[line], " › /help", "{after:#?}");
             assert_eq!(
                 after[..row("commands ─").unwrap()],
                 rows[..row("commands ─").unwrap()]
             );
-            assert!(after.iter().any(|r| r.contains("/rewind")), "{after:#?}");
-            assert!(after.iter().all(|r| !r.contains("/fork")), "{after:#?}");
+            assert!(after.iter().any(|r| r.contains("/help")), "{after:#?}");
+            assert!(after.iter().all(|r| !r.contains("/rewind")), "{after:#?}");
             app.input.restore("/".into());
         }
         app.input.restore("/zzz".into());

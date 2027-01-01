@@ -121,7 +121,6 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Ctrl+R | message | search earlier messages: type to filter, Ctrl+R older, Enter use, Esc cancel |
 | Ctrl+G | message, in-app editor | write in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the text. From the in-app editor, a changed text is saved |
 | Ctrl+S | message | put the draft aside; on an empty message, bring it back |
-| Esc Esc | empty message, idle | go back to an earlier reply (same as `/rewind`) |
 | Ctrl+L | everywhere | draw the screen again |
 | Ctrl+Z | everywhere | suspend to the shell (Unix only); `fg` comes back |
 
@@ -251,7 +250,6 @@ in progress".
 | --- | --- |
 | `/help [command]` | list keys and commands, or one command |
 | `/new [goal]` | new thread in the current scope with an optional goal |
-| `/fork` | fork the open thread after its last finished reply |
 | `/clear` | clear the context the model sees (messages, summary, CLI session) and the view; the thread log keeps the old messages |
 | `/quit` (`/exit`) | quit (same as Ctrl+Q) |
 | `/diff [path]` | the thread's worktree diff against its base: the Changes view, with +/- counts per file; `path` chooses a file; also during a run |
@@ -262,7 +260,6 @@ in progress".
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); Enter on one asks: start a thread for it (scoped to the component, opened) or dismiss it |
 | `/fleet` (`/resume`) | the Fleet view: every thread; the choice starts on the first [worker](#a-lead-and-its-workers) of the open lead. `/` on a thread: allow or deny its request once, send it a message, see its changes, go on with an interrupted wait, continue a lead when its threads end, stop the threads a lead started (or the lead too), rename, hide, delete |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one, in the thread's checkout (its worktree): code, file:line, message, help. Enter opens the file at the line in the TUI |
-| `/rewind` | pick a finished reply (newest first, with its first line) and continue from it in a new thread (a fork); the old thread stays as it is (Connor never rewrites a thread). Overlay, also Esc Esc on an empty input |
 | `/copy [N]` | copy the Nth-latest finished reply (default 1): OSC 52 plus the first of `pbcopy`, `wl-copy` (Wayland) or `xclip` (X11) found; it says which worked. Also during a run |
 | `/export [file] [--force]` | the thread as Markdown: goal, scope, model, summary, then the messages; tool calls and `[context]` notes are collapsed `<details>` (tool results cut to 2000 chars). Writes `connor-thread-<id>.md` (or `file`; a folder gets the default name) in the current folder and refuses to overwrite without `--force` |
 | `/trace` | Session inspector. ↑ ↓ select calls, → or Enter goes to the details, ← or Esc back; there Enter folds a section. / searches, n N go to matches, [ ] switch threads, f filters context changes or errors, PgUp/PgDn page, r reloads. |

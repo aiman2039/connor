@@ -1,4 +1,6 @@
-//! Account group (#263 P2): providers, login, logout, archive, delete, terminal-setup.
+//! Account group (#263 P2): providers, login, logout. The handlers for `/archive`,
+//! `/delete` and `/terminal-setup` live here too, but their commands are in the Thread and
+//! Setup groups.
 //!
 //! `/login` asks for the key in a masked prompt. The typed key lives only in
 //! [`SecretInput`] until Enter hands it to the model pool (memory only); the screen shows
@@ -38,9 +40,6 @@ impl Controller {
             }
             "login" => self.login(cmd.arg(0).unwrap_or_default(), None),
             "logout" => self.logout(cmd.arg(0).unwrap_or_default()),
-            "archive" => self.archive(cmd.arg(0).unwrap_or_default()),
-            "delete" => self.delete_command(cmd.arg(0).unwrap_or_default()),
-            "terminal-setup" => self.show_terminal_setup(),
             _ => Err(Self::not_wired(cmd)),
         }
     }
@@ -207,7 +206,7 @@ impl Controller {
     }
 
     /// `/archive [off|show|hide]`.
-    fn archive(&mut self, arg: &str) -> Result<(), String> {
+    pub(super) fn archive(&mut self, arg: &str) -> Result<(), String> {
         match arg.trim() {
             "" => self.set_archived(&self.account_header()?.id.clone(), true),
             "off" => self.set_archived(&self.account_header()?.id.clone(), false),
@@ -258,7 +257,7 @@ impl Controller {
     }
 
     /// `/delete [--force]`: the open thread.
-    fn delete_command(&mut self, arg: &str) -> Result<(), String> {
+    pub(super) fn delete_command(&mut self, arg: &str) -> Result<(), String> {
         let force = match arg.trim() {
             "" => false,
             "--force" => true,
@@ -364,7 +363,7 @@ impl Controller {
     }
 
     /// `/terminal-setup`: the setting for this terminal, and a confirm to write it.
-    fn show_terminal_setup(&mut self) -> Result<(), String> {
+    pub(super) fn show_terminal_setup(&mut self) -> Result<(), String> {
         let plan = Self::terminal_plan()?;
         let writable = plan.write.as_ref().is_some_and(|w| w.already.is_none());
         let SetupPlan { lines, .. } = plan;

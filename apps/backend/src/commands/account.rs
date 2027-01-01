@@ -1,5 +1,4 @@
-//! Account group (#263 P2): provider keys for this process, archive and delete threads,
-//! terminal setup.
+//! Account group (#263 P2): provider keys for this process.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -31,34 +30,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "Only a `/login` key can be cleared. A key from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY) stays until you unset it and restart Connor.",
     ),
-    CommandSpec::new(
-        "archive",
-        CommandGroup::Account,
-        "Hide this thread from thread lists (`/archive off` shows it again)",
-    )
-    .args(&[ArgSpec::optional("off|show|hide", ArgKind::Text)])
-    .details(
-        "`/archive` hides the open thread from thread lists; its log, worktree and branch stay. `/archive off` shows it again. `/archive show` lists archived threads too (marked archived); `/archive hide` hides them again.",
-    ),
-    CommandSpec::new(
-        "delete",
-        CommandGroup::Account,
-        "Delete this thread and its worktree folder (asks first; the branch stays)",
-    )
-    .args(&[ArgSpec::optional("--force", ArgKind::Text)])
-    .details(
-        "Asks for a confirmation, then deletes the thread log and removes the thread's worktree folder. The branch `connor/<id>` is kept (merge it or delete it with git). Refused with uncommitted changes in the worktree unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree: delete the parent, which deletes its delegated threads too, or archive it).",
-    )
-    .needs_thread(),
-    CommandSpec::new(
-        "terminal-setup",
-        CommandGroup::Account,
-        "Make Shift+Enter add a new line in this terminal",
-    )
-    .details(
-        "Finds the terminal (iTerm2, Apple Terminal, WezTerm, Kitty, Alacritty, Ghostty, VS Code) and shows the setting that makes Shift+Enter send Esc+Enter, which the input reads as a new line (like Alt+Enter). For Kitty, Alacritty and Ghostty it can add the line to the config file after you confirm, with a backup first; for the others it prints what to change. Alt+Enter and Ctrl+J always add a new line.",
-    )
-    .read_only(),
 ];
 
 #[cfg(test)]
@@ -68,14 +39,7 @@ mod tests {
 
     #[test]
     fn account_commands_parse_on_their_surfaces() {
-        for name in [
-            "providers",
-            "login",
-            "logout",
-            "archive",
-            "delete",
-            "terminal-setup",
-        ] {
+        for name in ["providers", "login", "logout"] {
             assert_eq!(
                 CommandHelpers::find(name).unwrap().group,
                 CommandGroup::Account
@@ -87,8 +51,6 @@ mod tests {
         };
         assert_eq!(cmd.arg(0), Some("openai"));
         assert!(CommandHelpers::parse("/login", Surface::Tui).is_err());
-        assert!(CommandHelpers::find("delete").unwrap().needs_thread);
-        assert!(!CommandHelpers::find("archive").unwrap().needs_thread);
         assert!(CommandHelpers::find("providers").unwrap().read_only);
     }
 }

@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
-    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, HookHelpers, NewWorktree, QuestionAnswer,
-    QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadSaver,
-    ThreadStore, ThreadWorktree, WorktreeHelpers,
+    Decision, ForgeItem, ForgeStart, ForkHelpers, ForkInput, Gh, HandoffHelpers, HookHelpers,
+    NewWorktree, QuestionAnswer, QuestionChoice, RequestStore, RunEnd, RunLimits, ThreadHeader,
+    ThreadLock, ThreadOrigin, ThreadSaver, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{
@@ -57,6 +57,10 @@ pub struct ChatArgs {
     /// Continue a saved thread.
     #[arg(long)]
     resume: Option<String>,
+    /// Fork a saved thread: copy it into a new thread (new ID, the source as parent) and
+    /// continue there.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "issue", "list", "diff", "remove_worktree"])]
+    fork: Option<String>,
     /// List saved threads and exit.
     #[arg(long)]
     list: bool,
@@ -78,7 +82,7 @@ pub struct ChatArgs {
     /// instance runs its agent CLI instead of Connor's own loop (`--resume <thread>`
     /// continues it in the agent's session); an API instance runs Connor's loop on that
     /// account's own key (with `--model`).
-    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "list", "diff", "remove_worktree"])]
+    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "issue", "list", "diff", "remove_worktree", "fork"])]
     instance: Option<String>,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
     #[arg(long, hide = true)]
@@ -113,7 +117,8 @@ impl ChatCommand {
         }
         let instance = Self::instance(args)?;
         let cli_instance = instance.is_some() && Self::api_instance(instance.as_deref()).is_none();
-        if cli_instance || Self::is_cli_thread(&store, args.resume.as_deref()) {
+        let source = args.resume.as_deref().or(args.fork.as_deref());
+        if cli_instance || Self::is_cli_thread(&store, source) {
             let message = args
                 .message
                 .as_deref()
@@ -126,11 +131,16 @@ impl ChatCommand {
                 instance: instance.as_deref(),
                 model: Self::default_model(args),
                 resume: args.resume.as_deref(),
+                fork: args.fork.as_deref(),
                 no_worktree: args.no_worktree,
                 message,
             });
         }
-        if args.message.is_none() && args.resume.is_none() && args.issue.is_none() {
+        if args.message.is_none()
+            && args.resume.is_none()
+            && args.fork.is_none()
+            && args.issue.is_none()
+        {
             return Err(
                 "a message is required; `connor tui` is the interactive session".to_string(),
             );
@@ -182,6 +192,9 @@ impl ChatCommand {
             "thread {} · scope `{}` · {} {}",
             header.id, session.thread.scope, header.provider, header.model
         ));
+        if let Some(id) = &args.fork {
+            Out::line(&format!("forked from {id}"));
+        }
         if let Some(text) = handoff {
             Out::line(&format!("! {text}"));
         }
@@ -206,7 +219,7 @@ impl ChatCommand {
             }
             return Ok(Some(id.clone()));
         }
-        if args.resume.is_some() {
+        if args.resume.is_some() || args.fork.is_some() {
             return Ok(None);
         }
         let (_, named) = ModelHelpers::settings_and_default(
@@ -304,6 +317,11 @@ impl ChatCommand {
             }
             return Ok((lock, header, thread, saved, handoff));
         }
+        if let Some(id) = &args.fork {
+            let (header, thread, saved) = Self::fork_thread(store, root, id)?;
+            let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
+            return Ok((lock, header, thread, saved, None));
+        }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
@@ -347,7 +365,7 @@ impl ChatCommand {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            origin: connor_backend::agent::ThreadOrigin::Root,
+            origin: ThreadOrigin::Root,
             worktree,
             archived: false,
             orchestrate: false,
@@ -369,6 +387,82 @@ impl ChatCommand {
         }
         let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
         Ok((lock, header, thread, 0, None))
+    }
+
+    /// A fork of thread `source_id`: a new thread with its own ID, the source as parent
+    /// and a worktree branched from the source branch tip. Written to the store.
+    pub(crate) fn fork_thread(
+        store: &ThreadStore,
+        root: &Path,
+        source_id: &str,
+    ) -> Result<(ThreadHeader, AgentThread, usize), String> {
+        let (source_header, source, _) = store.load(source_id).map_err(|err| err.to_string())?;
+        let id = connor_backend::scope::NewId::next();
+        let mut thread = ForkHelpers::fork(ForkInput {
+            source: &source,
+            new_id: id.clone(),
+            keep: None,
+            scope: None,
+            goal: None,
+        })?;
+        let worktree = Self::fork_worktree(root, &id, source_header.worktree.as_ref())?;
+        let header = ThreadHeader {
+            title: source_header
+                .label()
+                .map(|label| format!("{label} (fork)")),
+            id,
+            goal: thread.goal.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            origin: ThreadOrigin::Forked {
+                parent: source_header.id.clone(),
+            },
+            worktree,
+            archived: false,
+            orchestrate: false,
+            wake_on_child_done: false,
+            prompted_by_call: None,
+            ..source_header
+        };
+        let cli = CliStates::instance_of(&header.provider).map(str::to_string);
+        if cli.is_some() {
+            let _ = HandoffHelpers::seed_cli_fork(&mut thread);
+        }
+        store
+            .create(&header, &thread)
+            .map_err(|err| err.to_string())?;
+        if let Some(instance) = cli {
+            CliStates::new(root)
+                .create(&header.id, &instance)
+                .map_err(|err| format!("cannot save the CLI state: {err}"))?;
+        }
+        let saved = thread.messages.len();
+        Ok((header, thread, saved))
+    }
+
+    /// Branches a fork's worktree from the source branch tip; uncommitted changes stay in
+    /// the source.
+    fn fork_worktree(
+        root: &Path,
+        id: &str,
+        source: Option<&ThreadWorktree>,
+    ) -> Result<Option<ThreadWorktree>, String> {
+        let Some(source) = source else {
+            return Ok(None);
+        };
+        if WorktreeHelpers::is_dirty(root, source).unwrap_or(false) {
+            Out::line(&format!(
+                "! uncommitted changes in {} are not carried over",
+                source.path
+            ));
+        }
+        WorktreeHelpers::create(NewWorktree {
+            root,
+            thread_id: id,
+            from: Some(&source.branch),
+        })
+        .map_err(|err| err.to_string())
     }
 
     /// The model for a new thread (see [`ModelHelpers::settings`]).

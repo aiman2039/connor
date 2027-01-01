@@ -115,6 +115,7 @@ impl Controller {
                 Err("Use /init [component], /init --auto --refresh or /init --stop".into())
             }
             "init" => self.start_init(cmd.arg(0)),
+            "terminal-setup" => self.show_terminal_setup(),
             _ => Err(Self::not_wired(cmd)),
         }
     }

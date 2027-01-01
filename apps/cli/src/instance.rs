@@ -27,6 +27,8 @@ pub(crate) struct InstanceChat<'a> {
     pub(crate) model: Option<String>,
     /// Or the CLI thread to continue.
     pub(crate) resume: Option<&'a str>,
+    /// Or the thread to fork and continue on the copy.
+    pub(crate) fork: Option<&'a str>,
     pub(crate) no_worktree: bool,
     pub(crate) message: &'a str,
 }
@@ -170,6 +172,12 @@ impl InstanceCommand {
         store: &ThreadStore,
         states: &CliStates,
     ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize), String> {
+        if let Some(id) = input.fork {
+            let (header, thread, saved) =
+                crate::chat::ChatCommand::fork_thread(store, input.root, id)?;
+            let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
+            return Ok((lock, header, thread, saved));
+        }
         if let Some(id) = input.resume {
             let lock = store.lock(id).map_err(|err| err.to_string())?;
             let (header, thread, saved) = store.load(id).map_err(|err| err.to_string())?;
@@ -177,7 +185,7 @@ impl InstanceCommand {
         }
         let instance = input
             .instance
-            .ok_or("`--instance` or `--resume` is required")?;
+            .ok_or("`--instance`, `--resume` or `--fork` is required")?;
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
         let config = instances.get(instance).ok_or_else(|| {
             format!("no instance `{instance}`; `connor providers` lists the configured ones")

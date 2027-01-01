@@ -63,10 +63,15 @@ impl<'a> ContextRow<'a> {
 impl Controller {
     /// `/context`; words after it stay in the message box.
     pub(super) fn context_command(&mut self, arg: Option<&str>) -> Result<(), String> {
+        let words = arg.map(str::trim).filter(|a| !a.is_empty());
+        if let Some(rest) = words.and_then(|w| w.strip_prefix("summary")) {
+            let rest = rest.trim();
+            return self.summary_command((!rest.is_empty()).then_some(rest));
+        }
         self.app.overlay = None;
         self.app.sheet = None;
         self.show_context()?;
-        if let Some(words) = arg.map(str::trim).filter(|a| !a.is_empty()) {
+        if let Some(words) = words {
             self.app.input.restore(words.to_string());
             self.app.flash = Some("Choose where it goes; your words are in the message box".into());
         }

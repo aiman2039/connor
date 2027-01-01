@@ -85,7 +85,7 @@ impl HandoffHelpers {
             return None;
         }
         let notice = if CliStates::instance_of(input.to_provider).is_some() {
-            Self::seed_session(thread, input)
+            Self::seed_session(thread, input.from, input.to, input.budget_tokens)
         } else {
             Self::select(thread, input)
         };
@@ -159,14 +159,26 @@ impl HandoffHelpers {
         )
     }
 
+    /// A fork on an agent CLI: its new session's first prompt carries a size-limited
+    /// handoff of the copied history (the fork's messages stay as they are).
+    pub fn seed_cli_fork(thread: &mut AgentThread) -> Option<String> {
+        if thread.messages.is_empty() && thread.summary.is_none() {
+            return None;
+        }
+        Some(Self::seed_session(
+            thread,
+            "the thread it was forked from",
+            "this fork",
+            Self::budget(RunLimits::DEFAULT_COMPACT_AT_TOKENS),
+        ))
+    }
+
     /// A CLI instance: its new session's first prompt starts with the goal, the summary
     /// (clipped to a quarter of the budget), the newest part of the transcript, the todo
     /// list and the pending context. The thread's messages do not change.
-    fn seed_session(thread: &mut AgentThread, input: &HandoffInput<'_>) -> String {
-        let budget = input.budget_tokens;
+    fn seed_session(thread: &mut AgentThread, from: &str, to: &str, budget: u64) -> String {
         let mut parts = vec![format!(
-            "[handoff] This conversation moved here from {}. Below is a size-limited selection of it; Connor's thread log keeps the full transcript. Continue from it.",
-            input.from
+            "[handoff] This conversation moved here from {from}. Below is a size-limited selection of it; Connor's thread log keeps the full transcript. Continue from it."
         )];
         if !thread.goal.trim().is_empty() {
             parts.push(format!("Goal: {}", thread.goal.trim()));
@@ -199,9 +211,7 @@ impl HandoffHelpers {
         let tokens = AgentRunner::estimate_tokens(&seed);
         thread.handoff_seed = Some(seed);
         format!(
-            "Moved from {} to {}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list, the pending context, and the scope context pack as it is. The full transcript stays in the thread log",
-            input.from,
-            input.to,
+            "Moved from {from} to {to}. The CLI instance starts a new session; its first prompt carries a handoff of about {tokens} tokens (budget {budget}): the goal, the summary, the newest part of the {} messages as text, the todo list, the pending context, and the scope context pack as it is. The full transcript stays in the thread log",
             body.len()
         )
     }

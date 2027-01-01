@@ -312,7 +312,7 @@ impl Transcript {
                 tokens_after,
                 ..
             } => self.notice(format!(
-                "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /summary shows it)"
+                "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /context summary shows it)"
             )),
             AgentEvent::Pruned {
                 results,

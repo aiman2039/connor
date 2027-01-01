@@ -14,7 +14,7 @@
 //!   lists to pick from (models, permissions, context). `menu`: the `/` menu.
 //! - `swarm`: a lead and its workers in the thread list.
 //! - `keys`: key → action. `view`, `help`: drawing.
-//! - `embedded`: the in-app vim editor of `/context`, `/summary edit` and `/spec edit`.
+//! - `embedded`: the in-app vim editor of `/context`, `/context summary edit` and `/spec edit`.
 //! - `mention`: the `@` file picker.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
