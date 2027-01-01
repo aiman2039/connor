@@ -1879,12 +1879,6 @@
         "signature": "pub struct ToolView"
       },
       {
-        "path": "connor_backend::agent::runner",
-        "kind": "Struct",
-        "name": "WrapSource",
-        "signature": "pub struct WrapSource"
-      },
-      {
         "path": "connor_backend::agent::runner::AgentError",
         "kind": "EnumMember",
         "name": "AwaitingApproval",
@@ -2047,12 +2041,6 @@
         "signature": "pub user_message: String"
       },
       {
-        "path": "connor_backend::agent::runner::PromptPreview",
-        "kind": "Field",
-        "name": "wraps",
-        "signature": "pub wraps: Vec<WrapSource, Global>"
-      },
-      {
         "path": "connor_backend::agent::runner::ToolView",
         "kind": "Field",
         "name": "description",
@@ -2075,18 +2063,6 @@
         "kind": "Field",
         "name": "tokens",
         "signature": "pub tokens: u64"
-      },
-      {
-        "path": "connor_backend::agent::runner::WrapSource",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: String"
-      },
-      {
-        "path": "connor_backend::agent::runner::WrapSource",
-        "kind": "Field",
-        "name": "prompt",
-        "signature": "pub prompt: PromptWrap"
       },
       {
         "path": "connor_backend::agent::runner::hook_runs::AgentRunner<'_>",
@@ -5527,8 +5503,32 @@
       {
         "path": "connor_backend::agent::inputs::kept::KeptContext",
         "kind": "Field",
+        "name": "system_prefix",
+        "signature": "pub system_prefix: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "Field",
+        "name": "system_suffix",
+        "signature": "pub system_suffix: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "Field",
         "name": "texts",
         "signature": "pub texts: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "Field",
+        "name": "user_prefix",
+        "signature": "pub user_prefix: String"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "Field",
+        "name": "user_suffix",
+        "signature": "pub user_suffix: String"
       },
       {
         "path": "connor_backend::agent::inputs::kept::KeptContext",
@@ -5551,8 +5551,32 @@
       {
         "path": "connor_backend::agent::inputs::kept::KeptContext",
         "kind": "StaticMethod",
+        "name": "file_text",
+        "signature": "pub fn file_text(root: &Path, kept: KeptFor) -> Result<String, String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "StaticMethod",
         "name": "load",
         "signature": "pub fn load(root: &Path, kept: KeptFor) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "StaticMethod",
+        "name": "update_user_file",
+        "signature": "pub fn update_user_file(home: &Path) -> std::io::Result<bool>"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "StaticMethod",
+        "name": "wrap",
+        "signature": "pub fn wrap(root: &Path) -> PromptWrap"
+      },
+      {
+        "path": "connor_backend::agent::inputs::kept::KeptContext",
+        "kind": "StaticMethod",
+        "name": "write_text",
+        "signature": "pub fn write_text(root: &Path, kept: KeptFor, text: &str) -> Result<(), String>"
       },
       {
         "path": "connor_backend::agent::inputs::kept::KeptFor",
@@ -5685,12 +5709,6 @@
         "kind": "Field",
         "name": "paths",
         "signature": "pub paths: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::inputs::prompt_parts",
-        "kind": "Constant",
-        "name": "MAX_PINS",
-        "signature": "pub const MAX_PINS: usize"
       },
       {
         "path": "connor_backend::agent::inputs::prompt_parts",
@@ -5834,7 +5852,7 @@
         "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
         "kind": "Method",
         "name": "lasting",
-        "signature": "pub fn lasting(&self, root: &Path, files: &[String]) -> Vec<Lasting>"
+        "signature": "pub fn lasting(&self, root: &Path) -> Vec<Lasting>"
       },
       {
         "path": "connor_backend::agent::inputs::prompt_parts::PromptParts",
@@ -13331,6 +13349,72 @@
         "signature": "pub provider: String"
       },
       {
+        "path": "connor_backend::config::commented",
+        "kind": "Enum",
+        "name": "EmptyValue",
+        "signature": "pub enum EmptyValue"
+      },
+      {
+        "path": "connor_backend::config::commented",
+        "kind": "Struct",
+        "name": "CommentedFile",
+        "signature": "pub struct CommentedFile"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Field",
+        "name": "empty",
+        "signature": "pub empty: Option<EmptyValue>"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: &'static str"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Field",
+        "name": "keys",
+        "signature": "pub keys: &'static [(&'static str, &'static [&'static str])]"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Field",
+        "name": "old",
+        "signature": "pub old: &'static [(&'static str, &'static str)]"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Field",
+        "name": "strings",
+        "signature": "pub strings: &'static [&'static str]"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Method",
+        "name": "template",
+        "signature": "pub fn template(&self) -> String"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Method",
+        "name": "update",
+        "signature": "pub fn update(&self, path: &Path) -> std::io::Result<bool>"
+      },
+      {
+        "path": "connor_backend::config::commented::CommentedFile",
+        "kind": "Method",
+        "name": "updated",
+        "signature": "pub fn updated(&self, text: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::config::commented::EmptyValue",
+        "kind": "EnumMember",
+        "name": "List",
+        "signature": "List"
+      },
+      {
         "path": "connor_backend::config::env",
         "kind": "Struct",
         "name": "EnvFlag",
@@ -13507,12 +13591,6 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "StaticMethod",
-        "name": "create_user_file",
-        "signature": "pub fn create_user_file(home: &Path) -> std::io::Result<bool>"
-      },
-      {
-        "path": "connor_backend::config::layers::LayeredSettings",
-        "kind": "StaticMethod",
         "name": "global",
         "signature": "pub fn global() -> Option<&'static Self>"
       },
@@ -13551,6 +13629,12 @@
         "kind": "StaticMethod",
         "name": "save_user",
         "signature": "pub fn save_user(home: &Path, values: &[(&str, Option<&str>)]) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "update_user_file",
+        "signature": "pub fn update_user_file(home: &Path) -> std::io::Result<bool>"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
@@ -20417,12 +20501,6 @@
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
         "kind": "Field",
-        "name": "prompt",
-        "signature": "pub prompt: PromptWrap"
-      },
-      {
-        "path": "connor_backend::scope::ConnorFolderMeta",
-        "kind": "Field",
         "name": "rules",
         "signature": "pub rules: Vec<String, Global>"
       },
@@ -20615,12 +20693,6 @@
       {
         "path": "connor_backend::scope::PromptWrap",
         "kind": "Field",
-        "name": "files",
-        "signature": "pub files: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::scope::PromptWrap",
-        "kind": "Field",
         "name": "system_prefix",
         "signature": "pub system_prefix: String"
       },
@@ -20653,18 +20725,6 @@
         "kind": "Method",
         "name": "wrap_user",
         "signature": "pub fn wrap_user(&self, text: &str) -> String"
-      },
-      {
-        "path": "connor_backend::scope::PromptWrap",
-        "kind": "StaticMethod",
-        "name": "collect",
-        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> Self"
-      },
-      {
-        "path": "connor_backend::scope::PromptWrap",
-        "kind": "StaticMethod",
-        "name": "sources",
-        "signature": "pub fn sources(workspace_root: &Path, scope: &str) -> Vec<(String, Self)>"
       },
       {
         "path": "connor_backend::scope::ScopeHelpers",

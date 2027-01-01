@@ -197,7 +197,7 @@ impl AgentRunner<'_> {
                 });
             }
         }
-        for lasting in thread.prompt_parts.lasting(workspace_root, &wrap.files) {
+        for lasting in thread.prompt_parts.lasting(workspace_root) {
             if let Ok(text) = lasting.text {
                 parts.push(Part {
                     pin: true,

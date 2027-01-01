@@ -16,6 +16,8 @@ pub struct CommentedFile {
     /// The value of a key that the file does not have; only `[]` for now. With `None` the
     /// key is there as a comment only.
     pub empty: Option<EmptyValue>,
+    /// Keys whose value, when the file does not have them, is `""` instead of `[]`.
+    pub strings: &'static [&'static str],
 }
 
 /// See [`CommentedFile::empty`].
@@ -74,7 +76,12 @@ impl CommentedFile {
         let top = root.object_value()?;
         for (key, _) in self.keys {
             if top.get(key).is_none() {
-                top.append(key, CstInputValue::Array(Vec::new()));
+                let empty = if self.strings.contains(key) {
+                    CstInputValue::String(String::new())
+                } else {
+                    CstInputValue::Array(Vec::new())
+                };
+                top.append(key, empty);
             }
         }
         Some(root.to_string())

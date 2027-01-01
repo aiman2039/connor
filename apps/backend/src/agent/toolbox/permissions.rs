@@ -59,9 +59,9 @@ impl PermissionMode {
     }
 
     /// `true` when `approval` runs without asking: in `Auto`, a command no `ask` rule
-    /// matches, an MCP tool call, an out-of-scope write, a component spec edit or a change
-    /// to a test behind a claim. A command leaves the sandbox only when an `allow` rule
-    /// matches it, and a change to what a `.connor.jsonc` runs always asks.
+    /// matches (also a command that the sandbox stopped, which then runs without the
+    /// sandbox), an MCP tool call, an out-of-scope write, a component spec edit or a change
+    /// to a test behind a claim. A change to what a `.connor.jsonc` runs always asks.
     pub fn allows(self, approval: &Approval) -> bool {
         self.allows_with(approval, CommandRules::current)
     }
@@ -74,9 +74,10 @@ impl PermissionMode {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
                 // The output decides that the sandbox stopped a command, and a command
-                // can print what it wants.
+                // can print what it wants: an `ask` rule still holds it back, and the
+                // built-in rule of a package install.
                 Approval::Unsandboxed { argv, .. } => {
-                    rules().decide(argv).map(|hit| hit.action) == Some(RuleAction::Allow)
+                    rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
                 Approval::Mcp { .. } | Approval::Fetch { .. } => true,
                 Approval::Write { path, reason } => {
@@ -137,7 +138,7 @@ mod tests {
         };
         let auto = PermissionMode::Auto;
         assert!(auto.allows(&command) && auto.allows(&mcp) && auto.allows(&outside));
-        assert!(!auto.allows(&unsandboxed));
+        assert!(auto.allows(&unsandboxed));
         let hooks = Approval::Write {
             path: ".connor.jsonc".to_string(),
             reason: format!("changes `hooks`; {USER_ONLY}"),
@@ -173,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_rule_keeps_a_command_asking_in_auto_and_only_an_allow_rule_leaves_the_sandbox() {
+    fn an_ask_rule_keeps_a_command_asking_in_auto_also_without_the_sandbox() {
         let rule = |prefix: &str, action| CommandRule {
             prefix: prefix.to_string(),
             action,
@@ -195,7 +196,7 @@ mod tests {
             output: "Operation not permitted".to_string(),
         };
         assert!(!auto.allows_with(&unsandboxed(&["git", "push", "origin"]), rules));
-        assert!(!auto.allows_with(&unsandboxed(&["git", "fetch"]), rules));
+        assert!(auto.allows_with(&unsandboxed(&["git", "fetch"]), rules));
         assert!(auto.allows_with(&unsandboxed(&["npm", "ci"]), rules));
     }
 }

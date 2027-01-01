@@ -27,7 +27,7 @@ comment above it that says what it does; remove the fields you do not need.
 | `spec` | string[] | Old: short statements about the component. Not checked, and a warning (C0031): write them as `holds` or `unverified` in `.connor.md` (`connor spec migrate` moves them). Read for one more release. |
 | `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve`). Any other value is an error. An agent can never change it, not even with approval. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
-| `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages; each is a string or an array of strings (joined by a blank line). `files`: repo files whose text goes with every message (in the system prompt). Root first, joined by a blank line. |
+| `prompt` | object | Removed: the text around the prompts is in the user's `context.json` files (see [agent.md](agent.md#prompt-prefix-and-suffix)). Ignored. |
 | `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |
 | `checks` | object[] | Commands run after an agent turn that wrote here. See [agent.md](agent.md#component-checks). |
 | `mcp` | object | MCP servers for the agent. See [agent.md](agent.md#mcp-servers). |
@@ -36,7 +36,7 @@ comment above it that says what it does; remove the fields you do not need.
 | `inferredEdges` | object[] | Model-proposed edges that you approved or rejected. Written by Connor. |
 | `declaredDeps`, `allow` | | Old format. Use `.connor.md` instead (C0009). `connor spec migrate` moves them. |
 
-`rules`, `prompt`, `hooks` and `mcp` apply to threads scoped to this folder or below.
+`rules`, `hooks` and `mcp` apply to threads scoped to this folder or below.
 Connor collects them from the repo root down to the thread's scope.
 
 An example (the `crates/core` component of a small workspace):
@@ -48,10 +48,6 @@ An example (the `crates/core` component of a small workspace):
   "paragraph": "Pure functions. No I/O, no network.",
   "status": "approved",
   "rules": ["Keep functions pure."],
-  "prompt": {
-    "systemPrefix": "You work on the core library.",
-    "userSuffix": "Run the tests before you finish."
-  },
   "hooks": [
     { "event": "pre_tool", "command": ["scripts/guard.sh"], "tools": ["write_file", "edit_file"], "timeoutSecs": 5 }
   ],

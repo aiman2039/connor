@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::KeptContext;
 use super::ask::{ASK_TOOL, AskHelpers, AskStep};
 use super::attachments::AttachmentStore;
 use super::cancel::RunCancel;
@@ -175,8 +176,6 @@ pub struct PromptPreview {
     pub total_tokens: u64,
     /// The prefix and suffix around every user message, with their text.
     pub message: Vec<(ContextItem, String)>,
-    /// Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first.
-    pub wraps: Vec<WrapSource>,
     /// `user_prompt_submit` hooks that run on send and may block or add context.
     pub prompt_hooks: Vec<String>,
     /// The scope context pack in the system prompt (#724); empty when the repo has no
@@ -198,13 +197,6 @@ pub struct ToolView {
     pub description: String,
     pub input_schema: Value,
     pub tokens: u64,
-}
-
-/// A folder's prompt wrap, for the preview.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct WrapSource {
-    pub folder: String,
-    pub prompt: PromptWrap,
 }
 
 /// How one tool call runs: its approval gate, and whether `pre_tool` hooks still run
@@ -711,7 +703,7 @@ impl AgentRunner<'_> {
             {
                 return Self::model_failed(thread, err, on_event);
             }
-            let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
+            let wrap = KeptContext::wrap(self.workspace_root);
             let (system, items, sections) = self.system_prompt(thread, &wrap);
             if step == 0 {
                 self.report_context(thread, items, on_event);
@@ -1393,7 +1385,7 @@ impl AgentRunner<'_> {
     /// its parts, and the user message with the prompt wrap. Calls no model and changes
     /// nothing. `user_prompt_submit` hooks are not run (they may have side effects).
     pub fn preview(workspace_root: &Path, thread: &AgentThread, text: &str) -> PromptPreview {
-        let wrap = PromptWrap::collect(workspace_root, &thread.scope);
+        let wrap = KeptContext::wrap(workspace_root);
         let mut probe = thread.clone();
         let (items, texts) = Self::system_parts(workspace_root, &mut probe, &wrap);
         let (system, _) = Self::build_system(workspace_root, &mut probe, &wrap);
@@ -1425,10 +1417,6 @@ impl AgentRunner<'_> {
             texts,
             total_tokens,
             message,
-            wraps: PromptWrap::sources(workspace_root, &thread.scope)
-                .into_iter()
-                .map(|(folder, prompt)| WrapSource { folder, prompt })
-                .collect(),
             prompt_hooks: hooks
                 .iter()
                 .filter(|h| h.event == HookEvent::UserPromptSubmit)

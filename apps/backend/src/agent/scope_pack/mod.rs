@@ -27,9 +27,9 @@ use crate::scip::ScipIndex;
 use crate::scope::{META_FILE, ScopeHelpers};
 use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
-/// `.connor.jsonc` keys the pack leaves out: `rules` and `prompt` are in the system prompt
-/// already; `hooks`, `checks`, `mcp`, `scripts` and `copy` hold commands, environments
-/// or secret paths; `factsHash` and `facts` are review data.
+/// `.connor.jsonc` keys the pack leaves out: `rules` are in the system prompt already;
+/// `hooks`, `checks`, `mcp`, `scripts` and `copy` hold commands, environments or secret
+/// paths; `factsHash` and `facts` are review data.
 const OMITTED_KEYS: &[&str] = &[
     "rules",
     "prompt",

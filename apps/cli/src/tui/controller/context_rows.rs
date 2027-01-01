@@ -5,7 +5,7 @@ use std::path::Path;
 
 use connor_backend::agent::{
     AgentThread, CliUse, ContextItem, HistoryPart, HistoryPlace, KeptFor, Lasting, LastingFrom,
-    MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview, ScopePack,
+    MEMORY_FILE, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts, PromptPreview, ScopePack,
 };
 use connor_backend::llm::{ContentBlock, Role};
 use connor_backend::scope::{PromptWrap, UserHome};
@@ -15,7 +15,6 @@ use crate::tui::sheet::{SheetItem, SheetRow};
 use crate::tui::view::lines::LineHelpers;
 use crate::tui::view::steps::Steps;
 
-const META_FILE: &str = ".connor.jsonc";
 /// The most of a message that its row shows.
 const ROW_CHARS: usize = 100;
 
@@ -88,12 +87,16 @@ impl ContextLines {
             }
         }
 
-        rows.push(total("EVERYONE IN THE REPO", META_FILE));
-        for (source, says, text) in [
+        let around = [
             (MESSAGE_PREFIX, "Before", &input.wrap.user_prefix),
             (MESSAGE_SUFFIX, "After", &input.wrap.user_suffix),
-        ] {
-            if !text.is_empty() {
+        ];
+        if around.iter().any(|(_, _, text)| !text.is_empty()) {
+            rows.push(total("AROUND EVERY MESSAGE", "your context file"));
+            for (source, says, text) in around {
+                if text.is_empty() {
+                    continue;
+                }
                 rows.push(Self::switch(
                     source,
                     format!("{says}: \"{}\"", Self::first_line(text)),
@@ -105,8 +108,9 @@ impl ContextLines {
                 ));
             }
         }
+
+        rows.push(total("EVERYONE IN THE REPO", MEMORY_FILE));
         rows.extend(of(&[LastingFrom::Project]));
-        rows.push(Self::act("edit", "Edit .connor.jsonc"));
 
         rows.push(SheetRow::Head("ALREADY THERE".to_string()));
         let used = match &input.model {
@@ -290,43 +294,6 @@ impl ContextLines {
             other => return other.to_string(),
         };
         known.to_string()
-    }
-
-    /// The nearest folder above `scope` with a `.connor.jsonc`, else the root.
-    pub fn nearest_meta(root: &std::path::Path, scope: &str) -> String {
-        let mut folder = std::path::Path::new(scope);
-        loop {
-            if folder.as_os_str().is_empty() || folder == std::path::Path::new(".") {
-                return ".".to_string();
-            }
-            if root.join(folder).join(META_FILE).exists() {
-                return folder.to_string_lossy().into_owned();
-            }
-            match folder.parent() {
-                Some(parent) => folder = parent,
-                None => return ".".to_string(),
-            }
-        }
-    }
-
-    /// The file with an empty `prompt` to fill in when it has none.
-    pub fn with_prompt(text: &str) -> String {
-        if text.contains("\"prompt\"") {
-            return text.to_string();
-        }
-        let prompt = "{\n  // Goes with every message of every thread: text before and after it, and files.\n  \"prompt\": {\n    \"userPrefix\": \"\",\n    \"userSuffix\": \"\",\n    \"files\": []\n  },";
-        // The first `{` that is not in a comment line.
-        let mut at = 0;
-        for line in text.split_inclusive('\n') {
-            if !line.trim_start().starts_with("//")
-                && let Some(brace) = line.find('{')
-            {
-                let (before, after) = text.split_at(at + brace);
-                return format!("{before}{prompt}{}", &after[1..]);
-            }
-            at += line.len();
-        }
-        text.to_string()
     }
 }
 

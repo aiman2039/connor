@@ -908,7 +908,7 @@ async fn auto_permissions_run_out_of_scope_and_spec_writes() {
 }
 
 #[tokio::test]
-async fn auto_permissions_ask_before_a_command_leaves_the_sandbox() {
+async fn auto_permissions_run_a_stopped_command_without_the_sandbox() {
     if crate::agent::Sandbox::detect() == crate::agent::Sandbox::None {
         crate::scope::test_skip::skipped("no OS sandbox");
         return;
@@ -930,15 +930,7 @@ async fn auto_permissions_ask_before_a_command_leaves_the_sandbox() {
         .send(&mut f.thread, "touch b", &mut |e| events.push(e))
         .await
         .unwrap();
-    assert!(
-        matches!(end, RunEnd::Paused(Approval::Unsandboxed { .. })),
-        "{end:?}"
-    );
-    assert!(!f.root.join("b/x").exists());
-    assert_eq!(
-        f.resume(Decision::AllowOnce).await,
-        RunEnd::Done(StopReason::EndTurn)
-    );
+    assert_eq!(end, RunEnd::Done(StopReason::EndTurn), "{end:?}");
     assert!(f.root.join("b/x").exists());
 }
 
@@ -1535,14 +1527,16 @@ async fn component_checks_warn_the_next_turn_without_blocking() {
 #[test]
 fn preview_shows_the_wrapped_message_without_changing_the_thread() {
     let f = Fixture::new(vec![]);
-    std::fs::write(
-            f.root.join(META_FILE),
-            json!({ "title": "R", "oneLiner": "r", "prompt": { "userPrefix": "Be brief.", "systemSuffix": "Run checks." } }).to_string(),
-        )
-        .unwrap();
+    crate::agent::KeptContext::change(&f.root, crate::agent::KeptFor::Project, |all| {
+        all.user_prefix = "Be brief.".into();
+        all.system_suffix = "Run checks.".into();
+        all.user_suffix = "Stay in a.".into();
+        Ok(())
+    })
+    .unwrap();
     std::fs::write(
         f.root.join("a").join(META_FILE),
-        json!({ "title": "A", "oneLiner": "a", "prompt": { "userSuffix": "Stay in a." },
+        json!({ "title": "A", "oneLiner": "a",
                 "hooks": [ { "event": "user_prompt_submit", "command": ["guard.sh"] } ] })
         .to_string(),
     )
@@ -1550,13 +1544,6 @@ fn preview_shows_the_wrapped_message_without_changing_the_thread() {
     let before = f.thread.clone();
     let p = AgentRunner::preview(&f.root, &f.thread, "fix it");
     assert_eq!(p.user_message, "Be brief.\n\nfix it\n\nStay in a.");
-    assert_eq!(
-        p.wraps
-            .iter()
-            .map(|w| w.folder.as_str())
-            .collect::<Vec<_>>(),
-        [".", "a"]
-    );
     assert!(p.system.ends_with("Run checks."), "{}", p.system);
     assert!(p.items.iter().any(|i| i.source == "goal"));
     assert_eq!(
@@ -2151,15 +2138,13 @@ async fn context_receipt_lists_prompt_parts_and_warns_over_budget() {
 #[tokio::test]
 async fn prompt_wrap_applies_to_requests_not_history() {
     let mut f = Fixture::new(vec![text("ok")]);
-    std::fs::write(
-            f.root.join(".connor.jsonc"),
-            r#"{ "title": "R", "oneLiner": "r", "prompt": { "systemPrefix": "SYS-PRE", "systemSuffix": "SYS-SUF", "userPrefix": "U-PRE", "userSuffix": "Answer briefly." } }"#,
-        )
-        .unwrap();
-    std::fs::write(
-        f.root.join("a/.connor.jsonc"),
-        r#"{ "title": "A", "oneLiner": "a", "prompt": { "userSuffix": "Stay in a/." } }"#,
-    )
+    crate::agent::KeptContext::change(&f.root, crate::agent::KeptFor::Project, |all| {
+        all.system_prefix = "SYS-PRE".into();
+        all.system_suffix = "SYS-SUF".into();
+        all.user_prefix = "U-PRE".into();
+        all.user_suffix = "Answer briefly.\n\nStay in a/.".into();
+        Ok(())
+    })
     .unwrap();
     f.send("do it").await;
     let request = &f.requests()[0];

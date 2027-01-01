@@ -61,10 +61,6 @@ pub struct ConnorFolderMeta {
     /// Suppressions for `connor check` findings. Each one needs a reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<AllowEntry>,
-    /// Text wrapped around the agent's system prompt and user prompts for threads scoped
-    /// here or below.
-    #[serde(default, skip_serializing_if = "PromptWrap::is_empty")]
-    pub prompt: PromptWrap,
     /// Always-on rules for threads scoped here or below, sent every turn after this
     /// folder's AGENTS.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -188,11 +184,12 @@ pub struct ComponentCheck {
     pub timeout_secs: Option<u64>,
 }
 
-/// `.connor.jsonc` `prompt`: fixed text around prompts. Every field is optional.
+/// Text around the prompts of a thread: the user's `context.json` files
+/// (`agent::inputs::KeptContext`). Every field is optional.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptWrap {
-    /// Text before the system prompt. A string, or an array of strings (joined by a blank line).
+    /// Text before the system prompt.
     #[serde(
         default,
         deserialize_with = "text_or_texts",
@@ -205,7 +202,7 @@ pub struct PromptWrap {
         skip_serializing_if = "String::is_empty"
     )]
     pub system_suffix: String,
-    /// Text before each user message. A string, or an array of strings (joined by a blank line).
+    /// Text before each user message.
     #[serde(
         default,
         deserialize_with = "text_or_texts",
@@ -218,13 +215,10 @@ pub struct PromptWrap {
         skip_serializing_if = "String::is_empty"
     )]
     pub user_suffix: String,
-    /// Repo-relative files whose text goes with every message of every thread (system prompt).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub files: Vec<String>,
 }
 
-/// One string, or an array of strings joined by a blank line (`prompt` fields).
-fn text_or_texts<'de, D>(deserializer: D) -> Result<String, D::Error>
+/// One string, or an array of strings joined by a blank line (`context.json` fields).
+pub(crate) fn text_or_texts<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -243,56 +237,6 @@ where
 impl PromptWrap {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
-    }
-
-    /// Merges the wraps of every folder root → `scope`: each field joins the non-empty
-    /// values with a blank line, root first; the files are in one list.
-    pub fn collect(workspace_root: &Path, scope: &str) -> Self {
-        let wraps: Vec<Self> = ScopeHelpers::folder_chain(scope)
-            .iter()
-            .filter_map(|f| {
-                ScopeHelpers::read_connor_meta(workspace_root, f)
-                    .ok()
-                    .flatten()
-            })
-            .map(|m| m.prompt)
-            .collect();
-        let join = |pick: fn(&Self) -> &String| {
-            wraps
-                .iter()
-                .map(pick)
-                .filter(|t| !t.trim().is_empty())
-                .map(|t| t.trim().to_string())
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
-        let mut files: Vec<String> = Vec::new();
-        for file in wraps.iter().flat_map(|w| &w.files) {
-            if !files.contains(file) {
-                files.push(file.clone());
-            }
-        }
-        Self {
-            system_prefix: join(|w| &w.system_prefix),
-            system_suffix: join(|w| &w.system_suffix),
-            user_prefix: join(|w| &w.user_prefix),
-            user_suffix: join(|w| &w.user_suffix),
-            files,
-        }
-    }
-
-    /// The non-empty wraps on the chain root → `scope`, with their folders, for showing
-    /// where each piece of text comes from.
-    pub fn sources(workspace_root: &Path, scope: &str) -> Vec<(String, Self)> {
-        ScopeHelpers::folder_chain(scope)
-            .into_iter()
-            .filter_map(|f| {
-                let meta = ScopeHelpers::read_connor_meta(workspace_root, &f)
-                    .ok()
-                    .flatten()?;
-                (!meta.prompt.is_empty()).then_some((f, meta.prompt))
-            })
-            .collect()
     }
 
     /// `text` with the user prefix and suffix around it.
@@ -1117,7 +1061,6 @@ mod tests {
             "declaredDeps": ["x"],
             "inferredEdges": [{ "to": "x", "label": "l", "dataType": null, "evidence": "f.rs:1", "approved": true }],
             "allow": [{ "code": "C0004", "target": "x", "reason": "temporary" }],
-            "prompt": { "systemPrefix": "sp", "userSuffix": "us" },
             "rules": ["r"],
             "hooks": [{ "event": "turn_end", "command": ["true"] }],
         }))
@@ -1163,40 +1106,6 @@ mod tests {
             let err = ScopeHelpers::read_connor_meta(&root, folder).unwrap_err();
             assert!(matches!(err, BackendError::Jsonc { .. }), "{folder}: {err}");
         }
-    }
-
-    #[test]
-    fn prompt_wraps_merge_root_first_and_wrap_user_text() {
-        let root = temp_root("prompt");
-        write(
-            &root,
-            ".connor.jsonc",
-            r#"{ "prompt": { "userPrefix": " root pre ", "systemSuffix": "root sys", "files": ["root.md"] } }"#,
-        );
-        write(
-            &root,
-            "a/.connor.jsonc",
-            r#"{ "prompt": { "userPrefix": "a pre", "userSuffix": "  " } }"#,
-        );
-        write(
-            &root,
-            "a/b/.connor.jsonc",
-            r#"{ "prompt": { "userSuffix": "b post", "files": ["b.md", "root.md"] } }"#,
-        );
-        let wrap = PromptWrap::collect(&root, "a/b");
-        assert_eq!(
-            wrap,
-            PromptWrap {
-                system_prefix: String::new(),
-                system_suffix: "root sys".to_string(),
-                user_prefix: "root pre\n\na pre".to_string(),
-                user_suffix: "b post".to_string(),
-                files: vec!["root.md".to_string(), "b.md".to_string()],
-            }
-        );
-        assert_eq!(wrap.wrap_user("hi"), "root pre\n\na pre\n\nhi\n\nb post");
-        assert_eq!(PromptWrap::default().wrap_user("hi"), "hi");
-        assert!(PromptWrap::collect(&root, "c").user_suffix.is_empty());
     }
 
     #[test]

@@ -57,6 +57,7 @@ impl Controller {
             EditTarget::File { path } => self.save_context_file(path, &text),
             EditTarget::Spec { folder } => self.save_spec(folder, &text),
             EditTarget::Meta { folder } => self.save_meta(folder, &text),
+            EditTarget::Kept(kept) => self.save_kept_file(*kept, &text),
         });
         match result {
             Ok(()) => None,

@@ -156,6 +156,7 @@ impl Controller {
         match &request.target {
             EditTarget::Spec { folder } => self.spec_file_text(folder),
             EditTarget::Meta { folder } => self.meta_file_text(folder),
+            EditTarget::Kept(kept) => self.kept_file_text(*kept),
             EditTarget::File { path } => self.context_file_text(path),
             EditTarget::History { place, .. } => self.conversation_text(*place),
             EditTarget::Lasting { at, kept } => self.lasting_text(*at, *kept),

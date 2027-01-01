@@ -10,7 +10,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
 use crate::tui::controller::context_kept::Holds;
-use crate::tui::controller::context_rows::ContextLines;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetRow};
@@ -18,13 +17,19 @@ use crate::tui::system::external::EditTarget;
 use crate::tui::transcript::Entry;
 use crate::tui::{ScriptedTurn, TuiCommand};
 
-const META: &str = r#"{ "prompt": { "userPrefix": "BE KIND", "userSuffix": "BE SHORT" } }"#;
+const META: &str = r#"{ "title": "T" }"#;
 
 fn repo() -> connor_backend::scope::TestRepo {
     let dir = connor_backend::scope::TestRepo::new("tui-context");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join("a/f.txt"), "PINNED TEXT\n").unwrap();
     std::fs::write(dir.join(".connor.jsonc"), META).unwrap();
+    KeptContext::change(&dir, KeptFor::Project, |all| {
+        all.user_prefix = "BE KIND".into();
+        all.user_suffix = "BE SHORT".into();
+        Ok(())
+    })
+    .unwrap();
     dir.canonical()
 }
 
@@ -179,8 +184,7 @@ async fn the_list_opens_at_once_and_fills_when_the_code_index_is_read() {
     enter(&mut c, "/context");
     assert!(row(&c, "parts").unwrap().hint != "reading…" && !c.reading_pack);
     // A closed list stays closed when a read ends.
-    let meta = root.join(".connor.jsonc");
-    std::fs::write(&meta, META.replace("KIND", "CALM")).unwrap();
+    std::fs::write(root.join("a/.connor.jsonc"), r#"{ "title": "Changed" }"#).unwrap();
     enter(&mut c, "/context");
     assert!(c.reading_pack);
     c.app.sheet = None;
@@ -218,28 +222,32 @@ async fn choices_made_before_the_first_message_reach_the_new_thread() {
 async fn editing_the_text_around_messages_saves_only_a_valid_file() {
     let root = repo();
     let (mut c, _) = controller(&root, 0);
-    list(&mut c, "edit").await;
+    list(&mut c, "part:message prefix").await;
     press(&mut c, KeyCode::Enter);
     let request = c.take_edit().unwrap();
-    assert_eq!(request.target, EditTarget::Meta { folder: ".".into() });
-    assert_eq!(request.text, META);
+    assert_eq!(request.target, EditTarget::Kept(KeptFor::Project));
+    let before = request.text.clone();
+    assert!(before.contains("BE KIND"), "{before}");
 
     c.finish_edit(&request, Ok("{ broken".into()));
     assert!(matches!(
         c.app.transcript.entries.last(),
         Some(Entry::Notice(n)) if n.contains("not saved")
     ));
-    let file = root.join(".connor.jsonc");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), META, "put back");
+    assert_eq!(
+        c.kept_file_text(KeptFor::Project).unwrap(),
+        before,
+        "put back"
+    );
 
-    let next = META.replace("BE KIND", "BE CALM");
+    let next = before.replace("BE KIND", "BE CALM");
     c.finish_edit(&request, Ok(next));
     settle(&mut c).await;
     // Enter on the text opens the file that has it.
     select(&mut c, "part:message prefix");
     press(&mut c, KeyCode::Enter);
     let request = c.take_edit().unwrap();
-    assert_eq!(request.target, EditTarget::Meta { folder: ".".into() });
+    assert_eq!(request.target, EditTarget::Kept(KeptFor::Project));
     assert!(request.text.contains("BE CALM"), "{}", request.text);
 }
 
@@ -443,11 +451,11 @@ async fn a_file_outside_the_repo_is_found_added_and_edited() {
 async fn a_text_for_every_message_is_added_changed_and_removed() {
     let root = repo();
     std::fs::write(root.join("style.md"), "STYLE\n").unwrap();
-    let meta = META.replace(
-        "\"userPrefix\"",
-        "\"files\": [\"style.md\"], \"userPrefix\"",
-    );
-    std::fs::write(root.join(".connor.jsonc"), meta).unwrap();
+    KeptContext::change(&root, KeptFor::Project, |all| {
+        all.files = vec!["style.md".into()];
+        Ok(())
+    })
+    .unwrap();
     let (mut c, client) = controller(&root, 3);
     list(&mut c, "new-text").await;
     press(&mut c, KeyCode::Enter);
@@ -626,12 +634,4 @@ async fn a_thread_of_an_agent_cli_has_the_same_list_without_connors_prompt() {
     press(&mut c, KeyCode::Enter);
     assert!(c.take_edit().is_none());
     assert_eq!(c.app.overlay.take().unwrap().lines, ["a reply"]);
-}
-
-#[test]
-fn a_file_without_prompt_text_gets_empty_fields_to_fill() {
-    let text = ContextLines::with_prompt("// { a note\n{ \"title\": \"A\" }\n");
-    assert!(text.starts_with("// { a note\n{\n"), "{text}");
-    assert!(text.contains("\"userPrefix\": \"\"") && text.contains("\"title\": \"A\""));
-    assert_eq!(ContextLines::with_prompt(META), META);
 }

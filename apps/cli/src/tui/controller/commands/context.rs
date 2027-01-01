@@ -1,19 +1,18 @@
 //! `/context` (#267, #728): what the model reads besides the message, by how long it holds:
 //! the next message, this thread, every thread of the project or of all projects (only this
-//! user's), every thread for everyone (`.connor.jsonc`); then what is there already, the
-//! conversation and Connor's own prompt. Enter opens a text in the in-app editor
-//! (`context_edit`), Space turns it off and on, `x` removes it, ← → changes how long it holds
-//! (`context_kept`).
+//! user's, with the text around the prompts); then what is there already, the conversation
+//! and Connor's own prompt. Enter opens a text in the in-app editor (`context_edit`), Space
+//! turns it off and on, `x` removes it, ← → changes how long it holds (`context_kept`).
 //!
 //! The same for a thread on an agent CLI: Connor sends it the lasting texts and files with a
 //! message, and it gets no prompt of Connor's own.
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, CliStates, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
+    AgentRunner, AgentThread, CliStates, KeptContext, MESSAGE_PREFIX, MESSAGE_SUFFIX, PromptParts,
     PromptPreview, ScopePack, ThreadStore,
 };
 use connor_backend::llm::DefaultProvider;
-use connor_backend::scope::{PromptWrap, ScopeHelpers};
+use connor_backend::scope::ScopeHelpers;
 
 use super::Controller;
 use crate::tui::controller::context_rows::{ContextInput, ContextLines, ContextModel};
@@ -38,7 +37,6 @@ enum ContextRow<'a> {
     NewText,
     Tools,
     Sent,
-    Edit,
 }
 
 impl<'a> ContextRow<'a> {
@@ -54,7 +52,6 @@ impl<'a> ContextRow<'a> {
             "parts" => Self::Own,
             "tools" => Self::Tools,
             "sent" => Self::Sent,
-            "edit" => Self::Edit,
             _ => return None,
         })
     }
@@ -95,8 +92,8 @@ impl Controller {
     /// Opens the list, or fills it again at the same row.
     pub(super) fn show_context(&mut self) -> Result<(), String> {
         let (mut thread, root) = self.context_thread()?;
-        let wrap = PromptWrap::collect(&root, &thread.scope);
-        let lasting = thread.prompt_parts.lasting(&root, &wrap.files);
+        let wrap = KeptContext::wrap(&root);
+        let lasting = thread.prompt_parts.lasting(&root);
         let cli = self.context_tool().is_some();
         let ready = self.pack_ready(&root, &mut thread);
         let preview = (!cli && ready).then(|| AgentRunner::preview(&root, &thread, ""));
@@ -154,7 +151,7 @@ impl Controller {
     }
 
     /// Fills the open one of the two lists again.
-    pub(super) fn refill_context(&mut self) -> Result<(), String> {
+    pub(in crate::tui::controller) fn refill_context(&mut self) -> Result<(), String> {
         match self.app.sheet.as_ref().map(|s| s.kind) {
             Some(SheetKind::ContextOwn) => self.show_own(),
             _ => self.show_context(),
@@ -263,7 +260,6 @@ impl Controller {
             ContextRow::NewPin => return self.open_add(SheetKind::ContextPin),
             ContextRow::NewText => return self.open_add(SheetKind::ContextText),
             ContextRow::Own => return self.show_own(),
-            ContextRow::Edit => return self.edit_meta(),
             ContextRow::Notes => {
                 let (thread, _) = self.context_thread()?;
                 let notes = thread.pending_context().unwrap_or_default();
@@ -298,8 +294,7 @@ impl Controller {
                     return Ok(());
                 }
                 let (thread, root) = self.context_thread()?;
-                let wrap = PromptWrap::collect(&root, &thread.scope);
-                let lasting = thread.prompt_parts.lasting(&root, &wrap.files);
+                let lasting = thread.prompt_parts.lasting(&root);
                 if let Some(part) = lasting.into_iter().find(|p| p.source == source) {
                     let text = part.text.map_err(|why| why.clone())?;
                     let lines = text.lines().map(str::to_string).collect();
@@ -364,7 +359,7 @@ impl Controller {
             self.unkeep(&part, holds)?;
         } else if source.starts_with("file: ") || Self::around(source) {
             return Err(
-                "It is in .connor.jsonc: Enter changes it, Space turns it off here".to_string(),
+                "It is in your context file: Enter changes it, Space turns it off here".to_string(),
             );
         } else {
             return Err("this cannot be removed".to_string());
@@ -461,31 +456,7 @@ impl Controller {
         Ok(())
     }
 
-    // ----- what `.connor.jsonc` gives to every message -----
-
-    /// Opens the `.connor.jsonc` that sets the prefix and suffix here: the nearest one that
-    /// has them, else the nearest one, else a new one at the root.
-    pub(super) fn edit_meta(&mut self) -> Result<(), String> {
-        self.not_running("edit the text around messages")?;
-        let (thread, root) = self.context_thread()?;
-        let wraps = AgentRunner::preview(&root, &thread, "").wraps;
-        let folder = wraps.last().map_or_else(
-            || ContextLines::nearest_meta(&root, &thread.scope),
-            |wrap| wrap.folder.clone(),
-        );
-        let path = root.join(&folder).join(META_FILE);
-        let text = if path.exists() {
-            std::fs::read_to_string(&path)
-                .map_err(|err| format!("cannot read `{folder}/{META_FILE}`: {err}"))?
-        } else {
-            "{\n}\n".to_string()
-        };
-        self.edit = Some(EditRequest {
-            target: EditTarget::Meta { folder },
-            text: ContextLines::with_prompt(&text),
-        });
-        Ok(())
-    }
+    // ----- the files that set the text around messages -----
 
     /// The `.connor.jsonc` of `folder` as it is on disk now, for the in-app editor.
     pub(in crate::tui::controller) fn meta_file_text(

@@ -38,8 +38,8 @@ The `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`; see [Settings](
 decides what happens to a call that needs approval:
 
 - `auto`: commands, MCP tool calls and writes outside the scope run as if you allowed
-  them once. Commands still run in the OS sandbox. A command that the sandbox stops asks
-  before it runs without the sandbox, unless an `allow` rule matches it.
+  them once. Commands still run in the OS sandbox; a command that the sandbox stops runs
+  without the sandbox, unless an `ask` rule (or the built-in install rule) matches it.
 - `ask`: each one stops and asks, as in the table below. `web_fetch` asks too, once for
   each new host: any allow holds for that host for the rest of the thread (`/scope` lists
   it and takes it back). Plan mode asks nothing for it.
@@ -959,8 +959,8 @@ asked as usual.
 - Only your own hooks can allow: a repo's hook can deny, so a cloned repo cannot approve
   its own commands.
 - A hook can allow what `permissions: auto` would (`canAllow`). Connor still asks you about
-  the API snapshot, local settings, a command one of your `ask` rules names, a command that
-  leaves the sandbox, the turn-end gate and a question of the agent.
+  the API snapshot, local settings, a command one of your `ask` rules names, the turn-end
+  gate and a question of the agent.
 - An allow counts once. The conversation shows each decision.
 - With `permissions: auto` (the default) few calls reach these hooks; `pre_tool` sees every
   call.
@@ -990,21 +990,22 @@ its next request. It never blocks the turn. Default timeout: 300 s.
 
 ## Prompt prefix and suffix
 
-`prompt` in `.connor.jsonc` puts fixed text around the system prompt and around each of
-your messages:
+Your context files (`~/.connor/context.json` for every project, and
+`~/.connor/repos/<repo>/context.json` for this one) put fixed text around the system prompt
+and around each of your messages:
 
 ```jsonc
-"prompt": {
+{
   "systemPrefix": "You work on the core library.",
   "userSuffix": "Run the tests before you finish."
 }
 ```
 
-Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`, and `files` (see
+Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`, `texts` and `files` (see
 [What goes with your messages](#what-goes-with-your-messages-context)). Each text field is
-a string, or an array of strings joined by a blank line. `files` lists repo-relative files
-whose text goes with every message, in the system prompt. Values from the root
-down to the scope are joined, root first. With the example above, the message "hello" is
+a string, or an array of strings joined by a blank line. `files` lists files whose text goes
+with every message, in the system prompt. The value of every project is joined with the
+value of this project, every project first. With the example above, the message "hello" is
 sent as:
 
     hello
@@ -1085,7 +1086,7 @@ gets no pack.
   rest: `read_file`, `list_dir`, `scip_query` (`definitions`, `callers`, `references`) or
   `connor_check`.
 - Never in the pack: secret paths (`.env*`), a spec file that points (symlink) outside the
-  repo, a spec file over 256 KB, and the `.connor.jsonc` keys `rules` and `prompt` (in the
+  repo, a spec file over 256 KB, and the `.connor.jsonc` keys `rules` (in the
   system prompt already), `hooks`, `checks`, `mcp`, `scripts`, `copy` (commands,
   environments, secret paths), `factsHash`, `facts`, and any key whose name looks like a
   credential.
@@ -1241,7 +1242,6 @@ holds. It is for the open thread or, before the first message, for the next one.
 | This thread | until you remove it | the thread (`prompt_parts`) |
 | Every thread, this project | until you remove it; only you have it | `~/.connor/repos/<repo>/context.json` |
 | Every project | until you remove it; only you have it | `~/.connor/context.json` |
-| Everyone in the repo | text before and after each message, and files | `prompt` in `.connor.jsonc` |
 | Already there | the conversation; for a model of Connor's own loop also Connor's instructions, rules and tools | |
 
 Enter opens the text in Connor's own vim editor (`:w` saves, `:q` goes back to the list),
@@ -1252,17 +1252,12 @@ it off or on for this thread, `x` removes it, ← → makes it hold for fewer or
 the list shows that folder, and Enter opens a folder or adds a file. Words after `/context` open the list and stay in the message box; it has no
 subcommands. Nothing can change while a run is in progress or a request waits.
 
-    // .connor.jsonc
-    "prompt": {
+    // ~/.connor/repos/<repo>/context.json
+    {
       "userPrefix": "Be brief.",
       "userSuffix": "Run the tests before you finish.",
       "files": ["docs/style.md"]
     }
-
-Both `context.json` files can have comments, and you can edit them by hand. The commands that
-update the comments of `~/.connor/settings.jsonc` (see [Settings](#settings)) also make
-`~/.connor/context.json`, with every key and its comment, and keep those comments up to date.
-The file of a project is made when you first add something for it:
 
     // ~/.connor/context.json
     {
@@ -1270,9 +1265,8 @@ The file of a project is made when you first add something for it:
       "files": ["~/notes/style.md"]
     }
 
-Limits: 8 texts and 8 files for each group, 8 files in `.connor.jsonc` (root to scope), 16 KB
-each; never a `.env*`, `.git`, `.ssh` or `.gnupg` path. `prompt.files` cannot name a file
-outside the repo: only you can add one, so a repo cannot read your files. A file of the thread is sent as it was when you
+Limits: 16 KB each; never a `.env*`, `.git`, `.ssh` or `.gnupg` path.
+A file of the thread is sent as it was when you
 added it or changed it in the list; a file of another group is read again each time. A file
 that cannot be read shows so in the list and is left out.
 

@@ -31,9 +31,11 @@ pub enum EditTarget {
     Fleet,
     /// The `.connor.md` of this component folder (in the main tree).
     Spec { folder: String },
-    /// The `.connor.jsonc` of this folder of the thread's checkout: what goes
-    /// with every message of every thread.
+    /// The `.connor.jsonc` of this folder of the thread's checkout.
     Meta { folder: String },
+    /// The user's `context.json` of this project, or of all projects: the text around the
+    /// prompts, and what goes with every message.
+    Kept(KeptFor),
 }
 
 /// An edit a command asked for, with the text the editor starts from.
