@@ -86,8 +86,6 @@ pub enum PickKind {
     Requests,
     /// `/check`: the code around the finding.
     Findings,
-    /// `/rewind`, Esc Esc: forks from the picked reply.
-    Rewind,
     /// `/components`: starts a new thread scoped to the component.
     Components,
     /// `/review`: the code of a finding.

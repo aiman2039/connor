@@ -1,4 +1,4 @@
-//! History group (#267): compact, summary, handoff. `/context` runs in `context.rs`,
+//! History group (#267): compact, handoff. `/context` runs in `context.rs`,
 //! `/copy` and `/export` in `share.rs`.
 
 use connor_backend::agent::{
@@ -27,7 +27,6 @@ impl Controller {
                 Ok(())
             }
             "compact" => self.compact_now(cmd.arg(0)),
-            "summary" => self.summary_command(cmd.arg(0)),
             "handoff" => self.handoff_command(),
             "context" => self.context_command(cmd.arg(0)),
             "copy" => self.copy_reply(cmd.arg(0)),
@@ -96,7 +95,8 @@ impl Controller {
         )
     }
 
-    fn summary_command(&mut self, arg: Option<&str>) -> Result<(), String> {
+    /// `/context summary` and `/context summary edit`.
+    pub(super) fn summary_command(&mut self, arg: Option<&str>) -> Result<(), String> {
         match arg.map(str::trim) {
             None | Some("") => self.show_summary(),
             Some("edit") => {
@@ -108,7 +108,7 @@ impl Controller {
                 Ok(())
             }
             Some(other) => Err(format!(
-                "`/summary {other}`: use `/summary` or `/summary edit`"
+                "`/context summary {other}`: use `/context summary` or `/context summary edit`"
             )),
         }
     }
@@ -372,13 +372,13 @@ mod tests {
         assert_eq!(overlay.lines, ["SUMMARY: kept the API"]);
         assert!(notices(&c).contains("compacted: ~"), "{}", notices(&c));
 
-        // `/summary` shows it; `/summary edit` opens the in-app editor and saves the result.
-        enter(&mut c, "/summary");
+        // `/context summary` shows it; `/context summary edit` opens the in-app editor and saves the result.
+        enter(&mut c, "/context summary");
         assert_eq!(
             c.app.overlay.take().unwrap().lines,
             ["SUMMARY: kept the API"]
         );
-        enter(&mut c, "/summary edit");
+        enter(&mut c, "/context summary edit");
         let request = c.take_edit().unwrap();
         assert_eq!(
             request,
@@ -536,7 +536,7 @@ mod tests {
         let refused = c.add_context("x").unwrap_err();
         assert!(refused.contains("during a run"), "{refused}");
         c.app.input.take();
-        enter(&mut c, "/summary edit");
+        enter(&mut c, "/context summary edit");
         assert!(c.take_edit().is_none());
         settle(&mut c).await;
     }

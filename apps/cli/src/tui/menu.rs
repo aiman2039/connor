@@ -26,7 +26,6 @@ const FIRST: &[&str] = &[
     "model",
     "review",
     "worktree apply",
-    "rewind",
     "plan",
     "context",
     "permissions",
@@ -34,16 +33,6 @@ const FIRST: &[&str] = &[
 
 const ENTRIES: &[MenuEntry] = &[
     // This thread
-    entry(
-        "rewind",
-        "Go back to an earlier reply",
-        "undo previous revert",
-    ),
-    entry(
-        "fork",
-        "Try something else in a copy",
-        "branch duplicate split",
-    ),
     entry(
         "plan",
         "Plan first, without editing",
@@ -57,7 +46,7 @@ const ENTRIES: &[MenuEntry] = &[
     entry(
         "context",
         "See and edit what the model reads",
-        "conversation history messages system prompt prefix suffix rules pin files adds",
+        "conversation history messages summary system prompt prefix suffix rules pin files adds",
     ),
     entry("pwd", "Show the working directory", "path folder"),
     entry(
@@ -67,9 +56,11 @@ const ENTRIES: &[MenuEntry] = &[
     ),
     entry("branch", "Show the Git branch", "checkout"),
     entry("goal", "Show or change the goal", "aim task"),
-    entry("summary", "Read the summary of earlier messages", ""),
-    entry("summary edit", "Edit the summary of earlier messages", ""),
-    entry("handoff", "Continue in a fresh thread", "new clean restart"),
+    entry(
+        "handoff",
+        "New thread with the summary only",
+        "new clean restart compact",
+    ),
     entry(
         "queue",
         "Messages that wait for the run",
@@ -102,8 +93,8 @@ const ENTRIES: &[MenuEntry] = &[
     ),
     entry(
         "bisect",
-        "Decide open questions one by one",
-        "review queue answer split",
+        "Review queue: decide questions one by one",
+        "bisect answer split",
     ),
     entry(
         "worktree",
@@ -352,9 +343,9 @@ mod tests {
 
     #[test]
     fn plain_words_and_names_find_a_command() {
-        assert_eq!(ids("undo", true)[0], "rewind");
+        assert_eq!(ids("undo", true)[0], "diff");
         assert_eq!(ids("exit", true)[0], "quit");
-        assert_eq!(ids("go back", true), ["rewind"]);
+        assert_eq!(ids("compress", true), ["compact"]);
         assert_eq!(ids("mo", true)[0], "model");
         assert_eq!(ids("prefix", true), ["context"]);
         assert_eq!(ids("delete", true)[0], "delete");
@@ -369,6 +360,6 @@ mod tests {
         assert_eq!(idle.len(), all.len());
         assert_eq!(idle[..4], ["model", "plan", "context", "permissions"]);
         let at = |id: &str| idle.iter().position(|i| i == id);
-        assert!(at("rewind") > at("quit"), "{idle:?}");
+        assert!(at("delete") > at("quit"), "{idle:?}");
     }
 }

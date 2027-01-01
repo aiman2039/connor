@@ -63,11 +63,11 @@ fn every_group_file_is_registered_once_and_holds_only_its_group() {
 
 #[test]
 fn thread_group_has_the_core_commands() {
-    for name in ["help", "new", "fork", "clear", "quit"] {
+    for name in ["help", "new", "issue", "clear", "quit"] {
         let spec = CommandHelpers::find(name).unwrap();
         assert_eq!(spec.group, CommandGroup::Thread);
     }
-    assert!(CommandHelpers::find("fork").unwrap().needs_thread);
+    assert!(CommandHelpers::find("delete").unwrap().needs_thread);
     assert!(CommandHelpers::find("help").unwrap().read_only);
     assert!(!CommandHelpers::find("new").unwrap().read_only);
 }
@@ -98,7 +98,7 @@ fn parses_names_aliases_and_text_args() {
     assert!(command("/new", Surface::Tui).args.is_empty());
     assert_eq!(command("/exit", Surface::Tui).name(), "quit");
     assert_eq!(command("/resume", Surface::Tui).name(), "fleet");
-    assert_eq!(command("/help fork", Surface::Tui).arg(0), Some("fork"));
+    assert_eq!(command("/help clear", Surface::Tui).arg(0), Some("clear"));
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn quoted_tokens_and_argument_errors() {
         Some(("a bc".to_string(), " d"))
     );
     assert_eq!(CommandHelpers::token("'open"), None);
-    let err = CommandHelpers::parse("/help new fork", Surface::Tui).unwrap_err();
+    let err = CommandHelpers::parse("/help new clear", Surface::Tui).unwrap_err();
     assert!(
         matches!(err, CommandError::TooManyArgs { max: 1, .. }),
         "{err:?}"
@@ -120,11 +120,11 @@ fn quoted_tokens_and_argument_errors() {
     let err = CommandHelpers::parse("/help \"new", Surface::Tui).unwrap_err();
     assert_eq!(err, CommandError::OpenQuote { name: "help" });
     assert_eq!(
-        CommandHelpers::parse("/fork now", Surface::Tui).unwrap_err(),
+        CommandHelpers::parse("/quit now", Surface::Tui).unwrap_err(),
         CommandError::TooManyArgs {
-            name: "fork",
+            name: "quit",
             max: 0,
-            usage: "/fork".into()
+            usage: "/quit".into()
         }
     );
 }
@@ -154,7 +154,7 @@ fn completion_ranks_name_prefix_then_alias_then_substring() {
         .filter(|c| c.surfaces.tui)
         .count();
     assert_eq!(names("/", Surface::Tui).len(), tui);
-    assert_eq!(names("/f", Surface::Tui).first(), Some(&"fork"));
+    assert_eq!(names("/fl", Surface::Tui).first(), Some(&"fleet"));
     assert_eq!(names("ex", Surface::Tui).first(), Some(&"export"));
     assert_eq!(names("exi", Surface::Tui).first(), Some(&"quit"));
     assert_eq!(names("res", Surface::Tui).first(), Some(&"fleet"));

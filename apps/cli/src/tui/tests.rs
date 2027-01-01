@@ -189,12 +189,6 @@ async fn one_turn_with_a_permission_prompt() {
             .entries
             .contains(&Entry::Assistant("done".into()))
     );
-
-    // Fork after the last finished reply: a child thread in the tree.
-    type_text(&mut c, "/fork");
-    press(&mut c, KeyCode::Enter);
-    assert_eq!(c.app.threads.len(), 2);
-    assert_eq!(c.app.threads[1].depth, 1);
 }
 
 fn type_text(c: &mut Controller, text: &str) {

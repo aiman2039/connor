@@ -390,18 +390,6 @@ impl Controller {
         self.recall = None;
     }
 
-    /// Esc on an empty input: the second one in a row opens the rewind picker.
-    pub(super) fn escape_empty(&mut self, armed: bool) -> Result<(), String> {
-        if armed {
-            return self.show_rewind();
-        }
-        if self.open.is_some() {
-            self.esc_armed = true;
-            self.app.flash = Some("Press Esc again to go back to an earlier reply".to_string());
-        }
-        Ok(())
-    }
-
     /// Ctrl+Z: the main loop suspends to the shell (Unix only).
     pub(super) fn request_suspend(&mut self) {
         if cfg!(unix) {

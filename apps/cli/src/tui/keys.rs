@@ -113,7 +113,7 @@ pub enum Action {
     Suspend,
     /// Ctrl+S: stash the draft; on an empty input, restore the last stash.
     Stash,
-    /// Esc on an empty input when idle; twice in a row opens the rewind picker.
+    /// Esc on an empty input when idle (nothing to close, stop or go back to).
     EscapeEmpty,
     /// The `@` file picker: move, insert the selected path, close.
     MentionUp,

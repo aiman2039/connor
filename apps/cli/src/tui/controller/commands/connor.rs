@@ -133,7 +133,6 @@ impl Controller {
         match kind {
             PickKind::Requests => self.request_menu(&id),
             PickKind::Findings => self.show_snippet(&id),
-            PickKind::Rewind => self.rewind_to(&id),
             PickKind::Components => self.start_in_component(&id),
             PickKind::TerminalSetup => self.write_terminal_setup(),
             PickKind::ReviewFindings => self.show_review_snippet(&id),

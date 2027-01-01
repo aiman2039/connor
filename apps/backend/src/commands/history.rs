@@ -1,4 +1,4 @@
-//! History group (#267): compact, summary, handoff, context, copy, export.
+//! History group (#267): compact, handoff, context, copy, export.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -16,17 +16,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .needs_thread(),
     CommandSpec::new(
-        "summary",
-        CommandGroup::History,
-        "Show the summary of earlier turns; `/summary edit` edits it",
-    )
-    .args(&[ArgSpec::optional("edit", ArgKind::Text)])
-    .details(
-        "The summary is sent with the system prompt. `/summary edit` opens it in Connor's own vim editor (`:w` saves, `:q` quits); empty text removes it. Editing waits for a run to end.",
-    )
-    .needs_thread()
-    .read_only(),
-    CommandSpec::new(
         "handoff",
         CommandGroup::History,
         "Continue in a fresh thread with the same scope, goal, model and summary",
@@ -42,7 +31,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("text", ArgKind::Text)])
     .details(
-        "`/context` opens a list of what the agent reads besides your message: what goes with the next message only, with every message of this thread, and with every message of every thread (from `.connor.jsonc`); then the conversation and, for a model of Connor's own loop, Connor's instructions, rules and tools. \"+ Add text\" and \"+ Add a file\" add something there. Enter edits it, Space turns it off or on for this thread, x removes it. It works the same for Claude, Codex and OpenCode: they get it with your next message, and again only when it changes. Words after `/context` stay in the message box. Changes wait for a run to end.",
+        "`/context summary` shows the summary of earlier messages; `/context summary edit` edits it. Otherwise `/context` opens a list of what the agent reads besides your message: what goes with the next message only, with every message of this thread, and with every message of every thread (from `.connor.jsonc`); then the conversation and, for a model of Connor's own loop, Connor's instructions, rules and tools. \"+ Add text\" and \"+ Add a file\" add something there. Enter edits it, Space turns it off or on for this thread, x removes it. It works the same for Claude, Codex and OpenCode: they get it with your next message, and again only when it changes. Words after `/context` stay in the message box. Changes wait for a run to end.",
     )
     .read_only(),
     CommandSpec::new(

@@ -191,7 +191,6 @@ mod tests {
 
     use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
     use crate::tui::keys::KeyMap;
-    use crate::tui::state::PickKind;
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 
@@ -363,62 +362,6 @@ mod tests {
         // Reopened: the saved history shows the same line.
         let reopened = crate::tui::transcript::Transcript::from_thread(&thread);
         assert_eq!(reopened.entries[0], Entry::User(line));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn esc_esc_on_an_empty_input_rewinds_into_a_fork() {
-        let root = repo();
-        let mut c = controller(&root, &["first answer", "second answer"]);
-        type_text(&mut c, "one");
-        press(&mut c, KeyCode::Enter);
-        settle(&mut c).await;
-        type_text(&mut c, "two");
-        press(&mut c, KeyCode::Enter);
-        settle(&mut c).await;
-        let old = c.app.status.thread_id.clone().unwrap();
-
-        press(&mut c, KeyCode::Esc);
-        assert!(c.app.overlay.is_none());
-        assert!(c.app.flash.as_deref().unwrap().contains("Esc again"));
-        // Another key between the two Esc presses disarms it.
-        type_text(&mut c, "x");
-        press(&mut c, KeyCode::Backspace);
-        press(&mut c, KeyCode::Esc);
-        assert!(c.app.overlay.is_none());
-        press(&mut c, KeyCode::Esc);
-        let overlay = c.app.overlay.as_ref().unwrap();
-        assert_eq!(overlay.title, "Go back to an earlier reply");
-        assert_eq!(overlay.picker.as_ref().unwrap().kind, PickKind::Rewind);
-        let text = overlay.lines.join("\n");
-        assert!(
-            text.contains(" 1. second answer\n 2. first answer"),
-            "{text}"
-        );
-
-        // Pick the older reply: a fork with the history up to it.
-        press(&mut c, KeyCode::Down);
-        press(&mut c, KeyCode::Enter);
-        let new = c.app.status.thread_id.clone().unwrap();
-        assert_ne!(new, old);
-        let (header, fork, _) = ThreadStore::new(&root).load(&new).unwrap();
-        assert_eq!(header.origin.parent(), Some(old.as_str()));
-        assert_eq!(fork.messages.len(), 2);
-        let (_, source, _) = ThreadStore::new(&root).load(&old).unwrap();
-        assert_eq!(source.messages.len(), 4, "the old thread is unchanged");
-        assert!(notices(&c).contains("at the picked reply"));
-
-        // `/rewind` on a thread without replies says so.
-        c.app.input.restore("/new".into());
-        press(&mut c, KeyCode::Enter);
-        c.app.input.restore("/rewind".into());
-        press(&mut c, KeyCode::Enter);
-        assert!(
-            c.app
-                .flash
-                .as_deref()
-                .unwrap()
-                .contains("no finished reply")
-        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

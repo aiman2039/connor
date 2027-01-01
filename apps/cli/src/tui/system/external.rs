@@ -7,7 +7,7 @@ use connor_backend::agent::{HistoryPlace, KeptFor};
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What the text in the in-app editor becomes (`/context`, `/summary edit`, `/spec edit`).
+/// What the text in the in-app editor becomes (`/context`, `/context summary edit`, `/spec edit`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditTarget {
     /// The open thread's summary (empty removes it).
