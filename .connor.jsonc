@@ -6,7 +6,8 @@
   "status": "approved",
   "rules": [
     "Before building something new, check for a well-established existing package or library and prefer it.",
-    "Do not add a new dependency without flagging it for human approval."
+    "Do not add a new dependency without flagging it for human approval.",
+    "Dont run tests, lints and more too frequent, first finish the work and run them at the end"
   ],
   "prompt": {
     "userPrefix": "Be brief and concise"

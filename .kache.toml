@@ -2,3 +2,6 @@ inherit = true
 
 [workspace]
 guard_exclude = ["target"]
+
+[cache]
+blaze = false
