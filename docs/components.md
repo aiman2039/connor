@@ -465,7 +465,9 @@ provider instance. The run:
    invariants become `unverified "…" reason "proposed by model"` lines; the generated
    sections (Interface, Invariants, Verification) come from the block. A placeholder
    `purpose` is replaced; a written one stays. A component that has every section and a
-   real `purpose` skips drafting. Changed evidence or a missing review checkpoint can trigger another review.
+   real `purpose` skips drafting. Changed evidence triggers another review; `--all` also
+   reviews each contract without a passed review. A failed range becomes a gap in the
+   report and the run goes on, except with `--strict`.
 3. **Rules.** For each component it filled, the model may propose `never <folder>`,
    `never effect <set>`, `effects …` / `effects none` and `layer <name>` lines; `expose`
    comes from today's real uses (as `connor api expose`), never from the model. A line

@@ -121,7 +121,7 @@ impl SseHelpers {
         policy: &RetryPolicy,
         on_delta: &mut (dyn FnMut(ModelDelta) + Send),
     ) -> Result<Value, LlmError> {
-        let request = request.json(body);
+        let request = request.json(body).timeout(HttpHelpers::STREAM_TIMEOUT);
         let mut shown = false;
         let mut broken = String::new();
         for attempt in 0..STREAM_TRIES {
@@ -174,7 +174,7 @@ impl SseHelpers {
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(chunk) => chunk,
-                // The total timeout already cost the user ten minutes: no second try.
+                // A timeout already cost the user ten minutes or more: no second try.
                 Err(err) if err.is_timeout() => return Err(Self::transport(url, &err.to_string())),
                 Err(err) => return Ok(StreamEnd::Broken(err.to_string())),
             };

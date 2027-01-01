@@ -1115,7 +1115,7 @@ showed:
   [file …]` notes. `[hook]` and `[check]` notes are not shown; the hook and check lines
   are.
 - Notice lines: each run event the TUI shows as a line (notices, compaction,
-  pruning, scope widened, hooks, checks, delegation, step limit, max tokens, refusal) is a
+  pruning, scope widened, hooks, checks, delegation, step limit, cut-off reply, refusal) is a
   `notice` record in the log with the number of messages before it, and shows at that
   place. The TUI also logs its `error: …` and `stopped: …` lines. Notices of compacted
   messages are dropped with them. Logs from before these records load without notices.

@@ -74,13 +74,25 @@ impl Populate<'_> {
         let rules_note = Self::rules_note(draft);
         let mut pending = Vec::new();
         for component in self.order() {
-            if let Some(item) = self.prepare(component, draft, &mut outcome)? {
-                pending.push(item);
+            match self.prepare(component, draft, &mut outcome) {
+                Ok(item) => pending.extend(item),
+                Err(reason) if self.asker.keeps_going() => outcome
+                    .skipped
+                    .push(format!("{}: {reason}", component.folder)),
+                Err(reason) => return Err(reason),
             }
         }
         let mut rejected = Vec::new();
         for batch in Self::batches(pending, |p| (p.folder.as_str(), p.part.len())) {
             if let Err(reason) = self.ask(&batch, &rules_note, draft, &mut outcome) {
+                if self.asker.keeps_going() {
+                    for pending in &batch {
+                        outcome
+                            .skipped
+                            .push(format!("{}: {reason}", pending.folder));
+                    }
+                    continue;
+                }
                 if !reason.starts_with("review failed:")
                     && !reason.starts_with("review repair made no progress")
                 {

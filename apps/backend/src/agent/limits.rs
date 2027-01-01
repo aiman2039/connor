@@ -5,7 +5,7 @@ use super::permissions::PermissionMode;
 /// How long a run may go on and how much it may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunLimits {
-    /// Output tokens of one model call.
+    /// Output tokens of one model call. `0` = no limit but the model's own.
     pub max_tokens: u32,
     /// Model calls per `send`/`resume` before the run stops with [`super::RunEnd::StepLimit`].
     /// `0` = no limit.
@@ -18,7 +18,7 @@ pub struct RunLimits {
 }
 
 impl RunLimits {
-    pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
+    pub const DEFAULT_MAX_TOKENS: u32 = 0;
     /// No limit on model calls per message.
     pub const DEFAULT_MAX_STEPS: usize = 0;
     pub const DEFAULT_COMPACT_AT_TOKENS: u64 = 150_000;

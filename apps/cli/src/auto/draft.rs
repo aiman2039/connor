@@ -49,13 +49,7 @@ impl Draft {
                 continue;
             }
             if let Some(text) = self.read(&Self::spec_path(child)) {
-                let contract = text
-                    .split_once("<!-- connor:evidence ")
-                    .and_then(|(before, tail)| {
-                        tail.split_once("<!-- /connor:evidence -->")
-                            .map(|(_, after)| format!("{before}\n{after}"))
-                    })
-                    .unwrap_or(text);
+                let contract = Self::claims(&text);
                 claims.push(format!(
                     "Child contract (claims to check against evidence): {}",
                     serde_json::json!({"folder":child,"contract":contract.trim()})
@@ -63,6 +57,28 @@ impl Draft {
             }
         }
         claims.join("\n")
+    }
+
+    /// A contract without its generated evidence.
+    pub fn claims(text: &str) -> String {
+        text.split_once("<!-- connor:evidence ")
+            .and_then(|(before, tail)| {
+                tail.split_once("<!-- /connor:evidence -->")
+                    .map(|(_, after)| format!("{}\n{}", before.trim_end(), after.trim_start()))
+            })
+            .unwrap_or_else(|| text.to_string())
+            .trim()
+            .to_string()
+    }
+
+    /// Moves the change of one component's contract into its own draft.
+    pub fn take(&mut self, folder: &str) -> Option<Self> {
+        let (path, change) = self.changes.remove_entry(&Self::spec_path(folder))?;
+        Some(Self {
+            root: self.root.clone(),
+            dry_run: self.dry_run,
+            changes: BTreeMap::from([(path, change)]),
+        })
     }
 
     pub fn new(root: &Path, dry_run: bool) -> Self {

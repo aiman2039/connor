@@ -60,6 +60,11 @@ pub enum PanelAct {
     /// Writes the `/init` proposal in the window above.
     WriteProposal,
     DropProposal,
+    /// Runs the scanned `/init --auto --refresh`; `true` = all components.
+    RunInit(bool),
+    /// Asks which component of the `/init` preview to write.
+    PickInit,
+    ApplyInit(String),
     /// Something done with a thread of the list.
     Thread(String, ThreadAct),
     /// Asks before it undoes a file's changes.

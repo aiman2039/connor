@@ -49,6 +49,8 @@ mod doctor;
 mod help;
 mod hooks;
 mod init_auto;
+mod init_preview;
+mod init_report;
 mod instance;
 mod memory;
 mod model;
@@ -361,6 +363,10 @@ struct InitArgs {
     /// Only this component and its descendants.
     #[arg(long)]
     component: Option<String>,
+    /// With `--auto`: review every contract without a passed review. Default: only the
+    /// components without a complete contract, or whose code changed since.
+    #[arg(long, requires = "auto", conflicts_with = "component")]
+    all: bool,
     /// With `--auto`: repair rounds at most (default 3; 0: no repair).
     #[arg(long, requires = "auto")]
     max_rounds: Option<usize>,
@@ -751,6 +757,7 @@ impl InitCommand {
             strict,
             max_calls,
             max_input_tokens,
+            all,
             component,
             max_rounds,
             instance,
@@ -769,6 +776,7 @@ impl InitCommand {
                 root: &root,
                 contracts,
                 refresh: *refresh,
+                all: *all,
                 strict: *strict,
                 max_calls: max_calls.unwrap_or(usize::MAX),
                 max_input_tokens: max_input_tokens.unwrap_or(usize::MAX),

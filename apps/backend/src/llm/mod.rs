@@ -217,6 +217,7 @@ pub struct ModelRequest<'a> {
     pub messages: &'a [Message],
     /// Fixed for the whole thread.
     pub tools: &'a [ToolSpec],
+    /// Output tokens of this call. `0` = only the model's own maximum.
     pub max_tokens: u32,
 }
 
@@ -402,14 +403,17 @@ impl ModelClient {
 pub(crate) struct HttpHelpers;
 
 impl HttpHelpers {
-    /// Request timeout. Long agent turns on large models can take minutes.
+    /// Request timeout. Long agent turns on large models can take minutes. A stream may go
+    /// on for [`Self::STREAM_TIMEOUT`]; this is then the longest silence.
     const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+    pub(crate) const STREAM_TIMEOUT: std::time::Duration = std::time::Duration::from_hours(1);
     /// A host that does not accept a connection in this time is treated as down.
     const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
     pub(crate) fn client(url: &str) -> Result<reqwest::Client, LlmError> {
         reqwest::Client::builder()
             .timeout(Self::TIMEOUT)
+            .read_timeout(Self::TIMEOUT)
             .connect_timeout(Self::CONNECT_TIMEOUT)
             .build()
             .map_err(|err| LlmError::Transport {

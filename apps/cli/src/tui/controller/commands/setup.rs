@@ -17,20 +17,20 @@ use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
-use crate::init_auto::AutoPreview;
+use crate::init_preview::{AutoPlan, AutoPreview, PlanRun, Scanned};
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
 
-/// Output budget for the `/init` prose proposal.
-const INIT_MAX_TOKENS: u32 = 8_000;
+const NO_INIT: &str = "Thread changed. Run /init --auto --refresh again.";
 
 /// What a finished `/init` task found.
 pub enum InitDone {
     Created { file: String, content: String },
     Proposal(SpecProposal),
     Progress(String),
+    Planned(Box<AutoRun>),
     Preview(String, AutoPreview),
 }
 
@@ -43,7 +43,19 @@ pub enum InitState {
     Asking(InitTask),
     /// The proposal waits for the user, in its window or until `/init` shows it.
     Proposed(SpecProposal),
+    /// The scan of `/init --auto --refresh` waits for the user's choice.
+    Planned(Box<AutoRun>),
     Preview(String, AutoPreview),
+}
+
+/// A scanned `/init --auto --refresh`, with the model that runs it.
+pub struct AutoRun {
+    owner: String,
+    label: String,
+    plan: Box<AutoPlan>,
+    client: Arc<ModelClient>,
+    model: String,
+    max_calls: Option<usize>,
 }
 
 pub struct InitTask {
@@ -64,6 +76,20 @@ struct InitWork {
 impl Controller {
     pub(super) fn setup_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
+            "init" if cmd.arg(0) == Some("--auto") && cmd.arg(1) == Some("--stop") => {
+                if !matches!(self.init, InitState::Asking(_)) {
+                    return Err("No /init is running".into());
+                }
+                // Dropping the task cancels its requests.
+                self.init = InitState::Idle;
+                if self.overlay_is(INIT_TITLE) {
+                    self.app.overlay = None;
+                }
+                self.app
+                    .transcript
+                    .notice("/init stopped. The finished work is saved.".to_string());
+                Ok(())
+            }
             "init"
                 if cmd.arg(0) == Some("--auto")
                     && cmd.arg(1).and_then(|a| a.split_whitespace().next())
@@ -93,18 +119,22 @@ impl Controller {
             .header
             .id
             .clone();
-        if let InitState::Preview(id, preview) = &self.init
-            && id == &owner
-            && options.trim() == "--refresh"
-        {
-            let (view, panel) = Self::auto_window(preview);
-            self.app.overlay = Some(view);
-            self.app.choice = Some(panel);
-            return Ok(());
+        if options.trim() == "--refresh" {
+            let window = match &self.init {
+                InitState::Preview(id, preview) if id == &owner => Some(Self::auto_window(preview)),
+                InitState::Planned(run) if run.owner == owner => Some(Self::plan_window(run)),
+                _ => None,
+            };
+            if let Some((view, panel)) = window {
+                self.app.overlay = Some(view);
+                self.app.choice = Some(panel);
+                return Ok(());
+            }
         }
         let mut args = options.split_whitespace().skip(1);
         let mut agent = "thread";
         let mut limit = None;
+        let mut component = None;
         while let Some(key) = args.next() {
             match key {
                 "--agent" => {
@@ -119,41 +149,181 @@ impl Controller {
                             .ok_or("Expected a nonnegative call limit")?,
                     );
                 }
-                _ => return Err(format!("Unknown option {key}. Use --agent or --max-calls.")),
+                "--component" => {
+                    let folder = args.next().ok_or("Specify a component folder")?;
+                    component = Some(folder.trim_end_matches('/').to_string());
+                }
+                _ => {
+                    return Err(format!(
+                        "Unknown option {key}. Use --component, --agent or --max-calls."
+                    ));
+                }
             }
         }
         let header = self.refresh_agent(agent)?;
         let label = format!("EGM · {} {}", header.provider, header.model);
-        let model = (
-            if agent == "thread" {
-                self.init_model(".connor.md")?.0
-            } else {
-                self.client_for(&header)?
-            },
-            header.model,
-            limit,
-        );
-        let title = label.clone();
+        let client = if agent == "thread" {
+            self.init_model(".connor.md")?.0
+        } else {
+            self.client_for(&header)?
+        };
         let root = self.root.clone();
+        let model = header.model;
+        let title = label.clone();
+        self.auto_task(
+            vec![
+                title,
+                "Scanning the main checkout; no model is asked yet…".into(),
+            ],
+            move |_, _| {
+                Ok(match AutoPlan::scan(&root, component.as_deref())? {
+                    Scanned::Setup(preview) => InitDone::Preview(owner, preview),
+                    Scanned::Plan(plan) => InitDone::Planned(Box::new(AutoRun {
+                        owner,
+                        label,
+                        plan,
+                        client,
+                        model,
+                        max_calls: limit,
+                    })),
+                })
+            },
+        );
+        Ok(())
+    }
+
+    /// Runs `work` in the background and shows its progress in the window.
+    fn auto_task(
+        &mut self,
+        lines: Vec<String>,
+        work: impl FnOnce(
+            tokio::sync::watch::Sender<()>,
+            &(dyn Fn(String) + Sync),
+        ) -> Result<InitDone, String>
+        + Send
+        + 'static,
+    ) {
         let (tx, rx) = std::sync::mpsc::channel();
         let (stop, lifetime) = tokio::sync::watch::channel(());
         self.bridge.handle().spawn_blocking(move || {
-            let result = AutoPreview::prepare(&root, model, stop, |line| {
-                let _ = tx.send(Ok(InitDone::Progress(format!("{label}\n{line}"))));
+            let result = work(stop, &|line| {
+                let _ = tx.send(Ok(InitDone::Progress(line)));
             });
-            let _ = tx.send(result.map(|preview| InitDone::Preview(owner, preview)));
+            let _ = tx.send(result);
         });
         self.init = InitState::Asking(InitTask {
             result: rx,
             _preview: Some(lifetime),
         });
-        self.app.overlay = Some(Overlay::new(
-            INIT_TITLE,
-            vec![
-                title,
-                "Indexing the main checkout for /init --auto --refresh…".into(),
-            ],
-        ));
+        self.app.overlay = Some(Overlay::new(INIT_TITLE, lines));
+    }
+
+    /// The choice under the scan: the changed components, or all.
+    pub(in crate::tui::controller) fn run_init_plan(&mut self, all: bool) -> Result<(), String> {
+        let run = match std::mem::take(&mut self.init) {
+            InitState::Planned(run) => *run,
+            other => {
+                self.init = other;
+                return Ok(());
+            }
+        };
+        let AutoRun {
+            owner,
+            label,
+            plan,
+            client,
+            model,
+            max_calls,
+        } = run;
+        if !self.owns_init(&owner) {
+            return Err(NO_INIT.into());
+        }
+        let lines = vec![label.clone(), "Starting…".into()];
+        self.auto_task(lines, move |stop, progress| {
+            let input = PlanRun {
+                client,
+                model,
+                max_calls,
+                all,
+                stop,
+            };
+            plan.run(input, |line| progress(format!("{label}\n{line}")))
+                .map(|preview| InitDone::Preview(owner, preview))
+        });
+        Ok(())
+    }
+
+    fn owns_init(&self, owner: &str) -> bool {
+        self.scope() == "."
+            && self
+                .open
+                .as_ref()
+                .is_some_and(|open| open.header.id == owner)
+    }
+
+    fn plan_window(run: &AutoRun) -> (Overlay, Panel) {
+        let AutoRun { label, plan, .. } = run;
+        let mut lines = vec![label.clone()];
+        lines.extend(plan.summary().lines().map(str::to_owned));
+        let mut options = Vec::new();
+        for (name, work, all) in [
+            ("Run the changed components", &plan.changed, false),
+            ("Review all components", &plan.all, true),
+        ] {
+            if work.requests > 0 {
+                options.push(
+                    PanelOption::new(name, PanelAct::RunInit(all))
+                        .detail(format!("~{} requests", work.requests)),
+                );
+            }
+        }
+        options.push(PanelOption::new("Cancel", PanelAct::DropProposal));
+        let panel = Panel::menu("What must the model do?".to_string(), Vec::new(), options);
+        (Overlay::new(INIT_TITLE, lines), panel.of_window())
+    }
+
+    /// The components of the preview, to apply one of them.
+    pub(in crate::tui::controller) fn pick_init_component(&mut self) {
+        let InitState::Preview(_, preview) = &self.init else {
+            return;
+        };
+        let (view, _) = Self::auto_window(preview);
+        let options = preview
+            .components()
+            .into_iter()
+            .map(|folder| PanelOption::new(folder.clone(), PanelAct::ApplyInit(folder)))
+            .chain([PanelOption::new("Drop changes", PanelAct::DropProposal)])
+            .collect();
+        self.app.overlay = Some(view);
+        self.app.choice = Some(
+            Panel::menu("Apply which component?".to_string(), Vec::new(), options).of_window(),
+        );
+    }
+
+    /// Writes one component's contract and shows what is left.
+    pub(in crate::tui::controller) fn apply_init_component(
+        &mut self,
+        folder: &str,
+    ) -> Result<(), String> {
+        let InitState::Preview(id, mut preview) = std::mem::take(&mut self.init) else {
+            return Ok(());
+        };
+        if !self.owns_init(&id) {
+            return Err(NO_INIT.into());
+        }
+        let done = preview.apply_one(folder);
+        if preview.diff().is_empty() {
+            self.app.overlay = None;
+        } else {
+            let (view, panel) = Self::auto_window(&preview);
+            self.app.overlay = Some(view);
+            self.app.choice = Some(panel);
+            self.init = InitState::Preview(id, preview);
+        }
+        done?;
+        self.app
+            .transcript
+            .notice(format!("/init wrote the contract of {folder}."));
         Ok(())
     }
 
@@ -168,13 +338,17 @@ impl Controller {
             diff: true,
             ..Overlay::new(INIT_TITLE, lines)
         };
+        let mut options = vec![
+            PanelOption::new("Drop changes", PanelAct::DropProposal),
+            PanelOption::new("Apply changes", PanelAct::WriteProposal),
+        ];
+        if !preview.setup && preview.components().len() > 1 {
+            options.push(PanelOption::new("Apply one component…", PanelAct::PickInit));
+        }
         let panel = Panel::menu(
             "Apply these changes to the main checkout?".to_string(),
             vec![],
-            vec![
-                PanelOption::new("Drop changes", PanelAct::DropProposal),
-                PanelOption::new("Apply changes", PanelAct::WriteProposal),
-            ],
+            options,
         )
         .of_window();
         (view, panel)
@@ -282,7 +456,7 @@ impl Controller {
             system: &ask.system,
             user: &ask.user,
             schema: &ask.schema,
-            max_tokens: INIT_MAX_TOKENS,
+            max_tokens: 0,
         })
         .await
         .map_err(|err| format!("the model did not answer: {err}"))?;
@@ -307,7 +481,7 @@ impl Controller {
                 self.app.overlay = Some(Overlay::new(
                     INIT_TITLE,
                     line.lines()
-                        .chain(["Preview only · No files applied"])
+                        .chain(["Preview only · No files applied · Stop: /init --auto --stop"])
                         .map(str::to_owned)
                         .collect(),
                 ));
@@ -318,6 +492,24 @@ impl Controller {
         let waiting = matches!(self.app.focus(), Focus::Overlay) && self.overlay_is(INIT_TITLE);
         match result {
             Ok(InitDone::Progress(_)) => {}
+            Ok(InitDone::Planned(run)) => {
+                if !self.owns_init(&run.owner) {
+                    self.app
+                        .transcript
+                        .notice("Thread changed. Discarded the /init scan.".to_string());
+                    return;
+                }
+                if waiting {
+                    let (view, panel) = Self::plan_window(&run);
+                    self.app.overlay = Some(view);
+                    self.app.choice = Some(panel.unasked());
+                } else {
+                    self.app
+                        .transcript
+                        .notice("Run /init --auto --refresh again to see the plan.".to_string());
+                }
+                self.init = InitState::Planned(run);
+            }
             Ok(InitDone::Preview(id, preview)) => {
                 if self.open.as_ref().is_none_or(|open| open.header.id != id) {
                     self.app
@@ -473,7 +665,10 @@ impl Controller {
 
     /// "Drop it", or Esc, under the `/init` proposal.
     pub(in crate::tui::controller) fn drop_proposal(&mut self) {
-        if matches!(self.init, InitState::Proposed(_) | InitState::Preview(..)) {
+        if matches!(
+            self.init,
+            InitState::Proposed(_) | InitState::Planned(_) | InitState::Preview(..)
+        ) {
             self.init = InitState::Idle;
         }
     }

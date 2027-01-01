@@ -64,6 +64,10 @@ pub trait JsonAsker {
         Ok(String::new())
     }
     fn ask(&self, ask: &Ask) -> Result<Value, String>;
+    /// True when a component that fails is reported and the run goes on with the others.
+    fn keeps_going(&self) -> bool {
+        false
+    }
 }
 
 /// What the run works on.

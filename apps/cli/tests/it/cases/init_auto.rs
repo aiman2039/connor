@@ -551,15 +551,19 @@ fn batch_validation_and_partial_cache_hits() {
         "{bad}"
     );
     assert!(!bad.contains("README.md:1-1: missing or invalid analysis"));
+    // The valid range was saved: only the other one is asked again.
+    let rest = run(package.clone());
+    assert!(
+        rest.contains("budget exhausted") && !rest.contains("invalid analysis"),
+        "{rest}"
+    );
+    // Answers are matched by their range, not by their order.
+    std::fs::write(dir.join("README.md"), "Changed").unwrap();
+    std::fs::write(dir.join("package.json"), "{ }").unwrap();
     let reversed = run(json!({"ranges":[package,readme]}));
     assert!(
-        reversed.contains("README.md:1-1: missing or invalid analysis"),
+        reversed.contains("budget exhausted") && !reversed.contains("invalid analysis"),
         "{reversed}"
-    );
-    let good = run(json!({"ranges":[readme,package]}));
-    assert!(
-        good.contains("budget exhausted") && !good.contains("invalid analysis"),
-        "{good}"
     );
     std::fs::write(dir.join("README.md"), "Updated").unwrap();
     let mixed = run(readme);

@@ -139,6 +139,7 @@ async fn reopened_thread_shows_commands_mentions_and_notices_as_live() {
         json!([
             { "content": [{ "type": "text", "text": "read it" }], "stop": "end_turn" },
             { "content": [{ "type": "text", "text": "cut off" }], "stop": "max_tokens" },
+            { "content": [{ "type": "text", "text": "the rest" }], "stop": "end_turn" },
         ]),
     );
     type_line(&mut c, "!ls a");
@@ -152,7 +153,7 @@ async fn reopened_thread_shows_commands_mentions_and_notices_as_live() {
     settle(&mut c).await;
     type_line(&mut c, "go on");
     settle(&mut c).await;
-    // The script has no third reply: the run fails, and the log keeps the error.
+    // The script has no fourth reply: the run fails, and the log keeps the error.
     type_line(&mut c, "and more");
     settle(&mut c).await;
     let live = shown(&c.app.transcript.entries);
@@ -169,7 +170,8 @@ async fn reopened_thread_shows_commands_mentions_and_notices_as_live() {
     );
     assert!(
         live.iter()
-            .any(|e| matches!(e, Entry::Notice(n) if n == "stopped: output token limit"))
+            .any(|e| matches!(e, Entry::Notice(n) if n.ends_with("output limit; it goes on"))),
+        "{live:?}"
     );
     assert!(
         live.iter()

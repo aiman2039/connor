@@ -117,7 +117,7 @@ impl EventMapper {
             AgentEvent::Done { stop } => match stop {
                 StopReason::EndTurn | StopReason::ToolUse => None,
                 StopReason::MaxTokens => Some(Self::thought(
-                    "Stopped: the output token limit was reached.".to_string(),
+                    "Stopped: the model's output limit was reached.".to_string(),
                 )),
                 StopReason::Refusal(why) => Some(Self::message(format!("Declined: {why}"))),
             },

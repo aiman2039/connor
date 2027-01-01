@@ -1,0 +1,273 @@
+//! The review of the final contracts, and the correction of prose that it rejects.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::Analysis;
+use crate::auto::Draft;
+use crate::contracts::{Contracts, Evidence, hash};
+
+/// Child claims in one review request.
+const MAX_CHILD_BYTES: usize = 60_000;
+
+/// What the review of the final contracts found.
+#[derive(Debug, Default)]
+pub(crate) struct Verified {
+    pub(crate) corrected: Vec<String>,
+    /// `<path>: <issue>`, the most severe first.
+    pub(crate) drift: Vec<String>,
+    /// Components that did not pass: their old evidence stays, so the next run sees them.
+    pub(crate) held: BTreeSet<String>,
+}
+
+impl Verified {
+    fn hold(&mut self, target: &Target<'_>, label: &str, issues: &[String]) {
+        for issue in issues {
+            self.held.insert(target.folder.to_string());
+            self.drift
+                .push(format!("{}: {label}: {issue}", target.path));
+        }
+    }
+}
+
+/// One contract to review.
+#[derive(Clone)]
+pub(super) struct Target<'a> {
+    pub(super) folder: &'a str,
+    pub(super) part: &'a Evidence,
+    pub(super) path: String,
+    pub(super) document: String,
+    pub(super) children: String,
+}
+
+impl Target<'_> {
+    fn context(&self) -> String {
+        let end = self.children.floor_char_boundary(MAX_CHILD_BYTES);
+        format!(
+            "Final contract {}:\n{}\nEvidence:\n{}\n{}",
+            self.path,
+            Draft::claims(&self.document),
+            self.part.body,
+            self.children.get(..end).unwrap_or_default()
+        )
+    }
+
+    /// What a passed review is valid for; generated evidence is not in it.
+    pub(super) fn key(&self) -> String {
+        hash(&format!(
+            "v3:{}\n{}\n{}",
+            self.folder,
+            Draft::claims(&self.document),
+            self.children
+        ))
+    }
+
+    pub(super) fn evidence_key(&self) -> String {
+        hash(&Contracts::own_evidence(&self.part.body))
+    }
+}
+
+/// The source ranges of one review request.
+struct Job<'a> {
+    target: usize,
+    chunks: Vec<&'a String>,
+}
+
+/// What the review said about one contract, over all its requests.
+#[derive(Default)]
+pub(super) struct Answer<'a> {
+    pub(super) issues: Vec<String>,
+    /// The ranges that had an issue.
+    pub(super) chunks: Vec<&'a String>,
+    /// Why some requests had no answer.
+    unread: Vec<String>,
+}
+
+impl Analysis<'_> {
+    /// Reviews the contracts whose text, child claims or source changed since their last
+    /// passed review: children first, so a parent sees corrected claims.
+    pub(crate) fn verify_saved(
+        &self,
+        draft: &mut Draft,
+        skipped: &BTreeSet<String>,
+    ) -> Result<Verified, String> {
+        let mut outcome = Verified::default();
+        if self.legacy {
+            return Ok(outcome);
+        }
+        let mut levels: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+        for folder in self
+            .contracts
+            .parts
+            .keys()
+            .filter(|f| !skipped.contains(*f))
+        {
+            let depth = if folder == "." {
+                0
+            } else {
+                folder.split('/').count()
+            };
+            levels.entry(depth).or_default().push(folder);
+        }
+        let mut parents = BTreeSet::new();
+        for mut folders in levels.into_values().rev() {
+            folders.retain(|f| {
+                self.only.as_ref().is_none_or(|only| only.contains(*f)) || parents.contains(*f)
+            });
+            self.verify_level(&folders, draft, &mut outcome)?;
+            for folder in folders {
+                let path = Draft::spec_path(folder);
+                let claims = |text: Option<String>| text.map(|t| Draft::claims(&t));
+                if claims(draft.before(&path)) != claims(draft.read(&path)) {
+                    parents.extend(self.contracts.parent(folder));
+                }
+            }
+        }
+        outcome.drift.sort_by_key(|line| {
+            if line.contains(": not reviewed: ") {
+                return 4;
+            }
+            ["HIGH", "MEDIUM", "LOW"]
+                .iter()
+                .position(|word| line.contains(word))
+                .unwrap_or(1)
+        });
+        if self.strict && !outcome.drift.is_empty() {
+            return Err(outcome.drift.join("\n"));
+        }
+        Ok(outcome)
+    }
+
+    pub(super) fn target(&self, folder: &str, draft: &Draft) -> Result<Target<'_>, String> {
+        let path = Draft::spec_path(folder);
+        let missing = || format!("{path}: missing contract");
+        let (folder, part) = self
+            .contracts
+            .parts
+            .get_key_value(folder)
+            .ok_or_else(missing)?;
+        Ok(Target {
+            document: draft.read(&path).ok_or_else(missing)?,
+            children: draft.child_claims(folder, self.contracts.parts.keys().map(String::as_str)),
+            folder,
+            part,
+            path,
+        })
+    }
+
+    fn verify_level(
+        &self,
+        folders: &[&str],
+        draft: &mut Draft,
+        outcome: &mut Verified,
+    ) -> Result<(), String> {
+        let mut targets = Vec::new();
+        let mut jobs = Vec::new();
+        for folder in folders {
+            match self.target(folder, draft) {
+                Ok(target) => {
+                    let groups = self.unreviewed(&target)?;
+                    jobs.extend(Self::jobs(targets.len(), groups));
+                    targets.push(target);
+                }
+                Err(reason) => {
+                    outcome.held.insert((*folder).to_string());
+                    outcome.drift.push(reason);
+                }
+            }
+        }
+        let answers = self.review_jobs(&targets, &jobs)?;
+        let mut rejected = Vec::new();
+        for (target, answer) in targets.iter().zip(answers) {
+            outcome.hold(target, "not reviewed", &answer.unread);
+            if !self.strict && !answer.issues.is_empty() {
+                rejected.push((target, answer));
+            } else {
+                outcome.hold(target, "owner review needed", &answer.issues);
+            }
+        }
+        self.correct_all(&rejected, draft, outcome)
+    }
+
+    fn jobs(target: usize, groups: Vec<Vec<&String>>) -> impl Iterator<Item = Job<'_>> {
+        groups.into_iter().map(move |chunks| Job { target, chunks })
+    }
+
+    /// Corrects the prose of rejected contracts. A correction stays only when the ranges
+    /// that found the problems then pass.
+    fn correct_all(
+        &self,
+        rejected: &[(&Target<'_>, Answer<'_>)],
+        draft: &mut Draft,
+        outcome: &mut Verified,
+    ) -> Result<(), String> {
+        let edits = Self::parallel(rejected, |(target, answer)| {
+            Ok(self.corrected(target, answer))
+        })?;
+        let (mut next, mut jobs, mut old) = (Vec::new(), Vec::new(), Vec::new());
+        for ((target, answer), edit) in rejected.iter().zip(edits) {
+            match edit {
+                Ok(document) => {
+                    let mut groups = Self::review_groups(&answer.chunks);
+                    if groups.is_empty() {
+                        groups.push(Vec::new());
+                    }
+                    jobs.extend(Self::jobs(next.len(), groups));
+                    next.push(Target {
+                        document,
+                        ..(*target).clone()
+                    });
+                    old.push((*target, answer));
+                }
+                Err(reason) => {
+                    outcome.hold(target, "owner review needed", &answer.issues);
+                    outcome.hold(target, "LOW not corrected", &[reason]);
+                }
+            }
+        }
+        let again = self.review_jobs(&next, &jobs)?;
+        for ((target, answer), (before, first)) in next.iter().zip(again).zip(old) {
+            if !answer.issues.is_empty() || !answer.unread.is_empty() {
+                outcome.hold(before, "owner review needed", &first.issues);
+                continue;
+            }
+            draft.write(&target.path, &target.document)?;
+            outcome.corrected.push(target.folder.to_string());
+            // The correction is small: the ranges that already passed stay passed.
+            let (_, passed) = self.saved_review(before)?;
+            self.pass(target, passed)?;
+        }
+        Ok(())
+    }
+
+    /// Runs the requests at once and saves each pass; one answer per target.
+    fn review_jobs<'a>(
+        &self,
+        targets: &[Target<'_>],
+        jobs: &[Job<'a>],
+    ) -> Result<Vec<Answer<'a>>, String> {
+        let results = Self::parallel(jobs, |job| {
+            let target = targets.get(job.target).ok_or("missing review target")?;
+            let result = self.review_batch(&target.context(), &job.chunks);
+            if result.as_ref().is_ok_and(Vec::is_empty) {
+                self.pass(target, job.chunks.iter().map(|c| Self::range_key(c)))?;
+            }
+            Ok(result)
+        })?;
+        let mut answers: Vec<Answer<'a>> = targets.iter().map(|_| Answer::default()).collect();
+        for (job, result) in jobs.iter().zip(results) {
+            let Some(answer) = answers.get_mut(job.target) else {
+                continue;
+            };
+            match result {
+                Ok(issues) if issues.is_empty() => {}
+                Ok(issues) => {
+                    answer.issues.extend(issues);
+                    answer.chunks.extend(&job.chunks);
+                }
+                Err(reason) if answer.unread.contains(&reason) => {}
+                Err(reason) => answer.unread.push(reason),
+            }
+        }
+        Ok(answers)
+    }
+}
