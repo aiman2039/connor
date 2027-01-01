@@ -4,12 +4,6 @@
   "oneLiner": "Scoped Rust agent harness with a terminal UI and One-by-One review queue.",
   "paragraph": "Root workspace combining a Rust scope-enforcing backend library and a CLI + TUI binary.",
   "status": "approved",
-  "rules": [
-    "Before building something new, check for a well-established existing package or library and prefer it.",
-    "Do not add a new dependency without flagging it for human approval.",
-    "Dont run tests, lints and more too frequent, first finish the work and run them at the end"
-  ],
-  "prompt": {
-    "userPrefix": "Be brief and concise"
-  }
+  "rules": [],
+  "prompt": {}
 }
