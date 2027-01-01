@@ -117,17 +117,28 @@ impl Controller {
         }
     }
 
-    /// Takes the first queued message off the queue and sends it.
+    /// Sends the first queued message.
     pub(in crate::tui::controller) fn send_first_queued(&mut self) -> Result<(), String> {
         self.not_starting()?;
         let id = self.queue_thread()?;
         let store = ThreadStore::new(&self.root);
+        // The queue file keeps the message until the run saved the thread with it.
+        let thread = self
+            .open
+            .as_mut()
+            .filter(|open| open.header.id == id)
+            .and_then(|open| open.run.thread_mut())
+            .ok_or("a run is in progress")?;
         let item = ThreadQueue::open(&store)
-            .take_first(&id)
+            .start_first(thread)
             .map_err(|err| err.to_string())?
             .ok_or("nothing is queued")?;
         let restore = |this: &mut Self, item: &connor_backend::agent::QueuedMessage| {
-            let _ = ThreadQueue::open(&store).put_back(&id, item.clone());
+            if let Some(thread) = this.open.as_mut().and_then(|open| open.run.thread_mut())
+                && let Err(err) = ThreadQueue::open(&store).not_started(thread, item.id)
+            {
+                this.app.transcript.notice(err.to_string());
+            }
             this.reload_queue();
         };
         if let Some(call) = &item.call

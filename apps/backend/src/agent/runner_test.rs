@@ -1694,6 +1694,49 @@ async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
 }
 
 #[tokio::test]
+async fn a_summary_that_was_cut_off_is_asked_again_and_never_used() {
+    let cut = |stop: StopReason| {
+        let mut reply = text("SUMMARY: the goal is");
+        reply.stop = stop;
+        reply
+    };
+    let mut f = Fixture::new(vec![
+        text("one"),
+        text("two"),
+        cut(StopReason::MaxTokens),
+        text("SHORT SUMMARY"),
+    ]);
+    f.send("first").await;
+    f.send("second").await;
+    let compacted = runner(&f.client, &f.root, &f.config)
+        .compact(&mut f.thread, None, &mut |_| {})
+        .await
+        .unwrap();
+    assert!(compacted);
+    assert_eq!(f.thread.summary.as_deref(), Some("SHORT SUMMARY"));
+    assert!(format!("{:?}", f.requests()[3].messages).contains("at most 600 words"));
+
+    for stops in [
+        vec![StopReason::ContextFull, StopReason::MaxTokens],
+        vec![StopReason::Refusal("no".to_string())],
+    ] {
+        let mut replies = vec![text("one"), text("two")];
+        replies.extend(stops.into_iter().map(cut));
+        let mut f = Fixture::new(replies);
+        f.send("first").await;
+        f.send("second").await;
+        let before = f.thread.messages.clone();
+        let err = runner(&f.client, &f.root, &f.config)
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no summary"), "{err}");
+        assert!(f.thread.summary.is_none());
+        assert_eq!(f.thread.messages, before);
+    }
+}
+
+#[tokio::test]
 async fn nothing_to_compact_with_a_single_prompt() {
     let mut f = Fixture::new(vec![text("one")]);
     f.send("only").await;

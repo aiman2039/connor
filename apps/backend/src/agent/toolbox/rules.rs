@@ -124,16 +124,32 @@ impl CommandRules {
             .or_else(|| self.restrict(&Self::shell_script(argv)?))
     }
 
-    /// The script of `sh -c <script>`. An agent may send its words apart.
+    /// The script of `sh -c <script>`, with any flags around `-c`. An agent may send its
+    /// words apart.
     fn shell_script(argv: &[String]) -> Option<String> {
-        let [shell, flag, script @ ..] = argv else {
+        let (shell, mut rest) = argv.split_first()?;
+        if !ShellLine::is_shell(shell) {
             return None;
-        };
-        let name = shell.rsplit('/').next()?;
-        let runs = ["sh", "bash", "zsh", "dash"].contains(&name)
-            && flag.starts_with('-')
-            && flag.ends_with('c');
-        (runs && !script.is_empty()).then(|| script.join(" "))
+        }
+        let mut runs = false;
+        while let Some((flag, tail)) = rest.split_first() {
+            if !flag.starts_with(['-', '+']) {
+                break;
+            }
+            rest = tail;
+            if flag == "-" || flag == "--" {
+                break;
+            }
+            let values = if flag.starts_with("--") {
+                usize::from(["--rcfile", "--init-file"].contains(&flag.as_str()))
+            } else {
+                runs |= flag.starts_with('-') && flag.contains('c');
+                // `-o pipefail`, also in a group such as `-euo pipefail`.
+                flag.matches(['o', 'O']).count()
+            };
+            rest = rest.get(values..).unwrap_or_default();
+        }
+        (runs && !rest.is_empty()).then(|| rest.join(" "))
     }
 
     /// The strictest `deny` or `ask` rule for any command in a shell line. An `allow` rule
@@ -268,67 +284,448 @@ const SHELL_KEYWORDS: &[&str] = &[
     "if", "then", "elif", "else", "while", "until", "do", "!", "time",
 ];
 
-/// Splits a shell line into its commands. Not a full shell parser: what it cannot read is
-/// split at every operator, so a rule matches too often rather than too rarely.
-struct ShellLine;
+/// Programs that run the text they get as commands.
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash"];
+
+/// Nested substitutions that are read; a deeper line is split at every operator.
+const MAX_SHELL_DEPTH: usize = 32;
+
+/// Splits a shell line into its commands, without comments, redirects and here-documents.
+/// Not a full shell parser: a line it cannot read for sure is also split at every operator,
+/// so a rule matches too often rather than too rarely.
+struct ShellLine {
+    chars: Vec<char>,
+    at: usize,
+    depth: usize,
+    found: ShellFound,
+}
+
+/// What a scan found.
+#[derive(Default)]
+struct ShellFound {
+    /// The words of each command, also of those in `$(…)` and backticks.
+    commands: Vec<Vec<String>>,
+    /// Here-documents and here-strings: commands when a shell reads them.
+    inputs: Vec<String>,
+    /// The line is not read for sure.
+    unsure: bool,
+}
+
+/// What the next word of a command is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NextWord {
+    Argument,
+    /// The file or descriptor of a redirect.
+    Target,
+    /// The text of `<<<`.
+    HereString,
+    /// The end word of `<<`, or of `<<-`, which ignores leading tabs.
+    HereEnd {
+        tabs: bool,
+    },
+}
+
+/// The command that is read now.
+struct ShellCommand {
+    words: Vec<String>,
+    word: Option<String>,
+    /// A part of `word` is quoted.
+    quoted: bool,
+    next: NextWord,
+    /// Here-documents that start at the next line.
+    here: Vec<HereDocument>,
+}
+
+struct HereDocument {
+    end: String,
+    tabs: bool,
+    /// A quoted end word: the text has no substitutions.
+    literal: bool,
+}
+
+impl ShellCommand {
+    fn new() -> Self {
+        Self {
+            words: Vec::new(),
+            word: None,
+            quoted: false,
+            next: NextWord::Argument,
+            here: Vec::new(),
+        }
+    }
+
+    fn text(&mut self) -> &mut String {
+        self.word.get_or_insert_default()
+    }
+
+    fn end_word(&mut self, found: &mut ShellFound) {
+        let quoted = std::mem::take(&mut self.quoted);
+        let Some(word) = self.word.take() else {
+            return;
+        };
+        match std::mem::replace(&mut self.next, NextWord::Argument) {
+            NextWord::Argument => self.words.push(word),
+            NextWord::Target => {}
+            NextWord::HereString => found.inputs.push(word),
+            NextWord::HereEnd { tabs } => self.here.push(HereDocument {
+                end: word,
+                tabs,
+                literal: quoted,
+            }),
+        }
+    }
+
+    fn end(&mut self, found: &mut ShellFound) {
+        self.end_word(found);
+        self.next = NextWord::Argument;
+        let words = std::mem::take(&mut self.words);
+        if !words.is_empty() {
+            found.commands.push(words);
+        }
+    }
+}
 
 impl ShellLine {
-    /// The words of each command, also of those in `$(…)` and backticks.
+    /// The words of each command of `line`.
     fn commands(line: &str) -> Vec<Vec<String>> {
-        let mut parts = Vec::new();
-        // Where a scan starts: the line, and each substitution inside double quotes.
-        let mut starts = vec![0];
-        let mut next = 0;
-        while let Some(start) = starts.get(next).copied() {
-            next += 1;
-            Self::scan(line, start, &mut parts, &mut starts);
-        }
-        let mut commands = Vec::new();
-        for part in parts {
-            if let Some(words) = shlex::split(part) {
-                commands.push(words);
-            } else {
-                commands.extend(part.split(SHELL_CHARS).map(|piece| {
-                    shlex::split(piece)
-                        .unwrap_or_else(|| piece.split_whitespace().map(str::to_string).collect())
-                }));
-            }
+        let found = Self::read(line, 0);
+        let mut commands = found.commands;
+        if found.unsure {
+            commands.extend(line.split(SHELL_CHARS).map(|piece| {
+                shlex::split(piece).unwrap_or_else(|| {
+                    piece
+                        .replace(['\'', '"'], "")
+                        .split_whitespace()
+                        .map(str::to_string)
+                        .collect()
+                })
+            }));
         }
         commands.retain(|words| !words.is_empty());
         commands
     }
 
-    fn scan<'a>(line: &'a str, start: usize, parts: &mut Vec<&'a str>, starts: &mut Vec<usize>) {
-        let mut from = start;
-        let mut quote = None;
-        let mut chars = line[start..].char_indices().peekable();
-        while let Some((at, c)) = chars.next() {
-            let after = start + at + c.len_utf8();
-            match (quote, c) {
-                (None | Some('"'), '\\') => {
-                    chars.next();
-                }
-                (None, '\'' | '"') => quote = Some(c),
-                (Some(open), _) if open == c => quote = None,
-                (Some('"'), '`') => Self::add(starts, after),
-                (Some('"'), '$') if chars.peek().is_some_and(|(_, c)| *c == '(') => {
-                    Self::add(starts, after + 1);
-                }
-                // `$NAME` is a word; `$(` splits at the bracket.
-                (None, c) if c != '$' && SHELL_CHARS.contains(&c) => {
-                    parts.push(&line[from..start + at]);
-                    from = after;
-                }
-                _ => {}
-            }
-        }
-        parts.push(&line[from..]);
+    fn is_shell(word: &str) -> bool {
+        SHELLS.contains(&word.rsplit('/').next().unwrap_or(word))
     }
 
-    fn add(starts: &mut Vec<usize>, at: usize) {
-        if !starts.contains(&at) {
-            starts.push(at);
+    fn new(text: &str, depth: usize) -> Self {
+        Self {
+            chars: text.chars().collect(),
+            at: 0,
+            depth,
+            found: ShellFound::default(),
         }
+    }
+
+    /// The commands of a whole text.
+    fn read(text: &str, depth: usize) -> ShellFound {
+        let mut scan = Self::new(text, depth);
+        if depth > MAX_SHELL_DEPTH {
+            scan.found.unsure = true;
+            return scan.found;
+        }
+        scan.list(false);
+        // `<<` in arithmetic is no here-document, `#` in a pattern is no comment, and the
+        // brackets of `case` patterns do not pair.
+        let both = |a: &str, b: &str| text.contains(a) && text.contains(b);
+        if both("((", "<<") || both("=~", "#") || both("esac", "(") {
+            scan.found.unsure = true;
+        }
+        let mut found = scan.found;
+        let reads_input = found.commands.iter().flatten().any(|word| {
+            Self::is_shell(word) || ["eval", "source", ".", "ssh"].contains(&word.as_str())
+        });
+        for input in std::mem::take(&mut found.inputs) {
+            if reads_input {
+                found.add(Self::read(&input, depth + 1));
+            }
+        }
+        found
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.at).copied()
+    }
+
+    fn take(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.at += 1;
+        Some(c)
+    }
+
+    /// Goes past `c` when it is next.
+    fn skip(&mut self, c: char) -> bool {
+        let next = self.peek() == Some(c);
+        self.at += usize::from(next);
+        next
+    }
+
+    /// Reads commands to the end, or to the bracket that closes `$(`.
+    fn list(&mut self, in_brackets: bool) {
+        let mut command = ShellCommand::new();
+        let mut open = 0_usize;
+        // A `#` here starts a comment.
+        let mut fresh = true;
+        while let Some(c) = self.take() {
+            let was_fresh = std::mem::replace(&mut fresh, false);
+            match c {
+                '\\' => match self.take() {
+                    Some('\n') => fresh = was_fresh,
+                    Some(c) => {
+                        command.text().push(c);
+                        command.quoted = true;
+                    }
+                    None => {}
+                },
+                '\'' => {
+                    command.quoted = true;
+                    self.single_quoted(command.text(), false);
+                }
+                '"' => {
+                    command.quoted = true;
+                    self.double_quoted(command.text(), Some('"'));
+                }
+                '$' if self.skip('\'') => {
+                    command.quoted = true;
+                    self.single_quoted(command.text(), true);
+                }
+                '$' if self.peek() == Some('"') => {}
+                '$' | '`' => self.expansion(c, command.text(), false),
+                '#' if was_fresh => {
+                    while self.peek().is_some_and(|c| c != '\n') {
+                        self.at += 1;
+                    }
+                }
+                '<' | '>' if self.skip('(') => {
+                    command.text().push_str("<()");
+                    self.substitution();
+                }
+                '<' | '>' => {
+                    self.redirect(c, &mut command);
+                    fresh = true;
+                }
+                '&' if self.skip('>') => {
+                    self.redirect('>', &mut command);
+                    fresh = true;
+                }
+                '\n' => {
+                    command.end(&mut self.found);
+                    for document in std::mem::take(&mut command.here) {
+                        self.here_document(&document);
+                    }
+                    fresh = true;
+                }
+                ';' | '|' | '&' | '(' => {
+                    command.end(&mut self.found);
+                    open += usize::from(c == '(');
+                    fresh = true;
+                }
+                ')' => {
+                    command.end(&mut self.found);
+                    if in_brackets && open == 0 {
+                        self.found.unsure |= !command.here.is_empty();
+                        return;
+                    }
+                    open = open.saturating_sub(1);
+                    fresh = true;
+                }
+                '{' | '}' => command.end(&mut self.found),
+                c if c.is_whitespace() => {
+                    command.end_word(&mut self.found);
+                    fresh = true;
+                }
+                c => command.text().push(c),
+            }
+        }
+        command.end(&mut self.found);
+        // A bracket or a here-document without an end.
+        self.found.unsure |= in_brackets || !command.here.is_empty();
+    }
+
+    /// A redirect; `c` (`<` or `>`) is read.
+    fn redirect(&mut self, c: char, command: &mut ShellCommand) {
+        // The descriptor in `2>file`.
+        let descriptor = !command.quoted
+            && command
+                .word
+                .as_ref()
+                .is_some_and(|word| word.chars().all(|c| c.is_ascii_digit()));
+        if descriptor {
+            command.word = None;
+        } else {
+            command.end_word(&mut self.found);
+        }
+        command.next = NextWord::Target;
+        if c == '<' && self.skip('<') {
+            command.next = if self.skip('<') {
+                NextWord::HereString
+            } else {
+                NextWord::HereEnd {
+                    tabs: self.skip('-'),
+                }
+            };
+        } else {
+            // `>>`, `>|`, `>&`, `<&`, `<>`.
+            let _ = self.skip('>') || self.skip('|') || self.skip('&');
+        }
+    }
+
+    /// The text to the closing `'`; with `escapes` (`$'…'`) a backslash keeps a quote.
+    fn single_quoted(&mut self, word: &mut String, escapes: bool) {
+        while let Some(c) = self.take() {
+            match c {
+                '\'' => return,
+                '\\' if escapes => word.extend(self.take()),
+                c => word.push(c),
+            }
+        }
+        self.found.unsure = true;
+    }
+
+    /// Text with substitutions to `end`, or to the end of the text.
+    fn double_quoted(&mut self, word: &mut String, end: Option<char>) {
+        while let Some(c) = self.take() {
+            match c {
+                c if Some(c) == end => return,
+                '\\' => match self.take() {
+                    Some('\n') | None => {}
+                    Some(c) => {
+                        if !['$', '`', '"', '\\'].contains(&c) {
+                            word.push('\\');
+                        }
+                        word.push(c);
+                    }
+                },
+                '$' | '`' => self.expansion(c, word, true),
+                c => word.push(c),
+            }
+        }
+        self.found.unsure |= end.is_some();
+    }
+
+    /// What follows a `$` or a backtick that is read. The word keeps a mark for it.
+    fn expansion(&mut self, c: char, word: &mut String, in_quotes: bool) {
+        word.push(c);
+        if c == '`' {
+            self.backticks();
+        } else if self.skip('(') {
+            word.push_str("()");
+            self.substitution();
+        } else if self.skip('{') {
+            self.parameter(word, in_quotes);
+        }
+    }
+
+    /// The commands of `$(…)`; the opening bracket is read.
+    fn substitution(&mut self) {
+        if self.depth >= MAX_SHELL_DEPTH {
+            self.found.unsure = true;
+            return;
+        }
+        self.depth += 1;
+        self.list(true);
+        self.depth -= 1;
+    }
+
+    /// The commands between backticks; the first one is read.
+    fn backticks(&mut self) {
+        let mut text = String::new();
+        while let Some(c) = self.take() {
+            match c {
+                '`' => {
+                    let inner = Self::read(&text, self.depth + 1);
+                    self.found.add(inner);
+                    return;
+                }
+                '\\' => match self.take() {
+                    Some(c @ ('`' | '\\' | '$')) => text.push(c),
+                    Some(c) => text.extend(['\\', c]),
+                    None => {}
+                },
+                c => text.push(c),
+            }
+        }
+        self.found.unsure = true;
+    }
+
+    /// `${…}`; the opening brace is read.
+    fn parameter(&mut self, word: &mut String, in_quotes: bool) {
+        if self.depth >= MAX_SHELL_DEPTH {
+            self.found.unsure = true;
+            return;
+        }
+        self.depth += 1;
+        word.push('{');
+        loop {
+            let Some(c) = self.take() else {
+                self.found.unsure = true;
+                break;
+            };
+            match c {
+                '}' => {
+                    word.push('}');
+                    break;
+                }
+                '\\' => word.extend(self.take()),
+                // In double quotes it depends on the operator whether this is a quote.
+                '\'' if in_quotes => self.found.unsure = true,
+                '\'' => self.single_quoted(word, false),
+                '"' => self.double_quoted(word, Some('"')),
+                '$' | '`' => self.expansion(c, word, in_quotes),
+                c => word.push(c),
+            }
+        }
+        self.depth -= 1;
+    }
+
+    /// The lines of a here-document, to its end word.
+    fn here_document(&mut self, document: &HereDocument) {
+        let HereDocument { end, tabs, literal } = document;
+        let mut text = String::new();
+        loop {
+            if self.peek().is_none() {
+                self.found.unsure = true;
+                break;
+            }
+            let mut line = String::new();
+            while let Some(c) = self.take().filter(|c| *c != '\n') {
+                line.push(c);
+            }
+            let bare = if *tabs {
+                line.trim_start_matches('\t')
+            } else {
+                line.as_str()
+            };
+            if bare == end {
+                break;
+            }
+            text.push_str(bare);
+            text.push('\n');
+        }
+        if !literal {
+            let mut inner = Self::new(&text, self.depth + 1);
+            if inner.depth > MAX_SHELL_DEPTH {
+                inner.found.unsure = true;
+            } else {
+                inner.double_quoted(&mut String::new(), None);
+            }
+            self.found.add(inner.found);
+        }
+        self.found.inputs.push(text);
+    }
+}
+
+impl ShellFound {
+    fn add(&mut self, other: Self) {
+        let Self {
+            commands,
+            inputs,
+            unsure,
+        } = other;
+        self.commands.extend(commands);
+        self.inputs.extend(inputs);
+        self.unsure |= unsure;
     }
 }
 
@@ -708,6 +1105,40 @@ mod tests {
             "cargo test 'a;b' | head",
             "git push; cargo test",
             "bash -lc 'cd x && cargo test'",
+            // Quotes in a comment or a here-document hide nothing after it.
+            "# don't stop\ncd x\ncargo test",
+            "ls # it's\ncargo test",
+            "cat <<EOF\ndon't\nEOF\ncargo test # it's",
+            "cat <<-'E F'\n\tdon't\n\tE F\ncargo test",
+            "cat <<A <<B | head\n'\nA\n\"\nB\ncargo test",
+            "cat <<EOF\n$(cargo test)\nEOF",
+            "bash <<EOF\ncargo test\nEOF",
+            "cat <<'EOF' | sh -s\ncargo test\nEOF",
+            "bash <<< 'cargo test'",
+            // Redirects are no words of the command, wherever they stand.
+            ">/dev/null cargo test",
+            "2>&1 >out cargo test",
+            "cargo 2> /dev/null test",
+            "&>log cargo test",
+            "cat < <(cargo test)",
+            // Every shell flag before the script.
+            "bash -x -c 'cargo test'",
+            "bash -euo pipefail -c 'cargo test'",
+            "bash -o pipefail -c 'cargo test'",
+            "bash -c -x 'cargo test'",
+            "bash --norc -c -- 'cargo test'",
+            "bash --rcfile x -c 'cargo test'",
+            // Nested quotes.
+            "echo \"$(echo '\"')\"; cargo test; echo ''",
+            "echo $'it\\'s'; cargo test; echo ''",
+            "echo ${#x} 'a'; cargo test",
+            "echo ${x:-a #b}; cargo test",
+            // Not read for sure: split at every operator.
+            "cat <<EOF\nno end; cargo test",
+            "echo 'open; cargo test",
+            "echo $((1<<2))\ncargo test\n2))",
+            "x=\"$(case a in a) cargo test;; esac)\"",
+            "[[ a =~ #b ]] && cargo test",
         ] {
             assert_eq!(action(line), Some(RuleAction::Deny), "{line}");
         }
@@ -720,9 +1151,20 @@ mod tests {
             "git 'unclosed",
             "git commit -m 'x; cargo test'",
             "echo \"cargo test; y\" | cat",
+            "ls\n# cargo test\nls",
+            "cat > notes <<'EOF'\ncargo test\n$(cargo test)\nEOF",
+            "cat <<EOF\ncargo test\nEOF",
+            "echo x > cargo test",
+            "bash -x run.sh -c 'cargo test'",
         ] {
             assert_eq!(action(line), None, "{line}");
         }
+        // Many levels do not overflow the stack; they are split at every operator.
+        let deep = format!("echo {}cargo test", "\"$(echo ".repeat(20_000));
+        assert_eq!(
+            action(&format!("{deep}; cargo test")),
+            Some(RuleAction::Deny)
+        );
     }
 
     #[test]

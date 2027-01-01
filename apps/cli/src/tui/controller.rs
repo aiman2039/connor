@@ -1084,6 +1084,9 @@ impl Controller {
                 Err(err) => self.app.transcript.notice(err.to_string()),
             }
         }
+        if let Err(err) = ThreadQueue::open(&self.store).settle(&mut thread) {
+            self.app.transcript.notice(err.to_string());
+        }
         // The thread's own counts (compaction and pruning change the context size).
         self.app.transcript.tokens = TokenUse::of(&thread);
         let pending = thread.pending.as_ref().map(|p| p.approval().clone());

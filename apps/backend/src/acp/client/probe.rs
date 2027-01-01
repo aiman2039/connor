@@ -30,7 +30,7 @@ impl CliModelProbe {
     ) -> Result<(Vec<CatalogModel>, Vec<String>), CliError> {
         let mut launch = launch.clone();
         if launch.driver == crate::llm::InstanceDriver::CursorCli {
-            launch.argv.insert(1, "--trust".to_string());
+            launch.trust_cursor();
         }
         let (process, lines) = AdapterProcess::spawn(&launch, cwd)?;
         let cwd = cwd.to_path_buf();

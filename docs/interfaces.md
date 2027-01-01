@@ -234,6 +234,8 @@ task: Show the limit.
 - **Start:** Connor asks after the editor closes. Nothing starts before you confirm.
 - **`after: N`** (one worker): the worker starts from the last commit of worker N, when N is done
   and has no uncommitted changes. Else the lead's details say what it waits for.
+- **A deleted worker:** a worker that waits for it does not start by itself. The lead's `/` menu
+  starts it without that work, or cancels it.
 - **`mode: plan only`:** the worker reads and plans, and changes nothing.
 - **Limits:** 5 workers at once and the CLI run cap of a lead apply.
 - **After a restart** no worker starts by itself: use "Start the workers that wait" in the lead's

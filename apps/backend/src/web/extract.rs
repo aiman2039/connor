@@ -189,6 +189,10 @@ fn plain(root: ElementRef<'_>) -> String {
                     out.push('\n');
                     stack.push(None);
                 }
+                // The cells of a row stay on its line.
+                if matches!(element.name(), "td" | "th") {
+                    push_collapsed(&mut out, " ");
+                }
                 stack.extend(node.children().rev().map(|child| Some((child, in_pre))));
             }
             _ => {}

@@ -133,7 +133,7 @@ pub struct AgentThread {
     /// The ids of the queued messages that the run took and that the queue may still have:
     /// they are never taken again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(in crate::agent) steered: BTreeSet<u64>,
+    pub(crate) steered: BTreeSet<u64>,
     /// Components below the scope whose local rules were added to a tool result (#960).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub loaded_components: BTreeSet<String>,

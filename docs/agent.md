@@ -73,6 +73,8 @@ applies the rules to a plain command line. In a line with a shell operator, subs
 or redirect (`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets), a `deny` or `ask` rule
 for any of its commands counts (`cd app && git push`, also in `sh -c '…'`); `deny` wins.
 An `allow` rule does not count there, because it says nothing about the rest of the line.
+Comments and the text of a here-document are not commands, except when a shell reads the
+here-document. Redirects do not hide a command (`>/dev/null git push`).
 This catches ordinary commands, not hidden ones (`eval`, a script file, `env git push`):
 the sandbox is the boundary.
 
@@ -359,8 +361,12 @@ stops the work and ends the run. When the work ends, the agent hears it and can 
   `[background]` message.
 - The end-of-turn checks and the gate run once, when no work is left. Until then the
   thread counts as running, so you cannot switch to another thread.
-- `connor chat`, one-shot asks and the threads that a lead starts do not wait for
-  background work: it stops with the turn.
+- A worker of a lead that runs on an agent CLI also stays open, and its lead's messages join
+  the run while only background work goes on. When that work has no news for 10 min, Connor
+  stops it and ends the run. The lead reads what was stopped in `list_threads`, `wait_threads`
+  and `read_thread`. A thread that you started has no such limit.
+- `connor chat`, one-shot asks and the workers on an API model do not wait for background
+  work: it stops with the turn.
 
 ### Stalled runs
 
@@ -1138,6 +1144,8 @@ provider reports it; a CLI instance sets its own window).
    cut is at a finished tool step inside the turn: the last 4 steps stay, and the
    history then starts with a note "[Connor] Earlier steps of this turn were
    summarized; continue the task." that repeats your prompt verbatim.
+   A summary that is cut off is asked for once more, shorter. When that one is cut off too,
+   or the model refuses, the thread keeps its messages and the run ends with an error.
 
 The thread saves where the turn starts, and which tools it called and files it wrote in
 the steps that a cut removed (`agent/threads/turn.rs`), so limits and checks still count

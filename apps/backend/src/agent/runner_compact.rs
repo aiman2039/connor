@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Ends the second request for a summary, after the first one was cut off.
+const SHORT_SUMMARY: &str = "\n\nAn earlier summary was cut off because it was too long. Write at most 600 words: first the goal, the open problems and the next steps, then the most important decisions and changed files.";
+
 impl AgentRunner<'_> {
     /// Over the threshold: prune old tool results of the current turn first (no model
     /// call), then compact when the estimate is still over.
@@ -126,7 +129,8 @@ impl AgentRunner<'_> {
     }
 
     /// Asks the model for the summary of the messages `cut` removes; `None` when the run
-    /// was cancelled first.
+    /// was cancelled first. A summary that is cut off is never used: the history it replaces
+    /// would be lost.
     pub(super) async fn summarize(
         &self,
         thread: &mut AgentThread,
@@ -143,14 +147,55 @@ impl AgentRunner<'_> {
             ),
         };
         let transcript = Self::transcript(thread.summary.as_deref(), &removed);
+        let text = format!(
+            "{}{mid_turn}\n\n<conversation>\n{transcript}\n</conversation>",
+            Self::summary_prompt(focus)
+        );
+        for short in ["", SHORT_SUMMARY] {
+            let Some(response) = self.ask_summary(thread, format!("{text}{short}")).await? else {
+                return Ok(None);
+            };
+            match response.stop {
+                StopReason::EndTurn | StopReason::ToolUse => {
+                    let summary: String = response
+                        .message
+                        .content
+                        .iter()
+                        .filter_map(|b| match b {
+                            ContentBlock::Text { text } => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Ok(Some(summary.trim().to_string()));
+                }
+                // It lost its end: a shorter one is asked for, once.
+                StopReason::MaxTokens | StopReason::ContextFull => {}
+                StopReason::Refusal(reason) => {
+                    return Err(Self::no_summary(&format!("the model refused it: {reason}")));
+                }
+            }
+        }
+        Err(Self::no_summary("the model's output was cut off two times"))
+    }
+
+    fn no_summary(reason: &str) -> AgentError {
+        AgentError::Llm(LlmError::Decode {
+            reason: format!(
+                "no summary to compact the thread with: {reason}. The conversation is unchanged"
+            ),
+        })
+    }
+
+    /// One summary call with the prompt `text`; `None` when the run was cancelled first.
+    async fn ask_summary(
+        &self,
+        thread: &mut AgentThread,
+        text: String,
+    ) -> Result<Option<crate::llm::ModelResponse>, AgentError> {
         let request = crate::llm::Message {
             role: crate::llm::Role::User,
-            content: vec![ContentBlock::Text {
-                text: format!(
-                    "{}{mid_turn}\n\n<conversation>\n{transcript}\n</conversation>",
-                    Self::summary_prompt(focus)
-                ),
-            }],
+            content: vec![ContentBlock::Text { text }],
             raw: None,
         };
         let cancel = thread.cancel.clone();
@@ -167,17 +212,7 @@ impl AgentRunner<'_> {
         };
         let response = response?;
         thread.usage.add(response.usage);
-        let summary: String = response
-            .message
-            .content
-            .iter()
-            .filter_map(|b| match b {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok(Some(summary.trim().to_string()))
+        Ok(Some(response))
     }
 
     /// Drops the messages `cut` removes; returns how many. A mid-turn cut replaces the
