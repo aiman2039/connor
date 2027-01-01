@@ -22,7 +22,7 @@ use connor_backend::agent::{
     LeadWake, ModelFallback, NewQueued, NewWorktree, ProposalHelpers, QueueOutcome, QueuedFrom,
     RunCancel, RunEnd, RunLimits, SpawnedThread, ThreadHeader, ThreadHost, ThreadLock,
     ThreadOrigin, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
-    ThreadSummary, TodoItem, WorktreeHelpers,
+    ThreadSummary, TodoHelpers, TodoItem, WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{ApiAccount, ModelPool, ProviderInstances, SystemHost};
@@ -550,10 +550,12 @@ impl TuiThreads {
                         ProposalHelpers::keep_positions(proposal, thread.proposal.as_ref());
                     thread.proposal.clone_from(&proposal);
                 }
+                // The turn ended: no item stays `in_progress`.
                 let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
                 if let Some(items) = listed {
                     thread.todos.clone_from(&items);
                 }
+                TodoHelpers::rest(&mut thread.todos);
                 if let Ok(mut saved) = notices.lock() {
                     for event in saved.drain(..) {
                         thread.note(&event);

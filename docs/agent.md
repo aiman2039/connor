@@ -221,7 +221,11 @@ For a task with several steps the model keeps a checklist with the `todo` tool:
 `{ "items": [{ "text", "status": "pending" | "in_progress" | "done" }] }`. Each call
 sends the full list and replaces the old one (at most 50 items of 300 characters). It
 needs no approval, also runs in plan mode, and is saved on the thread. Each change is an
-`AgentEvent::Todo { items }`. The TUI shows the current step above the message; `connor chat` prints it; ACP shows it as a thought.
+`AgentEvent::Todo { items }`. The TUI shows the current step above the message (an item
+`in_progress` only, and only while a run goes on); `connor chat` prints it; ACP shows it
+as a thought. A run that ends, and a turn of a CLI thread, lowers an item the model left
+`in_progress` to `pending` (`AgentEvent::Todo`), and so does the start of the next run:
+no saved thread keeps a step that does not run.
 
 A CLI thread gets the same `todo` tool from the turn's MCP server (beside
 `delegate` and `propose_plan`). The last list of a turn is saved on the thread when the

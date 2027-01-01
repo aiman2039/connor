@@ -238,6 +238,8 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Send)?;
+        // A list saved before this rule, or by an interrupted run.
+        Self::rest_todos(thread, on_event);
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
         let Some(started) = self.start_session(thread, &hooks, on_event).await else {
@@ -639,7 +641,32 @@ impl AgentRunner<'_> {
         ToolHelpers::plan_refusal(&call.name, &call.input)
     }
 
+    /// A run that is not paused works on no item when it ends: the item the model left
+    /// `in_progress` goes back to `pending`, so a saved thread shows no stale step.
+    fn rest_todos(thread: &mut AgentThread, on_event: &mut (dyn FnMut(AgentEvent) + Send)) {
+        if TodoHelpers::rest(&mut thread.todos) {
+            on_event(AgentEvent::Todo {
+                items: thread.todos.clone(),
+            });
+        }
+    }
+
+    /// Runs the model loop to the end of the run, then lowers a step the model left
+    /// `in_progress` (a paused run goes on with the same step).
     async fn drive(
+        &self,
+        thread: &mut AgentThread,
+        mcp: &McpTools,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        let end = self.drive_loop(thread, mcp, on_event).await;
+        if !matches!(end, Ok(RunEnd::Paused(_))) {
+            Self::rest_todos(thread, on_event);
+        }
+        end
+    }
+
+    async fn drive_loop(
         &self,
         thread: &mut AgentThread,
         mcp: &McpTools,

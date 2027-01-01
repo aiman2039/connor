@@ -8591,6 +8591,12 @@
       {
         "path": "connor_backend::agent::toolbox::todo::TodoHelpers",
         "kind": "StaticMethod",
+        "name": "rest",
+        "signature": "pub fn rest(items: &mut [TodoItem]) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoHelpers",
+        "kind": "StaticMethod",
         "name": "result",
         "signature": "pub fn result(items: &[TodoItem]) -> String"
       },

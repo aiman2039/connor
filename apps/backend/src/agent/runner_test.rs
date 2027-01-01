@@ -2969,6 +2969,55 @@ async fn todo_tool_replaces_the_list_and_reports_it() {
     assert!(tool_results(&f.thread.messages[6])[0].1);
 }
 
+#[tokio::test]
+async fn a_todo_item_left_in_progress_is_pending_when_the_run_ends() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [
+                { "text": "read", "status": "done" },
+                { "text": "fix", "status": "in_progress" },
+            ] }),
+        ),
+        text("done"),
+    ]);
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    assert_eq!(
+        f.thread.todos[1].status,
+        crate::agent::TodoStatus::Pending,
+        "the run ended: no item is in progress"
+    );
+    let last = f.events.iter().rev().find_map(|event| match event {
+        AgentEvent::Todo { items } => Some(items.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        last.expect("the UI hears the lowered list")[1].status,
+        crate::agent::TodoStatus::Pending
+    );
+}
+
+#[tokio::test]
+async fn a_todo_item_in_progress_in_a_saved_thread_is_pending_on_its_next_run() {
+    let mut f = Fixture::new(vec![text("ok")]);
+    f.thread.todos = vec![crate::agent::TodoItem {
+        text: "read".to_string(),
+        status: crate::agent::TodoStatus::InProgress,
+    }];
+    assert_eq!(f.send("go on").await, RunEnd::Done(StopReason::EndTurn));
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+    let told: Vec<usize> = f
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Todo { items } => Some(items.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [1], "the UI hears the lowered list at the start");
+}
+
 impl Fixture {
     async fn command(&mut self, argv: &[&str]) -> RunEnd {
         let runner = runner(&self.client, &self.root, &self.config);
