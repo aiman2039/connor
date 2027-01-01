@@ -98,7 +98,7 @@ fn start(root: &Path, defaults: NewThreadDefaults) -> Controller {
             effort: "high".to_string(),
         },
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     })
 }
 
@@ -418,7 +418,7 @@ async fn switch_inner() {
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     });
     c.app.status = c.status();
     type_line(&mut c, "/new api thread");

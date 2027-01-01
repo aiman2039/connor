@@ -71,7 +71,7 @@ fn controller(root: &Path, turns: serde_json::Value) -> Controller {
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     })
 }
 
