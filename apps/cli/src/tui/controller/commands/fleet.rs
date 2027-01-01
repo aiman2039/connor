@@ -150,6 +150,10 @@ impl Controller {
                 options.push(option("Send it back to fix it", ThreadAct::Deny));
                 options.push(option("Finish anyway", ThreadAct::Allow));
             }
+            Some(Approval::Fetch { .. }) => {
+                options.push(option("Allow this site", ThreadAct::Allow));
+                options.push(option("Don't allow it", ThreadAct::Deny));
+            }
             Some(_) => {
                 options.push(option("Allow it once", ThreadAct::Allow));
                 options.push(option("Don't allow it", ThreadAct::Deny));

@@ -73,6 +73,13 @@ impl AgentRunner<'_> {
                 None,
                 Some(vec![format!("mcp__{server}__{tool}")]),
             ),
+            // The host only: a URL can hold anything the model sent.
+            Approval::Fetch { host, .. } => (
+                "fetch",
+                None,
+                None,
+                Some(vec!["web_fetch".to_string(), host.clone()]),
+            ),
             Approval::TurnGate { reason } => ("turn_gate", None, Some(reason.clone()), None),
             // The question only: the user's pick is not feedback on a permission.
             Approval::Question { question, .. } => ("question", None, Some(question.clone()), None),

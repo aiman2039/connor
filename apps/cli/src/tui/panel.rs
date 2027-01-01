@@ -368,6 +368,7 @@ impl Panel {
                 format!("Wants to run without the sandbox: {}", argv.join(" "))
             }
             Approval::Mcp { server, tool, .. } => format!("Wants to use {tool} from {server}"),
+            Approval::Fetch { host, .. } => format!("Wants to read web pages of {host}"),
             Approval::TurnGate { .. } => "Stopped by a check before finishing".to_string(),
             Approval::Question { .. } => Self::describe(approval, scope).0,
         }
@@ -416,6 +417,10 @@ impl Panel {
                 format!("Connor wants to use {tool} from the {server} server"),
                 vec![(BodyKind::Dim, LineHelpers::cut(&input.to_string(), 400))],
             ),
+            Approval::Fetch { host, url } => (
+                format!("Connor wants to read web pages of {host}"),
+                vec![(BodyKind::Dim, LineHelpers::cut(url, 400))],
+            ),
             Approval::TurnGate { reason } => (
                 "A check failed before Connor could finish".to_string(),
                 text(reason),
@@ -458,6 +463,10 @@ impl Panel {
             Approval::Mcp { tool, .. } => vec![
                 decide("Allow this call", AllowOnce),
                 decide(&format!("Always allow {tool}"), AllowAlways).detail("this thread only"),
+                decide("Don't allow it", Deny),
+            ],
+            Approval::Fetch { .. } => vec![
+                decide("Allow this site", AllowAlways).detail("this thread only"),
                 decide("Don't allow it", Deny),
             ],
             Approval::TurnGate { .. } => vec![
@@ -556,6 +565,23 @@ mod tests {
                 .all(|o| o.act != PanelAct::Decide(Decision::AllowAlways))
         );
         assert_eq!(inside.body[1].1, "defines the component");
+    }
+
+    #[test]
+    fn a_web_page_request_offers_the_site_and_not_one_call() {
+        let panel = request(
+            Approval::Fetch {
+                host: "example.com".into(),
+                url: "https://example.com/a".into(),
+            },
+            None,
+        );
+        assert_eq!(panel.title, "Connor wants to read web pages of example.com");
+        assert_eq!(panel.body[0].1, "https://example.com/a");
+        let acts: Vec<&PanelAct> = panel.options.iter().map(|o| &o.act).collect();
+        assert_eq!(*acts[0], PanelAct::Decide(Decision::AllowAlways));
+        assert_eq!(*acts[1], PanelAct::Decide(Decision::Deny));
+        assert!(!acts.contains(&&PanelAct::Decide(Decision::AllowOnce)));
     }
 
     #[test]

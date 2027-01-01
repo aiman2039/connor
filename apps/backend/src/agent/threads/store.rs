@@ -423,6 +423,8 @@ struct ThreadState {
     unsandboxed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     allowed_mcp_tools: BTreeSet<(String, String)>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    allowed_web_hosts: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base_scope: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -780,6 +782,7 @@ impl ThreadStore {
             allowed_commands,
             unsandboxed_commands,
             allowed_mcp_tools,
+            allowed_web_hosts,
             base_scope,
             scope_grants,
             rules_digest,
@@ -836,6 +839,7 @@ impl ThreadStore {
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.allowed_mcp_tools = allowed_mcp_tools;
+        thread.allowed_web_hosts = allowed_web_hosts;
         thread.base_scope = base_scope;
         thread.scope_grants = scope_grants;
         thread.rules_digest = rules_digest;
@@ -1173,6 +1177,7 @@ impl ThreadStore {
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
+            allowed_web_hosts: thread.allowed_web_hosts.clone(),
             base_scope: thread.base_scope.clone(),
             scope_grants: thread.scope_grants.clone(),
             rules_digest: thread.rules_digest.clone(),
@@ -1667,6 +1672,7 @@ mod tests {
         thread
             .allowed_mcp_tools
             .insert(("docs".to_string(), "search".to_string()));
+        thread.allowed_web_hosts.insert("example.com".to_string());
         thread.pending = Some(Pending::Child {
             step: ToolStep {
                 head: ToolCall {
@@ -1731,6 +1737,7 @@ mod tests {
         assert_eq!(loaded.pending, thread.pending);
         assert_eq!(loaded.allowed_commands, thread.allowed_commands);
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
+        assert_eq!(loaded.allowed_web_hosts, thread.allowed_web_hosts);
         assert_eq!(loaded.base_scope, thread.base_scope);
         assert_eq!(loaded.scope_grants, thread.scope_grants);
         assert!(loaded.plan);

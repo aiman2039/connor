@@ -7,14 +7,16 @@
 //!   carrier-grade NAT, documentation and the cloud metadata addresses are refused, and
 //!   each redirect hop is checked again (`FetchPolicy`, at most [`MAX_REDIRECTS`] hops);
 //! - at most [`MAX_BODY_BYTES`] bytes and [`TIMEOUT`] per request; the HTTP client follows
-//!   no redirect by itself, so the guard sees every hop;
+//!   no redirect by itself, so the guard sees every hop, and uses no proxy, which would
+//!   look up the host again without the guard;
 //! - text only: HTML comes back as its main content (Markdown or plain text), other text
 //!   types as they are; a PDF, an image or an archive is an error that names the type;
-//! - the page stays in the process for [`CACHE_TTL`], so a second read sends nothing;
+//! - HTML nested too deep is an error, so no page can use up the stack (`extract`);
+//! - the page stays in the process for [`CACHE_TTL`] from its fetch, so a second read sends
+//!   nothing;
 //! - a thread cannot turn the checks off: [`FetchPolicy`] is not public API.
 
-use std::collections::HashMap;
-use std::fmt::Write as _;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -35,7 +37,7 @@ const MAX_ERROR_BYTES: usize = 600;
 /// Time limit of one request, redirects and body included.
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a page stays in the process cache.
+/// How long a page stays in the process cache, counted from its fetch.
 const CACHE_TTL: Duration = Duration::from_mins(15);
 /// Pages the cache holds; the oldest is dropped first.
 const CACHE_MAX: usize = 16;
@@ -45,21 +47,47 @@ const ACCEPT_HEADER: &str = "text/markdown;q=1.0, text/html;q=0.9, text/plain;q=
 /// What a fetch may reach. A thread always gets [`FetchPolicy::public`]; tests pass
 /// [`FetchPolicy::local`] to read their own server on the loopback address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FetchPolicy {
+pub(crate) struct FetchPolicy<'a> {
     /// Read loopback and private addresses too (tests only).
     allow_local: bool,
+    /// The only hosts a redirect may lead to; `None` = any public host.
+    hosts: Option<&'a BTreeSet<String>>,
 }
 
-impl FetchPolicy {
+impl<'a> FetchPolicy<'a> {
     /// Only public addresses: the policy of every tool call.
     pub(crate) const fn public() -> Self {
-        Self { allow_local: false }
+        Self {
+            allow_local: false,
+            hosts: None,
+        }
+    }
+
+    /// The same policy with redirects to these hosts only.
+    const fn within(self, hosts: &'a BTreeSet<String>) -> Self {
+        Self {
+            hosts: Some(hosts),
+            ..self
+        }
+    }
+
+    /// An error when `next` is on a host the user did not allow.
+    fn check_host(self, from: &str, next: &str) -> Result<(), String> {
+        match (self.hosts, WebFetchHelpers::host(next)) {
+            (Some(hosts), Some(host)) if !hosts.contains(&host) => Err(format!(
+                "`{from}` redirects to `{next}`, on another host, and the user allows each host: call web_fetch with that address"
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Loopback and private addresses too, for a test server on this machine.
     #[cfg(test)]
     pub(crate) const fn local() -> Self {
-        Self { allow_local: true }
+        Self {
+            allow_local: true,
+            hosts: None,
+        }
     }
 }
 
@@ -114,15 +142,35 @@ impl WebFetchHelpers {
         Self::fetch_in(FetchPolicy::public(), url, format).await
     }
 
+    /// [`Self::fetch`] for a user who allows each host: a redirect to a host that is not
+    /// in `hosts` is an error that names the new address.
+    pub async fn fetch_within(
+        url: &str,
+        format: WebFormat,
+        hosts: &BTreeSet<String>,
+    ) -> Result<WebPage, String> {
+        Self::fetch_in(FetchPolicy::public().within(hosts), url, format).await
+    }
+
+    /// The host of an `http` or `https` URL; `None` for any other text.
+    pub fn host(url: &str) -> Option<String> {
+        let url = Url::parse(url.trim()).ok()?;
+        Self::check_scheme(&url).ok()?;
+        url.host_str().map(str::to_string)
+    }
+
     async fn fetch_in(
-        policy: FetchPolicy,
+        policy: FetchPolicy<'_>,
         url: &str,
         format: WebFormat,
     ) -> Result<WebPage, String> {
         let mut current =
             Url::parse(url.trim()).map_err(|err| format!("`{url}` is not a URL: {err}"))?;
         let key = format!("{} {current}", format_name(format));
-        if let Some(page) = cache_get(&key) {
+        if let Some(page) = cache_get(&key, Instant::now()) {
+            for next in &page.redirects {
+                policy.check_host(url, next)?;
+            }
             return Ok(WebPage {
                 from_cache: true,
                 ..page
@@ -146,6 +194,7 @@ impl WebFetchHelpers {
                         redirects.join(" -> ")
                     ));
                 }
+                policy.check_host(url, next.as_str())?;
                 redirects.push(next.to_string());
                 current = next;
                 continue;
@@ -163,10 +212,11 @@ impl WebFetchHelpers {
             let (body, cut) = read_capped(response, MAX_BODY_BYTES).await?;
             let decoded = decode(&body, charset_of(&content_type, &body).as_deref());
             let (title, text) = match kind {
-                Kind::Html => extract::html(&decoded, format),
-                Kind::Text => (None, normalize(&decoded)),
+                Kind::Html => {
+                    extract::html(&decoded, format).map_err(|err| format!("`{current}` {err}"))?
+                }
+                Kind::Text => (None, tidy(&decoded)),
             };
-            let text = text.trim().to_string();
             let total_chars = text.chars().count();
             let page = WebPage {
                 url: current.to_string(),
@@ -195,7 +245,10 @@ impl WebFetchHelpers {
     }
 
     /// The host and the addresses it resolves to, all of them checked against the policy.
-    async fn resolve(url: &Url, policy: FetchPolicy) -> Result<(String, Vec<SocketAddr>), String> {
+    async fn resolve(
+        url: &Url,
+        policy: FetchPolicy<'_>,
+    ) -> Result<(String, Vec<SocketAddr>), String> {
         let port = url
             .port_or_known_default()
             .ok_or_else(|| format!("`{url}` has no port"))?;
@@ -235,6 +288,8 @@ impl WebFetchHelpers {
             .timeout(TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
+            // A proxy looks up the host itself, so it would get around the address check.
+            .no_proxy()
             .user_agent(concat!("connor/", env!("CARGO_PKG_VERSION")));
         if !matches!(url.host(), Some(Host::Ipv4(_) | Host::Ipv6(_))) {
             builder = builder.resolve_to_addrs(host, addrs);
@@ -388,13 +443,17 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
 
 fn is_public_v6(ip: Ipv6Addr) -> bool {
     let first = ip.octets()[0];
-    let blocked = ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
+    let blocked = ip.is_multicast()
+        // ::/96: unspecified, loopback and the old IPv4-compatible addresses.
+        || ip.segments()[..6].iter().all(|part| *part == 0)
         // fc00::/7: unique local.
         || (first & 0xfe) == 0xfc
         // fe80::/10: link-local.
         || (first == 0xfe && (ip.octets()[1] & 0xc0) == 0x80)
+        // fec0::/10: the old site-local addresses.
+        || (first == 0xfe && (ip.octets()[1] & 0xc0) == 0xc0)
+        // 2002::/16: 6to4, an IPv4 address that may be private.
+        || ip.segments()[0] == 0x2002
         // 2001:db8::/32: documentation.
         || (ip.segments()[0] == 0x2001 && ip.segments()[1] == 0xdb8)
         // 64:ff9b::/96: NAT64 to an address that may be private.
@@ -426,86 +485,41 @@ fn excerpt_line(text: &str) -> String {
     out
 }
 
-/// Collapses runs of spaces and blank lines and trims each line's end.
+/// Lines with their indentation: only the line ends are trimmed, blank lines at the start
+/// and the end go, and a run of them becomes one.
 fn tidy(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut blank = 0_usize;
-    for line in text.lines() {
-        let line = line.trim_end();
+    let mut blank = false;
+    for line in text.lines().map(str::trim_end) {
         if line.is_empty() {
-            blank += 1;
+            blank = true;
             continue;
         }
         if !out.is_empty() {
-            for _ in 0..blank.min(1) {
-                out.push('\n');
-            }
-            if blank == 0 {
-                out.push('\n');
-            }
+            out.push_str(if blank { "\n\n" } else { "\n" });
         }
-        blank = 0;
-        let _ = writeln!(out, "{}", collapse_spaces(line));
-    }
-    out.trim().to_string()
-}
-
-/// Plain text from a server: lines as they are, only trimmed.
-fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut blank = 0_usize;
-    for line in text.lines() {
-        let line = line.trim_end();
-        if line.is_empty() {
-            blank += 1;
-            continue;
-        }
-        if !out.is_empty() {
-            let breaks = if blank == 0 { 1 } else { 2 };
-            for _ in 0..breaks {
-                out.push('\n');
-            }
-        }
-        blank = 0;
-        let _ = writeln!(out, "{line}");
+        blank = false;
+        out.push_str(line);
     }
     out
 }
 
-/// Spaces and tabs inside a line to one space.
-fn collapse_spaces(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut space = false;
-    for ch in line.chars() {
-        if ch == ' ' || ch == '\t' {
-            space = true;
-            continue;
-        }
-        if space && !out.is_empty() {
-            out.push(' ');
-        }
-        space = false;
-        out.push(ch);
-    }
-    out
-}
-
-/// The pages read in this process, newest last used.
+/// The pages read in this process, each with the time of its fetch.
 fn cache() -> &'static Mutex<HashMap<String, (Instant, WebPage)>> {
     static CACHE: OnceLock<Mutex<HashMap<String, (Instant, WebPage)>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn cache_get(key: &str) -> Option<WebPage> {
+/// The page of `key`, when its fetch is at most [`CACHE_TTL`] before `now`. A read does not
+/// make the page newer.
+fn cache_get(key: &str, now: Instant) -> Option<WebPage> {
     let mut map = cache().lock().ok()?;
     let (at, page) = map.get(key)?;
-    if at.elapsed() > CACHE_TTL {
+    if now.saturating_duration_since(*at) > CACHE_TTL {
         map.remove(key);
         return None;
     }
-    let page = page.clone();
-    map.insert(key.to_string(), (Instant::now(), page.clone()));
-    Some(page)
+    Some(page.clone())
 }
 
 fn cache_put(key: &str, page: &WebPage) {

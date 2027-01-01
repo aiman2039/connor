@@ -5,18 +5,7 @@
 use tokio::task::JoinSet;
 
 use super::*;
-
-pub(super) struct ReadBatch;
-
-impl ReadBatch {
-    /// How many calls at the start of `calls` only read and never ask for approval.
-    pub(super) fn len(calls: &[ToolCall]) -> usize {
-        calls
-            .iter()
-            .take_while(|call| ToolHelpers::runs_in_parallel(&call.name, &call.input))
-            .count()
-    }
-}
+use crate::agent::web_tool::WEB_TOOL;
 
 /// One call of a batch: its result once known, and whether the tool ran (then its
 /// `post_tool` hooks run).
@@ -26,7 +15,24 @@ struct ReadSlot {
 }
 
 impl AgentRunner<'_> {
-    /// Runs `calls` (all read-only, see [`ReadBatch`]): the checks before each call in
+    /// How many calls at the start of `calls` only read and never ask for approval.
+    pub(super) fn reads(&self, thread: &AgentThread, calls: &[ToolCall]) -> usize {
+        calls
+            .iter()
+            .take_while(|call| {
+                ToolHelpers::runs_in_parallel(&call.name, &call.input)
+                    && !self.asks_to_fetch(thread, &call.name)
+            })
+            .count()
+    }
+
+    /// `true` for a `web_fetch` that asks for each new host: `permissions: ask`, and not in
+    /// plan mode, where reading never asks.
+    pub(super) fn asks_to_fetch(&self, thread: &AgentThread, tool: &str) -> bool {
+        tool == WEB_TOOL && self.limits.permissions == PermissionMode::Ask && !thread.plan
+    }
+
+    /// Runs `calls` (all read-only, see [`Self::reads`]): the checks before each call in
     /// call order, the tools at the same time, then the `post_tool` hooks and the
     /// results in call order.
     pub(super) async fn run_reads(

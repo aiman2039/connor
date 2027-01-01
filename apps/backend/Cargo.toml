@@ -20,6 +20,7 @@ encoding_rs = "=0.8.44"
 futures-util = { workspace = true }
 flate2 = "=1.1.11"
 htmd = "=0.8.1"
+html5ever = "=0.40.1"
 ignore = { workspace = true }
 regex = "=1.13.1"
 jsonc-parser = { workspace = true }

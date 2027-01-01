@@ -2184,6 +2184,67 @@ async fn mcp_allow_always_remembers_the_tool_and_reuses_the_server() {
     assert_eq!(pids[0], pids[1], "one server process for the thread");
 }
 
+/// The addresses are private, so an allowed fetch ends with an error and no request.
+fn fetches(id: &str, hosts: &[&str]) -> ModelResponse {
+    let calls = hosts.iter().enumerate().map(|(at, host)| {
+        let input = json!({ "url": format!("http://{host}/page") });
+        ContentBlock::ToolUse {
+            id: format!("{id}{at}"),
+            name: "web_fetch".to_string(),
+            input,
+        }
+    });
+    reply(calls.collect(), StopReason::ToolUse)
+}
+
+fn fetch_of(host: &str) -> RunEnd {
+    RunEnd::Paused(Approval::Fetch {
+        host: host.to_string(),
+        url: format!("http://{host}/page"),
+    })
+}
+
+#[tokio::test]
+async fn web_fetch_asks_once_for_each_new_host_in_ask_mode() {
+    let mut f = Fixture::new(vec![
+        fetches("a", &["10.0.0.1", "10.0.0.1", "10.0.0.2"]),
+        fetches("b", &["10.0.0.1", "10.0.0.2"]),
+        text("ok"),
+    ]);
+    assert_eq!(f.send("read").await, fetch_of("10.0.0.1"));
+    assert_eq!(f.resume(Decision::AllowOnce).await, fetch_of("10.0.0.2"));
+    // A denied host is asked again.
+    assert_eq!(f.resume(Decision::Deny).await, fetch_of("10.0.0.2"));
+    assert_eq!(
+        f.resume(Decision::AllowAlways).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    let ran: Vec<bool> = [2, 4]
+        .iter()
+        .flat_map(|at| tool_results(&f.thread.messages[*at]))
+        .map(|(content, _)| content.contains("not a public address"))
+        .collect();
+    assert_eq!(ran, [true, true, false, true, true]);
+}
+
+#[tokio::test]
+async fn web_fetch_asks_nothing_in_plan_mode_and_in_auto() {
+    let calls = || vec![fetches("a", &["10.0.0.1", "10.0.0.2"]), text("ok")];
+    let mut plan = Fixture::new(calls());
+    plan.thread.plan = true;
+    assert_eq!(plan.send("read").await, RunEnd::Done(StopReason::EndTurn));
+    let mut auto = Fixture::new(calls());
+    let mut runner = runner(&auto.client, &auto.root, &auto.config);
+    runner.limits.permissions = crate::agent::PermissionMode::Auto;
+    let end = runner.send(&mut auto.thread, "read", &mut |_| {}).await;
+    assert_eq!(end.unwrap(), RunEnd::Done(StopReason::EndTurn));
+    for thread in [&plan.thread, &auto.thread] {
+        for (content, _) in tool_results(&thread.messages[2]) {
+            assert!(content.contains("not a public address"), "{content}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn mcp_pre_tool_hook_blocks_before_the_approval() {
     let mut f = Fixture::new(vec![

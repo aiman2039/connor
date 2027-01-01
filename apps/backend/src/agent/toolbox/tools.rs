@@ -42,7 +42,7 @@ use crate::spec::SpecDiff;
 pub(in crate::agent) const MAX_READ_LINES: usize = 2000;
 /// Bytes of a file that `read_file` and `edit_file` load into memory.
 const MAX_READ_BYTES: u64 = 10 * 1024 * 1024;
-const MAX_OUTPUT_BYTES: usize = 30_000;
+pub(super) const MAX_OUTPUT_BYTES: usize = 30_000;
 const COMMAND_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Command prefixes that only read or verify. Matched on argv, not on a shell string.
@@ -104,7 +104,8 @@ const PLAN_TOOLS: &[&str] = &[
     WEB_TOOL,
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
-/// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
+/// same time (`ToolHelpers::runs_in_parallel`). Only `web_fetch` can ask, in
+/// `permissions: ask`; the runner then runs it alone (`AgentRunner::asks_to_fetch`). A new read-only tool joins here.
 const PARALLEL_TOOLS: &[&str] = &[
     "read_file",
     "list_dir",
@@ -178,6 +179,9 @@ pub enum Approval {
         tool: String,
         input: Value,
     },
+    /// `web_fetch` of a page on a host the user did not allow yet (`permissions: ask`).
+    /// Any allow holds for the host and the thread.
+    Fetch { host: String, url: String },
     /// The turn-end gate holds the turn; allowing overrides it.
     TurnGate {
         /// New findings in the touched components, or why the gate could not verify.
@@ -199,14 +203,14 @@ pub enum ToolOutcome {
 }
 
 impl ToolOutcome {
-    fn ok(content: impl Into<String>) -> Self {
+    pub(super) fn ok(content: impl Into<String>) -> Self {
         Self::Done {
             content: content.into(),
             is_error: false,
         }
     }
 
-    fn error(content: impl Into<String>) -> Self {
+    pub(super) fn error(content: impl Into<String>) -> Self {
         Self::Done {
             content: content.into(),
             is_error: true,
@@ -389,9 +393,7 @@ impl ToolHelpers {
             SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
-            WEB_TOOL => WebToolHelpers::run(input)
-                .await
-                .map(|text| ToolOutcome::ok(Self::cap(text))),
+            WEB_TOOL => WebToolHelpers::run(input).await.map(ToolOutcome::ok),
             "delegate" | "todo" | "propose_plan" | "spawn_thread" | "list_threads"
             | "read_thread" | "wait_threads" | "prompt_thread" | "stop_thread" => {
                 Err(format!("`{name}` runs only inside the agent loop"))
@@ -1061,9 +1063,11 @@ impl ToolHelpers {
         })
     }
 
-    /// `true` for a checkout's local settings file: its scripts run unsandboxed.
+    /// `true` for a checkout's local settings file: its scripts run unsandboxed. The case
+    /// of the name does not count, as on a disk that ignores it.
     pub fn local_settings(path: &Path) -> bool {
-        path.ends_with(crate::config::LOCAL_FILE)
+        let path = path.to_string_lossy().to_ascii_lowercase();
+        Path::new(&path).ends_with(crate::config::LOCAL_FILE)
     }
 
     /// `None` when the write may go ahead; otherwise what to ask the user.
@@ -1077,10 +1081,10 @@ impl ToolHelpers {
             path,
             proposed,
         } = *write;
-        for folder in PROTECTED_DIRS {
-            if rel == folder || rel.starts_with(&format!("{folder}/")) {
-                return Err(format!("writes to `{folder}/` are not allowed"));
-            }
+        // Protected names count in any case: on a disk that ignores case they are one file.
+        let first = rel.split('/').next().unwrap_or_default();
+        if let Some(folder) = Self::protected_dir(Path::new(first)) {
+            return Err(format!("writes to `{folder}/` are not allowed"));
         }
         if UserState::holds(ctx.workspace_root, path) {
             return Err("writes to Connor's session data are not allowed".to_string());
@@ -1091,7 +1095,7 @@ impl ToolHelpers {
             .unwrap_or_default();
         // Approval is the owner's (`connor approve`): refused even when the
         // user would approve the write.
-        if name == META_FILE {
+        if name.eq_ignore_ascii_case(META_FILE) {
             let current = std::fs::read_to_string(path).ok();
             if let Some(field) = ScopeHelpers::review_field_changed(current.as_deref(), proposed) {
                 return Err(format!(
@@ -1102,16 +1106,16 @@ impl ToolHelpers {
         if gate == Gate::Approved {
             return Ok(None);
         }
-        let reason = if name == crate::spec::SPEC_FILE {
+        let reason = if name.eq_ignore_ascii_case(crate::spec::SPEC_FILE) {
             format!(
                 "`{name}` defines the component; changes need approval{}",
                 Self::spec_edit(rel, path, proposed)
             )
-        } else if name == META_FILE {
+        } else if name.eq_ignore_ascii_case(META_FILE) {
             format!("`{name}` defines the component; changes need approval")
-        } else if rel == BASELINE_FILE {
+        } else if rel.eq_ignore_ascii_case(BASELINE_FILE) {
             format!("`{rel}` is the approved public API; changes need approval")
-        } else if rel == crate::config::LOCAL_FILE {
+        } else if rel.eq_ignore_ascii_case(crate::config::LOCAL_FILE) {
             format!(
                 "`{rel}` holds your settings and worktree scripts (they run unsandboxed); changes need approval"
             )
@@ -1547,6 +1551,39 @@ pub(crate) mod tests {
         let added = "fn one() {}\nfn two() {}\nfn one() {}\nfn three() {}\n";
         let out = run(&root, "a", "write_file", write(added)).await;
         assert!(!matches!(out, ToolOutcome::NeedsApproval(_)), "{out:?}");
+    }
+
+    #[tokio::test]
+    async fn protected_names_count_in_any_case() {
+        let root = repo();
+        let write = async |path: &str, content: &str| {
+            let input = json!({ "path": path, "content": content });
+            run(&root, ".", "write_file", input).await
+        };
+        let auto = crate::agent::PermissionMode::Auto;
+        for (path, runs_in_auto) in [
+            (".connor/Settings.local.jsonc", false),
+            ("Connor-API.json", false),
+            ("a/.Connor.md", true),
+            ("a/.Connor.jsonc", true),
+        ] {
+            let out = write(path, "{}").await;
+            let ToolOutcome::NeedsApproval(approval) = &out else {
+                panic!("{path}: {out:?}");
+            };
+            assert_eq!(auto.allows(approval), runs_in_auto, "{path}");
+        }
+        for (path, content) in [
+            (".GIT/config", "x"),
+            (".Connor-State/x", "x"),
+            ("a/.Connor.jsonc", "{ \"status\": \"approved\" }"),
+        ] {
+            let out = write(path, content).await;
+            assert!(
+                matches!(&out, ToolOutcome::Done { is_error: true, .. }),
+                "{path}: {out:?}"
+            );
+        }
     }
 
     #[tokio::test]

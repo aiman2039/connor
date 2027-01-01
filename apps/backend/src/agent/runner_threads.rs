@@ -204,6 +204,7 @@ impl ThreadTools {
                 format!("the command `{}` without the sandbox", argv.join(" "))
             }
             Approval::Mcp { server, tool, .. } => format!("the MCP tool `{server}/{tool}`"),
+            Approval::Fetch { host, .. } => format!("reading web pages of `{host}`"),
             Approval::TurnGate { reason } => format!(
                 "a turn-end gate override ({})",
                 reason.lines().next().unwrap_or_default()

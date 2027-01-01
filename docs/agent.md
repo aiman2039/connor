@@ -40,7 +40,12 @@ decides what happens to a call that needs approval:
 - `auto`: commands, MCP tool calls and writes outside the scope run as if you allowed
   them once. Commands still run in the OS sandbox; a command the sandbox stops runs
   without the sandbox, unless an `ask` rule matches it.
-- `ask`: each one stops and asks, as in the table below.
+- `ask`: each one stops and asks, as in the table below. `web_fetch` asks too, once for
+  each new host: any allow holds for that host for the rest of the thread (`/scope` lists
+  it and takes it back). Plan mode asks nothing for it.
+
+The names of protected files and folders count in any case (`.connor/Settings.local.jsonc`
+is the local settings file too).
 
 These hold in both modes: plan mode stays read-only; the API snapshot and local settings ask; an `ask`
 rule stops its command also without the sandbox; the turn-end gate holds the turn;
@@ -103,8 +108,8 @@ You answer each request with one of:
 
 | Choice | Effect |
 | --- | --- |
-| allow once | This one call. |
-| allow always | Widen the scope (writes) or allow it for the rest of the thread (commands, MCP tools). |
+| allow once | This one call; for `web_fetch`, the host for the rest of the thread. |
+| allow always | Widen the scope (writes) or allow it for the rest of the thread (commands, MCP tools, web hosts). |
 | deny | The model gets the denial. For another component, it is told to use `request_change`. |
 | Always allow / Always deny | `connor tui`, a command only: save a [command rule](#command-rules) for every thread, then allow once or deny. |
 
@@ -127,7 +132,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `propose_plan` | State the plan as steps with the files each one touches (see [Plan proposal](#plan-proposal)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
-| `web_fetch` | Read one public web page: `url`, `format` (`markdown` default, or `text`), `offset` (characters to skip), `max_chars` (default 20 000, at most 100 000). HTML comes back as its main content (`main`, `article` or `[role=main]`, else `body`) without menus, headers, footers, sidebars, scripts or forms; other text types (plain text, JSON, XML) as they are; any other type (a PDF, an image, an archive) is an error that names the type. `http`/`https` only; every address the host resolves to must be public (loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused), each redirect hop is checked again, at most 5 hops; 2 MB of body and 20 s per request. The body is decoded in its own charset (`encoding_rs`: the header, the `<meta>` or a byte-order mark, any label of the Encoding Standard). The page stays in the process for 15 minutes, so a second read sends nothing. The result says that the text is untrusted data, not instructions. Read-only: it runs in plan mode and at the same time as other reads, and asks nothing. Code: `web/mod.rs` (guard, limits, cache), `web/extract.rs` (HTML to text), `agent/toolbox/web_tool.rs` (the tool). |
+| `web_fetch` | Read one public web page: `url`, `format` (`markdown` default, or `text`), `offset` (characters to skip), `max_chars` (default 20 000, at most 30 000; the whole result also stays within 30 000 bytes, and it names the `offset` of the next part). HTML comes back as its main content (`main`, `article` or `[role=main]`, else `body`) without menus, headers, footers, sidebars, scripts or forms (a page nested deeper than 256 levels is an error); other text types (plain text, JSON, XML) with their lines and indentation; any other type (a PDF, an image, an archive) is an error that names the type. `http`/`https` only; every address the host resolves to must be public (loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused), each redirect hop is checked again, at most 5 hops; 2 MB of body and 20 s per request, and never through a proxy (`HTTP_PROXY` and the system proxy do not count). The body is decoded in its own charset (`encoding_rs`: the header, the `<meta>` or a byte-order mark, any label of the Encoding Standard). The page stays in the process for 15 minutes from its fetch, so a second read sends nothing. The result says that the text is untrusted data, not instructions. Read-only: it runs in plan mode, and at the same time as other reads. With `permissions: ask`, outside plan mode, it asks once for each new host and runs on its own; a redirect to a host you did not allow is an error that names the address. Code: `web/mod.rs` (guard, limits, cache), `web/extract.rs` (HTML to text), `agent/toolbox/web_tool.rs` (the tool). |
 
 `run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
 `cargo clippy`, `cargo build`, `cargo fmt --check`, `connor check`, `git status`,
