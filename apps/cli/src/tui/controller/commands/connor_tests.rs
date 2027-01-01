@@ -242,11 +242,13 @@ async fn check_runs_in_the_background_and_enter_shows_the_code() {
 async fn scope_shows_grants_and_revoke_narrows_the_scope() {
     let root = repo();
     let mut c = controller(&root);
+    // Without a thread: the scope of the next one. There is nothing to take back yet.
     type_line(&mut c, "/scope");
-    assert_eq!(
-        c.app.flash.as_deref(),
-        Some("`/scope` needs an open thread")
-    );
+    let text = c.app.overlay.take().unwrap().lines.join("\n");
+    assert!(text.contains("Scope: a/x"), "{text}");
+    type_line(&mut c, "/scope revoke 1");
+    let flash = c.app.flash.clone().unwrap();
+    assert!(flash.contains("thread"), "{flash}");
     c.app.input.take();
     c.new_thread(None).unwrap();
     {

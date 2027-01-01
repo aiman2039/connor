@@ -3,6 +3,7 @@
 //! `<group>_command` method, so a group adds its commands without touching the others.
 
 mod account;
+mod cleanup;
 mod connor;
 mod context;
 mod context_add;
@@ -24,7 +25,8 @@ mod thread;
 mod worktree;
 
 pub(super) use account::SecretInput;
-use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
+pub(super) use cleanup::CleanupJobs;
+use connor_backend::commands::{CommandGroup, CommandHelpers, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
 pub(super) use model::StatusLines;
 pub(super) use model_lists::ModelLists;
@@ -40,7 +42,7 @@ impl Controller {
     /// Runs a parsed command. Mutating commands wait for the run to end; read-only
     /// ones also run during a run.
     pub(super) fn run_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
-        self.command_allowed(cmd.spec)?;
+        self.command_allowed(cmd)?;
         match cmd.spec.group {
             CommandGroup::Thread => self.thread_command(cmd),
             CommandGroup::Model => self.model_command(cmd),
@@ -80,14 +82,15 @@ impl Controller {
         Ok(())
     }
 
-    fn command_allowed(&self, spec: &CommandSpec) -> Result<(), String> {
+    fn command_allowed(&self, cmd: &ParsedCommand) -> Result<(), String> {
+        let spec = cmd.spec;
         if self.app.status.running && !spec.read_only {
             return Err(format!(
                 "a run is in progress; `/{}` waits for it (or press Esc to cancel it)",
                 spec.name
             ));
         }
-        if spec.needs_thread && self.open.is_none() {
+        if spec.asks_for_thread(cmd.arg(0)) && self.open.is_none() {
             return Err(format!("`/{}` needs an open thread", spec.name));
         }
         Ok(())

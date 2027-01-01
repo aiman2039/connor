@@ -10,7 +10,7 @@ use agent_client_protocol::schema::v1::{
 };
 use serde_json::{Value, json};
 
-use super::gate::{CliScope, ToolInfo};
+use super::gate::{CliScope, TextDiff, ToolInfo};
 use super::mode::ModeState;
 use crate::agent::{AgentEvent, CliModel, CliUse};
 use crate::llm::QuotaWindow;
@@ -331,13 +331,17 @@ impl UpdateMapper {
         for content in fields.content.iter().flatten() {
             if let ToolCallContent::Diff(diff) = content {
                 add(diff.path.clone());
-                diffs.push((diff.path.clone(), diff.new_text.clone()));
+                diffs.push(TextDiff {
+                    path: diff.path.clone(),
+                    old: diff.old_text.clone(),
+                    new: diff.new_text.clone(),
+                });
             }
         }
-        for (path, text) in diffs {
-            info.diffs.retain(|(p, _)| *p != path);
-            info.diffs.push((path, text));
-        }
+        // An update replaces what an earlier one said about the same files.
+        info.diffs
+            .retain(|old| !diffs.iter().any(|new| new.path == old.path));
+        info.diffs.extend(diffs);
     }
 
     /// A tool result once the call completed or failed (once per call).

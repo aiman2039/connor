@@ -29,8 +29,41 @@ pub(super) struct ToolInfo {
     /// Locations and diff paths.
     pub paths: Vec<PathBuf>,
     pub raw_input: Option<Value>,
-    /// New file texts the agent sent as diffs, by path.
-    pub diffs: Vec<(PathBuf, String)>,
+    /// The changes the agent sent as diffs, in order.
+    pub diffs: Vec<TextDiff>,
+}
+
+/// A text change the agent announced: a whole file, or only the part that changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TextDiff {
+    pub path: PathBuf,
+    /// `None`: `new` is the whole file.
+    pub old: Option<String>,
+    pub new: String,
+}
+
+impl TextDiff {
+    /// `current` (`None`: no file) after `diffs`; `None` when a diff does not fit one place
+    /// of the text, or there is no diff.
+    fn apply<'a>(
+        current: Option<&str>,
+        diffs: impl IntoIterator<Item = &'a Self>,
+    ) -> Option<String> {
+        let mut text = current.map(str::to_string);
+        let mut changed = false;
+        for diff in diffs {
+            changed = true;
+            text = Some(match (&text, diff.old.as_deref()) {
+                (_, None) | (None, Some("")) => diff.new.clone(),
+                (Some(all), Some(old)) if all == old => diff.new.clone(),
+                (Some(all), Some(old)) if !old.is_empty() && all.matches(old).count() == 1 => {
+                    all.replacen(old, &diff.new, 1)
+                }
+                _ => return None,
+            });
+        }
+        text.filter(|_| changed)
+    }
 }
 
 /// A permission request the user must answer. No answer denies.
@@ -448,19 +481,31 @@ impl CliScope {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let new = info
-            .diffs
-            .iter()
-            .find(|(p, _)| self.absolute(p) == path)
-            .map(|(_, text)| text.as_str());
+        let diffs = || info.diffs.iter().filter(|d| self.absolute(&d.path) == path);
         let old = std::fs::read_to_string(path).ok();
-        if name.eq_ignore_ascii_case(META_FILE)
-            && let Some(new) = new
-            && let Some(field) = ScopeHelpers::review_field_changed(old.as_deref(), new)
-        {
-            return Some(Guarded::Refuse(format!(
-                "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component"
-            )));
+        let new = TextDiff::apply(old.as_deref(), diffs());
+        if name.eq_ignore_ascii_case(META_FILE) {
+            if let Some(field) = new
+                .as_deref()
+                .and_then(|new| ScopeHelpers::review_field_changed(old.as_deref(), new))
+            {
+                return Some(Guarded::Refuse(format!(
+                    "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component"
+                )));
+            }
+            let why = match &new {
+                _ if matches!(info.kind, Some(ToolKind::Delete | ToolKind::Move)) => {
+                    Some("defines the component, and this removes or moves it".to_string())
+                }
+                Some(new) => ScopeHelpers::meta_needs_user(old.as_deref(), new),
+                None => Some("defines the component, and the agent did not send a change that Connor can check".to_string()),
+            };
+            if let Some(why) = why {
+                return Some(Guarded::Ask {
+                    reason: format!("`{}` {why}", self.shown(path)),
+                    protected: true,
+                });
+            }
         }
         if name.eq_ignore_ascii_case(META_FILE) || name.eq_ignore_ascii_case(SPEC_FILE) {
             if self.auto {
@@ -477,7 +522,9 @@ impl CliScope {
                 protected: true,
             });
         }
-        if let (Some(old), Some(new)) = (old.as_deref(), new) {
+        // A change that does not fit the file is judged as the whole new text.
+        let new = new.or_else(|| diffs().next_back().map(|diff| diff.new.clone()));
+        if let (Some(old), Some(new)) = (old.as_deref(), new.as_deref()) {
             let changed = EvidenceGuard::changed_statements(&self.root, &rel, old, new);
             if !changed.is_empty() {
                 return Some(Guarded::Ask {
@@ -640,9 +687,9 @@ mod tests {
         // A diff that changes the owner's review fields is refused.
         std::fs::write(root.join("a/.connor.jsonc"), "{ \"status\": \"draft\" }").unwrap();
         let mut meta = info(ToolKind::Edit, &[root.join("a/.connor.jsonc")]);
-        meta.diffs = vec![(
+        meta.diffs = vec![whole(
             root.join("a/.connor.jsonc"),
-            "{ \"status\": \"approved\" }".to_string(),
+            "{ \"status\": \"approved\" }",
         )];
         assert!(matches!(scope.judge("c2", &meta), Verdict::Deny(_)));
     }
@@ -738,7 +785,6 @@ mod tests {
             (ToolKind::Other, root.join("a/f.txt")),
             (ToolKind::Edit, root.join("b/f.txt")),
             (ToolKind::Edit, root.join("a/.connor.md")),
-            (ToolKind::Edit, root.join("a/.connor.jsonc")),
         ] {
             let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&path)));
             assert_eq!(verdict, Verdict::Allow, "{kind:?}");
@@ -783,6 +829,69 @@ mod tests {
         }
     }
 
+    /// A diff that gives the whole new file.
+    fn whole(path: PathBuf, new: &str) -> TextDiff {
+        TextDiff {
+            path,
+            old: None,
+            new: new.to_string(),
+        }
+    }
+
+    #[test]
+    fn auto_allows_a_component_file_edit_only_when_connor_can_check_it() {
+        let (repo, _) = scope();
+        let root = repo.canonicalize().unwrap();
+        let meta = root.join("a/.connor.jsonc");
+        std::fs::write(&meta, r#"{ "title": "A", "status": "draft" }"#).unwrap();
+        let scope = CliScope::new(&root, ".").unwrap().auto_allow(true);
+        let judge = |kind: ToolKind, diffs: &[(Option<&str>, &str)]| {
+            let mut edit = info(kind, std::slice::from_ref(&meta));
+            edit.diffs = diffs
+                .iter()
+                .map(|(old, new)| TextDiff {
+                    path: meta.clone(),
+                    old: old.map(str::to_string),
+                    new: (*new).to_string(),
+                })
+                .collect();
+            scope.judge("c1", &edit)
+        };
+        let asks = |verdict: &Verdict| matches!(verdict, Verdict::Ask(_));
+        let refused = |verdict: &Verdict| matches!(verdict, Verdict::Deny(_));
+        // The title alone: the whole file, or the part that changes.
+        let title = r#"{ "title": "B", "status": "draft" }"#;
+        assert_eq!(judge(ToolKind::Edit, &[(None, title)]), Verdict::Allow);
+        let part = (Some(r#""title": "A""#), r#""title": "B""#);
+        assert_eq!(judge(ToolKind::Edit, &[part]), Verdict::Allow);
+        // The review fields, also in a second part or as a bare value.
+        let approve = (Some(r#""draft""#), r#""approved""#);
+        for diffs in [&[approve][..], &[part, approve]] {
+            let verdict = judge(ToolKind::Edit, diffs);
+            assert!(refused(&verdict), "{diffs:?}: {verdict:?}");
+        }
+        // What Connor runs outside the sandbox.
+        let hooks = (
+            Some(r#""title": "A""#),
+            r#""hooks": [{ "event": "stop", "command": ["x"] }]"#,
+        );
+        let verdict = judge(ToolKind::Edit, &[hooks]);
+        assert!(
+            matches!(&verdict, Verdict::Ask(ask) if ask.reason.contains("`hooks`")),
+            "{verdict:?}"
+        );
+        // No diff, one that fits no place, or a file that goes away.
+        for (kind, diffs) in [
+            (ToolKind::Edit, &[][..]),
+            (ToolKind::Edit, &[(Some("nowhere"), "x")]),
+            (ToolKind::Delete, &[]),
+            (ToolKind::Move, &[]),
+        ] {
+            let verdict = judge(kind, diffs);
+            assert!(asks(&verdict), "{kind:?} {diffs:?}: {verdict:?}");
+        }
+    }
+
     #[test]
     fn the_strictest_path_of_an_edit_decides() {
         let (repo, _) = scope();
@@ -798,7 +907,7 @@ mod tests {
                 .chain(others.iter().map(|other| root.join(other)))
                 .collect();
             let mut edit = info(ToolKind::Edit, &paths);
-            edit.diffs = vec![(test.clone(), "fn two() { x() }\n".to_string())];
+            edit.diffs = vec![whole(test.clone(), "fn two() { x() }\n")];
             (scope.judge("c1", &edit), {
                 let asking = scope.clone().auto_allow(false);
                 asking.judge("c1", &edit)
@@ -840,8 +949,8 @@ mod tests {
             let spec = scope.judge("c1", &edit("a/.Connor.md"));
             assert_eq!(matches!(spec, Verdict::Ask(_)), !auto, "{spec:?}");
             let mut meta = edit("a/.Connor.jsonc");
-            let text = "{ \"status\": \"approved\" }".to_string();
-            meta.diffs = vec![(root.join("a/.Connor.jsonc"), text)];
+            let text = "{ \"status\": \"approved\" }";
+            meta.diffs = vec![whole(root.join("a/.Connor.jsonc"), text)];
             let verdict = scope.judge("c1", &meta);
             assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
         }

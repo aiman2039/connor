@@ -908,7 +908,7 @@ async fn auto_permissions_run_out_of_scope_and_spec_writes() {
 }
 
 #[tokio::test]
-async fn auto_permissions_run_a_command_the_sandbox_stopped_without_the_sandbox() {
+async fn auto_permissions_ask_before_a_command_leaves_the_sandbox() {
     if crate::agent::Sandbox::detect() == crate::agent::Sandbox::None {
         crate::scope::test_skip::skipped("no OS sandbox");
         return;
@@ -930,7 +930,15 @@ async fn auto_permissions_run_a_command_the_sandbox_stopped_without_the_sandbox(
         .send(&mut f.thread, "touch b", &mut |e| events.push(e))
         .await
         .unwrap();
-    assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+    assert!(
+        matches!(end, RunEnd::Paused(Approval::Unsandboxed { .. })),
+        "{end:?}"
+    );
+    assert!(!f.root.join("b/x").exists());
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
     assert!(f.root.join("b/x").exists());
 }
 

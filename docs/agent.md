@@ -38,8 +38,8 @@ The `permissions` setting (`CONNOR_PERMISSIONS`, default `auto`; see [Settings](
 decides what happens to a call that needs approval:
 
 - `auto`: commands, MCP tool calls and writes outside the scope run as if you allowed
-  them once. Commands still run in the OS sandbox; a command the sandbox stops runs
-  without the sandbox, unless an `ask` rule matches it.
+  them once. Commands still run in the OS sandbox. A command that the sandbox stops asks
+  before it runs without the sandbox, unless an `allow` rule matches it.
 - `ask`: each one stops and asks, as in the table below. `web_fetch` asks too, once for
   each new host: any allow holds for that host for the rest of the thread (`/scope` lists
   it and takes it back). Plan mode asks nothing for it.
@@ -47,7 +47,9 @@ decides what happens to a call that needs approval:
 The names of protected files and folders count in any case (`.connor/Settings.local.jsonc`
 is the local settings file too).
 
-These hold in both modes: plan mode stays read-only; the API snapshot and local settings ask; an `ask`
+These hold in both modes: plan mode stays read-only; the API snapshot and local settings ask;
+a change of what Connor runs (`hooks`, `checks`, `mcp`, `scripts`, `copy` in `.connor.jsonc`)
+asks, and so does an edit of that file by an agent CLI that Connor cannot check; an `ask`
 rule stops its command also without the sandbox; the turn-end gate holds the turn;
 agents never change `status`, `factsHash` or `facts`; nothing from an untrusted repo
 runs. The setting is read from the managed file, the variable, `~/.connor/permissions.jsonc`
@@ -515,6 +517,9 @@ See what all worktrees of the repo are for, and remove the ones that are done:
   is removed too, unless it is locked by something other than a process that ended.
 - A build folder is an ignored folder with a `CACHEDIR.TAG`.
 
+In `connor tui`, `/worktree list` and `/worktree clean [--all] [--builds]` do the same, also
+without an open thread. `clean` shows the preview and removes only after you confirm.
+
 Or apply it from Connor, with a preview first ("Apply to main checkout"):
 
 - `connor tui`: `/worktree apply [ff|merge|cherry-pick]`.
@@ -963,7 +968,7 @@ asked as usual.
 `scripts/hooks/connor-check.sh` in this repo is an opt-in `turn_end` hook that sends the
 agent back when `connor check` has findings. It is not on by default because it is slow.
 
-`/hooks` lists the thread's hooks with the folder that lists each one and its last
+`/hooks` lists the thread's hooks (without a thread: those of the next one) with the folder that lists each one and its last
 result: blocked, allowed, context, failed or ok, when, and the first line of the text. The last
 result is kept in memory per process (`connor tui`) and is keyed by event, command and
 tools.

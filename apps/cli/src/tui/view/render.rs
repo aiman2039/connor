@@ -342,7 +342,7 @@ impl Render {
         let about = if app.status.scope == "." || app.status.scope.is_empty() {
             format!("It can read and edit files in {scope}.")
         } else if app.status.permission == "auto" {
-            format!("It works in {scope}. It can also edit other files without asking.")
+            format!("It works in {scope}. It can also edit most other files without asking.")
         } else {
             format!("It can edit files in {scope} and asks before touching anything else.")
         };
@@ -1888,7 +1888,7 @@ mod tests {
         app.status.permission = "auto".into();
         let text = sized(&app, 60, 24).join(" ");
         assert!(!text.contains("asks before"), "{text}");
-        assert!(text.contains("It can also edit other files"), "{text}");
+        assert!(text.contains("It can also edit most other"), "{text}");
         app.move_recent(1);
         shows(
             &sized(&app, 60, 24).join("\n"),

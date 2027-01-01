@@ -12,9 +12,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("base", ArgKind::Text)])
     .details(
-        "Diffs the thread's worktree against the commit it started from (or the thread's checkout against the git rev `base`; a thread in the main tree needs one, e.g. `/review HEAD`), runs `connor check` (all stages) for the components the diff touches, and asks the thread's model for findings: file, line, severity, title, detail, suggestion. Large files are skipped and listed. Enter on a finding shows its code; \"Send these findings to Connor\" adds the findings as a `[context]` note, so your next message can say \"fix these\".",
+        "Diffs the thread's worktree against the commit it started from (or the thread's checkout against the git rev `base`; a thread in the main tree needs one, e.g. `/review HEAD`; so does a review without a thread, which reads the main checkout with the model of the next thread), runs `connor check` (all stages) for the components the diff touches, and asks the thread's model for findings: file, line, severity, title, detail, suggestion. Large files are skipped and listed. Enter on a finding shows its code; \"Send these findings to Connor\" adds the findings as a `[context]` note, so your next message can say \"fix these\".",
     )
-    .needs_thread(),
+    .needs_thread_but(&["*"]),
     CommandSpec::new(
         "bisect",
         CommandGroup::Review,

@@ -179,6 +179,8 @@ pub struct Controller {
     scip: Arc<ScipIndex>,
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
+    /// `/worktree list` and `/worktree clean` on a worker.
+    cleanup: commands::CleanupJobs,
     init: commands::InitState,
     /// What other `/init` runs left for the user.
     init_aside: Vec<commands::InitState>,
@@ -319,6 +321,7 @@ impl Controller {
             check: None,
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
+            cleanup: commands::CleanupJobs::default(),
             init: commands::InitState::default(),
             init_aside: Vec::new(),
             review: commands::ReviewJobs::default(),
@@ -450,6 +453,7 @@ impl Controller {
         }
         self.poll_check();
         self.poll_mcp_restart();
+        self.poll_cleanup();
         self.poll_init();
         self.poll_start();
         if let Some(start) = &self.app.startup

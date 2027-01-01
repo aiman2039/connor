@@ -2,6 +2,8 @@
 //! `/model`, `/effort` and `/window` set what the next new thread starts with. They save the
 //! choice in the user settings file, so the next start of Connor has it too.
 
+use std::sync::Arc;
+
 use connor_backend::agent::{
     CLI_PROVIDER_PREFIX, CliStates, HandoffHelpers, RunLimits, StatusHelpers, StatusInput,
     ThreadHeader, ThreadStatus,
@@ -10,11 +12,12 @@ use connor_backend::commands::ParsedCommand;
 use connor_backend::config::{LayeredSettings, SETTING_KEYS};
 use connor_backend::llm::{
     AgentModels, ApiAccount, CatalogCache, DefaultProvider, InstanceStatus, LlmError, ModelChoice,
-    ModelSettings, PriceTable, Provider, ProviderInstances, SystemHost,
+    ModelClient, ModelSettings, PriceTable, Provider, ProviderInstances, SystemHost,
 };
 
 use super::Controller;
 use super::account::AfterKey;
+use crate::tui::controller::NewThreadModel;
 use crate::tui::sheet::{
     Sheet, SheetChoice, SheetHelpers, SheetItem, SheetKind, SheetRow, TYPED_ROW,
 };
@@ -1003,28 +1006,44 @@ impl Controller {
     }
 
     /// The open thread's provider and model, or the next new thread's.
-    pub(super) fn refresh_agent(&self, raw: &str) -> Result<ThreadHeader, String> {
-        let mut header = self
-            .open
-            .as_ref()
-            .ok_or("Open a thread first")?
-            .header
-            .clone();
+    pub(super) fn refresh_agent(&self, raw: &str) -> Result<NewThreadModel, String> {
         if raw == "thread" {
-            return Ok(header);
+            return self.chosen_model();
         }
+        let effort = self.open.as_ref().and_then(|o| o.header.effort.clone());
         if CliStates::instance_of(raw).is_some() {
             Self::locked(Some(raw), None, None)?;
-            header.provider = raw.to_string();
-            header.model = String::new();
-        } else {
-            let choice = ModelChoice::parse(raw, &self.current_choice().account())
-                .map_err(|e| e.to_string())?;
-            header.provider = choice.account().label();
-            header.model = choice.model;
-            Self::locked(Some(&header.provider), Some(&header.model), None)?;
+            return Ok((raw.to_string(), String::new(), effort));
         }
-        Ok(header)
+        let choice =
+            ModelChoice::parse(raw, &self.current_choice().account()).map_err(|e| e.to_string())?;
+        let provider = choice.account().label();
+        Self::locked(Some(&provider), Some(&choice.model), None)?;
+        Ok((provider, choice.model, effort))
+    }
+
+    /// Provider, model and effort of the open thread, else of the next new one.
+    fn chosen_model(&self) -> Result<NewThreadModel, String> {
+        match &self.open {
+            Some(open) => Ok((
+                open.header.provider.clone(),
+                open.header.model.clone(),
+                open.header.effort.clone(),
+            )),
+            None => self.new_thread_model().map(|(model, _)| model),
+        }
+    }
+
+    /// The client and the model of the open thread, else of the next new one: for a model
+    /// call that belongs to no thread.
+    pub(super) fn thread_model(&self) -> Result<(Arc<ModelClient>, String), String> {
+        let (provider, model, effort) = self.chosen_model()?;
+        let client = match &self.open {
+            Some(open) => open.client.clone(),
+            None => self.client_on(&provider, effort.as_deref()),
+        };
+        let client = client.map_err(|reason| format!("cannot call the model: {reason}"))?;
+        Ok((client, model))
     }
 
     fn current_choice(&self) -> ModelChoice {

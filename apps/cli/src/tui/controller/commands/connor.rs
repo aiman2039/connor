@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 
 use connor_backend::agent::{
-    AcceptRequest, ChangeRequest, GrantHelpers, PermissionFile, PermissionStore, PermissionsView,
-    RequestStatus, RequestStore, ScopeView,
+    AcceptRequest, AgentThread, ChangeRequest, GrantHelpers, PermissionFile, PermissionStore,
+    PermissionsView, RequestStatus, RequestStore, ScopeView,
 };
 use connor_backend::check::{CheckHelpers, CheckTarget, ComponentFindings};
 use connor_backend::commands::ParsedCommand;
@@ -430,10 +430,11 @@ impl Controller {
     }
 
     fn scope_view(&self) -> Result<ScopeView, String> {
-        let thread = self
-            .open
-            .as_ref()
-            .ok_or("`/scope` needs an open thread")?
+        let Some(open) = &self.open else {
+            let next = AgentThread::new(String::new(), self.scope(), String::new());
+            return Ok(GrantHelpers::scope_view(&self.root, &next));
+        };
+        let thread = open
             .run
             .thread()
             .ok_or("the scope shows when the run ends")?;

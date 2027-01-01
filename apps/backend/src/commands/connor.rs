@@ -34,9 +34,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("revoke <item>", ArgKind::Text)])
     .details(
-        "Shows the thread's scope, the components from the root down to it, what the agent may write without asking, and the remembered approvals (folders, commands, MCP tools). `/scope revoke <item>` forgets one (its number in the list, or its text); revoking a folder narrows the scope back. The scope widens only when you choose \"allow always\" on a write.",
+        "Shows the thread's scope, the components from the root down to it, what the agent may write without asking, and the remembered approvals (folders, commands, MCP tools). `/scope revoke <item>` forgets one (its number in the list, or its text); revoking a folder narrows the scope back. Without a thread it shows the scope of the next one. The scope widens only when you choose \"allow always\" on a write.",
     )
-    .needs_thread()
+    .needs_thread_but(&[""])
     .read_only(),
     CommandSpec::new(
         "permissions",
