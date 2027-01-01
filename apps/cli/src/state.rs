@@ -64,9 +64,9 @@ impl StateCommand {
 pub(crate) struct SessionData;
 
 impl SessionData {
-    /// Adds the keys that `~/.connor/settings.jsonc` does not have yet, as comments; the
-    /// file is made when it is missing. Prints nothing when all is well; never changes what
-    /// is already in the file.
+    /// Brings Connor's comments in `~/.connor/settings.jsonc` up to date; the file is made
+    /// when it is missing. Prints nothing when all is well; never changes a value or a
+    /// comment of the user.
     pub(crate) fn update_settings() {
         let Some(home) = UserHome::dir() else {
             return;

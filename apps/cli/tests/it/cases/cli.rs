@@ -18,7 +18,10 @@ fn fixture(files: &[(&str, &str)]) -> connor_backend::scope::TestRepo {
 }
 
 fn connor(args: &[&str]) -> Output {
+    // `init` updates the settings file of the home folder: never the real one.
+    let home = connor_backend::scope::TestRepo::new("cli-home");
     Command::new(env!("CARGO_BIN_EXE_connor"))
+        .test_home(&home)
         .args(args)
         .output()
         .unwrap()

@@ -39,8 +39,9 @@ pub const USER_FILE: &str = ".connor/settings.jsonc";
 const USER_HEADER: &str = "// Your Connor settings, for every repo. Remove `//` before a line to change it.\n// All keys: https://github.com/aiman2039/connor/blob/master/docs/agent.md#settings\n";
 
 /// Every key of [`USER_FILE`]: the top-level key, the comment above its example, and the
-/// example as a comment (the template). [`LayeredSettings::update_user_file`] adds the
-/// lines of a key that a file has neither as a value nor as a comment.
+/// example as a comment (the template). [`LayeredSettings::update_user_file`] keeps these
+/// lines current in a file. When you change a line here, add the old one to
+/// [`OLD_USER_COMMENTS`].
 const USER_KEY_COMMENTS: [(&str, &[&str]); 12] = [
     (
         "model",
@@ -130,6 +131,27 @@ const USER_KEY_COMMENTS: [(&str, &[&str]); 12] = [
             "  // Provider key variables an MCP server may receive (docs/agent.md \"MCP servers\").",
             "  // \"mcp\": { \"passKeys\": { \"docs\": [\"ANTHROPIC_API_KEY\"] } }",
         ],
+    ),
+];
+
+/// Lines of earlier templates, by key: an update replaces them with [`USER_KEY_COMMENTS`].
+const OLD_USER_COMMENTS: [(&str, &str); 5] = [
+    ("context", r#"// "context": { "window": 150000 },"#),
+    (
+        "permissions",
+        r#"// "permissions": "auto", // "ask": stop before each call that needs approval"#,
+    ),
+    (
+        "steps",
+        r#"// "steps": "short", // the agent's steps in the chat: "each" (one line each), "full""#,
+    ),
+    (
+        "threads",
+        r#"// "threads": { "costCap": 10, "cliRuns": 10 } // of one lead: USD, and CLI runs"#,
+    ),
+    (
+        "threads",
+        r#"// "threads": { "cliRuns": 10 } // runs of CLI children of one lead"#,
     ),
 ];
 
@@ -420,11 +442,10 @@ impl LayeredSettings {
         }
     }
 
-    /// Adds the commented lines ([`USER_KEY_COMMENTS`]) of the keys that [`USER_FILE`] does
-    /// not have yet, as values nor as comments; makes the file when it is missing. Never
-    /// changes, moves or removes anything already in the file: lines are added before its
-    /// closing `}`, and only after the old and the new text parse to the same values. A
-    /// file that is not a valid JSONC object is left alone. True when it changed the file.
+    /// Brings the comments of [`USER_FILE`] up to date with [`USER_KEY_COMMENTS`]; makes the
+    /// file when it is missing. Only lines that Connor wrote are replaced: values and the
+    /// user's own comments stay. A file that is not a valid JSONC object is left alone. True
+    /// when it changed the file.
     pub fn update_user_file(home: &Path) -> std::io::Result<bool> {
         let path = home.join(USER_FILE);
         // The file can be a link into a dotfiles folder: the link stays.
@@ -436,112 +457,137 @@ impl LayeredSettings {
             }
             Err(err) => return Err(err),
         };
-        let Some(new) = Self::added_user_text(&text) else {
+        let Some(new) = Self::updated_user_text(&text) else {
             return Ok(false);
         };
         crate::scope::AtomicFile::write(&real, new.as_bytes())?;
         Ok(true)
     }
 
-    /// `text` with the comment lines of the keys it has neither as a value nor as a comment,
-    /// added before the closing `}` of its top-level object. `None` when there is nothing to
-    /// add, the text is not a JSONC object, or the check before writing fails.
-    fn added_user_text(text: &str) -> Option<String> {
-        let Value::Object(have) =
-            jsonc_parser::parse_to_serde_value(text, &Default::default()).ok()??
-        else {
+    /// `text` with the current comment lines of every key. A key whose lines are all there
+    /// stays as it is. Else its Connor lines go, and the current ones are put above the
+    /// key's value, or where its comment was, or before the closing `}`. `None` when there is
+    /// nothing to change, the text is not a JSONC object, or a value would change.
+    fn updated_user_text(text: &str) -> Option<String> {
+        use jsonc_parser::common::Ranged as _;
+        use jsonc_parser::{CollectOptions, CommentCollectionStrategy};
+        let value = |text: &str| {
+            jsonc_parser::parse_to_serde_value(text, &Default::default())
+                .ok()
+                .flatten()
+        };
+        let old_value = value(text)?;
+        let collect = CollectOptions {
+            comments: CommentCollectionStrategy::Separate,
+            tokens: false,
+        };
+        let parsed = jsonc_parser::parse_to_ast(text, &collect, &Default::default()).ok()?;
+        let Some(jsonc_parser::ast::Value::Object(top)) = parsed.value else {
             return None;
         };
-        let commented = |key: &str| {
-            let named = format!("\"{key}\"");
-            text.lines().any(|line| {
-                let line = line.trim_start();
-                line.starts_with("//") && line.contains(&named)
-            })
+        // The start of the line of `at`, when only spaces are before it.
+        let line_start = |at: usize| {
+            let start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+            text[start..at].trim().is_empty().then_some(start)
         };
-        let mut add: Vec<&str> = Vec::new();
+        // The `//` lines of the top-level object itself: line start to (line end, comment).
+        let mut comments: BTreeMap<usize, (usize, &str)> = BTreeMap::new();
+        for comment in parsed.comments.iter().flat_map(|map| map.values()) {
+            for comment in comment.iter() {
+                let range = comment.range();
+                let inside = |outer: &jsonc_parser::common::Range| {
+                    outer.start < range.start && range.end < outer.end
+                };
+                if comment.kind() != jsonc_parser::ast::CommentKind::Line
+                    || !inside(&top.range)
+                    || top.properties.iter().any(|prop| inside(&prop.range))
+                {
+                    continue;
+                }
+                if let Some(start) = line_start(range.start) {
+                    let end = text[range.end..]
+                        .find('\n')
+                        .map_or(text.len(), |newline| range.end + newline + 1);
+                    comments.insert(start, (end, text[range.start..range.end].trim_end()));
+                }
+            }
+        }
+        let connor_line = |key: &str, line: &str| {
+            USER_KEY_COMMENTS
+                .iter()
+                .any(|(k, lines)| *k == key && lines.iter().any(|own| own.trim() == line))
+                || OLD_USER_COMMENTS.contains(&(key, line))
+        };
+        let close = top.range.end - 1;
+        // (from, to, new text), and per place in the order of the template.
+        let mut edits: Vec<(usize, usize, String)> = Vec::new();
         for (key, lines) in USER_KEY_COMMENTS {
-            if have.contains_key(key) || commented(key) {
+            let found: Vec<&str> = comments.values().map(|(_, line)| *line).collect();
+            if found
+                .windows(lines.len())
+                .any(|found| found.iter().zip(lines).all(|(a, b)| *a == b.trim()))
+            {
                 continue;
             }
-            add.extend_from_slice(lines);
+            let stale: Vec<(usize, usize)> = comments
+                .iter()
+                .filter(|(_, (_, line))| connor_line(key, line))
+                .map(|(start, (end, _))| (*start, *end))
+                .collect();
+            let above_value = top
+                .properties
+                .iter()
+                .find(|prop| prop.name.as_str() == key)
+                .and_then(|prop| line_start(prop.range.start))
+                .map(|mut at| {
+                    // The user's own comment stays next to the value.
+                    while let Some((start, (_, line))) = comments.range(..at).next_back()
+                        && comments[start].0 == at
+                        && !USER_KEY_COMMENTS.iter().any(|(k, _)| connor_line(k, line))
+                    {
+                        at = *start;
+                    }
+                    at
+                });
+            let users_comment = || {
+                let named = format!("\"{key}\"");
+                comments
+                    .iter()
+                    .find(|(_, (_, line))| {
+                        line.trim_start_matches('/')
+                            .trim_start()
+                            .starts_with(&named)
+                    })
+                    .map(|(start, _)| *start)
+            };
+            let at = above_value
+                .or_else(|| stale.first().map(|(start, _)| *start))
+                .or_else(users_comment)
+                .unwrap_or(close);
+            edits.push((at, at, format!("{}\n", lines.join("\n"))));
+            edits.extend(
+                stale
+                    .into_iter()
+                    .map(|(from, to)| (from, to, String::new())),
+            );
         }
-        if add.is_empty() {
+        if edits.is_empty() {
             return None;
         }
-        let close = Self::root_close(text)?;
-        let (before, after) = text.split_at(close);
-        let mut inserted = String::new();
-        if !before.ends_with('\n') {
-            inserted.push('\n');
-        }
-        for line in &add {
-            inserted.push_str(line);
-            inserted.push('\n');
-        }
-        let new = format!("{before}{inserted}{after}");
-        // The check before a write: the new text without the added lines is the old text,
-        // byte for byte, and both parse to the same JSON value, so no value the user set
-        // changed. Any doubt leaves the file as it is.
-        let old_value = jsonc_parser::parse_to_serde_value(text, &Default::default()).ok()?;
-        let new_value = jsonc_parser::parse_to_serde_value(&new, &Default::default()).ok()?;
-        let same_text = before.len() + after.len() == text.len()
-            && new.len() == before.len() + inserted.len() + after.len()
-            && new.starts_with(before)
-            && new[before.len() + inserted.len()..] == *after
-            && new[before.len()..before.len() + inserted.len()] == *inserted;
-        (same_text && old_value == new_value).then_some(new)
-    }
-
-    /// `text`'s top-level object closing `}`: skips strings and comments (`//`, `/* */`) and
-    /// counts the braces. `None` when the braces do not balance.
-    fn root_close(text: &str) -> Option<usize> {
-        let bytes = text.as_bytes();
-        let mut depth = 0usize;
-        let mut i = 0;
-        let mut in_string = false;
-        let mut escaped = false;
-        while i < bytes.len() {
-            let byte = bytes[i];
-            if in_string {
-                if escaped {
-                    escaped = false;
-                } else if byte == b'\\' {
-                    escaped = true;
-                } else if byte == b'"' {
-                    in_string = false;
-                }
-                i += 1;
-                continue;
+        // Stable: at one place the new lines keep their order and go before a removal.
+        edits.sort_by_key(|(from, to, _)| (*from, *to));
+        let mut new = String::new();
+        let mut done = 0;
+        for (from, to, lines) in edits {
+            new.push_str(&text[done..from]);
+            if !lines.is_empty() && !new.is_empty() && !new.ends_with('\n') {
+                new.push('\n');
             }
-            match byte {
-                b'"' => in_string = true,
-                b'/' if bytes.get(i + 1) == Some(&b'/') => {
-                    while i < bytes.len() && bytes[i] != b'\n' {
-                        i += 1;
-                    }
-                    continue;
-                }
-                b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                    i += 2;
-                    while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                        i += 1;
-                    }
-                    i = (i + 2).min(bytes.len());
-                    continue;
-                }
-                b'{' => depth += 1,
-                b'}' => {
-                    depth = depth.checked_sub(1)?;
-                    if depth == 0 {
-                        return Some(i);
-                    }
-                }
-                _ => {}
-            }
-            i += 1;
+            new.push_str(&lines);
+            done = to;
         }
-        None
+        new.push_str(&text[done..]);
+        (value(&new)? == old_value).then_some(new)
     }
 
     /// Writes `values` (dotted key, value) into the user file; `None` removes the key. The
