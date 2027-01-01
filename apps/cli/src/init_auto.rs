@@ -103,7 +103,7 @@ impl InitAutoCommand {
         )?;
         let report = AutoReport::finish(analysis, &mut outcome, args.refresh)?;
         if !args.dry_run {
-            crate::state::SessionData::update_settings();
+            crate::state::SessionData::update_user_files();
         }
         Self::print(&outcome);
         let _ = write!(std::io::stdout(), "{}", report.lines());

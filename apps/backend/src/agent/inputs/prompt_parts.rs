@@ -263,8 +263,8 @@ impl PromptParts {
             }
             for path in &context.files {
                 if !all.iter().any(|p| p.is_file() && p.name == *path) {
-                    let text = Self::pin_path(root, path).and_then(|_| {
-                        let text = Self::read_pin(&Self::file_root(root, path), path)?;
+                    let text = Self::pin_path(root, path).and_then(|real| {
+                        let text = Self::read_pin(&Self::file_root(root, &real), &real)?;
                         Ok(format!("FILE OF THE USER `{path}`:\n{}", text.trim_end()))
                     });
                     all.push(part(from, Self::file_source(path), path, text));

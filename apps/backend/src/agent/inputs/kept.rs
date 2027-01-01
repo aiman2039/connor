@@ -2,16 +2,41 @@
 //! user has them: they are in the home folder, not in the repo, and outlive a thread.
 //!
 //! `~/.connor/repos/<repo>/context.json` is for one project, `~/.connor/context.json` for
-//! all. A file is kept by its path and read each time.
+//! all. A file is kept by its path and read each time. Both are JSONC: Connor puts a comment
+//! on each key, and the user can edit them by hand.
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use serde::Deserialize;
 
 use super::prompt_parts::{MAX_PINS, PromptParts};
+use crate::config::{CommentedFile, EmptyValue};
 use crate::scope::{AtomicFile, RepoTrust, UserState};
 
 const FILE: &str = "context.json";
+/// The file for all projects, in the home folder.
+const USER_FILE: &str = ".connor/context.json";
+
+/// Every key of the file with its comment. When you change a line here, add the old one to
+/// `old` of [`KeptFor::comments`].
+const KEY_COMMENTS: [(&str, &[&str]); 2] = [
+    (
+        "texts",
+        &[
+            "  // Texts that go with every message, at most 8.",
+            "  // \"texts\": [\"Be brief and concise.\"],",
+        ],
+    ),
+    (
+        "files",
+        &[
+            "  // Files whose text goes with every message, at most 8 of 16 KB each. A path",
+            "  // starts with `/` or `~/`, or is relative to the repo.",
+            "  // \"files\": [\"~/notes/style.md\"],",
+        ],
+    ),
+];
 
 /// The threads that get it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,12 +47,30 @@ pub enum KeptFor {
     Everywhere,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl KeptFor {
+    fn comments(self) -> CommentedFile {
+        CommentedFile {
+            header: match self {
+                Self::Project => {
+                    "// Your context for every thread of this project; only you have it.\n// `/context` in `connor tui` changes it too.\n// More: https://github.com/aiman2039/connor/blob/master/docs/agent.md#what-goes-with-your-messages-context\n"
+                }
+                Self::Everywhere => {
+                    "// Your context for every thread of every project; only you have it.\n// `/context` in `connor tui` changes it too.\n// More: https://github.com/aiman2039/connor/blob/master/docs/agent.md#what-goes-with-your-messages-context\n"
+                }
+            },
+            keys: &KEY_COMMENTS,
+            old: &[],
+            empty: Some(EmptyValue::List),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct KeptContext {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub texts: Vec<String>,
     /// Repo-relative, or absolute.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub files: Vec<String>,
 }
 
@@ -43,22 +86,55 @@ impl KeptContext {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(err) => return Err(format!("cannot read `{}`: {err}", path.display())),
         };
-        serde_json::from_str(&text).map_err(|err| format!("`{}`: {err}", path.display()))
+        let failed = |err: String| format!("`{}`: {err}", path.display());
+        let value = jsonc_parser::parse_to_serde_value(&text, &Default::default())
+            .map_err(|err| failed(err.to_string()))?
+            .ok_or_else(|| failed("the file is empty".to_string()))?;
+        serde_json::from_value(value).map_err(|err| failed(err.to_string()))
     }
 
-    /// Reads it, changes it and saves it.
+    /// Makes the file for all projects when it is missing, with every key and its comment,
+    /// and brings Connor's comments in it up to date. True when it changed the file.
+    pub fn update_user_file(home: &Path) -> std::io::Result<bool> {
+        KeptFor::Everywhere.comments().update(&home.join(USER_FILE))
+    }
+
+    /// Reads it, changes it and saves it; the user's comments stay.
     pub fn change(
         root: &Path,
         kept: KeptFor,
         change: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut all = Self::load(root, kept)?;
+        let old = Self::load(root, kept)?;
+        let mut all = old.clone();
         change(&mut all)?;
         let failed = |err: std::io::Error| format!("cannot save the context: {err}");
         UserState::ensure(root).map_err(failed)?;
         let path = Self::path(root, kept).ok_or("cannot find the home folder (HOME is not set)")?;
-        let text = serde_json::to_string_pretty(&all).map_err(|err| err.to_string())?;
-        AtomicFile::write(&path, format!("{text}\n").as_bytes()).map_err(failed)
+        kept.comments().update(&path).map_err(failed)?;
+        // The file can be a link into a dotfiles folder: the link stays.
+        let path = std::fs::canonicalize(&path).map_err(failed)?;
+        let text = std::fs::read_to_string(&path).map_err(failed)?;
+        let invalid = || format!("`{}` is not a JSONC object", path.display());
+        let file = CstRootNode::parse(&text, &Default::default()).map_err(|_| invalid())?;
+        let top = file.object_value().ok_or_else(invalid)?;
+        for (key, before, after) in [
+            ("texts", &old.texts, &all.texts),
+            ("files", &old.files, &all.files),
+        ] {
+            if before == after {
+                continue;
+            }
+            let list = after.iter().cloned().map(CstInputValue::String).collect();
+            let list = CstInputValue::Array(list);
+            match top.get(key) {
+                Some(prop) => prop.set_value(list),
+                None => {
+                    top.append(key, list);
+                }
+            }
+        }
+        AtomicFile::write(&path, file.to_string().as_bytes()).map_err(failed)
     }
 
     /// See [`PromptParts::set_text`].
@@ -102,6 +178,42 @@ impl KeptContext {
 mod tests {
     use super::*;
     use crate::scope::TestRepo;
+
+    #[test]
+    fn the_file_has_every_key_with_its_comment_and_keeps_the_users_lines() {
+        let root = TestRepo::new("kept-comments").canonical();
+        let home = TestRepo::home_of(&root).unwrap();
+        let path = home.join(USER_FILE);
+        assert!(KeptContext::update_user_file(&home).unwrap());
+        assert!(!KeptContext::update_user_file(&home).unwrap());
+        assert_eq!(KeptContext::path(&root, KeptFor::Everywhere).unwrap(), path);
+        let made = std::fs::read_to_string(&path).unwrap();
+        let want = format!(
+            "{{\n{}\n  \"texts\": [],\n{}\n  \"files\": []\n}}\n",
+            KEY_COMMENTS[0].1.join("\n"),
+            KEY_COMMENTS[1].1.join("\n"),
+        );
+        assert!(made.ends_with(&want), "{made}");
+        let load = || KeptContext::load(&root, KeptFor::Everywhere).unwrap();
+        assert_eq!(load(), KeptContext::default());
+
+        // A file of an older version, with a line of the user.
+        std::fs::write(&path, "{\n  // mine\n  \"texts\": [\"one\"]\n}\n").unwrap();
+        KeptContext::change(&root, KeptFor::Everywhere, |all| all.set_text(None, "two")).unwrap();
+        assert_eq!(load().texts, ["one", "two"]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        for part in ["// mine", "\"files\": []"] {
+            assert!(text.contains(part), "{part} in {text}");
+        }
+        for (key, lines) in KEY_COMMENTS {
+            assert_eq!(
+                text.matches(&lines.join("\n")).count(),
+                1,
+                "{key} in {text}"
+            );
+        }
+        assert!(!KeptContext::update_user_file(&home).unwrap());
+    }
 
     #[test]
     fn a_broken_file_is_said_and_never_written_over() {
