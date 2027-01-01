@@ -27,6 +27,7 @@ use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
 use super::search::{GLOB_TOOL, GREP_TOOL, SearchToolHelpers};
 use super::todo::TodoHelpers;
 use super::ts_verify::TsVerifyHelpers;
+use super::web_tool::{WEB_TOOL, WebToolHelpers};
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
 use crate::api::BASELINE_FILE;
@@ -99,6 +100,8 @@ const PLAN_TOOLS: &[&str] = &[
     "stop_thread",
     // It reads or stops what `run_command` was allowed to start.
     super::jobs::OUTPUT_TOOL,
+    // Reading a public web page changes nothing.
+    WEB_TOOL,
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
@@ -109,6 +112,7 @@ const PARALLEL_TOOLS: &[&str] = &[
     GREP_TOOL,
     "load_rules",
     SCIP_TOOL,
+    WEB_TOOL,
 ];
 /// Flags that make an allowlisted command write files or run other programs.
 const DENIED_FLAGS: &[&str] = &[
@@ -307,6 +311,7 @@ impl ToolHelpers {
             super::ask::AskHelpers::spec(),
             CheckToolHelpers::spec(),
             ScipToolHelpers::spec(),
+            WebToolHelpers::spec(),
         ]
     }
 
@@ -382,6 +387,9 @@ impl ToolHelpers {
             GREP_TOOL => SearchToolHelpers::grep(ctx.workspace_root, ctx.scope, input)
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
             SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
+                .await
+                .map(|text| ToolOutcome::ok(Self::cap(text))),
+            WEB_TOOL => WebToolHelpers::run(input)
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
             "delegate" | "todo" | "propose_plan" | "spawn_thread" | "list_threads"
@@ -1770,6 +1778,7 @@ pub(crate) mod tests {
             GREP_TOOL,
             "load_rules",
             SCIP_TOOL,
+            WEB_TOOL,
         ] {
             assert!(ToolHelpers::runs_in_parallel(name, &json!({})), "{name}");
         }
@@ -2307,5 +2316,42 @@ pub(crate) mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// `web_fetch` checks its arguments before it touches the network.
+    #[tokio::test]
+    async fn web_fetch_checks_its_arguments_first() {
+        let root = repo();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: ".",
+            thread_id: "t1",
+            jobs: None,
+        };
+        let out = ToolHelpers::execute(&ctx, WEB_TOOL, &json!({}), Gate::Check).await;
+        assert_eq!(content(&out), ("`url` must be a non-empty string", true));
+        let out = ToolHelpers::execute(
+            &ctx,
+            WEB_TOOL,
+            &json!({ "url": "https://example.com", "format": "pdf" }),
+            Gate::Check,
+        )
+        .await;
+        assert_eq!(
+            content(&out),
+            ("`format` must be `markdown` or `text`, not `pdf`", true)
+        );
+        let out = ToolHelpers::execute(
+            &ctx,
+            WEB_TOOL,
+            &json!({ "url": "ftp://example.com/x" }),
+            Gate::Check,
+        )
+        .await;
+        let (text, is_error) = content(&out);
+        assert!(
+            is_error && text.contains("web_fetch reads `http` and `https` pages only"),
+            "{text}"
+        );
     }
 }

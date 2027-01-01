@@ -459,6 +459,39 @@
           ],
           "additionalProperties": false
         }
+      },
+      {
+        "name": "web_fetch",
+        "description": "Fetch a public web page and return its text: Markdown of the main content (default), or plain text. Reads `http`/`https` only, refuses local, private and cloud metadata addresses, follows at most 5 redirects, and stops at 2 MB or 20 s. Use it instead of `run_command` with `curl`. One call returns at most 20,000 characters; use `offset` for the next part.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "The page address, `http://` or `https://`"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "text"
+              ],
+              "description": "`markdown` (default) or `text`"
+            },
+            "offset": {
+              "type": "integer",
+              "description": "Characters to skip from the start, default 0"
+            },
+            "max_chars": {
+              "type": "integer",
+              "description": "Characters returned, default 20000, at most 100000"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        }
       }
     ],
     "max_tokens": 16000
