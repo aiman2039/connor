@@ -6,7 +6,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 rust-version = "1.101"
 license = "MIT"
@@ -18,7 +18,7 @@ categories = ["command-line-utilities", "development-tools"]
 [workspace.dependencies]
 agent-client-protocol = { version = "=3.5.0", features = ["stdio", "unstable_end_turn_token_usage"] }
 # `version` is for crates.io; keep it the same as `[workspace.package]`.
-connor-backend = { path = "apps/backend", version = "=0.1.8" }
+connor-backend = { path = "apps/backend", version = "=0.1.9" }
 editor = { package = "editor-si", version = "=0.1.0" }
 highlight = { package = "highlight-si", version = "=0.1.0", default-features = false }
 
