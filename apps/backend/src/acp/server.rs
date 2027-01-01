@@ -128,9 +128,25 @@ impl AcpServer {
                 async move |request: PromptRequest, responder, cx: ConnectionTo<Client>| {
                     let shared = on_prompt.clone();
                     let task_cx = cx.clone();
+                    // Read here, in message order: a cancel that comes next ends this prompt.
+                    let slot = shared
+                        .slot(&request.session_id)
+                        .map(|slot| (slot.cancels(), slot));
                     // The turn waits for permission answers: run it outside the dispatch loop.
                     cx.spawn(async move {
-                        let result = Box::pin(Handlers::prompt(&shared, request, task_cx)).await;
+                        let result = match slot {
+                            Ok((cancels, slot)) => {
+                                let run = PromptRun {
+                                    shared: &shared,
+                                    slot: &slot,
+                                    cx: task_cx,
+                                    session_id: request.session_id.clone(),
+                                    cancels,
+                                };
+                                Box::pin(run.run(&request.prompt)).await
+                            }
+                            Err(err) => Err(err),
+                        };
                         responder.respond_with_result(result)
                     })
                 },
@@ -248,26 +264,10 @@ impl Handlers {
         )))
     }
 
-    async fn prompt(
-        shared: &Shared,
-        request: PromptRequest,
-        cx: ConnectionTo<Client>,
-    ) -> Result<agent_client_protocol::schema::v1::PromptResponse, Error> {
-        let slot = shared.slot(&request.session_id)?;
-        PromptRun {
-            shared,
-            slot: &slot,
-            cx,
-            session_id: request.session_id.clone(),
-        }
-        .run(&request.prompt)
-        .await
-    }
-
     fn cancel(shared: &Shared, session_id: &SessionId) {
         if let Ok(slot) = shared.slot(session_id) {
             tracing::info!("session {}: cancel", session_id.0);
-            slot.cancel.cancel();
+            slot.cancel();
         }
     }
 }
@@ -300,5 +300,172 @@ impl Shared {
             .ok_or_else(|| {
                 Error::invalid_params().data(json!(format!("unknown session `{}`", id.0)))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use agent_client_protocol::schema::v1::{
+        ContentBlock, RequestPermissionOutcome, RequestPermissionRequest,
+        RequestPermissionResponse, StopReason,
+    };
+    use tokio::sync::Notify;
+
+    use super::*;
+    use crate::agent::{
+        AgentThread, DisplayHelpers, DisplayItem, ThreadHeader, ThreadOrigin, ThreadQueue,
+        ThreadSaver, ThreadStore,
+    };
+    use crate::llm::{
+        ContentBlock as LlmBlock, Message, ModelResponse, Provider, Role, ScriptedClient,
+        StopReason as LlmStop, Usage,
+    };
+
+    fn reply(block: LlmBlock, stop: LlmStop) -> ModelResponse {
+        ModelResponse {
+            message: Message {
+                role: Role::Assistant,
+                content: vec![block],
+                raw: None,
+            },
+            stop,
+            usage: Usage::default(),
+            notices: Vec::new(),
+        }
+    }
+
+    /// The open session `t` in `root`, on a model that first writes outside its scope.
+    fn server(root: &std::path::Path) -> AcpServer {
+        let text = |text: &str| {
+            let text = text.to_string();
+            reply(LlmBlock::Text { text }, LlmStop::EndTurn)
+        };
+        let write = LlmBlock::ToolUse {
+            id: "c1".into(),
+            name: "write_file".into(),
+            input: json!({ "path": "b/x.txt", "content": "x" }),
+        };
+        let script = vec![
+            reply(write, LlmStop::ToolUse),
+            text("to the third"),
+            text("to the fourth"),
+        ];
+        let server = AcpServer::new(AcpServerInput {
+            instance: None,
+            client: Ok(ModelClient::Scripted(ScriptedClient::new(script))),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            max_steps: 8,
+            compact_at_tokens: 0,
+        });
+        let header = ThreadHeader {
+            id: "t".into(),
+            goal: String::new(),
+            title: None,
+            provider: "anthropic".into(),
+            model: "m".into(),
+            effort: None,
+            created_ms: 0,
+            origin: ThreadOrigin::Root,
+            worktree: None,
+            archived: false,
+            orchestrate: false,
+            wake_on_child_done: false,
+            prompted_by_call: None,
+        };
+        let thread = AgentThread::new("t".into(), "a".into(), String::new());
+        let store = ThreadStore::new(root);
+        store.create(&header, &thread).unwrap();
+        let state = SessionState {
+            thread_root: root.to_path_buf(),
+            root: root.to_path_buf(),
+            _lock: store.lock("t").unwrap(),
+            saver: ThreadSaver::new(store, 0).steered(),
+            header,
+            thread,
+            announced: true,
+        };
+        server.shared.insert("t", state);
+        server
+    }
+
+    #[tokio::test]
+    async fn a_cancel_ends_the_prompts_that_wait_and_a_later_prompt_runs() {
+        let root = crate::scope::TestRepo::new("acp-cancel-waiting").canonical();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        let (asked, answer) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (on_asked, on_answer) = (asked.clone(), answer.clone());
+        let store = ThreadStore::new(&root);
+        let queued = async |count: usize| {
+            let full = async {
+                while ThreadQueue::open(&store).items("t").unwrap().len() < count {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            let wait = tokio::time::timeout(Duration::from_secs(10), full).await;
+            assert!(wait.is_ok(), "{count} prompts wait");
+        };
+        let stops = Client
+            .builder()
+            .on_receive_request(
+                async move |_: RequestPermissionRequest, responder, cx: ConnectionTo<Agent>| {
+                    on_asked.notify_one();
+                    let answer = on_answer.clone();
+                    cx.spawn(async move {
+                        answer.notified().await;
+                        responder.respond(RequestPermissionResponse::new(
+                            RequestPermissionOutcome::Cancelled,
+                        ))
+                    })
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .connect_with(server(&root).agent(), async |cx: ConnectionTo<Agent>| {
+                let prompt = async |text: &str| {
+                    let blocks = vec![ContentBlock::from(text)];
+                    cx.send_request(PromptRequest::new("t", blocks))
+                        .block_task()
+                        .await
+                        .map(|response| response.stop_reason)
+                };
+                let (first, second, third, ()) = tokio::join!(
+                    prompt("first"),
+                    async {
+                        asked.notified().await;
+                        prompt("second").await
+                    },
+                    async {
+                        queued(1).await;
+                        cx.send_notification(CancelNotification::new("t"))?;
+                        prompt("third").await
+                    },
+                    async {
+                        queued(2).await;
+                        answer.notify_one();
+                    },
+                );
+                Ok([first?, second?, third?, prompt("fourth").await?])
+            })
+            .await
+            .unwrap();
+        use StopReason::{Cancelled, EndTurn};
+        assert_eq!(stops, [Cancelled, Cancelled, EndTurn, EndTurn]);
+        assert!(ThreadQueue::open(&store).items("t").unwrap().is_empty());
+        let (_, thread, _) = store.load("t").unwrap();
+        let said: Vec<String> = DisplayHelpers::items(&thread)
+            .into_iter()
+            .filter_map(|item| match item {
+                DisplayItem::Block {
+                    block: LlmBlock::Text { text },
+                    ..
+                } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            said,
+            ["first", "third", "to the third", "fourth", "to the fourth"]
+        );
     }
 }

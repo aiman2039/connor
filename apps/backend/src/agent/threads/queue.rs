@@ -2,11 +2,11 @@
 //! beside the thread log, so they survive a restart and every frontend sees the same list.
 //!
 //! The process that runs the thread (`connor tui`) starts the first queued
-//! message as the next run when a run ends (done, step limit, error or a hook block)
+//! message as the next run when a run ends (done, step limit or a hook block)
 //! ([`ThreadQueue::drains_after`]). The user's own messages go earlier: a steered run
 //! takes them between two steps ([`ThreadSaver::deliver`]), and a turn of an agent
 //! CLI takes them as it starts and while it runs (`acp/client/steer.rs`). A pause for an
-//! approval or a cancel keeps the queue: the user decides. Nothing drains at start-up:
+//! approval, a cancel or an error keeps the queue: the user decides. Nothing drains at start-up:
 //! after a restart a queue waits until the user acts (sends a message, sends the queue,
 //! or drops items), as an interrupted wait waits for Resume.
 
@@ -115,7 +115,8 @@ impl<'s> ThreadQueue<'s> {
     }
 
     /// True when a run that ended so starts the next queued message: every end but a
-    /// pause for an approval and a cancel of the user.
+    /// pause for an approval and a cancel of the user. A run that failed has no [`RunEnd`]:
+    /// it keeps the queue, because the next message would fail too.
     pub fn drains_after(end: &RunEnd) -> bool {
         !matches!(end, RunEnd::Paused(_) | RunEnd::Cancelled)
     }

@@ -166,8 +166,8 @@ says "In the background: …": write as usual, the agent answers and the work go
 stops the work (docs/agent.md "Background work").
 `/queue add <text>` always waits for the end of the run.
 When a run ends, the first message that still waits starts the next run: after a done run,
-a hook block and an error too. A request for your permission holds the queue until you
-answer; a cancel keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
+the step limit and a hook block. A request for your permission holds the queue until you
+answer; a cancel or an error keeps it for you, and the TUI says how to go on. `/queue` lists it (a lead's or the CLI's messages are
 labelled; a lead's wake notes show as `wake: N threads ended`, #780, see
 docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,
 `/queue clear` drops all. History: in memory and in `~/.connor/repos/<repo>/tui-history.jsonl`

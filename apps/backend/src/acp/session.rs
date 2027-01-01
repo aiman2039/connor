@@ -1,6 +1,7 @@
 //! One ACP session = one Connor thread, and one prompt turn on it.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use agent_client_protocol::schema::v1::{
     McpServer, PermissionOption, PermissionOptionKind, PromptResponse, RequestPermissionRequest,
@@ -28,7 +29,9 @@ use crate::scope::{RepoTrust, ScopeHelpers, UserState};
 /// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
 /// sits outside the lock so `session/cancel` reaches a running prompt.
 pub(super) struct SessionSlot {
-    pub cancel: RunCancel,
+    cancel: RunCancel,
+    /// Counts each `session/cancel`: a prompt that came before the last one does not run.
+    cancels: AtomicU64,
     /// The repo root and the thread id, so a prompt that comes while another runs can add
     /// its message to the thread's queue without the state lock.
     pub root: PathBuf,
@@ -58,6 +61,7 @@ impl SessionSlot {
         let (root, id) = (state.root.clone(), state.header.id.clone());
         Self {
             cancel,
+            cancels: AtomicU64::new(0),
             root,
             id,
             state: tokio::sync::Mutex::new(state),
@@ -73,6 +77,17 @@ impl SessionSlot {
 
     pub(super) fn cancelled(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+
+    /// `session/cancel`: stops the running prompt and ends those that wait for it. The
+    /// count goes first, so a prompt that clears the flag too early sees the count.
+    pub(super) fn cancel(&self) {
+        self.cancels.fetch_add(1, Ordering::SeqCst);
+        self.cancel.cancel();
+    }
+
+    pub(super) fn cancels(&self) -> u64 {
+        self.cancels.load(Ordering::SeqCst)
     }
 }
 
@@ -392,6 +407,8 @@ pub(super) struct PromptRun<'a> {
     pub slot: &'a SessionSlot,
     pub cx: ConnectionTo<Client>,
     pub session_id: SessionId,
+    /// [`SessionSlot::cancels`] when the prompt came.
+    pub cancels: u64,
 }
 
 impl PromptRun<'_> {
@@ -408,7 +425,8 @@ impl PromptRun<'_> {
 
     /// A prompt of the editor that comes while this session runs a turn: its text joins the
     /// thread's queue, which the running turn takes at its next step. The answer waits for
-    /// the end of that turn; a message the turn did not take runs now as a prompt of its own.
+    /// the end of that turn; a message the turn did not take runs now as a prompt of its own,
+    /// unless the user cancelled while it waited.
     async fn run_while_busy(&self, input: PromptInput) -> Result<PromptResponse, Error> {
         if !input.images.is_empty() {
             return Err(
@@ -434,7 +452,12 @@ impl PromptRun<'_> {
                 .is_ok_and(|items| items.iter().any(|q| q.id == item.id))
         };
         if !waits {
-            return Ok(PromptResponse::new(AcpStop::EndTurn));
+            let stop = if self.outdated() {
+                AcpStop::Cancelled
+            } else {
+                AcpStop::EndTurn
+            };
+            return Ok(PromptResponse::new(stop));
         }
         {
             let queue = ThreadQueue::open(&store);
@@ -443,12 +466,21 @@ impl PromptRun<'_> {
         self.run_state(&mut state, &input).await
     }
 
+    /// A `session/cancel` came after this prompt.
+    fn outdated(&self) -> bool {
+        self.slot.cancels() != self.cancels
+    }
+
     async fn run_state(
         &self,
         state: &mut SessionState,
         input: &PromptInput,
     ) -> Result<PromptResponse, Error> {
         self.slot.cancel.reset();
+        // After the reset: a cancel that comes later sets the flag again.
+        if self.outdated() {
+            return Ok(PromptResponse::new(AcpStop::Cancelled));
+        }
         let mut stream = UpdateStream {
             cx: self.cx.clone(),
             session_id: self.session_id.clone(),

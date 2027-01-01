@@ -313,15 +313,20 @@ queue, and the thread view lists it (`queued`), so it survives a restart.
     run.
   - `connor chat` and `connor acp` read the queue too (their runs are steered). A prompt
     that an editor sends while its session runs a turn joins the thread's queue instead of
-    an error; the answer waits for the end of that turn.
+    an error; the answer waits for the end of that turn. `session/cancel` also ends the
+    prompts that wait: they leave the queue and answer `cancelled`. A prompt sent after
+    the cancel runs.
 - When a run ends, the process that ran it (`connor tui`) starts the first queued message
-  as the next run (`ThreadQueue::drains_after`): also after a hook block and after an
-  error. The run hands its run lock to the next run, so no other message or client gets in
+  as the next run (`ThreadQueue::drains_after`): also at the step limit and after a hook
+  block. The run hands its run lock to the next run, so no other message or client gets in
   between.
 - A pause for an approval does not drain the queue: the queue waits until the user
   decides. Then the run reads the user's messages after that step. A cancel keeps the
   queue for the user (the TUI says so); nothing is put back in the input. A cancel that
   comes as the run ends keeps the queue too.
+- An error (a bad key, no network) keeps the queue: the next message would fail too. The
+  TUI says so; a child's kept queue shows when you open the child. Repair the cause, then
+  use `/queue send` or send a new message.
 - No model call after a restart without the user: nothing drains at start-up. After
   opening a thread in `connor tui` a kept queue waits, the same way an interrupted
   `wait_threads` waits for Resume. It goes on only when the user acts: Send now
