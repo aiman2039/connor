@@ -123,9 +123,14 @@ impl ChatCommand {
             return Err("the thread runs on a CLI instance, which has its own model: `--provider` and `--model` do not apply; leave them out".to_string());
         }
         if cli_instance && args.issue.is_some() {
+            let id = instance.as_deref().unwrap_or_default();
+            if ModelHelpers::instances()?.get(id).is_none() {
+                return Err(format!(
+                    "no instance `{id}`; `connor providers` lists the configured ones"
+                ));
+            }
             return Err(format!(
-                "`--issue` does not work on the CLI instance `{}`; use an API model (`--provider`), or `/issue` in `connor tui`",
-                instance.as_deref().unwrap_or_default()
+                "`--issue` does not work on the CLI instance `{id}`; use an API model (`--provider`), or `/issue` in `connor tui`"
             ));
         }
         if cli_instance || cli_source {

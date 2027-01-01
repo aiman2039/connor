@@ -463,6 +463,8 @@ impl Commands {
     /// command is named, so a new one cannot forget it.
     fn root(&self) -> Option<&Path> {
         match self {
+            // `--explain` prints a page and reads no repo.
+            Commands::Check(args) if args.explain.is_some() => None,
             Commands::Check(args) => args.root.as_deref(),
             Commands::Chat(args) => args.root.as_deref(),
             Commands::Tui(args) => args.root.as_deref(),

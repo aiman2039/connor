@@ -753,7 +753,8 @@ fn issue_starts_a_thread_with_the_issue_as_goal_and_first_message() {
     );
 
     // An API instance takes the issue; a CLI instance says that it does not.
-    let config = dir.join(".connor");
+    let home = connor_backend::scope::TestRepo::home_of(&dir).unwrap();
+    let config = home.join(".connor");
     std::fs::create_dir_all(&config).unwrap();
     let instances = serde_json::json!({ "instances": {
         "team": { "driver": "openrouter-api", "keyEnv": "TEAM_KEY" },
