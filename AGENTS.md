@@ -10,15 +10,15 @@
 - Use established packages first; do not reinvent existing libraries.
 - Do not run tests or lints in the middle of implementation; run them once at the end.
 - Testing: run Rust tests with `cargo nextest run`. It leaves out the tests that start a real indexer; CI runs all with `--profile ci`.
-  Run `cargo nextest run --profile ci --workspace` only before a push and in CI, never during work: it starts many rust-analyzer processes and is slow.
-  Before a push it is needed when a change touches what they test: `scip/`, `check/`, `api/`, `init/`, `fix/`, the CLI's `auto/`, or their tests and `.config/nextest.toml`.
+  The indexer tests are for CI only: do not run `--profile ci` locally, also not before a push, unless the user asks: it starts many rust-analyzer processes and is slow.
+  After a push, read the CI result of the pull request.
   Tests that start a real indexer (`rust-analyzer scip`, `scip-typescript`, …), also through `connor check`/`connor init`,
   share the nextest group `indexers` in `.config/nextest.toml` (at most 8 at once).
   A new indexer test must be in the group: put it in a module the overrides already list, or name it `real_index_…` in connor-backend, or add a filter for it (also in `default-filter`).
   To find which tests start an indexer, put a `rust-analyzer` script first on `PATH` that logs `$NEXTEST_TEST_NAME` and runs the real program,
   then check the group with `cargo nextest show-config test-groups`.
-- Run `cargo run -q -p connor-cli -- check` (or `connor check`) only before a commit or push, and in CI; it must exit 0.
-  Do not run it during work or at the end of each turn: it starts rust-analyzer and is slow.
+- `connor check` (`cargo run -q -p connor-cli -- check`) runs in CI, where it must exit 0.
+  Do not run it locally, also not before a commit or push, unless the user asks: it starts rust-analyzer and is slow.
   Declare new cross-component dependencies with `uses` in the ```` ```connor ```` block of the component's `.connor.md`;
   use `allow <code> <target> reason "…" [until YYYY-MM-DD] [issue #N]` only when the exception is intentional and temporary
   (after `until` it expires: the finding returns with the warning C0025;
@@ -491,7 +491,7 @@
 
 ## Turn-end gate and checks
 
-- Turn-end gate: when a turn that may have changed files ends, Connor runs `connor check` in the thread's root (all stages, a fresh index).
+- Turn-end gate (off by default; `CONNOR_TURN_GATE=on`): when a turn that may have changed files ends, Connor runs `connor check` in the thread's root (all stages, a fresh index).
   New error findings in the touched components
   (write tools plus `git status`; "new" means not in the same check before the turn's first call that can change files)
   block the turn:
@@ -502,7 +502,7 @@
 - User turn (`agent/threads/turn.rs`): the thread saves where its turn starts, plus the calls and files of steps that compaction removed.
   Use `AgentThread::turn_start`, `turn_calls` and `turn_files`; never guess the turn from the message shape.
   After the step limit the next turn keeps the gate's baseline and also checks the files of the stopped turn.
-- Gate off: `CONNOR_TURN_GATE=off` turns the turn-end gate off; untrusted repos and repos with no components skip it.
+- Gate off: the turn-end gate runs only with `CONNOR_TURN_GATE=on`, because the check can start slow indexers; untrusted repos and repos with no components skip it.
   `TurnGateHelpers::state` gives the reason (`GateState`);
   the thread status shows `turnGate: { on, reason }`,
   and the `connor tui` status line shows `gate off: <reason>`.

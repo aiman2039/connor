@@ -23,6 +23,16 @@ fn gate_state_names_each_off_reason() {
 }
 
 #[test]
+fn only_on_turns_the_gate_on() {
+    for value in ["on", " ON\n"] {
+        assert!(TurnGateHelpers::turns_on(value), "{value:?}");
+    }
+    for value in ["", "off", "1", "true"] {
+        assert!(!TurnGateHelpers::turns_on(value), "{value:?}");
+    }
+}
+
+#[test]
 fn a_repo_without_components_has_the_gate_off() {
     let repo = crate::scope::TestRepo::new("gate-state");
     // `cargo test` trusts every repo (`.cargo/config.toml`).
