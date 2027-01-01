@@ -121,6 +121,43 @@ impl CommandRules {
                 prefix: rule.prefix.clone(),
             })
             .or_else(|| Self::install(argv))
+            .or_else(|| self.restrict(&Self::shell_script(argv)?))
+    }
+
+    /// The script of `sh -c <script>`. An agent may send its words apart.
+    fn shell_script(argv: &[String]) -> Option<String> {
+        let [shell, flag, script @ ..] = argv else {
+            return None;
+        };
+        let name = shell.rsplit('/').next()?;
+        let runs = ["sh", "bash", "zsh", "dash"].contains(&name)
+            && flag.starts_with('-')
+            && flag.ends_with('c');
+        (runs && !script.is_empty()).then(|| script.join(" "))
+    }
+
+    /// The strictest `deny` or `ask` rule for any command in a shell line. An `allow` rule
+    /// never counts: it says nothing about the rest of the line.
+    fn restrict(&self, line: &str) -> Option<RuleHit> {
+        let mut asks = None;
+        for command in ShellLine::commands(line) {
+            let start = command
+                .iter()
+                .position(|word| {
+                    !Self::is_assignment(word) && !SHELL_KEYWORDS.contains(&word.as_str())
+                })
+                .unwrap_or(command.len());
+            let argv = command.get(start..).unwrap_or_default();
+            let hit = match self.decide(argv) {
+                Some(hit) if hit.action == RuleAction::Allow => Self::install(argv),
+                hit => hit,
+            };
+            match hit {
+                Some(hit) if hit.action == RuleAction::Deny => return Some(hit),
+                hit => asks = asks.or(hit),
+            }
+        }
+        asks
     }
 
     /// The built-in rule: a package install asks, also in `permissions: auto`, because it
@@ -134,19 +171,6 @@ impl CommandRules {
                 action: RuleAction::Ask,
                 prefix: format!("{} (built-in: package installs ask)", words.join(" ")),
             })
-    }
-
-    /// The built-in install rule for one part of a shell line (`cd app && npm install`):
-    /// the part's words after any `NAME=value` settings.
-    fn install_in_line(line: &str) -> Option<RuleHit> {
-        line.split(SHELL_CHARS).find_map(|part| {
-            let words = shlex::split(part)?;
-            let start = words
-                .iter()
-                .position(|word| !Self::is_assignment(word))
-                .unwrap_or(words.len());
-            Self::install(words.get(start..)?)
-        })
     }
 
     /// `NAME=value` before a command.
@@ -164,14 +188,16 @@ impl CommandRules {
             .collect()
     }
 
-    /// [`Self::decide`] for a CLI agent's shell line. A line with a shell operator,
-    /// substitution or redirect matches no user rule: the default decides, except that a
-    /// package install in any part of the line still asks.
+    /// [`Self::decide`] for a CLI agent's shell line. In a line with a shell operator,
+    /// substitution or redirect, a `deny` or `ask` rule for any of its commands counts; an
+    /// `allow` rule does not.
     pub fn decide_line(&self, line: &str) -> Option<RuleHit> {
-        if line.contains(SHELL_CHARS) {
-            return Self::install_in_line(line);
+        if !line.contains(SHELL_CHARS)
+            && let Some(hit) = shlex::split(line).and_then(|argv| self.decide(&argv))
+        {
+            return Some(hit);
         }
-        self.decide(&shlex::split(line)?)
+        self.restrict(line)
     }
 
     /// What `run_command` does with `argv`. `check` is `false` when the user already
@@ -236,6 +262,75 @@ const INSTALL_COMMANDS: &[&[&str]] = &[
 
 /// Characters that make a shell line more than one plain command.
 const SHELL_CHARS: &[char] = &[';', '|', '&', '<', '>', '$', '`', '(', ')', '{', '}', '\n'];
+
+/// Words that can stand before a command.
+const SHELL_KEYWORDS: &[&str] = &[
+    "if", "then", "elif", "else", "while", "until", "do", "!", "time",
+];
+
+/// Splits a shell line into its commands. Not a full shell parser: what it cannot read is
+/// split at every operator, so a rule matches too often rather than too rarely.
+struct ShellLine;
+
+impl ShellLine {
+    /// The words of each command, also of those in `$(…)` and backticks.
+    fn commands(line: &str) -> Vec<Vec<String>> {
+        let mut parts = Vec::new();
+        // Where a scan starts: the line, and each substitution inside double quotes.
+        let mut starts = vec![0];
+        let mut next = 0;
+        while let Some(start) = starts.get(next).copied() {
+            next += 1;
+            Self::scan(line, start, &mut parts, &mut starts);
+        }
+        let mut commands = Vec::new();
+        for part in parts {
+            if let Some(words) = shlex::split(part) {
+                commands.push(words);
+            } else {
+                commands.extend(part.split(SHELL_CHARS).map(|piece| {
+                    shlex::split(piece)
+                        .unwrap_or_else(|| piece.split_whitespace().map(str::to_string).collect())
+                }));
+            }
+        }
+        commands.retain(|words| !words.is_empty());
+        commands
+    }
+
+    fn scan<'a>(line: &'a str, start: usize, parts: &mut Vec<&'a str>, starts: &mut Vec<usize>) {
+        let mut from = start;
+        let mut quote = None;
+        let mut chars = line[start..].char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            let after = start + at + c.len_utf8();
+            match (quote, c) {
+                (None | Some('"'), '\\') => {
+                    chars.next();
+                }
+                (None, '\'' | '"') => quote = Some(c),
+                (Some(open), _) if open == c => quote = None,
+                (Some('"'), '`') => Self::add(starts, after),
+                (Some('"'), '$') if chars.peek().is_some_and(|(_, c)| *c == '(') => {
+                    Self::add(starts, after + 1);
+                }
+                // `$NAME` is a word; `$(` splits at the bracket.
+                (None, c) if c != '$' && SHELL_CHARS.contains(&c) => {
+                    parts.push(&line[from..start + at]);
+                    from = after;
+                }
+                _ => {}
+            }
+        }
+        parts.push(&line[from..]);
+    }
+
+    fn add(starts: &mut Vec<usize>, at: usize) {
+        if !starts.contains(&at) {
+            starts.push(at);
+        }
+    }
+}
 
 /// What the permissions file holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,14 +691,38 @@ mod tests {
     }
 
     #[test]
-    fn a_cli_line_with_a_shell_operator_matches_no_rule() {
+    fn a_shell_line_is_held_to_the_deny_and_ask_rules_of_each_command() {
         let rules = rules();
         let action = |line: &str| rules.decide_line(line).map(|hit| hit.action);
         assert_eq!(action("git push origin"), Some(RuleAction::Ask));
-        assert_eq!(action("cargo test && rm -rf x"), None);
-        assert_eq!(action("git log | head"), None);
-        assert_eq!(action("cargo test $(x)"), None);
-        assert_eq!(action("git 'unclosed"), None);
+        for line in [
+            "cargo test && rm -rf x",
+            "cd x && cargo test",
+            "cargo test $(x)",
+            "CI=$X cargo test",
+            "CI=1 cargo test",
+            "echo \"$(cargo test)\"",
+            "echo \"`cargo test`\"",
+            "if true; then cargo test; fi",
+            "cat <<EOF\ndon't\nEOF\ncargo test",
+            "cargo test 'a;b' | head",
+            "git push; cargo test",
+            "bash -lc 'cd x && cargo test'",
+        ] {
+            assert_eq!(action(line), Some(RuleAction::Deny), "{line}");
+        }
+        let argv = ["/bin/sh", "-c", "cd x && cargo test"].map(str::to_string);
+        assert_eq!(rules.decide(&argv).unwrap().action, RuleAction::Deny);
+        assert_eq!(action("cd x && git push"), Some(RuleAction::Ask));
+        // An allow rule says nothing about the rest of the line; quoted text is no command.
+        for line in [
+            "git log | head",
+            "git 'unclosed",
+            "git commit -m 'x; cargo test'",
+            "echo \"cargo test; y\" | cat",
+        ] {
+            assert_eq!(action(line), None, "{line}");
+        }
     }
 
     #[test]

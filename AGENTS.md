@@ -144,16 +144,16 @@
   done (the last run ended otherwise)
   or idle.
   Error and done last until the user sees the thread (opening it), then the thread is idle.
-- Thread list: the TUI's Threads view (`/threads`, `/fleet`; `tui/tree.rs`) groups the roots: needs you (blocked or error), working, recent, hidden
+- Thread list: the TUI's Fleet view (`/fleet`, Tab; `View::Threads`, `tui/tree.rs`) groups the roots: needs you (blocked or error), working, recent, hidden
   (a root takes the best state of the threads under it), newest first;
   the TUI reads the list again every 5 s.
   Enter opens a thread, `/` is its menu (allow or deny its request once, changes, rename, hide, delete).
-- Workers of a lead in the Threads view (`tui/swarm`, docs/interfaces.md "A lead and its workers"): a total line for the lead and one row per spawned thread.
-  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
+- Workers of a lead in the Fleet view (`tui/swarm`, docs/interfaces.md "A lead and its workers"): a total line for the lead and one row per spawned thread.
+  What a worker does now comes from the events of its run (`WorkerBeat` in `tui/host/mod.rs`) and stays in memory; the rest is in `ThreadSummary` (`speed`, `ended`) and `AgentRunner::lead_budget`.
   Changed files are counted off the UI thread, only while the view shows.
   Workers that need the user are first, the others keep their places (`Worker::place`).
   `TuiThreads::message` sends the user's message to a worker: into its queue while it runs or waits, else it starts a run.
-- TUI layout: three views (Chat, Changes, Threads; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
+- TUI layout: three views (Chat, Changes, Fleet; Tab), one top bar, windows and lists at full width on the same row, one bottom line with the keys that work now.
   Letters always type, Esc goes back one step, and every command is in the `/` menu under a plain name (`tui/menu.rs`; a test checks it).
   Every color comes from `tui/view/palette.rs`, where each has one meaning; a mark or the words say the same, so nothing is told by color only.
   The menu is a list of fixed height docked above the message; the view stays visible above it.
@@ -295,7 +295,7 @@
   All of them run unsandboxed, so only in a trusted repo, and are never read from the worktree.
 - Worktree environment: scripts and agent commands in a worktree get `CONNOR_WORKTREE_PATH`, `CONNOR_ROOT_PATH`, `CONNOR_THREAD_ID` and `CONNOR_PORT`:
   each live worktree holds its own block of 10 ports in 20000–29999 (`.connor-state/worktrees/.ports.json`).
-- Scope context pack (#724, docs/agent.md "Scope context pack"): `agent/scope_pack.rs` builds it on the first system prompt of a thread and keeps it in `AgentThread.scope_pack`
+- Scope context pack (#724, docs/agent.md "Scope context pack"): `agent/scope_pack/mod.rs` builds it on the first system prompt of a thread and keeps it in `AgentThread.scope_pack`
   (one path for CLI starts; the prompt stays byte-identical until the scope changes; no pack in a repo without `.connor.jsonc`).
   Sections, each with a token budget (`PackBudget::DEFAULT`) and a `… N more …; use <tool>` cut line:
   spec (`.connor.jsonc` without `OMITTED_KEYS`, and `.connor.md`, scope first), direct child components, code edges (`CheckHelpers::code_edges`, index on disk only) and public API of the holding component,
@@ -345,7 +345,7 @@
   CLI threads: the gate answers for the user (`CliScope::auto_allow`); the CLI is never started in its own bypass mode.
   The Nextest setup script `permission-prompts` sets `CONNOR_PERMISSIONS=ask`. Local runs use the normal settings.
   Command rules (docs/agent.md "Command rules"): `{match, action: allow|ask|deny}`, `match` an argv prefix, first match wins; order: plan mode, a rule, the allowlist, the mode; `deny` is an error result that names the rule (`CommandRules`, `agent/toolbox/rules.rs`).
-  They apply to `run_command` and to a CLI thread's plain command line (no shell operator; else the mode decides).
+  They apply to `run_command` and to a CLI thread's command line; in a line with a shell operator only `deny` and `ask` rules count, for each command in it (`CommandRules::decide_line`).
   Built-in rule (`CommandRules::install`, `INSTALL_COMMANDS`): a package install asks, also with `auto`, after the user's rules (an `allow` rule turns it off); on a CLI line it is found in any part of the line; the view has `builtinAsk`.
   Stored only in `~/.connor/permissions.jsonc` (`PermissionStore`; rules and the TUI's mode, read again at each decision; mode order: managed, variable, this file, `~/.connor/settings.jsonc`), never in the repo.
   "Always allow"/"Always deny" on a command prompt, TUI `/permissions`.
@@ -421,13 +421,12 @@
   (the child's model calls, run phase, active tool and todo count: a live status line in `connor tui`,
   for display only, never saved and never sent to the caller's model);
   the child's messages, tool calls and tool output stay in the child thread.
-- Lead threads (#657, docs/agent.md "Lead threads"): a thread made with `orchestrate`
-  (`/orchestrate`, or `connor tui` lead thread; only the user sets it, only a root thread)
+- Lead threads (#657, docs/agent.md "Lead threads"): each root thread that `connor tui` makes is a lead (header `orchestrate`; no tool, repo file or setting changes it); it
   gets `spawn_thread { component, goal, prompt, provider?, model? }`
   (another model for the child, checked by `LayeredSettings::model_conflict`; a `cli:` instance under the CLI run cap, #783),
   `list_threads`, `read_thread { id, last? }`, `wait_threads { ids?, until, timeout_secs }`
   and `prompt_thread { id, prompt }` (a follow-up to a done, idle or error child; queued for a working or blocked one, #781),
-  in `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `tui/host.rs`; `AgentRunner::threads`).
+  in `connor tui` (`ThreadHost` in `agent/thread_host.rs`, implemented in `tui/host/mod.rs`; `AgentRunner::threads`).
 - Lead children: a child is a saved thread (`parent` = lead, `spawned_by_call`) on a component inside or equal to the lead's scope,
   with its own worktree from the lead's branch tip and the lead's model;
   its run starts in the background.
@@ -458,12 +457,15 @@
   the other calls of that step are answered "interrupted" (never re-run),
   a new message instead drops the wait,
   and a replayed `prompt_thread` is caught by the child's `prompted_by_call`.
-- Lead threads in `connor tui` (#657): `tui/host.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/orchestrate [goal]` makes a lead;
+- Lead threads in `connor tui` (#657): `tui/host/mod.rs` (`TuiThreads`) is the TUI's `ThreadHost`; `/fleet` is the one command for leads and their threads, and what can be done with one is in its menu there;
   children run in the terminal's process holding their writer lock, with the same limits, cost cap and plan-mode refusal (all in the runner);
   the menu of a thread in the list answers a child's request in the background, stops a lead's children here (after a confirm) and resumes an interrupted wait;
   quitting stops the children and waits until they saved;
   SIGHUP and SIGTERM do the same within a time limit (`tui/ending.rs`, #905): the UI loop has its own thread, since crossterm's `poll` never returns once the terminal is gone;
   a second Ctrl+Q or 10 s (`controller/run_state.rs`, `Quit`) ends through the same path without waiting, and no run starts while a quit waits.
+- New fleet (docs/interfaces.md "A new fleet"): "+ New fleet" in `/fleet` (`controller/commands/new_fleet.rs`) edits a goal and its workers as Markdown (`agent/threads/fleet.rs`, `FleetPlan`), or lets the model draft them; the user confirms the start.
+  Worker `N` starts as the lead's `spawn_thread` call `fleet-N` through `LeadCall`, so the limits of a lead apply; `after` waits until the other worker is done and has committed.
+  The plan is in `<lead>.fleet.json`; after a restart only the user's "Start the workers that wait" goes on.
 - TUI drawing (`tui/system/pace.rs`): the screen is drawn after a key, a message of a run or a new size, about 8 times a second while `Controller::working`, else once a second.
   What changes the screen in another way must count in `Controller::drain` or `working`. `view/laid.rs` keeps the layout of each chat text between draws.
 - TUI steps: `StepView` (`tui/transcript.rs`; Ctrl+O, setting `steps`) is short (`view/fold.rs`: what only read or ran between two replies is one line; edits and waiting steps keep theirs), each, or full.
@@ -475,7 +477,7 @@
   Ctrl+G opens the text in `$VISUAL` / `$EDITOR` and saves what came back. No other Connor key works there.
 - Unsaved text of the in-app editor (`tui/system/recovery.rs`): each end of the process writes it to a private file in `~/.connor/repos/<repo>/unsaved/`, never over the edited file; its first line names the edited file; the next start and the next edit of that file say where it is.
 - A run task of the TUI that panics (`Bridge::watch`) ends its run with an error, and the thread comes back from its log.
-- Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it (`/wake on|off` in `connor tui`), never a tool.
+- Wake on child done (#780, docs/agent.md "Lead threads"): a per-lead switch, off by default, saved on the thread (`ThreadHeader::wake_on_child_done`); only the user sets it ("Continue it when its threads end" in the lead's menu in `/fleet`), never a tool.
   A spawned child that ends (done, step limit, error or stopped) adds a note line to the lead's one wake queue item (`QueuedFrom::Wake`, `agent/threads/wake.rs`, `LeadWake`); after 2 s (`LeadWake::SETTLE`) it starts as one lead run when `LeadWake::ready` (no run, no pending request, no interrupted wait, wake item first, cost cap not reached), else a running lead takes it when its run ends done or it waits for the user.
   After a restart the switch stays and nothing fires by itself; a CLI-instance lead in `connor tui` wakes the same way; the wake run starts only for the open lead.
 - Lead stop_thread (#779): `stop_thread { id, reason? }` cancels a working child the lead started through `ThreadHost::cancel` (the user's cancel path),
@@ -617,7 +619,7 @@
 
 ## CLI and Terminator
 
-- `connor context <folder>` prints the component Scope Context Pack (`agent/scope_pack.rs`) to stdout for external agents and Terminator prompts; same budgets and cut lines as the thread system prompt.
+- `connor context <folder>` prints the component Scope Context Pack (`agent/scope_pack/mod.rs`) to stdout for external agents and Terminator prompts; same budgets and cut lines as the thread system prompt.
 - Connor is a standalone CLI + TUI binary on PATH; there is no web UI, HTTP server, `connor serve`, `connor thread`, `connor schedule` or `--skill`.
 - Terminator usage: run `connor tui` in Terminator panes (the daemon keeps the PTY alive), run `connor check` from Terminator Tasks, Flows and Swarm checks, run `connor context <folder>` in prompts; SARIF (`connor check --format sarif`) or JSON can later feed Terminator Problems.
 - Build/release is Rust-only (`scripts/release.sh`, `cargo build --release -p connor-cli`) with pinned indexers bundled by `connor tools bundle` in the release workflow; no Node/npm frontend build.

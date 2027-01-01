@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use connor_backend::scope::TestRepo;
 use serde_json::{Value, json};
 
-use super::{Analysis, Trouble};
+use super::{Analysis, Trouble, Workers};
 use crate::auto::{Ask, Draft, JsonAsker};
 use crate::contracts::{Contracts, Evidence};
 
@@ -62,6 +63,7 @@ fn analysis<'a>(
         remaining: 100.into(),
         tokens: usize::MAX.into(),
         rounds: 1,
+        workers: Workers::new(2),
         dry_run: false,
         legacy: false,
         strict: false,
@@ -79,6 +81,24 @@ const SPEC: &str = "# A\n\nRetries twice.\n\n```connor\ncomponent a\n```\n";
 fn spec(dir: &TestRepo, folder: &str) {
     std::fs::create_dir_all(dir.join(folder)).unwrap();
     std::fs::write(dir.join(Draft::spec_path(folder)), SPEC).unwrap();
+}
+
+#[test]
+fn workers_bound_nested_requests_and_run_them_together() {
+    let workers = Workers::new(3);
+    let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let request = |_: &usize| {
+        workers.run(|| {
+            let count = now.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(count, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            now.fetch_sub(1, Ordering::SeqCst);
+        });
+        Ok(())
+    };
+    let items: Vec<usize> = (0..4).collect();
+    Analysis::parallel(3, &items, |_| Analysis::parallel(3, &items, request)).unwrap();
+    assert_eq!(most.into_inner(), 3);
 }
 
 #[test]

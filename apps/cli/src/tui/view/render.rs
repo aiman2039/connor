@@ -171,9 +171,9 @@ impl Render {
             (n, false) => format!("Changes {n}"),
         };
         let threads = match (waiting, narrow) {
-            (0, _) => "Threads".to_string(),
+            (0, _) => "Fleet".to_string(),
             (n, true) => format!("{n} waits"),
-            (n, false) => format!("Threads: {n} waiting"),
+            (n, false) => format!("Fleet: {n} waiting"),
         };
         let mut tabs = vec![(View::Chat, "Chat".to_string())];
         if !app.on_start() {
@@ -183,7 +183,7 @@ impl Render {
         let gap = if narrow { "  " } else { GAP };
         let used: usize = tabs
             .iter()
-            .map(|(_, text)| text.chars().count() + gap.len())
+            .map(|(_, text)| LineHelpers::cells(text) + gap.len())
             .sum();
         let title = match app.status.title.as_str() {
             "" => "Connor",
@@ -191,7 +191,10 @@ impl Render {
         };
         let room = width.saturating_sub(used + 2);
         let mut spans = vec![Span::styled(
-            format!(" {:<room$}", LineHelpers::cut(title, room)),
+            format!(
+                " {}",
+                LineHelpers::pad(&LineHelpers::cut(title, room), room)
+            ),
             BOLD,
         )];
         // A filled label takes one blank of the gap at each side, so nothing moves.
@@ -382,14 +385,30 @@ impl Render {
             Self::typed(&app.thread_query, "›", "Type to find a thread"),
             Line::raw(""),
         ];
+        // What the chosen worker or lead did and used, when the list keeps most of the rows.
+        let details = app.thread_details();
+        let room = if details.is_empty() || height < 14 {
+            0
+        } else {
+            (details.len() + 1).min(height / 3)
+        };
+        let list = height.saturating_sub(2 + room);
         lines.extend(SheetHelpers::lines(&SheetLines {
             rows: &app.thread_rows(),
             selected: Some(app.thread_cursor),
             width,
-            height: height.saturating_sub(2),
+            height: list,
             cut_names: false,
             ahead: false,
         }));
+        if room > 0 {
+            lines.resize(height - room, Line::raw(""));
+            lines.push(Line::styled("─".repeat(width), DIM));
+            lines.extend(details.into_iter().take(room - 1).map(|line| {
+                let line = line.replace(char::is_control, " ");
+                Line::styled(LineHelpers::cut(&format!(" {line}"), width), DIM)
+            }));
+        }
         lines
     }
 
@@ -661,7 +680,7 @@ impl Render {
         lines
     }
 
-    /// The text in rows of `width` chars, and the row and column of the cursor (a byte
+    /// The text in rows of `width` columns, and the row and column of the cursor (a byte
     /// index).
     fn input_rows(text: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {
         let width = width.max(1);
@@ -669,7 +688,9 @@ impl Render {
         let mut column = 0;
         let mut at = (0, 0);
         for (index, c) in text.char_indices() {
-            if column == width && c != '\n' {
+            let cells = LineHelpers::columns(c);
+            // A character with no width stays with the one before it.
+            if column > 0 && cells > 0 && column + cells > width && c != '\n' {
                 rows.push(String::new());
                 column = 0;
             }
@@ -681,7 +702,7 @@ impl Render {
                 column = 0;
             } else if let Some(row) = rows.last_mut() {
                 row.push(c);
-                column += 1;
+                column += cells;
             }
         }
         if cursor >= text.len() {
@@ -697,7 +718,7 @@ impl Render {
         } else {
             format!(" {} ─", marks.join(", "))
         };
-        let line = "─".repeat(width.saturating_sub(text.chars().count()));
+        let line = "─".repeat(width.saturating_sub(LineHelpers::cells(&text)));
         Line::styled(format!("{line}{text}"), style)
     }
 
@@ -710,7 +731,7 @@ impl Render {
         style: Style,
     ) -> Line<'static> {
         const ARROW: &str = " → ";
-        let count = |text: &str| text.chars().count();
+        let count = LineHelpers::cells;
         let right: usize = match marks {
             [] => 0,
             marks => count(&marks.join(", ")) + 3,
@@ -754,7 +775,7 @@ impl Render {
         if app.status.running
             && let Some((step, text)) = Self::step(app)
         {
-            let used = step.chars().count() + 3;
+            let used = LineHelpers::cells(&step) + 3;
             lines.push(Line::from(vec![
                 Span::raw(format!(" {step}  ")),
                 Span::styled(LineHelpers::cut(&text, width.saturating_sub(used + 1)), DIM),
@@ -797,7 +818,7 @@ impl Render {
                     &format!(" {} {stage}{queued}", SPIN[at]),
                     width.saturating_sub(time.len() + 1),
                 );
-                let gap = width.saturating_sub(label.chars().count() + time.len());
+                let gap = width.saturating_sub(LineHelpers::cells(&label) + time.len());
                 return Some(Line::from(vec![
                     Span::styled(label, ACCENT),
                     Span::raw(" ".repeat(gap)),
@@ -830,7 +851,7 @@ impl Render {
             None => (String::new(), DIM),
         };
         let total = format!("run {}", Self::clock(now.run.as_secs()));
-        let count = |text: &str| text.chars().count();
+        let count = LineHelpers::cells;
         // The mark, a gap before the total, and a free column at the end.
         let room = width.saturating_sub(count(&time) + count(&total) + 6);
         let text = LineHelpers::cut(&text, room);
@@ -898,7 +919,7 @@ impl Render {
         let (mut hints, style) = Self::hints(app);
         let mut right = Self::use_parts(app);
         let length = |parts: &[String], gap: usize| {
-            let text: usize = parts.iter().map(|p| p.chars().count()).sum();
+            let text: usize = parts.iter().map(|p| LineHelpers::cells(p)).sum();
             text + gap * parts.len().saturating_sub(1)
         };
         // A free column at each end, and a gap between the two sides.
@@ -915,7 +936,7 @@ impl Render {
             *only = LineHelpers::cut(only, width.saturating_sub(2));
         }
         let right = right.join("  ");
-        let used = length(&hints, GAP.len()) + right.chars().count() + 2;
+        let used = length(&hints, GAP.len()) + LineHelpers::cells(&right) + 2;
         let mut spans = vec![Span::raw(" ")];
         for (at, hint) in hints.iter().enumerate() {
             if at > 0 {
@@ -1051,18 +1072,18 @@ impl Render {
             View::Threads => hints(&[
                 "↑↓ choose",
                 "Enter open",
-                "/ rename, archive, delete",
+                "/ rename, hide, delete",
                 "Tab chat",
             ]),
             View::Changes if app.changes.files.is_empty() => {
-                hints(&["/ menu", "Tab threads", "Esc chat"])
+                hints(&["/ menu", "Tab fleet", "Esc chat"])
             }
             View::Changes => hints(&[
                 "↑↓ file",
                 "PgUp PgDn scroll",
                 "Enter review, apply or undo",
                 "/ menu",
-                "Tab threads",
+                "Tab fleet",
             ]),
             View::Chat if app.menu_open() => {
                 hints(&["↑↓ choose", "Enter run", "Tab complete", "Esc close"])
@@ -1080,7 +1101,7 @@ impl Render {
                     return (vec![usage], CODE);
                 }
                 let next = if app.on_start() {
-                    "Tab threads"
+                    "Tab fleet"
                 } else {
                     "Tab changes"
                 };
@@ -1394,7 +1415,7 @@ mod tests {
         let rows = sized(&app, 96, 28);
         assert!(rows[0].starts_with(" Fix the parser"), "{rows:#?}");
         assert!(
-            rows[0].ends_with("Chat   Changes 2   Threads: 1 waiting"),
+            rows[0].ends_with("Chat   Changes 2   Fleet: 1 waiting"),
             "{rows:#?}"
         );
         assert_eq!(rows[2], " add a flag");
@@ -1828,6 +1849,8 @@ mod tests {
     fn a_long_message_wraps_and_keeps_its_cursor() {
         let (rows, at) = Render::input_rows("abcdef\ng", 8, 4);
         assert_eq!((rows.join("|"), at), ("abcd|ef|g".to_string(), (2, 1)));
+        let (rows, at) = Render::input_rows("日本a", 6, 4);
+        assert_eq!((rows.join("/").as_str(), at), ("日本/a", (1, 0)));
         let (rows, at) = Render::input_rows("abcd", 2, 4);
         assert_eq!((rows.len(), at), (1, (0, 2)));
     }

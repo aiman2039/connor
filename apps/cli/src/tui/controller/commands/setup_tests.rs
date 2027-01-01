@@ -142,7 +142,7 @@ async fn repository_refresh_requires_root_and_confirms_exact_preview() {
     type_line(&mut c, "/new refresh");
     let spec = dir.join(".connor.md");
     for action in ["Drop changes", "stale", "Apply changes"] {
-        type_line(&mut c, "/init --auto --refresh");
+        type_line(&mut c, "/init --auto --refresh --all");
         wait_init(&mut c).await;
         assert!(
             matches!(c.init, InitState::Preview(..)),
@@ -232,6 +232,84 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
     c.choose("Apply changes").unwrap();
     let saved = std::fs::read_to_string(&spec).unwrap();
     assert!(saved.contains("Example overview.") && saved.contains("<!-- connor:evidence "));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_checks_its_options_stops_and_keeps_its_preview() {
+    let dir = connor_backend::scope::TestRepo::new("tui-refresh-control").canonical();
+    let mut c = controller(&dir, json!([]));
+    c.defaults.scope = ".".into();
+    type_line(&mut c, "/new refresh");
+    for bad in ["--workers 0", "--workers 17", "--workers", "--some"] {
+        type_line(&mut c, &format!("/init --auto --refresh {bad}"));
+        assert!(
+            c.app.flash.is_some() && matches!(c.init, InitState::Idle),
+            "{bad}"
+        );
+        c.app.input.take();
+    }
+    type_line(&mut c, "/init --auto --refresh --new --workers 2");
+    assert!(matches!(c.init, InitState::Asking(_)), "{:?}", c.app.flash);
+    type_line(&mut c, "/init --stop");
+    assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
+
+    type_line(&mut c, "/init --auto --refresh --new");
+    type_line(&mut c, "/new other");
+    wait_init(&mut c).await;
+    assert!(matches!(c.init, InitState::Preview(_)), "{:?}", notices(&c));
+    type_line(&mut c, "/init --auto --refresh");
+    c.choose("Apply changes").unwrap();
+    assert!(dir.join(".connor.md").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_run_of_the_old_thread_starts_while_a_new_one_is_set_up() {
+    let dir = connor_backend::scope::TestRepo::new("tui-starting").canonical();
+    git_repo(&dir);
+    let mut c = controller(&dir, json!([]));
+    c.defaults.scope = ".".into();
+    type_line(&mut c, "/new old");
+    let old = c.open.as_ref().unwrap().header.id.clone();
+    c.defaults.worktree = true;
+    type_line(&mut c, "/new next");
+    assert!(c.starting.is_some(), "{:?}", c.app.flash);
+    type_line(&mut c, "!git status");
+    assert!(!c.app.status.running, "the old thread must not run");
+    assert!(!users(&c).iter().any(|u| u.starts_with("! ")));
+    c.app.input.take();
+    for _ in 0..500 {
+        c.drain();
+        if c.starting.is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let open = c.open.as_ref().unwrap();
+    assert_ne!(open.header.id, old);
+    assert_eq!(open.header.goal, "next");
+}
+
+fn git_repo(dir: &Path) {
+    for args in [
+        vec!["init", "-q"],
+        vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+    ] {
+        let ok = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .status();
+        assert!(ok.unwrap().success());
+    }
 }
 
 async fn settle(c: &mut Controller) {

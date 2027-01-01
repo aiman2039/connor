@@ -34,6 +34,8 @@ pub(crate) struct InitAutoArgs<'a> {
     pub(crate) root: &'a Path,
     pub(crate) dry_run: bool,
     pub(crate) component: Option<&'a str>,
+    pub(crate) only_new: bool,
+    pub(crate) workers: usize,
     pub(crate) max_rounds: usize,
     pub(crate) instance: Option<&'a str>,
     /// Answers from a script file instead of a model (tests).
@@ -54,10 +56,11 @@ impl InitAutoCommand {
             remaining: args.max_calls.into(),
             tokens: args.max_input_tokens.into(),
             rounds: args.max_rounds,
+            workers: crate::analysis::Workers::new(args.workers),
             dry_run: args.dry_run,
             legacy: args.scripted.is_some() && !args.strict,
             strict: args.strict,
-            only: (!args.strict && !args.all && args.component.is_none())
+            only: (!args.strict && !args.all && !args.only_new && args.component.is_none())
                 .then(|| args.contracts.changed(&Draft::new(args.root, true))),
             trouble: Trouble::default(),
         };
@@ -89,6 +92,7 @@ impl InitAutoCommand {
                 scip: &scip,
                 dry_run: args.dry_run,
                 component: args.component,
+                only_new: args.only_new,
                 max_rounds: args.max_rounds,
             },
             analysis,

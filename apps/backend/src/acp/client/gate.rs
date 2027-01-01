@@ -300,8 +300,7 @@ impl CliScope {
         })
     }
 
-    /// The user's rule for a command request (#848). A line with a shell operator matches
-    /// none, so the default decides.
+    /// The user's rule for a command request (#848).
     fn command_rule(&self, info: &ToolInfo) -> Option<RuleHit> {
         let line = Self::command_of(info)?;
         match &self.rules {
@@ -311,7 +310,7 @@ impl CliScope {
     }
 
     /// `true` for a call to Connor's `propose_plan` or `todo` tool (the turn's MCP server):
-    /// the title names the tool, as a whole word (`mcp__connor__todo`, `connor: todo`).
+    /// the title is the tool with Connor's server name (see [`Self::names_tool`]).
     fn connor_state_tool(info: &ToolInfo) -> bool {
         Self::names_tool(info, &["propose_plan", "todo"])
     }
@@ -334,15 +333,13 @@ impl CliScope {
     }
 
     fn names_tool(info: &ToolInfo, names: &[&str]) -> bool {
-        let title = info.title.to_ascii_lowercase();
-        names.iter().any(|name| {
-            title.match_indices(name).any(|(at, _)| {
-                let letter = |c: char| c.is_ascii_alphanumeric();
-                let before = title[..at].chars().next_back();
-                let after = title[at + name.len()..].chars().next();
-                !before.is_some_and(letter) && !after.is_some_and(letter)
-            })
-        })
+        // The whole title in a form an adapter writes for Connor's server, so a tool of
+        // the same name on another server does not pass.
+        let title = info.title.trim();
+        ["mcp__connor__", "mcp.connor.", "connor: ", "connor_"]
+            .iter()
+            .filter_map(|server| title.strip_prefix(server))
+            .any(|tool| names.contains(&tool))
     }
 
     /// The command line of a tool call, when the agent sent one.
@@ -396,6 +393,29 @@ impl CliScope {
                 return Some(Guarded::Refuse(
                     "writes to Connor's session data are not allowed".to_string(),
                 ));
+            }
+            // `absolute` resolves links, so one that is left has no target to check.
+            if path.ancestors().any(Path::is_symlink) {
+                return Some(Guarded::Refuse(format!(
+                    "`{}` goes through a link that does not resolve",
+                    self.shown(path)
+                )));
+            }
+            // Outside the repo too: a worktree's Git folder is in the main checkout.
+            let inner = path.strip_prefix(&self.root).unwrap_or(path);
+            if let Some(folder) = ToolHelpers::protected_dir(inner) {
+                return Some(Guarded::Refuse(format!(
+                    "writes to `{folder}/` are not allowed"
+                )));
+            }
+            if ToolHelpers::local_settings(path) {
+                return Some(Guarded::Ask {
+                    reason: format!(
+                        "`{}` holds your settings and worktree scripts (they run unsandboxed); changes need approval",
+                        self.shown(path)
+                    ),
+                    protected: true,
+                });
             }
             let Ok(rel) = path.strip_prefix(&self.root) else {
                 continue;
@@ -502,7 +522,8 @@ impl CliScope {
         }
         let mut existing = clean.as_path();
         let mut rest = Vec::new();
-        while !existing.exists() {
+        // A link with a missing target exists too; `guarded` refuses an edit through it.
+        while existing.symlink_metadata().is_err() {
             let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
                 return clean;
             };
@@ -660,11 +681,22 @@ mod tests {
             };
             assert_eq!(scope.judge("c1", &own), Verdict::Allow, "{title}");
         }
-        let other = ToolInfo {
-            title: "mcp__notes__todolist_push".to_string(),
-            ..info(ToolKind::Other, &[])
-        };
-        assert!(matches!(scope.judge("c1", &other), Verdict::Deny(_)));
+        // Nor does a tool of the same name on another server.
+        for title in [
+            "mcp__notes__todolist_push",
+            "mcp__notes__todo",
+            "mcp__notes__spawn_thread",
+            "mcp__notes__connor_todo",
+            "notes: todo",
+            "todo",
+        ] {
+            let other = ToolInfo {
+                title: title.to_string(),
+                ..info(ToolKind::Other, &[])
+            };
+            let verdict = scope.judge("c1", &other);
+            assert!(matches!(verdict, Verdict::Deny(_)), "{title}: {verdict:?}");
+        }
         // Plan mode off: the same edit inside the scope passes again.
         let off = scope.in_plan_mode(false);
         assert_eq!(
@@ -702,6 +734,35 @@ mod tests {
     }
 
     #[test]
+    fn edits_of_git_connor_state_and_local_settings_are_guarded_in_every_mode() {
+        let (repo, _) = scope();
+        let root = repo.canonicalize().unwrap();
+        for auto in [false, true] {
+            let scope = CliScope::new(&root, ".").unwrap().auto_allow(auto);
+            let judge = |path: PathBuf| scope.judge("c1", &info(ToolKind::Edit, &[path]));
+            for path in [
+                root.join(".git/hooks/pre-push"),
+                root.join(".connor-state/threads/t.lock"),
+                root.join(".connor-cache/evidence/key"),
+                // The main checkout of a worktree.
+                PathBuf::from("/elsewhere/.git/config"),
+            ] {
+                let verdict = judge(path.clone());
+                assert!(matches!(verdict, Verdict::Deny(_)), "{path:?}: {verdict:?}");
+            }
+            let local = judge(root.join(".connor/settings.local.jsonc"));
+            assert!(matches!(local, Verdict::Ask(_)), "{local:?}");
+            #[cfg(unix)]
+            {
+                let link = root.join("a/link");
+                let _ = std::os::unix::fs::symlink("/elsewhere/new.txt", &link);
+                let verdict = judge(link);
+                assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
+            }
+        }
+    }
+
+    #[test]
     fn command_rules_decide_a_plain_line_before_the_default() {
         let (_repo, scope) = scope();
         let rule = |prefix: &str, action| crate::agent::CommandRule {
@@ -729,8 +790,10 @@ mod tests {
                 matches!(run(&scope, "make all"), Verdict::Ask(_)),
                 "ask in every mode"
             );
-            // A shell operator: no rule matches, the default decides.
-            let chained = run(&scope, "git push origin && ls");
+            // A shell operator: a deny rule holds, an allow rule does not cover the rest.
+            let chained = run(&scope, "cd b && git push origin");
+            assert!(matches!(chained, Verdict::Deny(_)), "{chained:?}");
+            let chained = run(&scope, "npm test && ls");
             assert_eq!(matches!(chained, Verdict::Allow), auto, "{chained:?}");
         }
         // Plan mode refuses before any rule.

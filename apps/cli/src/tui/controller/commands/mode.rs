@@ -15,8 +15,9 @@ impl Controller {
                     Some("on") => Some(true),
                     Some("off") => Some(false),
                     Some("approve") => return self.approve_plan(),
+                    Some("edit") => return self.edit_plan(),
                     Some(other) => {
-                        return Err(format!("`/plan {other}`: use /plan [on|off|approve]"));
+                        return Err(format!("`/plan {other}`: use /plan [on|off|edit|approve]"));
                     }
                 };
                 self.set_plan(on)
@@ -66,8 +67,11 @@ impl Controller {
         if self.app.status.running {
             return Err("a run is in progress; `!` commands wait for it (Esc cancels it)".into());
         }
+        self.not_starting()?;
         if self.open.is_none() {
             self.new_thread(None)?;
+            // Its worktree may be made in the background.
+            self.not_starting()?;
         }
         self.app
             .transcript

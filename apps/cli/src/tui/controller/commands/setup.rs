@@ -17,13 +17,12 @@ use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
-use crate::init_preview::{AutoPlan, AutoPreview, PlanRun, Scanned};
+use crate::analysis::{DEFAULT_WORKERS, MAX_WORKERS};
+use crate::init_preview::{AutoPlan, AutoPreview, AutoWork, PlanRun, PreviewOptions, Scanned};
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
-
-const NO_INIT: &str = "Thread changed. Run /init --auto --refresh again.";
 
 /// What a finished `/init` task found.
 pub enum InitDone {
@@ -31,7 +30,7 @@ pub enum InitDone {
     Proposal(SpecProposal),
     Progress(String),
     Planned(Box<AutoRun>),
-    Preview(String, AutoPreview),
+    Preview(AutoPreview),
 }
 
 /// Where `/init` is.
@@ -45,23 +44,51 @@ pub enum InitState {
     Proposed(SpecProposal),
     /// The scan of `/init --auto --refresh` waits for the user's choice.
     Planned(Box<AutoRun>),
-    Preview(String, AutoPreview),
+    Preview(AutoPreview),
 }
 
 /// A scanned `/init --auto --refresh`, with the model that runs it.
 pub struct AutoRun {
-    owner: String,
     label: String,
     plan: Box<AutoPlan>,
     client: Arc<ModelClient>,
     model: String,
-    max_calls: Option<usize>,
+    options: PreviewOptions,
+}
+
+impl AutoRun {
+    fn start(
+        self,
+        work: AutoWork,
+        stop: tokio::sync::watch::Sender<()>,
+        progress: &(dyn Fn(String) + Sync),
+    ) -> Result<InitDone, String> {
+        let Self {
+            label,
+            plan,
+            client,
+            model,
+            options,
+        } = self;
+        let run = PlanRun {
+            client,
+            model,
+            options,
+            work,
+            stop,
+        };
+        plan.run(run, |line| progress(format!("{label}\n{line}")))
+            .map(InitDone::Preview)
+    }
 }
 
 pub struct InitTask {
     result: Receiver<Result<InitDone, String>>,
-    // Closing the UI drops the only receiver and cancels all preview requests.
-    _preview: Option<tokio::sync::watch::Receiver<()>>,
+    /// The only receiver, for a repository preview: dropping it (`/init --stop`, or the end
+    /// of the UI) cancels all its requests.
+    preview: Option<tokio::sync::watch::Receiver<()>>,
+    /// The last progress text.
+    progress: String,
 }
 
 /// What the background task needs.
@@ -76,20 +103,6 @@ struct InitWork {
 impl Controller {
     pub(super) fn setup_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
         match cmd.name() {
-            "init" if cmd.arg(0) == Some("--auto") && cmd.arg(1) == Some("--stop") => {
-                if !matches!(self.init, InitState::Asking(_)) {
-                    return Err("No /init is running".into());
-                }
-                // Dropping the task cancels its requests.
-                self.init = InitState::Idle;
-                if self.overlay_is(INIT_TITLE) {
-                    self.app.overlay = None;
-                }
-                self.app
-                    .transcript
-                    .notice("/init stopped. The finished work is saved.".to_string());
-                Ok(())
-            }
             "init"
                 if cmd.arg(0) == Some("--auto")
                     && cmd.arg(1).and_then(|a| a.split_whitespace().next())
@@ -97,70 +110,44 @@ impl Controller {
             {
                 self.start_auto_refresh(cmd.arg(1).unwrap_or_default())
             }
+            "init" if cmd.arg(0) == Some("--stop") => self.stop_init(),
             "init" if cmd.arg(1).is_some() || cmd.arg(0).is_some_and(|a| a.starts_with("--")) => {
-                Err("Use /init [component] or /init --auto --refresh".into())
+                Err("Use /init [component], /init --auto --refresh or /init --stop".into())
             }
             "init" => self.start_init(cmd.arg(0)),
             _ => Err(Self::not_wired(cmd)),
         }
     }
 
-    fn start_auto_refresh(&mut self, options: &str) -> Result<(), String> {
-        if matches!(self.init, InitState::Asking(_)) {
-            return Err("An /init is already running".into());
+    fn start_auto_refresh(&mut self, line: &str) -> Result<(), String> {
+        if let InitState::Asking(task) = &self.init {
+            if task.preview.is_none() {
+                return Err("An /init is already running".into());
+            }
+            self.app.overlay = Some(Self::progress_window(&task.progress));
+            return Ok(());
+        }
+        // Options start a new run; without them, what waits shows again.
+        let waits = match &self.init {
+            InitState::Preview(preview) => Some(Self::auto_window(preview)),
+            InitState::Planned(run) => Some(Self::plan_window(run)),
+            _ => None,
+        };
+        if line.trim() == "--refresh"
+            && let Some((view, panel)) = waits
+        {
+            self.app.overlay = Some(view);
+            self.app.choice = Some(panel);
+            return Ok(());
         }
         if self.scope() != "." {
             return Err("Open a root thread for /init --auto --refresh".into());
         }
-        let owner = self
-            .open
-            .as_ref()
-            .ok_or("Open a root thread first")?
-            .header
-            .id
-            .clone();
-        if options.trim() == "--refresh" {
-            let window = match &self.init {
-                InitState::Preview(id, preview) if id == &owner => Some(Self::auto_window(preview)),
-                InitState::Planned(run) if run.owner == owner => Some(Self::plan_window(run)),
-                _ => None,
-            };
-            if let Some((view, panel)) = window {
-                self.app.overlay = Some(view);
-                self.app.choice = Some(panel);
-                return Ok(());
-            }
+        if self.open.is_none() {
+            return Err("Open a root thread first".into());
         }
-        let mut args = options.split_whitespace().skip(1);
-        let mut agent = "thread";
-        let mut limit = None;
-        let mut component = None;
-        while let Some(key) = args.next() {
-            match key {
-                "--agent" => {
-                    agent = args
-                        .next()
-                        .ok_or("Specify thread, cli:<id> or provider/model")?;
-                }
-                "--max-calls" => {
-                    limit = Some(
-                        args.next()
-                            .and_then(|n| n.parse::<usize>().ok())
-                            .ok_or("Expected a nonnegative call limit")?,
-                    );
-                }
-                "--component" => {
-                    let folder = args.next().ok_or("Specify a component folder")?;
-                    component = Some(folder.trim_end_matches('/').to_string());
-                }
-                _ => {
-                    return Err(format!(
-                        "Unknown option {key}. Use --component, --agent or --max-calls."
-                    ));
-                }
-            }
-        }
-        let header = self.refresh_agent(agent)?;
+        let (agent, options) = Self::auto_options(line)?;
+        let header = self.refresh_agent(&agent)?;
         let label = format!("EGM · {} {}", header.provider, header.model);
         let client = if agent == "thread" {
             self.init_model(".connor.md")?.0
@@ -169,33 +156,31 @@ impl Controller {
         };
         let root = self.root.clone();
         let model = header.model;
-        let title = label.clone();
-        self.auto_task(
-            vec![
-                title,
-                "Scanning the main checkout; no model is asked yet…".into(),
-            ],
-            move |_, _| {
-                Ok(match AutoPlan::scan(&root, component.as_deref())? {
-                    Scanned::Setup(preview) => InitDone::Preview(owner, preview),
-                    Scanned::Plan(plan) => InitDone::Planned(Box::new(AutoRun {
-                        owner,
-                        label,
-                        plan,
-                        client,
-                        model,
-                        max_calls: limit,
-                    })),
-                })
-            },
-        );
+        let first = format!("{label}\nScanning the main checkout; no model is asked yet…");
+        self.auto_task(first, move |stop, progress| {
+            let plan = match AutoPlan::scan(&root, options.component.as_deref())? {
+                Scanned::Setup(preview) => return Ok(InitDone::Preview(preview)),
+                Scanned::Plan(plan) => plan,
+            };
+            let run = AutoRun {
+                label,
+                plan,
+                client,
+                model,
+                options,
+            };
+            match run.options.work {
+                Some(work) => run.start(work, stop, progress),
+                None => Ok(InitDone::Planned(Box::new(run))),
+            }
+        });
         Ok(())
     }
 
     /// Runs `work` in the background and shows its progress in the window.
     fn auto_task(
         &mut self,
-        lines: Vec<String>,
+        progress: String,
         work: impl FnOnce(
             tokio::sync::watch::Sender<()>,
             &(dyn Fn(String) + Sync),
@@ -211,54 +196,23 @@ impl Controller {
             });
             let _ = tx.send(result);
         });
+        self.app.overlay = Some(Self::progress_window(&progress));
         self.init = InitState::Asking(InitTask {
             result: rx,
-            _preview: Some(lifetime),
+            preview: Some(lifetime),
+            progress,
         });
-        self.app.overlay = Some(Overlay::new(INIT_TITLE, lines));
     }
 
-    /// The choice under the scan: the changed components, or all.
-    pub(in crate::tui::controller) fn run_init_plan(&mut self, all: bool) -> Result<(), String> {
-        let run = match std::mem::take(&mut self.init) {
-            InitState::Planned(run) => *run,
-            other => {
-                self.init = other;
-                return Ok(());
+    /// The choice under the scan: what the model works on.
+    pub(in crate::tui::controller) fn run_init_plan(&mut self, work: AutoWork) {
+        match std::mem::take(&mut self.init) {
+            InitState::Planned(run) => {
+                let first = format!("{}\nStarting…", run.label);
+                self.auto_task(first, move |stop, progress| run.start(work, stop, progress));
             }
-        };
-        let AutoRun {
-            owner,
-            label,
-            plan,
-            client,
-            model,
-            max_calls,
-        } = run;
-        if !self.owns_init(&owner) {
-            return Err(NO_INIT.into());
+            other => self.init = other,
         }
-        let lines = vec![label.clone(), "Starting…".into()];
-        self.auto_task(lines, move |stop, progress| {
-            let input = PlanRun {
-                client,
-                model,
-                max_calls,
-                all,
-                stop,
-            };
-            plan.run(input, |line| progress(format!("{label}\n{line}")))
-                .map(|preview| InitDone::Preview(owner, preview))
-        });
-        Ok(())
-    }
-
-    fn owns_init(&self, owner: &str) -> bool {
-        self.scope() == "."
-            && self
-                .open
-                .as_ref()
-                .is_some_and(|open| open.header.id == owner)
     }
 
     fn plan_window(run: &AutoRun) -> (Overlay, Panel) {
@@ -266,17 +220,31 @@ impl Controller {
         let mut lines = vec![label.clone()];
         lines.extend(plan.summary().lines().map(str::to_owned));
         let mut options = Vec::new();
-        for (name, work, all) in [
-            ("Run the changed components", &plan.changed, false),
-            ("Review all components", &plan.all, true),
+        for (name, asks, work) in [
+            (
+                "Run the changed components",
+                &plan.changed,
+                AutoWork::Changed,
+            ),
+            ("New components only", &plan.new, AutoWork::New),
+            ("Review all components", &plan.all, AutoWork::All),
         ] {
-            if work.requests > 0 {
+            if asks.requests > 0 {
                 options.push(
-                    PanelOption::new(name, PanelAct::RunInit(all))
-                        .detail(format!("~{} requests", work.requests)),
+                    PanelOption::new(name, PanelAct::RunInit(work))
+                        .detail(format!("~{} requests", asks.requests)),
                 );
             }
         }
+        options.push(
+            PanelOption::new(
+                "Set the options",
+                PanelAct::Draft(format!(
+                    "/init --auto --refresh --workers {DEFAULT_WORKERS} --max-calls 200"
+                )),
+            )
+            .detail("workers, call limit, one component, repair rounds, model"),
+        );
         options.push(PanelOption::new("Cancel", PanelAct::DropProposal));
         let panel = Panel::menu("What must the model do?".to_string(), Vec::new(), options);
         (Overlay::new(INIT_TITLE, lines), panel.of_window())
@@ -284,7 +252,7 @@ impl Controller {
 
     /// The components of the preview, to apply one of them.
     pub(in crate::tui::controller) fn pick_init_component(&mut self) {
-        let InitState::Preview(_, preview) = &self.init else {
+        let InitState::Preview(preview) = &self.init else {
             return;
         };
         let (view, _) = Self::auto_window(preview);
@@ -305,12 +273,13 @@ impl Controller {
         &mut self,
         folder: &str,
     ) -> Result<(), String> {
-        let InitState::Preview(id, mut preview) = std::mem::take(&mut self.init) else {
-            return Ok(());
+        let mut preview = match std::mem::take(&mut self.init) {
+            InitState::Preview(preview) => preview,
+            other => {
+                self.init = other;
+                return Ok(());
+            }
         };
-        if !self.owns_init(&id) {
-            return Err(NO_INIT.into());
-        }
         let done = preview.apply_one(folder);
         if preview.diff().is_empty() {
             self.app.overlay = None;
@@ -318,12 +287,91 @@ impl Controller {
             let (view, panel) = Self::auto_window(&preview);
             self.app.overlay = Some(view);
             self.app.choice = Some(panel);
-            self.init = InitState::Preview(id, preview);
+            self.init = InitState::Preview(preview);
         }
         done?;
         self.app
             .transcript
             .notice(format!("/init wrote the contract of {folder}."));
+        Ok(())
+    }
+
+    /// The agent and the options after `--refresh`.
+    fn auto_options(line: &str) -> Result<(String, PreviewOptions), String> {
+        let mut agent = "thread".to_string();
+        let mut options = PreviewOptions::default();
+        let mut args = line.split_whitespace().skip(1);
+        while let Some(key) = args.next() {
+            let mut number = |what: &str| {
+                args.next()
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .ok_or_else(|| format!("{key} needs {what}"))
+            };
+            match key {
+                "--all" => options.work = Some(AutoWork::All),
+                "--new" => options.work = Some(AutoWork::New),
+                "--workers" => {
+                    let what = format!("a number from 1 to {MAX_WORKERS}");
+                    options.workers = number(&what)?;
+                    if !(1..=MAX_WORKERS).contains(&options.workers) {
+                        return Err(format!("{key} needs {what}"));
+                    }
+                }
+                "--max-calls" => options.max_calls = Some(number("a call limit")?),
+                "--max-rounds" => options.max_rounds = number("a number of repair rounds")?,
+                "--component" => {
+                    let folder = args.next().ok_or("--component needs a folder")?;
+                    options.component = Some(folder.trim_end_matches('/').to_string());
+                }
+                "--agent" => {
+                    agent = args
+                        .next()
+                        .ok_or("Specify thread, cli:<id> or provider/model")?
+                        .to_string();
+                }
+                _ => {
+                    return Err(format!(
+                        "Unknown option {key}. Use --all, --new, --component, --workers, --max-calls, --max-rounds or --agent."
+                    ));
+                }
+            }
+        }
+        Ok((agent, options))
+    }
+
+    fn progress_window(progress: &str) -> Overlay {
+        Overlay::new(
+            INIT_TITLE,
+            progress
+                .lines()
+                .chain([
+                    "Preview only · No files applied",
+                    "Esc hides this, and the work goes on · /init --stop cancels it",
+                ])
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    /// `/init --stop`: the open model requests end, and no more start. Finished analyses
+    /// stay saved for the next run.
+    fn stop_init(&mut self) -> Result<(), String> {
+        match &self.init {
+            InitState::Asking(task) if task.preview.is_some() => {}
+            InitState::Asking(_) => {
+                return Err("/init of one component cannot stop; it ends by itself".into());
+            }
+            _ => return Err("no /init is running".into()),
+        }
+        // Drops the receiver that keeps the requests alive.
+        self.init = InitState::Idle;
+        if self.overlay_is(INIT_TITLE) {
+            self.app.overlay = None;
+        }
+        self.app.transcript.notice(
+            "/init stopped. Nothing was written; the next run uses the finished analyses."
+                .to_string(),
+        );
         Ok(())
     }
 
@@ -397,7 +445,8 @@ impl Controller {
         });
         self.init = InitState::Asking(InitTask {
             result: rx,
-            _preview: None,
+            preview: None,
+            progress: String::new(),
         });
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
@@ -468,23 +517,18 @@ impl Controller {
     /// Shows a finished `/init`: in its window while that is still open, else as a notice,
     /// so it never takes the keys from what the user does now. Called on every tick.
     pub(in crate::tui::controller) fn poll_init(&mut self) {
-        let InitState::Asking(rx) = &self.init else {
+        let InitState::Asking(task) = &mut self.init else {
             return;
         };
-        let result = match rx.result.try_recv() {
+        let result = match task.result.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
         };
         if let Ok(InitDone::Progress(line)) = &result {
+            task.progress.clone_from(line);
             if self.overlay_is(INIT_TITLE) {
-                self.app.overlay = Some(Overlay::new(
-                    INIT_TITLE,
-                    line.lines()
-                        .chain(["Preview only · No files applied · Stop: /init --auto --stop"])
-                        .map(str::to_owned)
-                        .collect(),
-                ));
+                self.app.overlay = Some(Self::progress_window(line));
             }
             return;
         }
@@ -493,30 +537,18 @@ impl Controller {
         match result {
             Ok(InitDone::Progress(_)) => {}
             Ok(InitDone::Planned(run)) => {
-                if !self.owns_init(&run.owner) {
-                    self.app
-                        .transcript
-                        .notice("Thread changed. Discarded the /init scan.".to_string());
-                    return;
-                }
                 if waiting {
                     let (view, panel) = Self::plan_window(&run);
                     self.app.overlay = Some(view);
                     self.app.choice = Some(panel.unasked());
                 } else {
-                    self.app
-                        .transcript
-                        .notice("Run /init --auto --refresh again to see the plan.".to_string());
+                    self.app.transcript.notice(
+                        "The /init scan is ready: /init --auto --refresh shows it.".to_string(),
+                    );
                 }
                 self.init = InitState::Planned(run);
             }
-            Ok(InitDone::Preview(id, preview)) => {
-                if self.open.as_ref().is_none_or(|open| open.header.id != id) {
-                    self.app
-                        .transcript
-                        .notice("Thread changed. Discarded /init preview.".to_string());
-                    return;
-                }
+            Ok(InitDone::Preview(preview)) => {
                 if preview.diff().is_empty() {
                     if waiting {
                         self.app.overlay = None;
@@ -531,11 +563,11 @@ impl Controller {
                     self.app.overlay = Some(view);
                     self.app.choice = Some(panel.unasked());
                 } else {
-                    self.app
-                        .transcript
-                        .notice("Run /init --auto --refresh again to see the preview.".to_string());
+                    self.app.transcript.notice(
+                        "The /init preview is ready: /init --auto --refresh shows it.".to_string(),
+                    );
                 }
-                self.init = InitState::Preview(id, preview);
+                self.init = InitState::Preview(preview);
             }
             Ok(InitDone::Created { file, content }) => {
                 self.app
@@ -622,11 +654,7 @@ impl Controller {
     /// "Write it" under the `/init` proposal.
     pub(in crate::tui::controller) fn write_proposal(&mut self) -> Result<(), String> {
         let proposal = match std::mem::take(&mut self.init) {
-            InitState::Preview(id, preview) => {
-                if self.scope() != "." || self.open.as_ref().is_none_or(|open| open.header.id != id)
-                {
-                    return Err("Thread changed. Run /init --auto --refresh again.".into());
-                }
+            InitState::Preview(preview) => {
                 let follow = if preview.setup {
                     " Repeat /init --auto --refresh to analyze the new components."
                 } else {

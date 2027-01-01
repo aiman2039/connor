@@ -73,7 +73,10 @@ fn config_dir(tag: &str) -> TestRepo {
 
 fn run_inner(dir: &Path, inner: &str, instances: &Value, env: &[(&str, &str)]) {
     let providers = json!({ "instances": instances });
-    TestChild::run(dir, (module_path!(), inner), &providers, env);
+    // The tests answer requests: `cargo test` has no Nextest setup script that sets this.
+    let mut all = vec![("CONNOR_PERMISSIONS", "ask")];
+    all.extend_from_slice(env);
+    TestChild::run(dir, (module_path!(), inner), &providers, &all);
 }
 
 /// A repo with the components `a`, `a/c`, `a/d` and `b`.
@@ -708,7 +711,7 @@ async fn lead_inner() {
     }
     let root = repo();
     let mut c = controller(&root, "fake");
-    type_line(&mut c, "/orchestrate split the work");
+    type_line(&mut c, "/new split the work");
     let id = open_id(&c);
     type_line(&mut c, "lead it");
     // The lead's wait ends when the child asks; the child stays blocked for the user.

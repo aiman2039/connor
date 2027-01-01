@@ -99,7 +99,7 @@ impl Analysis<'_> {
             .contracts
             .parts
             .keys()
-            .filter(|f| !skipped.contains(*f))
+            .filter(|f| !skipped.contains(*f) && self.contracts.reviews(f))
         {
             let depth = if folder == "." {
                 0
@@ -147,7 +147,7 @@ impl Analysis<'_> {
             .ok_or_else(missing)?;
         Ok(Target {
             document: draft.read(&path).ok_or_else(missing)?,
-            children: draft.child_claims(folder, self.contracts.parts.keys().map(String::as_str)),
+            children: draft.child_claims(folder, self.contracts.folders()),
             folder,
             part,
             path,
@@ -200,7 +200,7 @@ impl Analysis<'_> {
         draft: &mut Draft,
         outcome: &mut Verified,
     ) -> Result<(), String> {
-        let edits = Self::parallel(rejected, |(target, answer)| {
+        let edits = Self::parallel(self.workers.limit, rejected, |(target, answer)| {
             Ok(self.corrected(target, answer))
         })?;
         let (mut next, mut jobs, mut old) = (Vec::new(), Vec::new(), Vec::new());
@@ -245,7 +245,7 @@ impl Analysis<'_> {
         targets: &[Target<'_>],
         jobs: &[Job<'a>],
     ) -> Result<Vec<Answer<'a>>, String> {
-        let results = Self::parallel(jobs, |job| {
+        let results = Self::parallel(self.workers.limit, jobs, |job| {
             let target = targets.get(job.target).ok_or("missing review target")?;
             let result = self.review_batch(&target.context(), &job.chunks);
             if result.as_ref().is_ok_and(Vec::is_empty) {

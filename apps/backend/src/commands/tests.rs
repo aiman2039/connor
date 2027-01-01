@@ -63,7 +63,7 @@ fn every_group_file_is_registered_once_and_holds_only_its_group() {
 
 #[test]
 fn thread_group_has_the_core_commands() {
-    for name in ["help", "new", "fork", "clear", "threads", "quit"] {
+    for name in ["help", "new", "fork", "clear", "quit"] {
         let spec = CommandHelpers::find(name).unwrap();
         assert_eq!(spec.group, CommandGroup::Thread);
     }
@@ -97,7 +97,7 @@ fn parses_names_aliases_and_text_args() {
     assert_eq!(cmd.args, ["quoted goal"]);
     assert!(command("/new", Surface::Tui).args.is_empty());
     assert_eq!(command("/exit", Surface::Tui).name(), "quit");
-    assert_eq!(command("/resume", Surface::Tui).name(), "threads");
+    assert_eq!(command("/resume", Surface::Tui).name(), "fleet");
     assert_eq!(command("/help fork", Surface::Tui).arg(0), Some("fork"));
 }
 
@@ -136,10 +136,7 @@ fn unknown_commands_suggest_the_closest_name() {
         err.to_string(),
         "unknown command `/hepl`; did you mean `/help`?"
     );
-    assert_eq!(
-        CommandHelpers::suggest("thr", Surface::Tui),
-        Some("threads")
-    );
+    assert_eq!(CommandHelpers::suggest("flet", Surface::Tui), Some("fleet"));
     assert_eq!(CommandHelpers::suggest("exot", Surface::Tui), Some("quit"));
     assert_eq!(CommandHelpers::suggest("zzzzzz", Surface::Tui), None);
 }
@@ -160,8 +157,8 @@ fn completion_ranks_name_prefix_then_alias_then_substring() {
     assert_eq!(names("/f", Surface::Tui).first(), Some(&"fork"));
     assert_eq!(names("ex", Surface::Tui).first(), Some(&"export"));
     assert_eq!(names("exi", Surface::Tui).first(), Some(&"quit"));
-    assert_eq!(names("res", Surface::Tui).first(), Some(&"threads"));
-    assert_eq!(names("EAD", Surface::Tui).first(), Some(&"threads"));
+    assert_eq!(names("res", Surface::Tui).first(), Some(&"fleet"));
+    assert_eq!(names("LEE", Surface::Tui).first(), Some(&"fleet"));
     assert!(names("zz", Surface::Tui).is_empty());
 }
 

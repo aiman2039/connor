@@ -14,6 +14,7 @@ mod inspect;
 mod mode;
 mod model;
 mod model_lists;
+mod new_fleet;
 mod plan;
 mod review;
 mod run_actions;
@@ -27,6 +28,7 @@ use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, Parsed
 pub(super) use inspect::McpRestart;
 pub(super) use model::StatusLines;
 pub(super) use model_lists::ModelLists;
+pub(super) use new_fleet::FleetJobs;
 pub(super) use review::ReviewJobs;
 pub(super) use setup::InitState;
 

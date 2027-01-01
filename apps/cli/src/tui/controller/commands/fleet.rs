@@ -1,5 +1,5 @@
-//! `/threads` and `/fleet` (#661): the Threads view, and what can be done with a thread of
-//! the list: open it, answer its request, see its changes, rename, archive or delete it.
+//! `/fleet` (#661): the Fleet view, and what can be done with a thread of the list: open
+//! it, answer its request, write to it, see its changes, rename, archive or delete it.
 //!
 //! Lead threads (#657): a blocked child that runs in this process is answered there, in
 //! the background, also while the lead's run (its `wait_threads`) goes on. A lead's menu
@@ -14,10 +14,9 @@ use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::run_state::CancelCause;
 use crate::tui::keys::View;
-use crate::tui::panel::{AskInput, Panel, PanelAct, PanelOption, ThreadAct};
+use crate::tui::panel::{AskFor, AskInput, Panel, PanelAct, PanelOption, ThreadAct};
 use crate::tui::state::Overlay;
-use crate::tui::swarm::worker::SwarmRow;
-use crate::tui::tree::TreeRow;
+use crate::tui::swarm::worker::{SwarmRow, Worker};
 
 impl Controller {
     pub(super) fn fleet_command(&mut self) {
@@ -41,51 +40,29 @@ impl Controller {
         }
     }
 
-    /// `/fleet send <thread or component> <message>`: a message to a thread that is not open
-    /// here.
-    pub(super) fn fleet_send(&mut self, rest: &str) -> Result<(), String> {
+    /// Sends `text` to the worker `id`, which is not open here.
+    pub(in crate::tui::controller) fn message_worker(
+        &mut self,
+        id: &str,
+        text: &str,
+    ) -> Result<(), String> {
         self.not_quitting()?;
-        let (to, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("write the message after the thread".to_string());
-        }
-        let is = |row: &&TreeRow| {
-            let worker = row.swarm.as_ref().and_then(SwarmRow::worker);
-            row.id == to || worker.is_some_and(|w| w.component == to)
-        };
-        let found: Vec<&TreeRow> = self.app.threads.iter().filter(is).collect();
-        let row = match found[..] {
-            [row] => row.clone(),
-            [] => return Err(format!("no thread `{to}`; `/fleet` lists them")),
-            _ => {
-                return Err(format!(
-                    "{} threads work in `{to}`: press / on one in `/fleet`",
-                    found.len()
-                ));
-            }
-        };
-        if self.is_open(&row.id) {
-            return Err("this thread is open here: write the message in the chat".to_string());
-        }
-        let Some(SwarmRow::Worker(worker)) = &row.swarm else {
-            return Err("open this thread to write to it".to_string());
-        };
-        let reads = match self.threads.message(&row.id, text)? {
+        let worker = self
+            .worker(id)
+            .ok_or("this thread is not in the list any more")?
+            .clone();
+        let reads = match self.threads.message(id, text)? {
             QueueOutcome::Started => "it starts a run",
             QueueOutcome::Queued { .. } => worker.reads(),
         };
-        // Written from the list: back to it.
-        if self
-            .held
-            .as_ref()
-            .is_some_and(|(view, _)| *view == View::Threads)
-        {
-            self.app.view = View::Threads;
-        }
         self.refresh_threads();
         self.app.flash = Some(format!("Sent to {}: {reads}", worker.component));
         Ok(())
+    }
+
+    fn worker(&self, id: &str) -> Option<&Worker> {
+        let row = self.app.threads.iter().find(|row| row.id == id)?;
+        row.swarm.as_ref()?.worker()
     }
 
     /// Asks for a message to the worker `id`.
@@ -93,29 +70,16 @@ impl Controller {
         if self.is_open(id) {
             return self.go_to_thread(id);
         }
-        let component = |row: &TreeRow| {
-            let worker = row.swarm.as_ref().and_then(SwarmRow::worker);
-            worker.map(|w| w.component.clone())
-        };
-        let rows = &self.app.threads;
-        let name = rows.iter().find(|r| r.id == id).and_then(component);
-        // The component reads better than an id, when only this thread has it.
-        let to = name
-            .filter(|name| !name.contains(char::is_whitespace))
-            .filter(|name| {
-                let same = rows.iter().filter(|r| component(r).as_ref() == Some(name));
-                same.count() == 1
-            })
-            .unwrap_or_else(|| id.to_string());
-        let who = rows.iter().find(|r| r.id == id).and_then(component);
+        let worker = self
+            .worker(id)
+            .ok_or("this thread is not in the list any more")?;
+        let title = format!("Message to {}", worker.component);
+        let reads = worker.reads();
         self.ask(AskInput {
-            line: format!("fleet send {to}"),
-            title: format!(
-                "Message to {}",
-                who.unwrap_or_else(|| "this thread".to_string())
-            ),
+            to: AskFor::Worker(id.to_string()),
+            title,
             empty: "Write the message".to_string(),
-            details: "It reads it after its step.".to_string(),
+            details: format!("When you send it, {reads}."),
         });
         Ok(())
     }
@@ -200,6 +164,24 @@ impl Controller {
                 ThreadAct::ResumeWait,
             ));
         }
+        if self.fleet_paused(&id) {
+            options.push(option(
+                "Start the workers that wait",
+                ThreadAct::ResumeFleet,
+            ));
+        }
+        if matches!(swarm, Some(SwarmRow::Lead(_)))
+            && let Some(header) = header.as_ref().filter(|h| h.orchestrate)
+        {
+            let on = header.wake_on_child_done;
+            options.push(
+                option("Continue it when its threads end", ThreadAct::Wake(!on)).detail(if on {
+                    "on"
+                } else {
+                    "off"
+                }),
+            );
+        }
         let children = self.working_children(&id);
         if children > 0 {
             options.push(option(
@@ -278,6 +260,12 @@ impl Controller {
             ThreadAct::Allow => self.fleet_decide(id, Decision::AllowOnce),
             ThreadAct::Deny => self.fleet_decide(id, Decision::Deny),
             ThreadAct::ResumeWait => self.fleet_resume_wait(id),
+            ThreadAct::Wake(on) => self.set_wake(id, on),
+            ThreadAct::ResumeFleet => {
+                self.not_quitting()?;
+                self.resume_fleet(id);
+                Ok(())
+            }
             ThreadAct::AskStopChildren => self.ask_stop(id, false),
             ThreadAct::AskStopTree => self.ask_stop(id, true),
             ThreadAct::StopChildren => {
@@ -379,6 +367,7 @@ impl Controller {
     /// Stops the children of `lead` that run here. Blocked children keep their requests;
     /// the lead runs on.
     fn fleet_stop_children(&mut self, lead: &str) {
+        self.fleet.stop(lead);
         let stopped = self.threads.stop_children(lead);
         self.app.flash = Some(format!(
             "Stopping {stopped} thread(s) after their current step"
@@ -406,6 +395,7 @@ impl Controller {
         if self.lead_runs(lead) {
             self.cancel_run(CancelCause::User);
         }
+        self.fleet.stop(lead);
         let stopped = self.threads.stop_children(lead);
         self.app.flash = Some(format!(
             "Stopping the lead and {stopped} thread(s) after their current step"

@@ -1,7 +1,7 @@
 //! The rows of a lead's workers and the total of the lead.
 //!
 //! The columns have fixed places, so a live value does not move the others. In a narrow
-//! terminal they go one by one: speed, changed files, cost, then what the worker does now.
+//! terminal the age goes first, then what the worker does now.
 //! The state and the component stay.
 
 use connor_backend::agent::{LeadBudget, RunOutcome, ThreadRunStatus, ThreadSummary};
@@ -15,15 +15,11 @@ use crate::tui::view::palette::{ACCENT, BAD, BOLD, CHOSEN, DIM, GOOD, WAITS};
 
 /// `needs you`.
 const STATE: usize = 9;
-/// `120 tok/s`.
-const SPEED: usize = 9;
-/// `cost n/a`.
-const COST: usize = 8;
-/// `12 files`.
-const FILES: usize = 8;
+/// `just now`.
+const AGE: usize = 8;
 /// Between two columns.
 const GAP: usize = 2;
-/// A column at the right shows only when what the worker does now has this much room.
+/// The age at the right shows only when what the worker does now has this much room.
 const NOW: usize = 16;
 /// With this much room the to-do count has its word.
 const WORDS: usize = 26;
@@ -35,6 +31,8 @@ pub enum WorkerState {
     Error,
     Stalled,
     Working,
+    /// Its fleet did not start it yet.
+    Waiting,
     Stopped,
     Done,
     /// No run yet, or another process runs it.
@@ -42,11 +40,12 @@ pub enum WorkerState {
 }
 
 impl WorkerState {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Needs,
         Self::Error,
         Self::Stalled,
         Self::Working,
+        Self::Waiting,
         Self::Stopped,
         Self::Done,
         Self::Idle,
@@ -73,6 +72,7 @@ impl WorkerState {
             Self::Error => "error",
             Self::Stalled => "stalled",
             Self::Working => "working",
+            Self::Waiting => "waiting",
             Self::Stopped => "stopped",
             Self::Done => "done",
             Self::Idle => "idle",
@@ -86,7 +86,7 @@ impl WorkerState {
             Self::Stalled => WAITS,
             Self::Working => ACCENT,
             Self::Done => GOOD,
-            Self::Stopped | Self::Idle => DIM,
+            Self::Waiting | Self::Stopped | Self::Idle => DIM,
         }
     }
 
@@ -108,6 +108,8 @@ pub struct Worker {
     cost: String,
     /// Changed files in its worktree, when they were counted.
     pub files: Option<usize>,
+    /// When it last did something.
+    pub age: String,
     /// The longest component name among the workers of the lead.
     pub names: usize,
 }
@@ -134,7 +136,7 @@ impl Worker {
         let component = thread.scope.clone().unwrap_or_else(|| ".".to_string());
         Self {
             state,
-            names: component.chars().count(),
+            names: LineHelpers::cells(&component),
             component,
             cli,
             doing: Doing { text, todo: None },
@@ -148,6 +150,7 @@ impl Worker {
                 .micro_usd
                 .map_or_else(|| "cost n/a".to_string(), CostEstimate::dollars),
             files: None,
+            age: String::new(),
         }
     }
 
@@ -219,21 +222,16 @@ impl Worker {
             if selected { "›" } else { " " },
             "  ".repeat(indent.min(4))
         );
-        let room = width.saturating_sub(1 + start.chars().count() + STATE + GAP);
+        let room = width.saturating_sub(1 + LineHelpers::cells(&start) + STATE + GAP);
         let name = self.names.min((width / 4).max(12)).min(room);
         let left = room - name;
-        let files = self.files_text();
-        let sets: [&[(&str, usize)]; 3] = [
-            &[(&self.speed, SPEED), (&self.cost, COST), (&files, FILES)],
-            &[(&self.cost, COST), (&files, FILES)],
-            &[(&self.cost, COST)],
-        ];
-        let wide = |set: &[(&str, usize)]| set.iter().map(|(_, w)| w + GAP).sum::<usize>();
-        let right = sets
-            .into_iter()
-            .find(|set| left >= wide(set) + GAP + NOW)
-            .unwrap_or_default();
-        let now = left.saturating_sub(wide(right) + GAP);
+        // The age goes first when there is no room.
+        let age = if left >= AGE + 2 * GAP + NOW {
+            AGE + GAP
+        } else {
+            0
+        };
+        let now = left.saturating_sub(age + GAP);
         // Too narrow for both: the component keeps the room.
         let (name, now) = if now < 8 { (room, 0) } else { (name, now) };
         let label = if selected { CHOSEN } else { Style::new() };
@@ -241,20 +239,19 @@ impl Worker {
             self.state,
             WorkerState::Done | WorkerState::Stopped | WorkerState::Idle
         );
-        let component = Self::end_of(&self.component, name);
+        let component = LineHelpers::pad(&Self::end_of(&self.component, name), name);
         let mut spans = vec![
             Span::styled(start, label),
             Span::styled(format!("{:STATE$}", self.state.name()), self.state.style()),
-            Span::styled(format!("  {component:name$}"), label),
+            Span::styled(format!("  {component}"), label),
         ];
         if now > 0 {
-            let text = self.now(now);
+            let text = LineHelpers::pad(&self.now(now), now);
             let style = if quiet { DIM } else { Style::new() };
-            spans.push(Span::styled(format!("  {text:now$}"), style));
+            spans.push(Span::styled(format!("  {text}"), style));
         }
-        for (text, wide) in right {
-            let text = LineHelpers::cut(text, *wide);
-            spans.push(Span::styled(format!("  {text:>wide$}"), DIM));
+        if age > 0 {
+            spans.push(Span::styled(format!("  {:>AGE$}", self.age), DIM));
         }
         Line::from(spans)
     }
@@ -269,7 +266,9 @@ impl Worker {
         let left = room.saturating_sub(todo.chars().count());
         let mut text = self.doing.text.clone();
         // The name of a file says more than the start of its path.
-        if text.chars().count() > left && (self.state.runs() || self.state == WorkerState::Needs) {
+        if LineHelpers::cells(&text) > left
+            && (self.state.runs() || self.state == WorkerState::Needs)
+        {
             let names = text.split(' ').map(|w| w.rsplit('/').next().unwrap_or(w));
             text = names.collect::<Vec<_>>().join(" ");
         }
@@ -279,12 +278,12 @@ impl Worker {
 
     /// The end of a path: that part tells components apart.
     fn end_of(path: &str, room: usize) -> String {
-        let count = path.chars().count();
-        if count <= room {
+        if LineHelpers::cells(path) <= room {
             return path.to_string();
         }
-        let tail: String = path.chars().skip(count + 1 - room.max(1)).collect();
-        format!("…{tail}")
+        let mut tail = path.chars();
+        while LineHelpers::cells(tail.as_str()) >= room.max(1) && tail.next().is_some() {}
+        format!("…{}", tail.as_str())
     }
 }
 
@@ -294,6 +293,8 @@ pub struct LeadTotal {
     /// Of its listed workers.
     pub states: Vec<WorkerState>,
     pub budget: LeadBudget,
+    /// Each worker of its fleet that did not start, and why.
+    pub waiting: Vec<String>,
 }
 
 impl LeadTotal {
@@ -345,7 +346,9 @@ impl LeadTotal {
     /// The whole total in words, for the lead's menu.
     pub fn details(&self) -> Vec<String> {
         let [used, ..] = self.used();
-        vec![self.counts(), used]
+        let mut lines = vec![self.counts(), used];
+        lines.extend(self.waiting.iter().cloned());
+        lines
     }
 
     /// The total in `width` columns: the longest texts that fit.

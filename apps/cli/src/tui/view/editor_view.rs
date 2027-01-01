@@ -138,7 +138,7 @@ fn status_line(status: &str, mode: Mode, width: usize, waits: bool) -> Line<'sta
     };
     let taken = if note.is_empty() { 2 } else { note.len() + 4 };
     let left = LineHelpers::cut(status, width.saturating_sub(taken));
-    let gap = width.saturating_sub(left.chars().count() + note.len() + 2);
+    let gap = width.saturating_sub(LineHelpers::cells(&left) + note.len() + 2);
     let mut spans = vec![Span::styled(format!(" {left}"), mode_style(mode))];
     if waits {
         spans.push(Span::raw(" ".repeat(gap)));

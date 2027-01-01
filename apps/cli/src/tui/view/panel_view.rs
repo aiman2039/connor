@@ -30,12 +30,17 @@ impl PanelView {
         let mut head = vec![Line::styled("─".repeat(width), rule)];
         let mut title = LineHelpers::wrap(&panel.title, width.saturating_sub(2));
         title.truncate(TITLE_ROWS);
-        let widest = title.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-        head.extend(
-            title
-                .iter()
-                .map(|l| Line::from(Span::styled(format!(" {l:<widest$} "), label))),
-        );
+        let widest = title
+            .iter()
+            .map(|l| LineHelpers::cells(l))
+            .max()
+            .unwrap_or(0);
+        head.extend(title.iter().map(|l| {
+            Line::from(Span::styled(
+                format!(" {} ", LineHelpers::pad(l, widest)),
+                label,
+            ))
+        }));
         let mut options = Vec::new();
         let mut picked = 0..0;
         for (at, option) in panel.options.iter().enumerate() {
@@ -128,7 +133,7 @@ impl PanelView {
     fn option(at: usize, option: &PanelOption, selected: bool, width: usize) -> Vec<Line<'static>> {
         let mark = if selected { "›" } else { " " };
         let label = LineHelpers::cut(&option.label, width.saturating_sub(7));
-        let used = 6 + label.chars().count();
+        let used = 6 + LineHelpers::cells(&label);
         let (number, style) = if selected {
             (CHOSEN, CHOSEN)
         } else {
@@ -139,7 +144,7 @@ impl PanelView {
             Span::styled(label, style),
         ];
         let detail = &option.detail;
-        let length = detail.chars().count();
+        let length = LineHelpers::cells(detail);
         let fits = used + 3 + length < width;
         if !detail.is_empty() && fits {
             spans.push(Span::raw(" ".repeat(width - used - length - 1)));

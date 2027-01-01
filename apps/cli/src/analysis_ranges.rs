@@ -26,7 +26,7 @@ impl Analysis<'_> {
             return Ok(part.chunks.join("\n"));
         }
         let groups = Self::groups(&part.chunks);
-        Ok(Self::parallel(&groups, |group| self.analyze(group))?.concat())
+        Ok(Self::parallel(self.workers.limit, &groups, |group| self.analyze(group))?.concat())
     }
 
     /// The ranges of a component that have no saved analysis.
@@ -219,7 +219,7 @@ mod tests {
         let mut chunks = vec![String::from("a"); 41];
         chunks.push("b".repeat(256_000));
         let groups = Analysis::groups(&chunks);
-        let lengths = Analysis::parallel(&groups, |g| Ok(g.len())).unwrap();
+        let lengths = Analysis::parallel(8, &groups, |g| Ok(g.len())).unwrap();
         assert_eq!(lengths, [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1]);
         assert_eq!(groups.concat(), chunks);
     }

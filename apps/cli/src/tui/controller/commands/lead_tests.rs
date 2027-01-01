@@ -164,7 +164,7 @@ async fn a_lead_in_the_terminal_runs_its_child_here_and_the_list_answers_the_chi
             { "content": [{ "type": "text", "text": "wrote it" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/orchestrate split the work");
+    type_line(&mut c, "/new split the work");
     let lead = open_id(&c);
     assert!(c.open.as_ref().unwrap().header.orchestrate, "a lead");
     type_line(&mut c, "go");
@@ -227,7 +227,7 @@ async fn fleet_stop_children_stops_a_working_child_and_the_lead_runs_on() {
             { "content": [{ "type": "text", "text": "the child was stopped" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "go");
     until(&mut c, "the child works in its hook", |_| {
@@ -285,7 +285,7 @@ async fn a_worker_shows_what_it_does_and_reads_a_message_from_its_row() {
             { "content": [{ "type": "text", "text": "all done" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "go");
     until(&mut c, "the child works in its hook", |_| {
@@ -366,7 +366,7 @@ async fn one_worker_is_stopped_from_its_row_after_a_question() {
             { "content": [{ "type": "text", "text": "it stopped" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "go");
     until(&mut c, "the child works in its hook", |_| {
@@ -406,7 +406,7 @@ async fn fleet_stop_lead_and_children_stops_both() {
               "stop": "tool_use" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "go");
     until(&mut c, "the child works in its hook", |_| {
@@ -454,7 +454,7 @@ async fn plan_mode_refuses_spawn_thread_in_the_terminal() {
             { "content": [{ "type": "text", "text": "planned" }], "stop": "end_turn" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "/plan on");
     type_line(&mut c, "go");
@@ -588,7 +588,7 @@ async fn quitting_stops_the_children_and_waits_until_they_saved() {
               "stop": "tool_use" },
         ]),
     );
-    type_line(&mut c, "/orchestrate");
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
     type_line(&mut c, "go");
     until(&mut c, "the child works in its hook", |_| {
@@ -643,10 +643,10 @@ async fn wake_on_child_done_starts_the_open_lead_when_its_child_ends() {
             { "content": [{ "type": "text", "text": "the child is done" }], "stop": "end_turn" },
         ]),
     );
-    // A root thread is a lead (#657): `/orchestrate` still makes one, and `/wake` works.
-    type_line(&mut c, "/orchestrate");
+    // Every root thread is a lead (#657).
+    type_line(&mut c, "/new");
     let lead = open_id(&c);
-    type_line(&mut c, "/wake on");
+    c.set_wake(&lead, true).unwrap();
     assert!(c.open.as_ref().unwrap().header.wake_on_child_done);
     assert!(
         ThreadStore::new(&root)
@@ -663,4 +663,115 @@ async fn wake_on_child_done_starts_the_open_lead_when_its_child_ends() {
     let texts = user_texts(&root, &lead);
     assert!(texts[1].starts_with("[wake on child done]"), "{texts:?}");
     assert!(texts[1].contains("): done"), "{texts:?}");
+
+    // The lead's menu shows the switch and turns it off.
+    type_line(&mut c, "/fleet");
+    thread_menu(&mut c, &lead);
+    let options = &c.app.choice.as_ref().unwrap().options;
+    let wake = options.iter().find(|o| o.label.starts_with("Continue it"));
+    assert_eq!(wake.unwrap().detail, "on");
+    c.choose("Continue it").unwrap();
+    let saved = ThreadStore::new(&root).header(&lead).unwrap();
+    assert!(!saved.wake_on_child_done);
+    assert!(!c.open.as_ref().unwrap().header.wake_on_child_done);
+}
+
+/// Starts `text` as a new fleet, from the first row of the list.
+fn write_fleet(c: &mut Controller, text: &str) {
+    c.run_line("fleet").unwrap();
+    c.app.thread_cursor = 0;
+    press(c, KeyCode::Enter);
+    let mut request = c.take_edit().unwrap();
+    request.text = text.to_string();
+    assert_eq!(c.finish_edit(&request, Ok(text.to_string())), None);
+    c.ask_fleet();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_fleet_starts_only_after_the_user_confirms_and_in_order() {
+    let dir = repo(None);
+    let say = |text: &str| json!([{ "type": "text", "text": text }]);
+    let mut c = controller(
+        &dir,
+        json!([{ "content": say("b is ready"), "stop": "end_turn" }, { "content": say("c is ready"), "stop": "end_turn" }]),
+    );
+    write_fleet(
+        &mut c,
+        "# Goal\nShip it\n\n## Worker 1\ncomponent: b\ntask: Do b\n\n## Worker 2\ncomponent: c\nafter: 1\ntask: Do c\n",
+    );
+    assert!(ThreadStore::new(&dir).summaries().unwrap().is_empty());
+    let panel = c.app.choice.clone().unwrap();
+    assert_eq!(panel.title, "Start this fleet?");
+    assert_eq!(panel.options[0].label, "Start 2 workers");
+    c.run_act(panel.options[0].act.clone()).unwrap();
+    c.app.choice = None;
+    let lead = c.open.as_ref().unwrap().header.id.clone();
+    until(&mut c, "both workers are done", |c| {
+        let done = |r: &&connor_backend::agent::ThreadSummary| {
+            r.header.origin.is_spawned() && r.ended == Some(connor_backend::agent::RunOutcome::Done)
+        };
+        c.store.summaries().unwrap().iter().filter(done).count() == 2
+    })
+    .await;
+    let mut rows = ThreadStore::new(&dir).summaries().unwrap();
+    rows.retain(|r| r.header.origin.parent() == Some(lead.as_str()));
+    rows.sort_by_key(|r| r.header.created_ms);
+    let said: Vec<_> = rows
+        .iter()
+        .map(|r| (r.scope.clone(), r.last_reply.clone()))
+        .collect();
+    let pair = |a: &str, b: &str| (Some(a.to_string()), Some(b.to_string()));
+    assert_eq!(said, [pair("b", "b is ready"), pair("c", "c is ready")]);
+    assert!(!c.fleet_paused(&lead), "nothing is left to start");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goal_alone_gets_workers_from_the_model_and_starts_nothing() {
+    let dir = repo(None);
+    let draft = json!({ "workers": [{ "component": "b", "task": "Do b" }] }).to_string();
+    let mut c = controller(
+        &dir,
+        json!([{ "content": [{ "type": "text", "text": draft }], "stop": "end_turn" }]),
+    );
+    write_fleet(&mut c, "# Goal\nShip it\n");
+    let panel = c.app.choice.take().unwrap();
+    assert_eq!(panel.title, "Draft the workers?");
+    c.run_act(panel.options[0].act.clone()).unwrap();
+    until(&mut c, "the draft is there", |c| !c.fleet.busy()).await;
+    let request = c.take_edit().unwrap();
+    assert!(
+        request.text.contains("component: b\ntask: Do b"),
+        "{}",
+        request.text
+    );
+    assert!(ThreadStore::new(&dir).summaries().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_restart_the_workers_that_wait_start_only_when_the_user_says_so() {
+    let dir = repo(None);
+    let turns = json!([{ "content": [{ "type": "text", "text": "ready" }], "stop": "end_turn" }]);
+    let mut c = controller(&dir, turns);
+    c.new_thread(Some("Ship it")).unwrap();
+    let lead = c.open.as_ref().unwrap().header.id.clone();
+    let text = "# Goal\nShip it\n\n## Worker 1\ncomponent: b\ntask: Do b\n";
+    let plan = connor_backend::agent::FleetPlan::parse(text).unwrap();
+    plan.save(&c.store, &lead).unwrap();
+    c.refresh_threads();
+    c.advance_fleets();
+    assert!(!c.fleet.busy());
+    assert!(children(&dir, &lead).is_empty());
+    c.show_view(crate::tui::keys::View::Threads);
+    c.app.select_thread(&lead);
+    c.thread_menu();
+    let menu = c.app.choice.take().unwrap();
+    let start = menu
+        .options
+        .iter()
+        .find(|o| o.label == "Start the workers that wait");
+    c.run_act(start.unwrap().act.clone()).unwrap();
+    until(&mut c, "the worker is there", |c| {
+        !c.fleet.busy() && c.threads.running() == 0 && !children(&c.root, &lead).is_empty()
+    })
+    .await;
 }

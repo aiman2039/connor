@@ -95,7 +95,12 @@ impl Table {
             .map(|at| {
                 std::iter::once(&self.head)
                     .chain(&self.rows)
-                    .map(|row| row[at].len())
+                    .map(|row| {
+                        row[at]
+                            .iter()
+                            .map(|(c, _)| LineHelpers::columns(*c))
+                            .sum::<usize>()
+                    })
                     .max()
                     .unwrap_or_default()
                     .max(1)
@@ -127,7 +132,7 @@ impl Table {
                         spans.push(Span::styled(" │ ", DIM));
                     }
                     let part = cell.get(at).cloned().unwrap_or_default();
-                    let used: usize = part.iter().map(|s| s.content.chars().count()).sum();
+                    let used: usize = part.iter().map(Span::width).sum();
                     spans.extend(part);
                     if n + 1 < widths.len() {
                         spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));

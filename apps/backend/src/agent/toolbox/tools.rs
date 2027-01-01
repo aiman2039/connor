@@ -118,6 +118,7 @@ const DENIED_FLAGS: &[&str] = &[
     "--out-dir",
     "--artifact-dir",
     "--pre",
+    "--hostname-bin",
     "--exec",
 ];
 
@@ -1042,6 +1043,21 @@ impl ToolHelpers {
         })
     }
 
+    /// The folder no agent may write in that holds `path` (repo-relative, or absolute when
+    /// it is outside the repo).
+    pub fn protected_dir(path: &Path) -> Option<&'static str> {
+        path.components().find_map(|part| {
+            PROTECTED_DIRS
+                .into_iter()
+                .find(|dir| part.as_os_str().eq_ignore_ascii_case(dir))
+        })
+    }
+
+    /// `true` for a checkout's local settings file: its scripts run unsandboxed.
+    pub fn local_settings(path: &Path) -> bool {
+        path.ends_with(crate::config::LOCAL_FILE)
+    }
+
     /// `None` when the write may go ahead; otherwise what to ask the user.
     fn write_gate(
         ctx: &ToolContext<'_>,
@@ -1165,9 +1181,10 @@ impl ToolHelpers {
                 other => normal.push(other),
             }
         }
-        // Follow symlinks on the deepest part that exists.
+        // Follow symlinks on the deepest part that exists. A link whose target is missing
+        // exists too: a write would go through it, so it must resolve or fail here.
         let mut existing = normal.as_path();
-        while !existing.exists() {
+        while existing.symlink_metadata().is_err() {
             existing = existing
                 .parent()
                 .ok_or_else(|| format!("invalid path `{raw}`"))?;
@@ -1262,6 +1279,35 @@ pub(crate) mod tests {
             ToolOutcome::Done { content, is_error } => (content.as_str(), *is_error),
             ToolOutcome::NeedsApproval(a) => panic!("unexpected approval {a:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_write_never_goes_through_a_dangling_link() {
+        let root = repo();
+        let outside = crate::scope::TestRepo::new("tools-outside").canonical();
+        let target = outside.join("new.txt");
+        std::os::unix::fs::symlink(&target, root.join("a/link")).unwrap();
+        std::os::unix::fs::symlink(outside.join("dir"), root.join("a/dir")).unwrap();
+        for path in ["a/link", "a/dir/x.txt"] {
+            let input = json!({ "path": path, "content": "x" });
+            let out = run(&root, "a", "write_file", input).await;
+            let (text, failed) = content(&out);
+            assert!(failed && text.contains("cannot resolve"), "{path}: {text}");
+        }
+        assert!(!target.exists() && !outside.join("dir").exists());
+    }
+
+    #[test]
+    fn rg_cannot_name_a_program_to_run() {
+        for line in [
+            "rg --hostname-bin=./x --hyperlink-format=default foo",
+            "rg --hostname-bin ./x foo",
+            "rg --pre ./x foo",
+        ] {
+            assert!(!ToolHelpers::plan_allows_line(line), "{line}");
+        }
+        assert!(ToolHelpers::plan_allows_line("rg foo"));
     }
 
     #[tokio::test]
@@ -1405,6 +1451,15 @@ pub(crate) mod tests {
             assert!(content(&out).0.contains("outside the repo"));
         }
         let _ = std::fs::remove_file(&outside);
+        // The link dangles now: a write must not create its target.
+        #[cfg(unix)]
+        {
+            let input = json!({ "path": "a/link", "content": "x" });
+            let out = run(&root, ".", "write_file", input).await;
+            let (text, is_error) = content(&out);
+            assert!(is_error && text.contains("cannot resolve"), "{text}");
+            assert!(!outside.exists());
+        }
     }
 
     #[tokio::test]

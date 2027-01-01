@@ -67,7 +67,7 @@ impl Controller {
                 ed.replace_text(text);
                 if self.save_embedded(&mut ed, false) {
                     self.unsaved.hold(None);
-                    self.embedded_closed();
+                    self.embedded_closed(&ed.request.target);
                     return;
                 }
                 self.unsaved.hold(Some(Draft {
@@ -82,7 +82,13 @@ impl Controller {
         self.app.embedded = Some(ed);
     }
 
-    fn embedded_closed(&mut self) {
+    fn embedded_closed(&mut self, target: &EditTarget) {
+        if *target == EditTarget::Plan {
+            self.ask_plan();
+        }
+        if *target == EditTarget::Fleet {
+            self.ask_fleet();
+        }
         if let Err(reason) = self.context_edited() {
             self.app.flash = Some(reason);
         }
@@ -133,7 +139,7 @@ impl Controller {
             ed.after_key(screen);
             self.app.embedded = Some(ed);
         } else {
-            self.embedded_closed();
+            self.embedded_closed(&ed.request.target);
         }
     }
 
@@ -153,6 +159,8 @@ impl Controller {
             EditTarget::File { path } => self.context_file_text(path),
             EditTarget::History { place, .. } => self.conversation_text(*place),
             EditTarget::Lasting { at, kept } => self.lasting_text(*at, *kept),
+            EditTarget::Plan => self.plan_text(),
+            EditTarget::Fleet => Ok(self.fleet.text()),
             EditTarget::Summary => Ok(self.context_thread()?.0.summary.unwrap_or_default()),
             EditTarget::Context => Ok(self
                 .context_thread()?

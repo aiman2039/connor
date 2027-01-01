@@ -27,7 +27,7 @@ use connor_backend::review::{
 use connor_backend::spec::StatementProposal;
 
 use super::Controller;
-use crate::tui::panel::{AskInput, Panel, PanelAct, PanelOption};
+use crate::tui::panel::{AskFor, AskInput, Panel, PanelAct, PanelOption};
 use crate::tui::state::{Overlay, PickItem, PickKind};
 
 /// Background work and results of this group.
@@ -168,7 +168,7 @@ impl Controller {
             options.push(PanelOption::new(
                 "Write another answer",
                 PanelAct::Ask(AskInput {
-                    line: format!("bisect answer {number}"),
+                    to: AskFor::Line(format!("bisect answer {number}")),
                     title: item.title.clone(),
                     empty: "Write the answer".to_string(),
                     details: item.prompt.clone(),

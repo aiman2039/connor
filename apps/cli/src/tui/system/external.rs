@@ -25,6 +25,10 @@ pub enum EditTarget {
     },
     /// A rule file, `.connor.md` or pinned file, by its path in the thread's checkout.
     File { path: String },
+    /// The open thread's plan, for the user to change before it starts.
+    Plan,
+    /// A goal and its workers, before they start.
+    Fleet,
     /// The `.connor.md` of this component folder (in the main tree).
     Spec { folder: String },
     /// The `.connor.jsonc` of this folder of the thread's checkout: what goes

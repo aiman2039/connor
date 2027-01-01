@@ -4,6 +4,7 @@ use connor_backend::agent::ProposalHelpers;
 
 use super::Controller;
 use crate::tui::panel::Panel;
+use crate::tui::system::external::{EditRequest, EditTarget};
 use crate::tui::transcript::{Entry, PlanEntry};
 
 /// What the agent gets when the user approves its plan.
@@ -54,6 +55,40 @@ impl Controller {
             plan.details = true;
         }
         self.app.choice = Some(Panel::plan(true));
+    }
+
+    /// "Edit plan" and `/plan edit`: the plan as text in the in-app editor.
+    pub(in crate::tui::controller) fn edit_plan(&mut self) -> Result<(), String> {
+        self.not_running("edit the plan")?;
+        self.edit = Some(EditRequest {
+            target: EditTarget::Plan,
+            text: self.plan_text()?,
+        });
+        Ok(())
+    }
+
+    pub(in crate::tui::controller) fn plan_text(&self) -> Result<String, String> {
+        let plan = self.open_view()?.proposal.as_ref();
+        plan.map(ProposalHelpers::user_text)
+            .ok_or_else(|| "this thread has no plan to edit".to_string())
+    }
+
+    pub(super) fn save_plan(&mut self, text: &str) -> Result<(), String> {
+        let plan = ProposalHelpers::parse_user(text)?;
+        self.change_thread("edit the plan", |t| t.proposal = Some(plan.clone()))?;
+        self.app.transcript.push(Entry::Plan(PlanEntry {
+            plan,
+            details: false,
+        }));
+        self.app.flash = Some("Plan saved. The agent gets this version".to_string());
+        Ok(())
+    }
+
+    /// The editor closed: asks again whether to start the plan.
+    pub(in crate::tui::controller) fn ask_plan(&mut self) {
+        if self.app.status.plan && !self.app.status.running && self.app.request.is_none() {
+            self.app.choice = Some(Panel::plan(false));
+        }
     }
 
     /// Plan mode goes off, the steps become the to-do list, and the agent starts.

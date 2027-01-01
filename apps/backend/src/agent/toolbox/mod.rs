@@ -7,6 +7,7 @@ pub(in crate::agent) mod evidence;
 pub(in crate::agent) mod jobs;
 pub(in crate::agent) mod mcp;
 pub(in crate::agent) mod permissions;
+mod plan_text;
 pub(in crate::agent) mod proposal;
 pub(in crate::agent) mod rules;
 pub(in crate::agent) mod sandbox;

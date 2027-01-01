@@ -121,7 +121,7 @@ impl SseHelpers {
         policy: &RetryPolicy,
         on_delta: &mut (dyn FnMut(ModelDelta) + Send),
     ) -> Result<Value, LlmError> {
-        let request = request.json(body).timeout(HttpHelpers::STREAM_TIMEOUT);
+        let request = request.json(body);
         let mut shown = false;
         let mut broken = String::new();
         for attempt in 0..STREAM_TRIES {
@@ -134,9 +134,9 @@ impl SseHelpers {
             };
             let response = RetryHelpers::open(current, url, policy).await?;
             if !Self::is_event_stream(&response) {
-                let text = response
-                    .text()
+                let text = tokio::time::timeout(HttpHelpers::TIMEOUT, response.text())
                     .await
+                    .map_err(|_| RetryHelpers::stalled(url, HttpHelpers::TIMEOUT))?
                     .map_err(|err| Self::transport(url, &err.to_string()))?;
                 return HttpHelpers::decode(url, &text);
             }
@@ -144,7 +144,7 @@ impl SseHelpers {
                 shown = true;
                 on_delta(delta);
             };
-            match Self::read::<A>(response, url, &mut track).await? {
+            match Self::read::<A>(response, url, policy.idle, &mut track).await? {
                 StreamEnd::Complete(value) => return Ok(value),
                 StreamEnd::Broken(reason) => {
                     tracing::warn!("model stream broke (try {}): {reason}", attempt + 1);
@@ -166,16 +166,19 @@ impl SseHelpers {
     async fn read<A: StreamAssembler>(
         response: reqwest::Response,
         url: &str,
+        idle: std::time::Duration,
         on_delta: &mut (dyn FnMut(ModelDelta) + Send),
     ) -> Result<StreamEnd, LlmError> {
         let mut parser = SseParser::default();
         let mut assembler = A::default();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        // A stall already cost the user minutes: no second try.
+        while let Some(chunk) = tokio::time::timeout(idle, stream.next())
+            .await
+            .map_err(|_| RetryHelpers::stalled(url, idle))?
+        {
             let chunk = match chunk {
                 Ok(chunk) => chunk,
-                // A timeout already cost the user ten minutes or more: no second try.
-                Err(err) if err.is_timeout() => return Err(Self::transport(url, &err.to_string())),
                 Err(err) => return Ok(StreamEnd::Broken(err.to_string())),
             };
             for event in parser.push(&chunk) {
@@ -238,6 +241,7 @@ pub(super) mod tests {
         base_delay: Duration::from_millis(1),
         max_delay: Duration::from_millis(4),
         max_retry_after: Duration::from_secs(5),
+        idle: Duration::from_secs(5),
     };
 
     /// Shows `{"text": …}` events, is done at `{"end": true}`, fails on `{"error": …}`.
@@ -410,6 +414,48 @@ pub(super) mod tests {
         let (result, _, hits) = call(vec![cut.clone(), cut]).await;
         assert!(matches!(result, Err(LlmError::Transport { .. })));
         assert_eq!(hits, 2);
+    }
+
+    #[tokio::test]
+    async fn only_a_silent_stream_times_out() {
+        // Sends each piece after `gap`, then stays open until the client leaves.
+        async fn slow(gap: Duration, pieces: Vec<String>) -> Result<Value, LlmError> {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/v1", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                read_request(&mut stream);
+                for piece in pieces {
+                    let _ = stream.write_all(piece.as_bytes());
+                    std::thread::sleep(gap);
+                }
+                let _ = stream.read(&mut [0u8; 1]);
+            });
+            let policy = RetryPolicy {
+                idle: Duration::from_millis(600),
+                ..FAST
+            };
+            let client = HttpHelpers::client(&url).unwrap();
+            let body = json!({ "stream": true });
+            let post = client.post(&url);
+            SseHelpers::post_with::<Words>(post, &url, &body, &policy, &mut |_| {}).await
+        }
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        let mut pieces = vec![head.to_string()];
+        pieces.extend((0..8).map(|_| sse_body(&[json!({ "text": "a" })])));
+        pieces.push(sse_body(&[json!({ "end": true })]));
+        // Longer than the idle limit in total, never silent for that long.
+        let result = slow(Duration::from_millis(100), pieces).await;
+        assert_eq!(result.unwrap(), json!({ "text": "aaaaaaaa" }));
+
+        for pieces in [vec![], vec![head.to_string()]] {
+            let result = slow(Duration::ZERO, pieces).await;
+            let Err(LlmError::Transport { reason, .. }) = result else {
+                panic!("{result:?}");
+            };
+            assert!(reason.contains("sent nothing"), "{reason}");
+        }
     }
 
     #[tokio::test]

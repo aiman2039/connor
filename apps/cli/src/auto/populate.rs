@@ -66,6 +66,8 @@ pub struct Populate<'a> {
     pub edges: &'a [(String, String)],
     /// Only this folder and the components inside it.
     pub only: Option<&'a str>,
+    /// Leave filled components as they are.
+    pub only_new: bool,
 }
 
 impl Populate<'_> {
@@ -82,22 +84,48 @@ impl Populate<'_> {
                 Err(reason) => return Err(reason),
             }
         }
+        let folders: Vec<&str> = pending.iter().map(|p| p.folder.as_str()).collect();
+        let evidence = self.asker.evidence_all(&folders)?;
+        let mut ready = Vec::new();
+        for (mut item, excerpts) in pending.into_iter().zip(evidence) {
+            match excerpts {
+                Ok(excerpts) => {
+                    item.part = Self::part(&item, &excerpts);
+                    ready.push(item);
+                }
+                Err(reason) => outcome.skipped.push(format!("{}: {reason}", item.folder)),
+            }
+        }
+        let batches = Self::batches(ready, |p| (p.folder.as_str(), p.part.len()));
         let mut rejected = Vec::new();
-        for batch in Self::batches(pending, |p| (p.folder.as_str(), p.part.len())) {
-            if let Err(reason) = self.ask(&batch, &rules_note, draft, &mut outcome) {
-                if self.asker.keeps_going() {
-                    for pending in &batch {
-                        outcome
-                            .skipped
-                            .push(format!("{}: {reason}", pending.folder));
+        // The asks of one depth go together; a parent's prompt has its children's drafts.
+        let depth = |batch: &[Pending]| batch.first().map(|p| Self::depth(&p.folder));
+        for level in batches.chunk_by(|a, b| depth(a) == depth(b)) {
+            let asks: Vec<Ask> = level
+                .iter()
+                .map(|batch| self.question(batch, &rules_note, draft))
+                .collect();
+            let mut fatal = false;
+            for (index, answer) in self.asker.ask_all(&asks) {
+                let Some(batch) = level.get(index) else {
+                    continue;
+                };
+                let reason = match answer {
+                    Ok(answer) => {
+                        self.take(batch, &answer, draft, &mut outcome);
+                        continue;
                     }
+                    Err(reason) => reason,
+                };
+                if self.asker.keeps_going() {
+                    let skipped = batch.iter().map(|p| format!("{}: {reason}", p.folder));
+                    outcome.skipped.extend(skipped);
                     continue;
                 }
-                if !reason.starts_with("review failed:")
-                    && !reason.starts_with("review repair made no progress")
-                {
+                if !super::rejected(&reason) {
                     rejected.push(reason);
-                    return Err(rejected.join("\n"));
+                    fatal = true;
+                    continue;
                 }
                 let folders = batch
                     .iter()
@@ -105,6 +133,9 @@ impl Populate<'_> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 rejected.push(format!("{folders}: {reason}"));
+            }
+            if fatal {
+                break;
             }
         }
         if !rejected.is_empty() {
@@ -163,13 +194,11 @@ impl Populate<'_> {
             ));
             return Ok(None);
         };
-        let needs_purpose = spec
-            .purpose
-            .as_deref()
-            .is_none_or(|p| p.trim().is_empty() || p.trim() == PLACEHOLDER);
+        let needs_purpose = Draft::needs_purpose(&spec);
         if SectionHelpers::is_filled(&base) && !needs_purpose {
             let generated = SectionHelpers::generated(self.root, &spec);
-            if !base.contains("<!-- connor:evidence ")
+            if !self.only_new
+                && !base.contains("<!-- connor:evidence ")
                 && let Some(text) = SectionHelpers::refresh(&base, &generated)
                 && draft.write(&path, &text)?
             {
@@ -177,13 +206,12 @@ impl Populate<'_> {
             }
             return Ok(None);
         }
-        let part = self.part(folder, &title, &base, &uses)?;
         Ok(Some(Pending {
             folder: folder.to_string(),
             title,
             base,
             uses,
-            part,
+            part: String::new(),
             needs_purpose,
         }))
     }
@@ -210,14 +238,14 @@ impl Populate<'_> {
     }
 
     /// The component's part of the prompt.
-    fn part(
-        &self,
-        folder: &str,
-        title: &str,
-        base: &str,
-        uses: &[String],
-    ) -> Result<String, String> {
-        let excerpts = self.asker.evidence(folder)?;
+    fn part(item: &Pending, excerpts: &str) -> String {
+        let Pending {
+            folder,
+            title,
+            base,
+            uses,
+            ..
+        } = item;
         let list = |items: &[String]| {
             if items.is_empty() {
                 "(none)".to_string()
@@ -225,10 +253,10 @@ impl Populate<'_> {
                 items.join(", ")
             }
         };
-        Ok(format!(
+        format!(
             "### Component `{folder}`\nTitle: {title}\nReal dependencies (from the code): {uses}\nEvidence:\n{excerpts}The current `.connor.md`:\n<<<\n{base}\n>>>\n",
             uses = list(uses),
-        ))
+        )
     }
 
     /// Small siblings share an ask (at most [`BATCH_COMPONENTS`] and [`BATCH_BYTES`]); a
@@ -283,13 +311,7 @@ impl Populate<'_> {
         format!("{RULES_NOTE} Layers of this repo (top to bottom): {layers}. Effect sets: {sets}.")
     }
 
-    fn ask(
-        &self,
-        batch: &[Pending],
-        rules_note: &str,
-        draft: &mut Draft,
-        outcome: &mut PopulateOutcome,
-    ) -> Result<(), String> {
+    fn question(&self, batch: &[Pending], rules_note: &str, draft: &Draft) -> Ask {
         // Read accepted drafts at synthesis time so a resumed run sees the same
         // direct children as an uninterrupted run, including in-memory previews.
         let mut parts = Vec::new();
@@ -304,11 +326,21 @@ impl Populate<'_> {
             "{}\n{FILL_INSTRUCTIONS}\n{PURPOSE_NOTE}\n{rules_note}\nAnswer with `components`: one object per component above, with `component` set to its folder.",
             parts.join("\n")
         );
-        let answer = self.asker.ask(&Ask {
+        Ask {
             system: SYSTEM.to_string(),
             user,
             schema: Self::schema(),
-        })?;
+        }
+    }
+
+    /// Writes the components of one answer.
+    fn take(
+        &self,
+        batch: &[Pending],
+        answer: &Value,
+        draft: &mut Draft,
+        outcome: &mut PopulateOutcome,
+    ) {
         outcome.asks += 1;
         let items = answer
             .get("components")
@@ -340,7 +372,6 @@ impl Populate<'_> {
                 }
             }
         }
-        Ok(())
     }
 
     /// Writes one component's answer; the number of statements it added.

@@ -5,7 +5,7 @@ use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 
 use super::Controller;
 use crate::tui::menu::MenuHelpers;
-use crate::tui::panel::{AskInput, Attention, Panel, PanelAct, RequestInput};
+use crate::tui::panel::{AskFor, AskInput, Attention, Panel, PanelAct, RequestInput};
 use crate::tui::sheet::{Sheet, SheetAsk, SheetKind, SheetRow};
 use crate::tui::state::{Overlay, Popup};
 use crate::tui::transcript::{Entry, ToolStatus};
@@ -107,6 +107,10 @@ impl Controller {
                 Ok(())
             }
             PanelAct::ApprovePlan => self.approve_plan(),
+            PanelAct::EditPlan => self.edit_plan(),
+            PanelAct::EditFleet => self.new_fleet(),
+            PanelAct::DraftFleet => self.draft_fleet(),
+            PanelAct::StartFleet => self.start_fleet(),
             PanelAct::PlanDetails => {
                 self.plan_details();
                 Ok(())
@@ -116,7 +120,10 @@ impl Controller {
                 Ok(())
             }
             PanelAct::WriteProposal => self.write_proposal(),
-            PanelAct::RunInit(all) => self.run_init_plan(all),
+            PanelAct::RunInit(work) => {
+                self.run_init_plan(work);
+                Ok(())
+            }
             PanelAct::PickInit => {
                 self.pick_init_component();
                 Ok(())
@@ -149,7 +156,7 @@ impl Controller {
             selected: 0,
             choice: None,
             ask: Some(SheetAsk {
-                line: input.line,
+                to: input.to,
                 empty: input.empty,
                 under,
             }),
@@ -166,23 +173,25 @@ impl Controller {
         self.drop_line();
         self.app.popup = Popup::default();
         self.ask(AskInput {
-            line: spec.name.to_string(),
+            to: AskFor::Line(spec.name.to_string()),
             title: spec.summary.to_string(),
             empty: format!("Write the {name}"),
             details: spec.details.replace('`', ""),
         });
     }
 
-    /// Enter in it: runs the command. An error keeps what the user wrote.
+    /// Enter in it: runs the command or sends the message. An error keeps what the user
+    /// wrote.
     pub(super) fn run_ask(&mut self) -> Result<(), String> {
         let Some(sheet) = self.app.sheet.take() else {
             return Ok(());
         };
         let text = sheet.query.clone().unwrap_or_default();
-        let line = sheet.ask.as_ref().map(|ask| ask.line.clone());
-        let done = match line {
+        let to = sheet.ask.as_ref().map(|ask| ask.to.clone());
+        let done = match to {
             _ if text.trim().is_empty() => Err("write it first, or Esc to go back".to_string()),
-            Some(line) => {
+            Some(AskFor::Worker(id)) => self.message_worker(&id, text.trim()),
+            Some(AskFor::Line(line)) => {
                 let line = format!("{line} {}", text.trim());
                 self.remember(&format!("/{line}"));
                 self.run_line(&line)

@@ -64,8 +64,12 @@ decides. The order for a command:
 
 A `deny` rule also stops a command that "allow always" allowed in the thread. An "allow
 always" grant of the thread runs its exact argv before an `ask` rule. CLI threads: the gate
-applies the rules to a command line with no shell operator, substitution or redirect
-(`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets); any other line goes to the default.
+applies the rules to a plain command line. In a line with a shell operator, substitution
+or redirect (`;`, `|`, `&`, `<`, `>`, `$`, backticks, brackets), a `deny` or `ask` rule
+for any of its commands counts (`cd app && git push`, also in `sh -c '…'`); `deny` wins.
+An `allow` rule does not count there, because it says nothing about the rest of the line.
+This catches ordinary commands, not hidden ones (`eval`, a script file, `env git push`):
+the sandbox is the boundary.
 
 One rule is built in: a package install asks, also with `auto`, because it downloads and
 runs code (`npm install|i|ci|add`, `pnpm install|i|add`, `yarn install|add`,
@@ -242,9 +246,9 @@ request. When the run ends in plan mode with a new plan, the TUI asks whether to
 gets a message to carry the plan out. The question does not open over a draft or a request;
 then a line names `/plan approve`. A read-only child of a lead cannot leave plan mode.
 
-A client of the library can let the user edit the plan (add, edit, move or remove steps, and the title; `ProposalHelpers::parse_user`):
+"Edit plan" and `/plan edit` open the plan as text in the in-app editor (`agent/toolbox/plan_text.rs`, `ProposalHelpers::user_text` / `parse_user`):
 a user step may name no file yet, or a component folder; paths stay repo-relative (no
-absolute path, no `..`); no steps clears the plan. The saved plan has `edited_by_user`; the
+absolute path, no `..`); a plan without steps is refused. The saved plan has `edited_by_user`; the
 next message to the agent (in Connor's loop and on a CLI thread) starts with a `[plan]` note
 that holds the plan, and the mark is cleared. So a plan the user wrote alone is sent the
 same way. To change the plan, ask the agent: its next `propose_plan` call replaces the
@@ -636,12 +640,11 @@ to a component folder strictly inside its own scope.
 
 A lead thread starts other threads and follows them.
 
-- Opt-in: the header flag `orchestrate`. Only the user sets it, when the thread is made:
-  `/orchestrate [goal]` in `connor tui` (a new lead in the current scope). No tool, repo
-  file or setting sets or changes it. Only a root thread (no `parent`) is a lead.
+- Each new root thread (no `parent`) of `connor tui` is a lead: it has the header flag
+  `orchestrate`, set when the thread is made. No tool, repo file or setting changes it.
 - Host: `connor tui`. A child's run must outlive the lead's tool call, so the TUI passes
   a host to the runner (`AgentRunner::threads`, the `ThreadHost` trait in
-  `agent/thread_host.rs`, implemented by the TUI's `tui/host.rs`). `connor chat` and
+  `agent/thread_host.rs`, implemented by the TUI's `tui/host/mod.rs`). `connor chat` and
   `connor acp` have no host and do not offer the tools. A lead on a CLI instance gets
   them over its turn's MCP server (#783, see "CLI leads" below).
 - In `connor tui` the children run in the terminal's process, on its runtime, each
@@ -738,7 +741,8 @@ A lead thread starts other threads and follows them.
   prompted child must not overlap another active child either.
 - Cost cap: the children of one lead may spend `threads.costCap` USD together (default
   10; `off` = no cap), estimated from their tokens as in "Usage and cost" (archived
-  children count; a child whose model has no price counts 0). Once they reach it,
+  children count; a child whose model has no price counts 0, and `thread_options` says how
+  many there are). Once they reach it,
   `spawn_thread` and `prompt_thread` are refused with the spent sum and the cap; running
   children go on. `list_threads` ends with the spent sum and the cap. It is a user-level
   key (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_COST_CAP`): a repo
@@ -753,8 +757,8 @@ A lead thread starts other threads and follows them.
   the child do not count. Like the cost cap it is a user-level key
   (`~/.connor/settings.jsonc`, managed file or `CONNOR_THREADS_CLI_RUNS`); no repo file
   sets it.
-- CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate` set by
-  the user) gets the six tools from its turn's MCP server (see
+- CLI leads (#783): a lead on a CLI instance (`provider` `cli:<id>`, `orchestrate`
+  set) gets the six tools from its turn's MCP server (see
   "CLI instances": `delegate` over MCP), beside `delegate`. The implementation is the one
   of API leads (`LeadCall` in `agent/runner_threads.rs`): the same checks, limits, cost
   cap and CLI run cap; its children default to the lead's CLI instance. In plan mode
@@ -798,8 +802,8 @@ A lead thread starts other threads and follows them.
   in its menu is Resume (`AgentRunner::resume_wait`).
 - Wake on child done (#780, `agent/threads/wake.rs`, `LeadWake`): a per-lead switch,
   off by default, saved on the thread (header `wake_on_child_done`, so it survives a
-  restart). Only the user sets it: `/wake on|off` (`/wake` shows it) in `connor tui`.
-  No tool sets it. When it is on and a spawned child of the
+  restart). Only the user sets it: "Continue it when its threads end" in the lead's menu
+  (`/` in `/fleet`), once it has started a thread. No tool sets it. When it is on and a spawned child of the
   lead ends (done, at the step limit, error or stopped; an approval pause or a hook block
   is not an end), the process that ran the child adds one line to the lead's queue
   ([Message queue](#message-queue-781)): "- thread `<id>` (<title or goal>): done |
@@ -992,6 +996,8 @@ This is a local record of Connor's messages. It omits image bytes and provider i
 An agent CLI keeps its internal calls private. Older messages have no prompt snapshot.
 The file `~/.connor/repos/<repo>/threads/<id>.trace.ndjson` can contain private prompts,
 file content and tool results. Deleting the thread removes the file.
+A system prompt that did not change is stored once: later calls name it by its hash.
+At 64 MB the oldest calls are dropped.
 
 ## Scope context pack (#724)
 

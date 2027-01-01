@@ -39,6 +39,8 @@ impl AutoReport {
         };
         if !analysis.legacy {
             verified.held.extend(skipped);
+            let unreviewed = analysis.contracts.unreviewed_changes(&outcome.draft);
+            verified.held.extend(unreviewed);
         }
         let input = RenderInput {
             refresh,

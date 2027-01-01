@@ -198,7 +198,10 @@ impl LineHelpers {
     fn user(text: &str, width: usize) -> Vec<Line<'static>> {
         Self::wrap(text, width.saturating_sub(2))
             .into_iter()
-            .map(|l| Line::styled(format!(" {l:<0$}", width.saturating_sub(1)), USER_ROW))
+            .map(|l| {
+                let row = Self::pad(&l, width.saturating_sub(1));
+                Line::styled(format!(" {row}"), USER_ROW)
+            })
             .collect()
     }
 
@@ -334,14 +337,12 @@ impl LineHelpers {
         })
     }
 
-    /// `text` cut to `max` chars with an ellipsis.
-    pub fn cut(text: &str, max: usize) -> String {
-        let one_line = text.replace('\n', " ⏎ ");
-        if one_line.chars().count() <= max {
-            return one_line;
+    /// The terminal columns `text` takes: CJK and emoji take two.
+    pub fn cells(text: &str) -> usize {
+        if text.is_ascii() {
+            return text.len();
         }
-        let keep = max.saturating_sub(1);
-        format!("{}…", one_line.chars().take(keep).collect::<String>())
+        Span::raw(text).width()
     }
 
     /// The columns a char takes: two for wide ones (CJK, emoji).
@@ -351,6 +352,29 @@ impl LineHelpers {
         } else {
             Span::raw(ch.encode_utf8(&mut [0; 4]) as &str).width()
         }
+    }
+
+    /// `text` with spaces after it up to `width` columns.
+    pub fn pad(text: &str, width: usize) -> String {
+        let gap = width.saturating_sub(Self::cells(text));
+        format!("{text}{}", " ".repeat(gap))
+    }
+
+    /// `text` cut to `max` columns with an ellipsis.
+    pub fn cut(text: &str, max: usize) -> String {
+        let one_line = text.replace('\n', " ⏎ ");
+        if Self::cells(&one_line) <= max {
+            return one_line;
+        }
+        let mut used = 0;
+        let kept: String = one_line
+            .chars()
+            .take_while(|ch| {
+                used += Self::columns(*ch);
+                used < max
+            })
+            .collect();
+        format!("{kept}…")
     }
 
     /// Word wrap by columns; words longer than `width` are split. The first row keeps the
@@ -420,7 +444,7 @@ impl LineHelpers {
         if let Some(gap) = text.find("  ") {
             let after = text[gap..].trim_start_matches(' ');
             let (name, column) = text.split_at(text.len() - after.len());
-            let at = indent + name.chars().count();
+            let at = indent + Self::cells(name);
             if !after.is_empty() && at <= COLUMN.min(width / 2) {
                 first.push_str(name);
                 (indent, text) = (at, column);
@@ -461,6 +485,21 @@ mod tests {
             [" Tab  next", "      view"]
         );
         assert_eq!(LineHelpers::cut("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn wide_characters_take_two_columns() {
+        assert_eq!(LineHelpers::wrap("日本語 ab", 5), ["日本", "語 ab"]);
+        assert_eq!(LineHelpers::wrap("日本", 1), ["日", "本", ""]);
+        assert_eq!(LineHelpers::cut("日本語", 6), "日本語");
+        assert_eq!(LineHelpers::cut("日本語", 5), "日本…");
+        assert_eq!(LineHelpers::pad("日本", 6), "日本  ");
+        let table = LineHelpers::markdown("| A | B |\n|---|---|\n| 日本 | x |\n| ab | y |", 40);
+        let bar = |line: &Line| {
+            let text = line.to_string();
+            LineHelpers::cells(text.split('│').next().unwrap())
+        };
+        assert_eq!(bar(&table[2]), bar(&table[3]));
     }
 
     #[test]

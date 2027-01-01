@@ -40,6 +40,10 @@ pub(crate) struct Contracts {
     ancestors: Vec<(String, String)>,
     pub(crate) parts: BTreeMap<String, Evidence>,
     pub(crate) gaps: Vec<String>,
+    /// The components a model reviews; `None`: all of `parts`.
+    reviewed: Option<BTreeSet<String>>,
+    /// Every component in scope, also those [`Self::only_new`] took out of `parts`.
+    folders: Vec<String>,
 }
 fn list(items: impl IntoIterator<Item = String>) -> String {
     let lines = items.into_iter().collect::<BTreeSet<_>>();
@@ -167,6 +171,64 @@ impl Contracts {
         scope: Option<&str>,
     ) -> Result<Self, String> {
         Self::scan_to(root, index, plan, scope, &mut std::io::stderr())
+    }
+
+    /// Keeps the components whose contract is missing or not filled yet, and the ones that
+    /// hold them: those get new evidence (it lists the child) but no review. The number of
+    /// new components.
+    pub(crate) fn only_new(&mut self, root: &Path) -> usize {
+        let new = self.unfilled(&Draft::new(root, true));
+        self.parts
+            .retain(|folder, _| new.iter().any(|child| inside(child, folder)));
+        let count = new.len();
+        self.reviewed = Some(new);
+        count
+    }
+
+    /// True when the component has a contract with every section and a real `purpose`.
+    pub(crate) fn filled(folder: &str, draft: &Draft) -> bool {
+        draft
+            .read(&Draft::spec_path(folder))
+            .is_some_and(|text| Draft::is_filled(folder, &text))
+    }
+
+    pub(crate) fn unfilled(&self, draft: &Draft) -> BTreeSet<String> {
+        self.parts
+            .keys()
+            .filter(|folder| !Self::filled(folder, draft))
+            .cloned()
+            .collect()
+    }
+
+    /// Components this run does not review and whose evidence differs in more than the
+    /// list of their children: new evidence would hide the change from the next run.
+    pub(crate) fn unreviewed_changes(&self, draft: &Draft) -> BTreeSet<String> {
+        let own = |body: &str| {
+            Self::own_evidence(body)
+                .lines()
+                .filter(|line| !line.starts_with("- [") && *line != "None.")
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        self.parts
+            .iter()
+            .filter(|(folder, _)| !self.reviews(folder))
+            .filter(|(folder, part)| {
+                let text = draft.read(&Draft::spec_path(folder)).unwrap_or_default();
+                Self::evidence_body(&text).map(own) != Some(own(&part.body))
+            })
+            .map(|(folder, _)| folder.clone())
+            .collect()
+    }
+
+    pub(crate) fn folders(&self) -> impl Iterator<Item = &str> {
+        self.folders.iter().map(String::as_str)
+    }
+
+    pub(crate) fn reviews(&self, folder: &str) -> bool {
+        self.reviewed
+            .as_ref()
+            .is_none_or(|set| set.contains(folder))
     }
 
     pub(crate) fn scan_to(
@@ -533,6 +595,8 @@ impl Contracts {
         Ok(Self {
             missing,
             ancestors,
+            reviewed: None,
+            folders: parts.keys().cloned().collect(),
             parts,
             gaps,
         })
@@ -543,6 +607,8 @@ impl Contracts {
         Self {
             missing: Vec::new(),
             ancestors: Vec::new(),
+            reviewed: None,
+            folders: parts.keys().cloned().collect(),
             parts,
             gaps: Vec::new(),
         }
@@ -664,7 +730,7 @@ impl Contracts {
             .iter()
             .filter(|(folder, part)| {
                 let text = draft.read(&Draft::spec_path(folder)).unwrap_or_default();
-                !connor_backend::init::SectionHelpers::is_filled(&text)
+                !Self::filled(folder, draft)
                     || Self::evidence_body(&text).map(Self::own_evidence)
                         != Some(Self::own_evidence(&part.body))
             })

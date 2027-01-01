@@ -11,11 +11,45 @@ use connor_backend::llm::ModelClient;
 use connor_backend::scip::ScipIndex;
 use serde_json::Value;
 
-use crate::analysis::{Analysis, Plan, Trouble};
+use crate::analysis::{Analysis, DEFAULT_WORKERS, Plan, Trouble, Workers};
 use crate::auto::{Ask, AutoInit, AutoInput, DEFAULT_ROUNDS, Draft, JsonAsker};
 use crate::contracts::Contracts;
 use crate::init_auto::ApiAsker;
 use crate::init_report::AutoReport;
+
+/// Which components the model works on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoWork {
+    /// Without a complete contract, or whose code changed since.
+    Changed,
+    /// Only those whose contract is missing or not filled yet.
+    New,
+    /// Every contract without a passed review.
+    All,
+}
+
+/// What the user chose for a preview.
+pub(crate) struct PreviewOptions {
+    /// `None`: the user chooses after the scan.
+    pub(crate) work: Option<AutoWork>,
+    /// Only this component and the ones inside it.
+    pub(crate) component: Option<String>,
+    pub(crate) workers: usize,
+    pub(crate) max_calls: Option<usize>,
+    pub(crate) max_rounds: usize,
+}
+
+impl Default for PreviewOptions {
+    fn default() -> Self {
+        Self {
+            work: None,
+            component: None,
+            workers: DEFAULT_WORKERS,
+            max_calls: None,
+            max_rounds: DEFAULT_ROUNDS,
+        }
+    }
+}
 
 /// What the scan found.
 pub(crate) enum Scanned {
@@ -29,10 +63,10 @@ pub(crate) struct AutoPlan {
     root: PathBuf,
     init: InitPlan,
     contracts: Contracts,
-    component: Option<String>,
     /// Components without a complete contract, or whose code changed since.
     selected: BTreeSet<String>,
     pub(crate) changed: Plan,
+    pub(crate) new: Plan,
     pub(crate) all: Plan,
 }
 
@@ -40,9 +74,8 @@ pub(crate) struct AutoPlan {
 pub(crate) struct PlanRun {
     pub(crate) client: Arc<ModelClient>,
     pub(crate) model: String,
-    pub(crate) max_calls: Option<usize>,
-    /// Review every contract without a passed review, not only the changed ones.
-    pub(crate) all: bool,
+    pub(crate) options: PreviewOptions,
+    pub(crate) work: AutoWork,
     /// Closes when the user stops the run.
     pub(crate) stop: tokio::sync::watch::Sender<()>,
 }
@@ -84,6 +117,7 @@ impl AutoPlan {
                 remaining: 0.into(),
                 tokens: 0.into(),
                 rounds: 0,
+                workers: Workers::new(1),
                 dry_run: true,
                 legacy: false,
                 strict: false,
@@ -93,13 +127,14 @@ impl AutoPlan {
             .plan(&draft)
         };
         let changed = plan(Some(selected.clone()))?;
+        let new = plan(Some(contracts.unfilled(&draft)))?;
         let all = plan(None)?;
         Ok(Scanned::Plan(Box::new(Self {
             root: root.to_path_buf(),
             init,
-            component: component.map(str::to_string),
             selected,
             changed,
+            new,
             all,
             contracts,
         })))
@@ -118,6 +153,7 @@ impl AutoPlan {
         let mut lines = vec![
             format!("{} components scanned", self.contracts.parts.len()),
             line("Changed", &self.changed),
+            line("New", &self.new),
             line("All", &self.all),
             String::new(),
         ];
@@ -132,18 +168,37 @@ impl AutoPlan {
 
     /// Asks the model; writes only the saved work, never a contract.
     pub(crate) fn run(
-        &self,
+        mut self,
         run: PlanRun,
         progress: impl Fn(String) + Sync,
     ) -> Result<AutoPreview, String> {
         let PlanRun {
             client,
             model,
-            max_calls,
-            all,
+            options,
+            work,
             stop,
         } = run;
-        let plan = if all { &self.all } else { &self.changed };
+        let PreviewOptions {
+            component,
+            workers,
+            max_calls,
+            max_rounds,
+            ..
+        } = options;
+        let only_new = work == AutoWork::New;
+        if only_new && self.contracts.only_new(&self.root) == 0 {
+            return Ok(AutoPreview {
+                draft: Draft::new(&self.root, true),
+                setup: false,
+                summary: "No new components".into(),
+            });
+        }
+        let plan = match work {
+            AutoWork::Changed => &self.changed,
+            AutoWork::New => &self.new,
+            AutoWork::All => &self.all,
+        };
         let source = ReportingModel {
             stop,
             asker: ApiAsker::new(client, model)?,
@@ -151,7 +206,7 @@ impl AutoPlan {
             progress,
             estimate: plan.requests,
             status: format!(
-                "{} to fill · {} to review · limit {}",
+                "{} to fill · {} to review · {workers} workers · limit {}",
                 plan.fill.len(),
                 plan.review.len(),
                 max_calls.map_or_else(|| "none".to_string(), |n| n.to_string())
@@ -163,11 +218,12 @@ impl AutoPlan {
             root: &self.root,
             remaining: max_calls.unwrap_or(usize::MAX).into(),
             tokens: usize::MAX.into(),
-            rounds: DEFAULT_ROUNDS,
+            rounds: max_rounds,
+            workers: Workers::new(workers),
             dry_run: false,
             legacy: false,
             strict: false,
-            only: (!all && self.component.is_none()).then(|| self.selected.clone()),
+            only: (work == AutoWork::Changed).then(|| self.selected.clone()),
             trouble: Trouble::default(),
         };
         let mut outcome = AutoInit::run(
@@ -175,8 +231,9 @@ impl AutoPlan {
                 root: &self.root,
                 scip: &ScipIndex::new(),
                 dry_run: true,
-                component: self.component.as_deref(),
-                max_rounds: DEFAULT_ROUNDS,
+                component: component.as_deref(),
+                only_new,
+                max_rounds,
             },
             &analysis,
         )?;
@@ -186,7 +243,7 @@ impl AutoPlan {
             source.calls.load(Ordering::Relaxed),
             report.text(&outcome)
         );
-        if self.component.is_none() {
+        if component.is_none() {
             AutoPreview::gitignore(&self.init, &mut outcome.draft)?;
         }
         Ok(AutoPreview {

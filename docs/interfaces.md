@@ -58,7 +58,7 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
   the queue).
 - **Changes**: the files the open thread changed, with the diff of the chosen one. Enter
   reviews or applies them, or undoes one file.
-- **Threads**: every thread, first the ones that need you with what they wait for, then the
+- **Fleet**: "+ New fleet", then every thread: first the ones that need you with what they wait for, then the
   working ones, then the rest (forks and delegated threads under their parent). Type to
   filter, Enter opens, `/` shows what else can be done with it. A lead shows its
   [workers](#a-lead-and-its-workers) under it.
@@ -101,12 +101,12 @@ new thread in `--scope`. When Connor ends, it prints the command that opens the 
 | Key | Where | Action |
 | --- | --- | --- |
 | Enter | everywhere | send the message, open or confirm the choice |
-| Esc | everywhere | go back one step: close what is open, leave Changes or Threads; with nothing open, stop the run (a running command or model call stops at once) |
-| Tab | everywhere | next view: Chat, Changes, Threads |
+| Esc | everywhere | go back one step: close what is open, leave Changes or Fleet; with nothing open, stop the run (a running command or model call stops at once) |
+| Tab | everywhere | next view: Chat, Changes, Fleet |
 | ↑ ↓ | everywhere | move the choice; in the message, earlier and later messages of this thread |
 | PgUp / PgDn, mouse wheel | everywhere | scroll, also while the agent waits for an answer. In the chat the wheel never changes the message, and new output does not move what you scrolled up to. To select text with the mouse, hold Shift (Option in iTerm2, Fn in Terminal.app), or use `/copy` |
-| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes. A command that needs words (`/rename`, `/issue`, `/login`) asks for them in a list of its own, as "Send it a message" in Threads and "Write another answer" in `/bisect` do; the message you were writing stays |
-| / | Threads | what can be done with the chosen thread |
+| / | empty message, Changes | the menu, a short list above the message: the common commands first, ↓ goes on to all of them; type to filter, Enter runs, Tab completes, Esc closes. A command that needs words (`/rename`, `/issue`, `/login`) asks for them in a list of its own, as "Send it a message" in Fleet and "Write another answer" in `/bisect` do; the message you were writing stays |
+| / | Fleet | what can be done with the chosen thread |
 | 1-9 | a choice (a permission, a question from the agent, a confirmation) | pick that option. Letters never answer: they start a message |
 | Shift+Tab | everywhere | plan mode on / off |
 | Ctrl+O | everywhere | show the steps in short, one line each, or with their full output |
@@ -132,11 +132,13 @@ the run ends it asks "Start this plan?":
 
 1. **Approve and start**: plan mode goes off, the steps become the to-do list, and the agent
    starts.
-2. **Change something**: write what to change; plan mode stays on.
-3. **Show details**: the files of each step and how the plan is checked.
-4. **Keep planning** (Esc): the plan stays, nothing starts.
+2. **Edit plan**: change the title, steps, files and order as text in the in-app editor. The
+   question comes back, and the agent works from your version. `/plan edit` does the same.
+3. **Ask for a change**: write what to change; plan mode stays on.
+4. **Show details**: the files of each step and how the plan is checked.
+5. **Keep planning** (Esc): the plan stays, nothing starts.
 
-A letter starts a message, as "Change something" does. `/plan approve` starts the plan later,
+A letter starts a message, as "Ask for a change" does. `/plan approve` starts the plan later,
 also after you open the thread again.
 
 Requests: when the agent needs you, a panel opens under the transcript with the edit or
@@ -165,23 +167,23 @@ stops the work (docs/agent.md "Background work").
 When a run ends done, the first message that still waits starts the next run. A request
 for your permission holds the queue until you answer; a cancel, a hook
 block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
-labelled; a lead's wake notes show as `wake: N threads ended`, #780, see `/wake` and
+labelled; a lead's wake notes show as `wake: N threads ended`, #780, see
 docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,
 `/queue clear` drops all. History: in memory and in `~/.connor/repos/<repo>/tui-history.jsonl`
 (git-ignored, last 500 entries, no repeats in a row).
 
 ### A lead and its workers
 
-In the Threads view (`/fleet`), a lead (`/orchestrate`) has a total line and one row for each
-thread that it started:
+Each thread that you start can lead others. In the Fleet view (`/fleet`, Tab), a lead has a
+total line and one row for each thread that it started:
 
 ```text
  › Split the work                                    3m ago
    1 needs you, 2 working, 1 done                ~$0.48/$10
-     needs you  apps/web         Wants to run gi…    ~$0.12
-     working    apps/backend     Editing par… 2/5    ~$0.12
-     working    …tui/controller  Thinking          cost n/a
-     done       docs             Added the page …    ~$0.12
+     needs you  apps/web         Wants to run gi…    3m ago
+     working    apps/backend     Editing par… 2/5  just now
+     working    …tui/controller  Thinking          just now
+     done       docs             Added the page …    9m ago
 ```
 
 - **Total:** the workers by state, the estimated cost and `threads.costCap`, and the CLI runs
@@ -196,11 +198,45 @@ thread that it started:
 - **Order:** the workers that need you are first, then those with an error. The others stay in
   the order in which they started. The choice stays on its thread.
 - **CLI workers** report no tokens: speed and cost are `n/a`.
+- **Details:** the speed, cost and changed files of the chosen worker are under the list (on a
+  screen of 14 rows or more), and in its `/` menu.
 - **`/` on a worker:** send it a message, answer its request, stop it (after a question), or
   see its changes. Enter opens a worker that does not run. For one that runs, Enter shows this
   menu.
+- **`/` on a lead:** stop the threads it started (or the lead too), go on with an interrupted
+  wait, or "Continue it when its threads end" (off by default, only you set it;
+  docs/agent.md "Lead threads").
 - **Message:** a worker that runs reads it after its step. A CLI worker reads it when its turn
   ends. A worker that waits for you reads it after your answer. Another worker starts a run.
+
+#### A new fleet
+
+Enter on "+ New fleet", the first row, opens the in-app editor:
+
+```markdown
+# Goal
+Rate-limit the API
+
+## Worker 1
+component: apps/api
+task: Add the limiter.
+
+## Worker 2
+component: apps/web
+after: 1
+task: Show the limit.
+```
+
+- **Only a goal:** the default model drafts the workers, and the draft opens in the editor.
+- **Checks:** a save refuses an unknown component, a circle of `after`, and two workers that change
+  the same component with no order. A fleet has at most 10 workers.
+- **Start:** Connor asks after the editor closes. Nothing starts before you confirm.
+- **`after: N`** (one worker): the worker starts from the last commit of worker N, when N is done
+  and has no uncommitted changes. Else the lead's details say what it waits for.
+- **`mode: plan only`:** the worker reads and plans, and changes nothing.
+- **Limits:** 5 workers at once, the cost cap and the CLI run cap of a lead apply.
+- **After a restart** no worker starts by itself: use "Start the workers that wait" in the lead's
+  `/` menu. Stopping the lead's threads also keeps the waiting ones from starting.
 
 ### Slash commands
 
@@ -215,10 +251,8 @@ in progress".
 | --- | --- |
 | `/help [command]` | list keys and commands, or one command |
 | `/new [goal]` | new thread in the current scope with an optional goal |
-| `/orchestrate [goal]` | new lead thread (#657) in the current scope (in `connor tui` its threads run in the terminal's process); it may start and follow threads (`spawn_thread`, `prompt_thread`, …; docs/agent.md "Lead threads"). Its menu in the Threads view stops the threads it started, or the lead too; the lead itself can `stop_thread` its own children |
 | `/fork` | fork the open thread after its last finished reply |
 | `/clear` | clear the context the model sees (messages, summary, CLI session) and the view; the thread log keeps the old messages |
-| `/threads` (`/resume`) | the Threads view |
 | `/quit` (`/exit`) | quit (same as Ctrl+Q) |
 | `/diff [path]` | the thread's worktree diff against its base: the Changes view, with +/- counts per file; `path` chooses a file; also during a run |
 | `/worktree` | path, branch, base commit, whether the folder exists, uncommitted files, and the merge command |
@@ -226,8 +260,7 @@ in progress".
 | `/worktree apply [ff\|merge\|cherry-pick]` | preview the apply to the main checkout; `/worktree apply confirm [--remove]` applies it |
 | `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); Enter on one asks: start a thread for it (scoped to the component, opened) or dismiss it |
-| `/fleet`, `/fleet send <thread or component> <message>` | the Threads view, like `/threads`; the choice starts on the first [worker](#a-lead-and-its-workers) of the open lead. `send` sends a message to a worker that is not open here. `/` on a thread: allow or deny its request once, see its changes, go on with an interrupted wait, stop the threads a lead started (or the lead too), rename, hide, delete |
-| `/wake [on\|off]` | show or set wake on child done for the open lead thread (off by default; only the user sets it) |
+| `/fleet` (`/resume`) | the Fleet view: every thread; the choice starts on the first [worker](#a-lead-and-its-workers) of the open lead. `/` on a thread: allow or deny its request once, send it a message, see its changes, go on with an interrupted wait, continue a lead when its threads end, stop the threads a lead started (or the lead too), rename, hide, delete |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one, in the thread's checkout (its worktree): code, file:line, message, help. Enter opens the file at the line in the TUI |
 | `/rewind` | pick a finished reply (newest first, with its first line) and continue from it in a new thread (a fork); the old thread stays as it is (Connor never rewrites a thread). Overlay, also Esc Esc on an empty input |
 | `/copy [N]` | copy the Nth-latest finished reply (default 1): OSC 52 plus the first of `pbcopy`, `wl-copy` (Wayland) or `xclip` (X11) found; it says which worked. Also during a run |
@@ -250,7 +283,7 @@ in progress".
 | `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed |
 | `/delete [--force]` | delete the open thread after a choice (keep it, hide it from the list instead, delete it for good): the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree) |
 | `/terminal-setup` | find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
-| `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
+| `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init). `/init --auto --refresh` does the changed, the new or all components, `/init --stop` cancels it; see [options](init-contracts.md) |
 | `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
 | `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). A window grouped by file, most severe first; Enter shows the code, "Send these findings to Connor" (or `/review send`) adds the findings as a `[context]` note for the next message. The findings belong to the thread that `/review` ran in. Not during a run |
 | `/bisect [request]` | this thread's One-by-One review queue. When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). A window with each item's status, options and staged answer; Enter on an item asks for its answer or splits it (the model, else Part A / Part B in place), the last rows submit the batch (a changed answer starts the submit over; the submit first shows the `unverified "<item>: <answer>" reason "proposed by model"` lines it would add to the scope's `.connor.md`; `/bisect submit accept` / `/bisect submit reject`; nothing is written before that. The answers are added to the thread as a `[context]` note; a staged answer whose target file is outside the scope pauses the submit: `/bisect submit allow`); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`, `/bisect reopen <n>` makes a submitted (locked) item editable again. The queue is `~/.connor/repos/<repo>/queues/<thread id>.json`. Not during a run |
@@ -338,7 +371,7 @@ bytes.
 
 ## `connor context <folder>`
 
-Prints the component Scope Context Pack (`agent/scope_pack.rs`) for a component folder
+Prints the component Scope Context Pack (`agent/scope_pack/mod.rs`) for a component folder
 to stdout. External agents and Terminator prompts can use it to pull the spec, direct
 child components, code edges, public API and no-index findings of the component without
 starting a thread. The pack obeys the same token budgets and cut lines as the thread

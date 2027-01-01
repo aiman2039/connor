@@ -5,6 +5,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use super::panel::AskFor;
 use super::state::Overlay;
 use super::swarm::worker::SwarmRow;
 use super::tree::ThreadGroup;
@@ -70,11 +71,10 @@ pub enum SheetKind {
     Ask,
 }
 
-/// The command a [`SheetKind::Ask`] list completes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a [`SheetKind::Ask`] list asks the words for.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetAsk {
-    /// The command line without its `/`; what the user writes goes after it.
-    pub line: String,
+    pub to: AskFor,
     /// Shown while nothing is written.
     pub empty: String,
     /// The window it covers, which Esc brings back.
@@ -171,7 +171,7 @@ impl Sheet {
             Span::styled(
                 LineHelpers::cut(
                     &format!("   {}", self.subtitle),
-                    width.saturating_sub(self.title.chars().count() + 2),
+                    width.saturating_sub(LineHelpers::cells(&self.title) + 2),
                 ),
                 DIM,
             ),
@@ -318,7 +318,7 @@ impl SheetHelpers {
         } = *input;
         // Values end where the widest hint starts, so they form a column.
         let hints = Self::items(rows)
-            .map(|i| i.hint.chars().count())
+            .map(|i| LineHelpers::cells(&i.hint))
             .max()
             .unwrap_or(0);
         // The part of a row its right side may take at most, in percent.
@@ -339,7 +339,7 @@ impl SheetHelpers {
                 }
                 SheetRow::Total(text, sum) => {
                     // Words that do not fit whole are left out.
-                    let fits = text.chars().count() + sum.chars().count() + 4 <= width;
+                    let fits = LineHelpers::cells(text) + LineHelpers::cells(sum) + 4 <= width;
                     let sum = if fits { sum.as_str() } else { "" };
                     if !lines.is_empty() {
                         lines.push(Line::raw(""));
@@ -409,7 +409,8 @@ impl SheetHelpers {
             (String::new(), item.hint.clone())
         } else {
             let value = LineHelpers::cut(&item.value, most.saturating_sub(hints + 2).max(8));
-            (value, format!("  {:>hints$}", item.hint))
+            let gap = " ".repeat(hints.saturating_sub(LineHelpers::cells(&item.hint)) + 2);
+            (value, format!("{gap}{}", item.hint))
         };
         let label_style = if selected {
             CHOSEN
@@ -459,14 +460,14 @@ impl SheetHelpers {
     /// `left` at the left and the parts of `right` at the right; the longer one gives way.
     fn two_ends(left: Span<'static>, right: &[(&str, Style)], columns: &Columns) -> Line<'static> {
         let Columns { width, most, .. } = *columns;
-        let left_len = left.content.chars().count();
+        let left_len = left.width();
         let most = width.saturating_sub(left_len + 3).max(width * most / 100);
         let whole: String = right.iter().map(|(text, _)| *text).collect();
         let whole = LineHelpers::cut(whole.trim_end(), most);
-        let used = whole.chars().count();
+        let used = LineHelpers::cells(&whole);
         let room = width.saturating_sub(if used == 0 { 1 } else { used + 3 });
         let text = LineHelpers::cut(&left.content, room);
-        let gap = width.saturating_sub(text.chars().count() + used + 1);
+        let gap = width.saturating_sub(LineHelpers::cells(&text) + used + 1);
         let mut spans = vec![Span::styled(text, left.style), Span::raw(" ".repeat(gap))];
         let mut rest = whole.chars();
         for (text, style) in right {
