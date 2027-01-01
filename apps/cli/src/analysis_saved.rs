@@ -69,6 +69,10 @@ impl Analysis<'_> {
         &self,
         target: &Target<'a>,
     ) -> Result<Vec<Vec<&'a String>>, String> {
+        if self.steer.note(target.folder).is_some() {
+            // What passed before says nothing about the owner's note.
+            return Ok(Self::all_groups(target));
+        }
         let (evidence, passed) = self.saved_review(target)?;
         let missing: Vec<&String> = target
             .part
@@ -83,6 +87,16 @@ impl Analysis<'_> {
             return Ok(Vec::new());
         }
         Ok(vec![Vec::new()])
+    }
+
+    /// The requests for every range; one without a range when there is none.
+    pub(super) fn all_groups<'a>(target: &Target<'a>) -> Vec<Vec<&'a String>> {
+        let chunks: Vec<&String> = target.part.chunks.iter().collect();
+        let mut groups = Self::review_groups(&chunks);
+        if groups.is_empty() {
+            groups.push(Vec::new());
+        }
+        groups
     }
 
     /// Splits ranges into requests of a limited size.

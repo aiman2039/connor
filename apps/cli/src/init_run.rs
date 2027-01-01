@@ -2,15 +2,18 @@
 //! can change while it runs.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use connor_backend::llm::{ApiAccount, PriceTable, Usage};
+use connor_backend::llm::{ApiAccount, ModelClient, PriceTable, Usage};
 use serde_json::Value;
 
 use crate::analysis::{MAX_WORKERS, Plan, Workers};
 use crate::auto::{Ask, Draft};
 use crate::contracts::Contracts;
+use crate::init_steer::{SKIPPED, Steer};
 
 /// Answers that a run needs before it says how long the rest takes.
 const ENOUGH_ANSWERS: usize = 8;
@@ -83,6 +86,7 @@ pub(crate) enum Group {
     Working,
     Ready,
     Waiting,
+    Applied,
     Skipped,
 }
 
@@ -93,6 +97,7 @@ impl Group {
             Self::Working => "Working",
             Self::Ready => "Ready to apply",
             Self::Waiting => "Waiting",
+            Self::Applied => "Applied",
             Self::Skipped => "Skipped",
         }
     }
@@ -105,6 +110,8 @@ pub(crate) enum Event<'a> {
         folder: &'a str,
         of: usize,
         diff: String,
+        /// The contract on disk, and the one of the run.
+        change: (Option<String>, String),
         fixed: bool,
     },
     /// One request of the review ended.
@@ -119,6 +126,8 @@ pub(crate) enum Event<'a> {
         folder: &'a str,
         why: Option<&'a str>,
     },
+    /// All work is done, and contracts wait for the user (or not any more).
+    Waits(bool),
 }
 
 /// One component of the run.
@@ -133,7 +142,17 @@ pub(crate) struct Row {
     /// The last thing that went wrong.
     pub(crate) error: Option<String>,
     /// The change of the contract, as a unified diff.
-    pub(crate) diff: String,
+    pub(crate) diff: Arc<str>,
+    /// The contract on disk, and the one of the run.
+    change: Option<Arc<(Option<String>, String)>>,
+    applied: bool,
+    /// The user does not want it in this run.
+    pub(crate) out: bool,
+    pub(crate) note: Option<String>,
+    /// The user wants it before the others.
+    pub(crate) first: bool,
+    /// It waits for another review.
+    pub(crate) again: bool,
 }
 
 impl Row {
@@ -161,19 +180,35 @@ impl Row {
         (count('+', "+++ "), count('-', "--- "))
     }
 
+    /// The run has a contract that can be reviewed again.
+    pub(crate) fn has_contract(&self) -> bool {
+        self.change.is_some()
+    }
+
     fn see(&mut self, event: &Event<'_>) {
+        if self.out {
+            return;
+        }
         match event {
+            Event::Waits(_) => {}
             Event::Review {
-                of, diff, fixed, ..
+                of,
+                diff,
+                change,
+                fixed,
+                ..
             } => {
                 self.finish_before(Phase::Review);
+                (self.again, self.applied) = (false, false);
+                self.change = Some(Arc::new(change.clone()));
                 *self.count_mut(Phase::Review) = Count { done: 0, of: *of };
                 if *fixed {
                     *self.count_mut(Phase::Fix) = Count { done: 1, of: 1 };
                 } else {
+                    *self.count_mut(Phase::Fix) = Count::default();
                     self.issues.clear();
                 }
-                self.diff.clone_from(diff);
+                self.diff = diff.as_str().into();
                 self.error = None;
                 self.clean = true;
                 // Every range passed in an earlier run.
@@ -259,6 +294,12 @@ pub(crate) struct RunProgress {
     provider: String,
     model: String,
     usage: Usage,
+    /// Tokens and cost of the models before the current one.
+    past: (u64, Option<u64>),
+    /// At this cost, in millionths of a dollar, the run pauses.
+    pub(crate) max_cost: Option<u64>,
+    /// All work is done, and contracts wait for the user.
+    waits: bool,
 }
 
 impl RunProgress {
@@ -291,12 +332,15 @@ impl RunProgress {
             provider: provider.to_string(),
             model: model.to_string(),
             usage: Usage::default(),
+            past: (0, None),
+            max_cost: None,
+            waits: false,
         }
     }
 
     /// The component folders that a request is about. `ranges`: the component of each
     /// source range by its label, the only thing that a request to read names.
-    fn folders(ask: &Ask, ranges: &HashMap<String, String>) -> Vec<String> {
+    pub(crate) fn folders(ask: &Ask, ranges: &HashMap<String, String>) -> Vec<String> {
         let mut lines = ask.user.lines();
         match Phase::of(ask) {
             Phase::Read => lines
@@ -370,10 +414,21 @@ impl RunProgress {
     }
 
     pub(crate) fn see(&mut self, event: &Event<'_>) {
+        if let Event::Waits(waits) = event {
+            // The time of the user is not the time of the run.
+            if self.waits != *waits && self.paused() != *waits {
+                self.pause(Instant::now());
+            }
+            self.waits = *waits;
+            return;
+        }
         let (Event::Review { folder, .. }
         | Event::Reviewed { folder, .. }
         | Event::Held { folder, .. }
-        | Event::Skipped { folder, .. }) = event;
+        | Event::Skipped { folder, .. }) = event
+        else {
+            return;
+        };
         if let Event::Review { of, fixed, .. } = event {
             // A parent whose child changed gets a review that the plan did not have.
             if *of == 0 && !self.rows.contains_key(*folder) {
@@ -381,7 +436,10 @@ impl RunProgress {
             }
             let row = self.rows.entry((*folder).to_string()).or_default();
             let planned = row.count(Phase::Review).of;
-            self.estimate = if *fixed {
+            // A review after the first one is more work than the plan had.
+            self.estimate = if row.end.is_some() {
+                self.estimate + of
+            } else if *fixed {
                 self.estimate + of + 1
             } else {
                 (self.estimate + of).saturating_sub(planned)
@@ -411,6 +469,25 @@ impl RunProgress {
         self.paused_at.is_some()
     }
 
+    /// All work is done, and contracts wait for the user.
+    pub(crate) fn waits(&self) -> bool {
+        self.waits
+    }
+
+    /// The run pauses, or paused, because of its cost.
+    pub(crate) fn over_cost(&self) -> bool {
+        self.max_cost
+            .is_some_and(|most| self.cost().is_some_and(|cost| cost >= most))
+    }
+
+    /// The provider tells its tokens, so a cost limit works.
+    pub(crate) fn has_cost(&self) -> bool {
+        PriceTable::current()
+            .estimate(&self.provider, &self.model, Usage::default())
+            .micro_usd
+            .is_some()
+    }
+
     pub(crate) fn row(&self, folder: &str) -> Option<&Row> {
         self.rows.get(folder)
     }
@@ -425,10 +502,18 @@ impl RunProgress {
     }
 
     pub(crate) fn group(&self, folder: &str) -> Group {
+        if self.row(folder).is_some_and(|row| row.out) {
+            return Group::Skipped;
+        }
         if self.now(folder).is_some() {
             return Group::Working;
         }
-        match self.row(folder).and_then(|row| row.end) {
+        let row = self.row(folder);
+        if row.is_some_and(|row| row.again) {
+            return Group::Waiting;
+        }
+        match row.and_then(|row| row.end) {
+            Some(End::Ready) if row.is_some_and(|row| row.applied) => Group::Applied,
             Some(End::Held) => Group::NeedsYou,
             Some(End::Ready) => Group::Ready,
             Some(End::Skipped) => Group::Skipped,
@@ -516,7 +601,7 @@ impl RunProgress {
     /// The tokens sent and received; 0 when the provider does not tell them (an agent CLI).
     pub(crate) fn tokens(&self) -> u64 {
         let provider = ApiAccount::parse(&self.provider).map(|a| a.provider);
-        self.usage.all_input(provider) + self.usage.output_tokens
+        self.past.0 + self.usage.all_input(provider) + self.usage.output_tokens
     }
 
     /// The estimated cost in millionths of a dollar; `None` without tokens or a price.
@@ -527,6 +612,15 @@ impl RunProgress {
         PriceTable::current()
             .estimate(&self.provider, &self.model, self.usage)
             .micro_usd
+            .map(|now| now + self.past.1.unwrap_or(0))
+            .or(self.past.1)
+    }
+
+    /// What the next requests cost counts for the new model.
+    fn use_model(&mut self, provider: String, model: String) {
+        self.past = (self.tokens(), self.cost());
+        self.usage = Usage::default();
+        (self.provider, self.model) = (provider, model);
     }
 
     fn pause(&mut self, now: Instant) {
@@ -578,26 +672,43 @@ impl Shared {
     }
 }
 
-/// The user's hold on a run. Without it a paused run goes on, so that it can end.
+/// The user's hold on a run. Without it a paused or waiting run goes on, so that it can
+/// end.
 pub(crate) struct RunControl {
-    progress: Shared,
-    workers: Arc<Workers>,
+    pub(crate) root: PathBuf,
+    pub(crate) progress: Shared,
+    pub(crate) workers: Arc<Workers>,
+    pub(crate) steer: Arc<Steer>,
+    /// Requests the run may still send.
+    pub(crate) remaining: Arc<AtomicUsize>,
 }
 
 impl RunControl {
-    pub(crate) fn new(progress: Shared, workers: Arc<Workers>) -> Self {
-        Self { progress, workers }
+    /// The progress now. Pauses a run that reached its cost limit.
+    pub(crate) fn poll(&self) -> RunProgress {
+        let mut progress = self.progress.lock();
+        if progress.over_cost() && !progress.paused() {
+            self.pause(&mut progress);
+        }
+        progress.clone()
     }
 
-    pub(crate) fn progress(&self) -> RunProgress {
-        self.progress.lock().clone()
+    fn pause(&self, progress: &mut RunProgress) {
+        progress.pause(Instant::now());
+        self.workers.pause(progress.paused());
     }
 
     /// Sends no new request, or goes on. Open requests end in both cases.
     pub(crate) fn toggle_pause(&self) {
         let mut progress = self.progress.lock();
-        progress.pause(Instant::now());
-        self.workers.pause(progress.paused());
+        if progress.waits {
+            return;
+        }
+        if progress.paused() && progress.over_cost() {
+            // The user saw the limit and goes on.
+            progress.max_cost = None;
+        }
+        self.pause(&mut progress);
     }
 
     /// One worker more or less, from 1 to [`MAX_WORKERS`].
@@ -609,10 +720,100 @@ impl RunControl {
             .clamp(1, MAX_WORKERS);
         self.workers.set_limit(progress.workers);
     }
+
+    /// The most requests of the whole run, the sent ones too; `None`: no limit.
+    pub(crate) fn limit_calls(&self, most: Option<usize>) {
+        let mut progress = self.progress.lock();
+        let old = progress.max_calls.unwrap_or(usize::MAX);
+        self.remaining
+            .update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                most.unwrap_or(usize::MAX)
+                    .saturating_sub(old.saturating_sub(left))
+            });
+        progress.max_calls = most;
+    }
+
+    /// Pauses the run at this cost in millionths of a dollar; `None`: no limit.
+    pub(crate) fn limit_cost(&self, most: Option<u64>) {
+        self.progress.lock().max_cost = most;
+    }
+
+    /// The model of the next requests.
+    pub(crate) fn use_model(&self, client: Arc<ModelClient>, provider: String, model: String) {
+        self.steer.use_model(client, model.clone());
+        self.progress.lock().use_model(provider, model);
+    }
+
+    fn change_row(&self, folder: &str, change: impl FnOnce(&mut Row)) {
+        if let Some(row) = self.progress.lock().rows.get_mut(folder) {
+            change(row);
+        }
+    }
+
+    pub(crate) fn skip(&self, folder: &str) {
+        self.change_row(folder, |row| {
+            row.out = true;
+            row.error = Some(SKIPPED.into());
+        });
+        self.steer.skip(folder);
+        self.workers.wake();
+    }
+
+    pub(crate) fn first(&self, folder: &str) {
+        self.change_row(folder, |row| row.first = true);
+        self.steer.first(folder);
+        self.workers.wake();
+    }
+
+    /// Words for the model. A contract that the run reviewed already is reviewed again.
+    pub(crate) fn note(&self, folder: &str, note: &str) {
+        self.change_row(folder, |row| row.note = Some(note.to_string()));
+        self.steer.add_note(folder, note);
+        let reviewed = self
+            .progress
+            .lock()
+            .row(folder)
+            .is_some_and(|row| row.end.is_some() && row.has_contract());
+        if reviewed {
+            self.again(folder);
+        }
+    }
+
+    pub(crate) fn again(&self, folder: &str) {
+        self.change_row(folder, |row| row.again = true);
+        self.steer.again(folder);
+    }
+
+    /// Writes one contract that is ready. Its evidence comes with the preview at the end.
+    pub(crate) fn apply(&self, folder: &str) -> Result<(), String> {
+        let mut progress = self.progress.lock();
+        if progress.group(folder) != Group::Ready {
+            return Err(format!("{folder} is not ready"));
+        }
+        let Some(row) = progress.rows.get_mut(folder) else {
+            return Ok(());
+        };
+        if let Some(change) = &row.change
+            && change.0.as_deref() != Some(&change.1)
+        {
+            let mut draft = Draft::new(&self.root, true);
+            draft.record(&Draft::spec_path(folder), change.0.clone(), &change.1);
+            draft.apply_preview()?;
+            self.steer.applied(folder, &change.1);
+        }
+        row.applied = true;
+        Ok(())
+    }
+
+    /// The user decides nothing more: a run that waits for them ends.
+    pub(crate) fn finish(&self) {
+        self.steer.finish();
+    }
 }
 
 impl Drop for RunControl {
     fn drop(&mut self) {
+        self.steer.finish();
         self.workers.pause(false);
     }
 }

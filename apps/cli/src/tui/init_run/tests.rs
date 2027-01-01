@@ -25,6 +25,7 @@ pub(in crate::tui) fn run() -> RunProgress {
             folder,
             of: 1,
             diff: "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n".into(),
+            change: (None, "new\n".into()),
             fixed: false,
         });
         run.see(&init_run::Event::Reviewed {
@@ -51,7 +52,7 @@ fn the_choice_stays_on_its_component() {
         folder: "c3",
         why: None,
     });
-    view.update(later);
+    view.update("", later);
     assert_eq!(view.picked(), Some("c3"));
     for _ in 0..100 {
         press(&mut view, KeyCode::Up);
@@ -71,8 +72,15 @@ fn keys_change_the_run_and_open_the_details() {
     ] {
         assert_eq!(press(&mut view, KeyCode::Char(key)), Did::Act(act));
     }
+    let mut done = run();
+    done.see(&init_run::Event::Waits(true));
+    let mut waiting = RunView::new(String::new(), done);
+    let space = press(&mut waiting, KeyCode::Char(' '));
+    assert_eq!(space, Did::Act(RunAct::Finish), "nothing is left to pause");
     assert_eq!(press(&mut view, KeyCode::Char('x')), Did::Nothing);
-    assert_eq!(press(&mut view, KeyCode::Enter), Did::Moved);
+    let menu = RunAct::Component("c1".into());
+    assert_eq!(press(&mut view, KeyCode::Enter), Did::Act(menu));
+    assert_eq!(press(&mut view, KeyCode::Right), Did::Moved);
     view.sized(4);
     assert_eq!(view.first_row(10), 0);
     for _ in 0..20 {

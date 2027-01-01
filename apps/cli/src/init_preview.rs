@@ -1,9 +1,10 @@
 //! `/init --auto --refresh` of `connor tui`: a scan that says what a run would ask, then
 //! the run, whose result stays in memory until the user applies it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use connor_backend::init::{InitHelpers, InitPlan};
 use connor_backend::llm::ModelClient;
@@ -16,6 +17,7 @@ use crate::contracts::Contracts;
 use crate::init_auto::ApiAsker;
 use crate::init_report::AutoReport;
 use crate::init_run::{Event, RunControl, RunProgress, Shared};
+use crate::init_steer::Steer;
 
 /// Which components the model works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,7 +117,7 @@ impl AutoPlan {
                 source: &NoModel,
                 contracts: &contracts,
                 root,
-                remaining: 0.into(),
+                remaining: Arc::default(),
                 tokens: 0.into(),
                 rounds: 0,
                 workers: Workers::new(1).into(),
@@ -125,6 +127,7 @@ impl AutoPlan {
                 only,
                 trouble: Trouble::default(),
                 watch: None,
+                steer: Arc::default(),
             }
             .plan(&draft)
         };
@@ -210,19 +213,27 @@ impl AutoPlan {
             (&provider, &model),
         ));
         let workers = Arc::new(Workers::changeable(workers));
+        let steer = Arc::new(Steer::of_user(Shared::ranges(&self.contracts)));
         let source = ReportingModel {
             stop,
-            asker: ApiAsker::new(client, model)?,
+            asker: Mutex::new(Arc::new(ApiAsker::new(client, model)?)),
             progress: progress.clone(),
-            ranges: Shared::ranges(&self.contracts),
+            steer: steer.clone(),
         };
-        started(RunControl::new(progress.clone(), workers.clone()));
+        let remaining = Arc::new(AtomicUsize::new(max_calls.unwrap_or(usize::MAX)));
+        started(RunControl {
+            root: self.root.clone(),
+            progress: progress.clone(),
+            workers: workers.clone(),
+            steer: steer.clone(),
+            remaining: remaining.clone(),
+        });
         let watch = |event: Event<'_>| progress.lock().see(&event);
         let analysis = Analysis {
             source: &source,
             contracts: &self.contracts,
             root: &self.root,
-            remaining: max_calls.unwrap_or(usize::MAX).into(),
+            remaining,
             tokens: usize::MAX.into(),
             rounds: max_rounds,
             workers,
@@ -232,6 +243,7 @@ impl AutoPlan {
             only: (work == AutoWork::Changed).then(|| self.selected.clone()),
             trouble: Trouble::default(),
             watch: Some(&watch),
+            steer,
         };
         let mut outcome = AutoInit::run(
             &AutoInput {
@@ -318,15 +330,27 @@ impl AutoPreview {
 /// The model, with the progress of the run.
 struct ReportingModel {
     stop: tokio::sync::watch::Sender<()>,
-    asker: ApiAsker,
+    asker: Mutex<Arc<ApiAsker>>,
     progress: Shared,
-    ranges: HashMap<String, String>,
+    steer: Arc<Steer>,
+}
+
+impl ReportingModel {
+    /// The model for the next request: the user can change it during the run.
+    fn asker(&self) -> Result<Arc<ApiAsker>, String> {
+        let mut asker = self.asker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((client, model)) = self.steer.new_model() {
+            *asker = Arc::new(ApiAsker::new(client, model)?);
+        }
+        Ok(asker.clone())
+    }
 }
 
 impl JsonAsker for ReportingModel {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
-        self.progress.request(ask, &self.ranges, || {
-            self.asker.ask_until(ask, self.stop.closed())
+        let asker = self.asker()?;
+        self.progress.request(ask, &self.steer.ranges, || {
+            asker.ask_until(ask, self.stop.closed())
         })
     }
 }

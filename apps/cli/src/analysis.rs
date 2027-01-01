@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use crate::auto::{Ask, Draft, JsonAsker};
 use crate::contracts::Contracts;
 use crate::init_run::Event;
+use crate::init_steer::{SKIPPED, Steer};
 
 pub(crate) use verify::Verified;
 
@@ -52,6 +53,8 @@ struct Places {
     limit: usize,
     busy: usize,
     paused: bool,
+    /// Requests that wait and go before the others.
+    urgent: usize,
 }
 
 /// Lets a limited number of model requests run at once, over all components and ranges.
@@ -71,6 +74,7 @@ impl Workers {
                 limit,
                 busy: 0,
                 paused: false,
+                urgent: 0,
             }),
             freed: Condvar::new(),
         }
@@ -99,12 +103,45 @@ impl Workers {
         self.places.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(test)]
     pub(crate) fn run<R>(&self, work: impl FnOnce() -> R) -> R {
-        let mut places = self
-            .freed
-            .wait_while(self.places(), |p| p.paused || p.busy >= p.limit)
-            .unwrap_or_else(PoisonError::into_inner);
+        self.run_first(|| false, work)
+    }
+
+    /// Requests may have become urgent.
+    pub(crate) fn wake(&self) {
+        drop(self.places());
+        self.freed.notify_all();
+    }
+
+    /// As [`Self::run`]; while `urgent` says so, it goes before the others that wait.
+    fn run_first<R>(&self, urgent: impl Fn() -> bool, work: impl FnOnce() -> R) -> R {
+        let mut places = self.places();
+        let mut counted = false;
+        loop {
+            let now = urgent();
+            if now != counted {
+                places.urgent = if now {
+                    places.urgent + 1
+                } else {
+                    places.urgent - 1
+                };
+                counted = now;
+            }
+            let behind = !now && places.urgent > 0;
+            if !places.paused && places.busy < places.limit && !behind {
+                break;
+            }
+            places = self
+                .freed
+                .wait(places)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
         places.busy += 1;
+        if counted {
+            places.urgent -= 1;
+            self.freed.notify_all();
+        }
         drop(places);
         let _slot = Slot(self);
         work()
@@ -117,7 +154,7 @@ struct Slot<'a>(&'a Workers);
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
         self.0.places().busy -= 1;
-        self.0.freed.notify_one();
+        self.0.freed.notify_all();
     }
 }
 
@@ -125,7 +162,7 @@ pub(crate) struct Analysis<'a> {
     pub(crate) source: &'a (dyn JsonAsker + Sync),
     pub(crate) contracts: &'a Contracts,
     pub(crate) root: &'a Path,
-    pub(crate) remaining: AtomicUsize,
+    pub(crate) remaining: Arc<AtomicUsize>,
     pub(crate) tokens: AtomicUsize,
     pub(crate) rounds: usize,
     pub(crate) workers: Arc<Workers>,
@@ -139,6 +176,8 @@ pub(crate) struct Analysis<'a> {
     pub(crate) trouble: Trouble,
     /// Who follows the work on each component.
     pub(crate) watch: Option<&'a (dyn Fn(Event<'_>) + Sync)>,
+    /// What the user wants while the run goes on.
+    pub(crate) steer: Arc<Steer>,
 }
 
 /// The requests of one component, without corrections and retries.
@@ -242,7 +281,14 @@ impl Analysis<'_> {
         if ask.user.len() > MAX_PROMPT_BYTES {
             return Err("prompt exceeds 256 KB; split the component".into());
         }
-        self.workers.run(|| self.send(ask))
+        let folders = self.steer.folders(ask);
+        let urgent = || self.steer.is_first(folders.iter().map(String::as_str));
+        self.workers.run_first(urgent, || {
+            if self.steer.refuses(&folders) {
+                return Err(SKIPPED.into());
+            }
+            self.send(ask)
+        })
     }
 
     fn send(&self, ask: &Ask) -> Result<Value, String> {
@@ -330,24 +376,29 @@ impl Analysis<'_> {
         Ok(reports.into_iter().flatten().collect())
     }
 
-    /// Runs `run` on each item, `workers` at once, until a result says `stop`; the results
-    /// there are, in order, with the index of their item.
+    /// Runs `run` on each item, `workers` at once and the `urgent` ones first, until a
+    /// result says `stop`; the results there are, in order, with the index of their item.
     fn each<T: Sync, R: Send>(
         workers: usize,
         items: &[T],
+        urgent: impl Fn(&T) -> bool + Sync,
         run: impl Fn(&T) -> R + Sync,
         stop: impl Fn(&R) -> bool + Sync,
     ) -> Result<Vec<(usize, R)>, String> {
-        let next = AtomicUsize::new(0);
+        let left: Mutex<Vec<usize>> = Mutex::new((0..items.len()).collect());
+        let take = || {
+            let mut left = Self::lock(&left);
+            let at = left.iter().position(|i| items.get(*i).is_some_and(&urgent));
+            (!left.is_empty()).then(|| left.remove(at.unwrap_or(0)))
+        };
         std::thread::scope(|scope| {
             let worker = || {
                 let mut results = Vec::new();
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
+                while let Some(index) = take() {
                     let Some(item) = items.get(index) else { break };
                     let result = run(item);
                     if stop(&result) {
-                        next.store(items.len(), Ordering::Relaxed);
+                        Self::lock(&left).clear();
                     }
                     results.push((index, result));
                 }
@@ -370,10 +421,28 @@ impl Analysis<'_> {
         items: &[T],
         run: impl Fn(&T) -> Result<R, String> + Sync,
     ) -> Result<Vec<R>, String> {
-        Self::each(workers, items, run, Result::is_err)?
-            .into_iter()
-            .map(|(_, result)| result)
-            .collect()
+        Self::in_order(Self::each(workers, items, |_| false, run, Result::is_err)?)
+    }
+
+    /// As [`Self::parallel`], with the components first that the user wants first.
+    fn spread<'i, T: Sync + 'i, R: Send>(
+        &self,
+        items: &'i [T],
+        folder: impl Fn(&'i T) -> &'i str + Sync,
+        run: impl Fn(&T) -> Result<R, String> + Sync,
+    ) -> Result<Vec<R>, String> {
+        let indexes: Vec<usize> = (0..items.len()).collect();
+        let urgent = |i: &usize| {
+            let folder = items.get(*i).map(&folder);
+            self.steer.is_first(folder)
+        };
+        let run = |i: &usize| items.get(*i).ok_or("missing item".into()).and_then(&run);
+        let results = Self::each(self.workers.threads, &indexes, urgent, run, Result::is_err)?;
+        Self::in_order(results)
+    }
+
+    fn in_order<R>(results: Vec<(usize, Result<R, String>)>) -> Result<Vec<R>, String> {
+        results.into_iter().map(|(_, result)| result).collect()
     }
 }
 
@@ -388,8 +457,10 @@ impl JsonAsker for Analysis<'_> {
     }
 
     fn evidence_all(&self, folders: &[&str]) -> Result<Vec<Result<String, String>>, String> {
-        Self::parallel(self.workers.threads, folders, |folder| {
-            match self.evidence(folder) {
+        self.spread(
+            folders,
+            |folder| *folder,
+            |folder| match self.evidence(folder) {
                 Err(reason) if !self.keeps_going() => Err(reason),
                 Err(reason) => {
                     let why = Some(reason.as_str());
@@ -397,8 +468,8 @@ impl JsonAsker for Analysis<'_> {
                     Ok(Err(reason))
                 }
                 found => Ok(found),
-            }
-        })
+            },
+        )
     }
 
     fn keeps_going(&self) -> bool {
@@ -412,8 +483,18 @@ impl JsonAsker for Analysis<'_> {
                     .as_ref()
                     .is_err_and(|reason| !crate::auto::rejected(reason))
         };
-        Self::each(self.workers.threads, asks, |ask| self.ask(ask), stop)
-            .unwrap_or_else(|reason| vec![(0, Err(reason))])
+        let urgent = |ask: &Ask| {
+            let folders = self.steer.folders(ask);
+            self.steer.is_first(folders.iter().map(String::as_str))
+        };
+        Self::each(
+            self.workers.threads,
+            asks,
+            urgent,
+            |ask| self.ask(ask),
+            stop,
+        )
+        .unwrap_or_else(|reason| vec![(0, Err(reason))])
     }
 
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
@@ -422,7 +503,14 @@ impl JsonAsker for Analysis<'_> {
         }
         if !self.strict {
             // The review of the final contract follows, with corrections.
-            return self.call_twice(ask, |v| Ok(v.clone()));
+            let mut ask = ask.clone();
+            for folder in self.steer.folders(&ask) {
+                if let Some(note) = self.steer.note(&folder) {
+                    ask.user
+                        .push_str(&format!("\nThe owner says about `{folder}`: {note}"));
+                }
+            }
+            return self.call_twice(&ask, |v| Ok(v.clone()));
         }
         let mut request = ask.clone();
         let mut originals = Vec::new();

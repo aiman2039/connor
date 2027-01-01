@@ -54,6 +54,7 @@ mod init_auto;
 mod init_preview;
 mod init_report;
 mod init_run;
+mod init_steer;
 mod instance;
 mod memory;
 mod model;

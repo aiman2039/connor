@@ -11,7 +11,7 @@ use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKin
 use crate::init_run::{Group, RunProgress};
 
 /// What the user does with the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunAct {
     /// Pauses, or goes on.
     Pause,
@@ -20,10 +20,32 @@ pub enum RunAct {
     /// The menu with everything the user can do.
     Menu,
     Stop,
+    /// The menu of one component.
+    Component(String),
+    Details,
+    First(String),
+    Again(String),
+    Skip(String),
+    /// Writes one contract that is ready, or all of them.
+    Apply(String),
+    ApplyAll,
+    /// The user decides nothing more: the preview comes.
+    Finish,
+}
+
+/// What the run menu asks words for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunAsk {
+    /// Words for the model about one component.
+    Note(String),
+    Calls,
+    /// In dollars.
+    Cost,
+    Model,
 }
 
 /// What a key did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Did {
     /// The key is not for this window.
     Nothing,
@@ -39,6 +61,8 @@ pub struct RunBrief {
     pub left_ms: Option<u64>,
     pub need_you: usize,
     pub paused: bool,
+    /// All work is done, and contracts wait for the user.
+    pub waits: bool,
 }
 
 impl RunBrief {
@@ -51,6 +75,7 @@ impl RunBrief {
                 .and_then(|left| u64::try_from(left.as_millis()).ok()),
             need_you: run.groups().get(&Group::NeedsYou).map_or(0, Vec::len),
             paused: run.paused(),
+            waits: run.waits(),
         }
     }
 }
@@ -86,7 +111,10 @@ impl RunView {
     }
 
     /// The newest progress. The choice stays on its component when that changes its group.
-    pub fn update(&mut self, run: RunProgress) {
+    pub fn update(&mut self, runs_on: &str, run: RunProgress) {
+        if self.runs_on != runs_on {
+            self.runs_on = runs_on.to_string();
+        }
         if self.pick.is_none() {
             self.pick = self.picked().map(str::to_string);
         }
@@ -118,15 +146,18 @@ impl RunView {
         } else {
             ("↑↓ choose", "Esc hide")
         };
-        let space = if self.run.paused() {
+        let space = if self.run.waits() {
+            "Space end the run"
+        } else if self.run.paused() {
             "Space go on"
         } else {
             "Space pause"
         };
-        let mut hints = vec![enter, esc, space, "/ run menu", "+ − workers"];
+        let mut hints = vec![enter, "Enter act on it", space, esc, "/ run menu"];
         if !self.details {
-            hints.insert(1, "Enter details");
+            hints.push("→ details");
         }
+        hints.push("+ − workers");
         hints
     }
 
@@ -159,11 +190,18 @@ impl RunView {
             KeyCode::Down => self.step(1),
             KeyCode::PageUp => self.scroll_by(-page),
             KeyCode::PageDown => self.scroll_by(page),
-            KeyCode::Enter => self.details = true,
-            KeyCode::Esc if self.details => {
+            KeyCode::Enter => {
+                let Some(folder) = self.picked() else {
+                    return Did::Nothing;
+                };
+                return Did::Act(RunAct::Component(folder.to_string()));
+            }
+            KeyCode::Right => self.details = true,
+            KeyCode::Left | KeyCode::Esc if self.details => {
                 self.details = false;
                 self.scroll = 0;
             }
+            KeyCode::Char(' ') if self.run.waits() => return Did::Act(RunAct::Finish),
             KeyCode::Char(' ') => return Did::Act(RunAct::Pause),
             // The same key without Shift.
             KeyCode::Char('+' | '=') => return Did::Act(RunAct::MoreWorkers),

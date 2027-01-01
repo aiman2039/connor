@@ -177,6 +177,21 @@ impl Draft {
         Ok(true)
     }
 
+    /// Leaves the file as it was before the run.
+    pub fn forget(&mut self, path: &str) {
+        self.changes.remove(path);
+    }
+
+    /// The file says `text` on disk now: only what differs from it is still a change.
+    pub fn rebase(&mut self, path: &str, text: &str) {
+        if let Some(mut change) = self.changes.remove(path)
+            && change.after != text
+        {
+            change.before = Some(text.to_string());
+            self.changes.insert(path.to_string(), change);
+        }
+    }
+
     /// Records a file another step already wrote (or, in a dry run, would write).
     pub fn record(&mut self, path: &str, before: Option<String>, after: &str) {
         let before = self.changes.remove(path).map_or(before, |c| c.before);

@@ -60,7 +60,7 @@ fn analysis<'a>(
         source,
         contracts,
         root: dir,
-        remaining: 100.into(),
+        remaining: std::sync::Arc::new(100.into()),
         tokens: usize::MAX.into(),
         rounds: 1,
         workers: Workers::new(2).into(),
@@ -70,6 +70,7 @@ fn analysis<'a>(
         only: None,
         trouble: Trouble::default(),
         watch: None,
+        steer: Default::default(),
     }
 }
 
@@ -136,7 +137,7 @@ fn a_used_up_budget_stops_every_later_request() {
     let contracts = contracts(&[("a", &["a.rs:1-1\none"])]);
     let model = Script::new(|_| Ok(note("a.rs:1-1")));
     let mut run = analysis(&dir, &contracts, &model);
-    run.remaining = 0.into();
+    run.remaining = std::sync::Arc::default();
     assert!(run.evidence("a").is_err());
     assert!(run.stopped().unwrap().contains("--max-calls"));
     assert_eq!(model.count(), 0);
@@ -320,4 +321,162 @@ fn a_run_tells_how_each_component_ends() {
         "{now:?}"
     );
     assert_eq!((now.open(), now.failed), (0, 0));
+}
+
+/// A run of reviews with a user: `model` answers, `act` runs while the run waits.
+fn with_user(
+    dir: &TestRepo,
+    contracts: &Contracts,
+    model: &(dyn JsonAsker + Sync),
+    act: impl FnOnce(&crate::init_run::RunControl) + Send,
+) -> (Draft, super::Verified, crate::init_run::RunProgress) {
+    use crate::init_run::tests::control;
+    use crate::init_run::{Event, RunProgress, Shared};
+    use std::time::Duration;
+
+    let progress = Shared::new(RunProgress::sample(0, 1, Duration::ZERO));
+    let workers = std::sync::Arc::new(Workers::changeable(2));
+    let hold = control(progress.clone(), workers.clone(), dir);
+    let watch = |event: Event<'_>| progress.lock().see(&event);
+    let run = Analysis {
+        watch: Some(&watch),
+        steer: hold.steer.clone(),
+        workers,
+        ..analysis(dir, contracts, model)
+    };
+    let mut draft = Draft::new(dir, true);
+    let verified = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..500 {
+                if progress.lock().waits() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            act(&hold);
+        });
+        run.verify_saved(&mut draft, &BTreeSet::new()).unwrap()
+    });
+    run.steer.settle(&mut draft);
+    let now = progress.lock().clone();
+    (draft, verified, now)
+}
+
+#[test]
+fn a_run_waits_for_the_owner_and_a_note_solves_it() {
+    use crate::init_run::Group;
+    let dir = TestRepo::new("analysis-note");
+    spec(&dir, "a");
+    let contracts = contracts(&[("a", &["a.rs:1-1\none"])]);
+    // The model corrects the text only with the words of the owner.
+    let model = Script::new(|ask| {
+        let noted = ask.user.contains("say once");
+        Ok(if ask.schema["properties"].get("edits").is_some() {
+            json!({"edits": if noted {
+                json!([{"old":"Retries twice.","new":"Retries once."}])
+            } else {
+                json!([])
+            }})
+        } else if ask.user.contains("Retries twice.") {
+            json!({"issues":["HIGH a.rs: wrong"]})
+        } else {
+            json!({"issues":[]})
+        })
+    });
+    let (draft, verified, run) = with_user(&dir, &contracts, &model, |hold| {
+        assert_eq!(hold.poll().group("a"), Group::NeedsYou);
+        hold.note("a", "say once");
+    });
+    assert!(
+        draft
+            .read("a/.connor.md")
+            .unwrap()
+            .contains("Retries once.")
+    );
+    assert!(verified.drift.is_empty() && verified.held.is_empty());
+    assert_eq!(verified.corrected, ["a"]);
+    assert_eq!(run.group("a"), Group::Ready);
+}
+
+#[test]
+fn a_skipped_contract_stays_as_it_was_and_ends_the_wait() {
+    use crate::init_run::Group;
+    let dir = TestRepo::new("analysis-skip");
+    spec(&dir, "a");
+    spec(&dir, "b");
+    let contracts = contracts(&[("a", &["a.rs:1-1\none"]), ("b", &["b.rs:1-1\ntwo"])]);
+    let model = Script::new(|ask| {
+        Ok(if ask.schema["properties"].get("edits").is_some() {
+            json!({"edits":[]})
+        } else if ask.user.starts_with("Final contract a/") {
+            json!({"issues":["HIGH a.rs: wrong"]})
+        } else {
+            json!({"issues":[]})
+        })
+    });
+    let (draft, verified, run) = with_user(&dir, &contracts, &model, |hold| hold.skip("a"));
+    assert!(draft.changed().is_empty());
+    assert!(verified.held.contains("a") && !verified.held.contains("b"));
+    assert!(verified.drift[0].contains("You skipped it"));
+    assert_eq!(run.group("a"), Group::Skipped);
+    assert_eq!(run.group("b"), Group::Ready);
+
+    // Nothing else: the wait also ends when the user decides nothing.
+    let (_, verified, _) = with_user(&dir, &contracts, &model, |hold| hold.finish());
+    assert!(verified.held.contains("a"));
+}
+
+#[test]
+fn an_applied_contract_is_on_disk_and_only_later_changes_are_left() {
+    use crate::init_run::{Group, RunProgress, Shared, tests::control};
+    let dir = TestRepo::new("analysis-apply");
+    let progress = Shared::new(RunProgress::sample(1, 1, std::time::Duration::ZERO));
+    let hold = control(progress.clone(), Workers::new(1).into(), &dir);
+    std::fs::create_dir_all(dir.join("c0")).unwrap();
+    assert!(hold.apply("c0").is_err(), "it is not ready");
+    progress.lock().ready("c0");
+    let path = dir.join("c0/.connor.md");
+    std::fs::write(&path, "owner edit").unwrap();
+    assert!(hold.apply("c0").is_err(), "the file changed since");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "owner edit");
+    std::fs::remove_file(&path).unwrap();
+    hold.apply("c0").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+    assert_eq!(hold.poll().group("c0"), Group::Applied);
+
+    let mut draft = Draft::new(&dir, true);
+    draft.record("c0/.connor.md", None, "new\n");
+    hold.steer.settle(&mut draft);
+    assert!(draft.changed().is_empty());
+    draft.record("c0/.connor.md", None, "new\nevidence\n");
+    hold.steer.settle(&mut draft);
+    draft.apply_preview().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\nevidence\n");
+}
+
+#[test]
+fn what_the_user_wants_first_goes_first() {
+    let dir = TestRepo::new("analysis-first");
+    let parts: Vec<(&str, &[&str])> = vec![
+        ("a", &["a.rs:1-1\none"]),
+        ("b", &["b.rs:1-1\ntwo"]),
+        ("c", &["c.rs:1-1\nthree"]),
+    ];
+    for (folder, _) in &parts {
+        spec(&dir, folder);
+    }
+    let contracts = contracts(&parts);
+    let model = Script::new(|_| Ok(json!({"issues":[]})));
+    let steer = crate::init_steer::Steer::of_user(Default::default());
+    steer.first("c");
+    let run = Analysis {
+        steer: steer.into(),
+        workers: Workers::new(1).into(),
+        ..analysis(&dir, &contracts, &model)
+    };
+    run.verify_saved(&mut Draft::new(&dir, true), &BTreeSet::new())
+        .unwrap();
+    let asked = model.asked.lock().unwrap();
+    assert!(asked[0].starts_with("Final contract c/"), "{asked:?}");
+    assert!(asked[1].starts_with("Final contract a/"), "{asked:?}");
 }

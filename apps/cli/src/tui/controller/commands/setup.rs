@@ -161,12 +161,7 @@ impl Controller {
         }
         let (agent, options) = Self::auto_options(line)?;
         let (provider, model, effort) = self.refresh_agent(&agent)?;
-        let label = [Some(provider.as_str()), Some(&model), effort.as_deref()]
-            .into_iter()
-            .flatten()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" → ");
+        let label = Self::runs_on_label(&provider, &model, effort.as_deref());
         let client = if agent == "thread" {
             self.thread_model()?.0
         } else {
@@ -193,6 +188,16 @@ impl Controller {
             }
         });
         Ok(())
+    }
+
+    /// `anthropic → claude-opus-5-6 → high`, without what is not known.
+    pub(super) fn runs_on_label(provider: &str, model: &str, effort: Option<&str>) -> String {
+        [Some(provider), Some(model), effort]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" → ")
     }
 
     /// Runs `work` in the background and shows its progress in the window.
@@ -377,7 +382,7 @@ impl Controller {
 
     fn progress_window(task: &InitTask) -> Overlay {
         if let Some(run) = &task.run {
-            return Self::run_window(task.runs_on.clone(), run.progress());
+            return Self::run_window(task.runs_on.clone(), run.poll());
         }
         let lines = [
             &task.runs_on,
@@ -400,16 +405,21 @@ impl Controller {
             }
             _ => return Err("no /init is running".into()),
         }
+        let applied = self.init_run_applied();
         // Drops the receiver that keeps the requests alive.
         self.init = InitState::Idle;
         self.app.init_run = None;
         if self.overlay_is(INIT_TITLE) {
             self.app.overlay = None;
         }
-        self.app.transcript.notice(
-            "/init stopped. Nothing was written; the next run uses the finished analyses."
-                .to_string(),
-        );
+        let written = match applied {
+            0 => "Nothing was written".to_string(),
+            1 => "The applied contract stays".to_string(),
+            n => format!("The {n} applied contracts stay"),
+        };
+        self.app.transcript.notice(format!(
+            "/init stopped. {written}; the next run uses the finished analyses."
+        ));
         Ok(())
     }
 

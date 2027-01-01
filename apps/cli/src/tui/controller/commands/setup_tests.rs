@@ -688,7 +688,7 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
     use std::sync::Arc;
 
     use crate::analysis::Workers;
-    use crate::init_run::{RunControl, RunProgress, Shared};
+    use crate::init_run::{Event as RunEvent, Group, RunProgress, Shared, tests::control};
     use crate::tui::view::render::Render;
 
     let dir = connor_backend::scope::TestRepo::new("tui-init-run").canonical();
@@ -709,7 +709,7 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
     });
     c.poll_init();
     assert!(c.app.init_run.is_none() && c.app.overlay.is_none());
-    let hold = RunControl::new(progress.clone(), Arc::new(Workers::changeable(8)));
+    let hold = control(progress.clone(), Arc::new(Workers::changeable(8)), &dir);
     tx.send(Ok(super::InitDone::Started(hold))).unwrap();
     c.poll_init();
     assert!(c.app.init_run.is_some(), "the line above the message");
@@ -746,8 +746,70 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
     c.choose("Go on").unwrap();
     assert!(!progress.lock().paused());
     assert!(c.app.choice.is_none() && c.app.overlay.is_some());
+
+    // One component: a note, then apply and skip.
+    std::fs::create_dir_all(dir.join("c0")).unwrap();
+    progress.lock().ready("c0");
+    c.poll_init();
+    press(&mut c, KeyCode::Enter);
+    c.choose("Try again with a note").unwrap();
+    assert!(c.app.sheet.is_some() && c.app.overlay.is_none());
+    c.app.sheet.as_mut().unwrap().query = Some("say once".into());
+    c.run_ask().unwrap();
+    assert!(c.app.overlay.as_ref().unwrap().init_run.is_some(), "back");
+    let note = |run: &RunProgress| run.row("c0").unwrap().note.clone();
+    assert_eq!(note(&progress.lock()).as_deref(), Some("say once"));
+    assert_eq!(progress.lock().group("c0"), Group::Waiting);
+    progress.lock().ready("c0");
+    c.poll_init();
+    press(&mut c, KeyCode::Enter);
+    c.choose("Apply it now").unwrap();
+    assert!(dir.join("c0/.connor.md").exists());
+    press(&mut c, KeyCode::Down);
+    press(&mut c, KeyCode::Up);
+    press(&mut c, KeyCode::Enter);
+    c.choose("Show its details").unwrap();
+    assert!(screen(&c, 60).contains("read"));
+    press(&mut c, KeyCode::Esc);
+
+    // Limits; a wrong one keeps the question open.
+    for (option, words, ok) in [
+        ("Limit the requests", "many", false),
+        ("Limit the requests", "200", true),
+        ("Limit the cost", "$40", true),
+        ("Change the model", "openai/other-model", true),
+    ] {
+        press(&mut c, KeyCode::Char('/'));
+        c.choose(option).unwrap();
+        c.app.sheet.as_mut().unwrap().query = Some(words.into());
+        assert_eq!(c.run_ask().is_ok(), ok, "{option} {words}");
+        if !ok {
+            let under = c.app.sheet.take().unwrap().ask.unwrap().under;
+            c.app.overlay = under.map(|view| *view);
+        }
+    }
+    c.poll_init();
+    assert!(screen(&c, 120).contains("other-model"));
+    assert_eq!(progress.lock().max_calls, Some(200));
+    assert_eq!(progress.lock().max_cost, Some(40_000_000));
+
+    // Hidden, a run that waits for the user says so once.
+    c.app.overlay = None;
+    progress.lock().see(&RunEvent::Waits(true));
+    c.poll_init();
+    c.poll_init();
+    let said = notices(&c);
+    let waits = said.iter().filter(|n| n.contains("/init is done")).count();
+    assert_eq!(waits, 1, "{said:?}");
+    type_line(&mut c, "/init");
+
     press(&mut c, KeyCode::Char('/'));
     c.choose("Stop the run").unwrap();
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|n| n.contains("The applied contract stays"))
+    );
     assert!(matches!(c.init, InitState::Idle));
     assert!(c.app.overlay.is_none() && c.app.init_run.is_none());
 }

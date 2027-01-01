@@ -192,6 +192,14 @@ impl Controller {
         let done = match to {
             _ if text.trim().is_empty() => Err("write it first, or Esc to go back".to_string()),
             Some(AskFor::Worker(id)) => self.message_worker(&id, text.trim()),
+            Some(AskFor::InitRun(ask)) => {
+                let done = self.init_run_words(ask, text.trim());
+                if done.is_ok() {
+                    // Back to the window of the run.
+                    self.app.overlay = sheet.ask.clone().and_then(|ask| ask.under).map(|v| *v);
+                }
+                done
+            }
             Some(AskFor::Line(line)) => {
                 let line = format!("{line} {}", text.trim());
                 self.remember(&format!("/{line}"));

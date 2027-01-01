@@ -8,9 +8,12 @@ use super::Analysis;
 use crate::auto::Draft;
 use crate::contracts::{Contracts, Evidence, hash};
 use crate::init_run::Event;
+use crate::init_steer::SKIPPED;
 
 /// Child claims in one review request.
 const MAX_CHILD_BYTES: usize = 60_000;
+/// How the line of an issue says that the owner must decide.
+const OWNER: &str = ": owner review needed: ";
 
 /// What the review of the final contracts found.
 #[derive(Debug, Default)]
@@ -23,6 +26,19 @@ pub(crate) struct Verified {
 }
 
 impl Verified {
+    /// Forgets what an earlier review said about a contract.
+    fn clear(&mut self, folder: &str) {
+        let label = format!("{}: ", Draft::spec_path(folder));
+        self.drift.retain(|line| !line.starts_with(&label));
+        self.corrected.retain(|f| f != folder);
+        self.held.remove(folder);
+    }
+
+    /// True when a contract waits for a decision of its owner.
+    fn asks_owner(&self) -> bool {
+        self.drift.iter().any(|line| line.contains(OWNER))
+    }
+
     fn hold(&mut self, target: &Target<'_>, label: &str, issues: &[String]) {
         for issue in issues {
             self.held.insert(target.folder.to_string());
@@ -115,17 +131,32 @@ impl Analysis<'_> {
             levels.entry(depth).or_default().push(folder);
         }
         let mut parents = BTreeSet::new();
+        let mut done = BTreeSet::new();
         for mut folders in levels.into_values().rev() {
             folders.retain(|f| {
                 self.only.as_ref().is_none_or(|only| only.contains(*f)) || parents.contains(*f)
             });
             self.verify_level(&folders, draft, &mut outcome)?;
+            done.extend(folders.iter().map(ToString::to_string));
+            parents.extend(self.again(&done, draft, &mut outcome)?);
             for folder in folders {
                 let path = Draft::spec_path(folder);
                 let claims = |text: Option<String>| text.map(|t| Draft::claims(&t));
                 if claims(draft.before(&path)) != claims(draft.read(&path)) {
                     parents.extend(self.contracts.parent(folder));
                 }
+            }
+        }
+        while self.steer.has_user() && self.stopped().is_none() {
+            self.again(&done, draft, &mut outcome)?;
+            if !outcome.asks_owner() {
+                break;
+            }
+            self.tell(Event::Waits(true));
+            let more = self.steer.wait(&done);
+            self.tell(Event::Waits(false));
+            if !more {
+                break;
             }
         }
         outcome.drift.sort_by_key(|line| {
@@ -141,6 +172,47 @@ impl Analysis<'_> {
             return Err(outcome.drift.join("\n"));
         }
         Ok(outcome)
+    }
+
+    /// Reviews the contracts of `done` again that the user wants so, then the parents that
+    /// this changes. Returns the changed parents whose review comes later.
+    fn again(
+        &self,
+        done: &BTreeSet<String>,
+        draft: &mut Draft,
+        outcome: &mut Verified,
+    ) -> Result<Vec<&str>, String> {
+        let mut later = Vec::new();
+        for folder in self.steer.take_again(done) {
+            let mut next = Some(folder.as_str());
+            while let Some(folder) = next.take() {
+                let path = Draft::spec_path(folder);
+                let claims = |draft: &Draft| draft.read(&path).map(|t| Draft::claims(&t));
+                let before = claims(draft);
+                outcome.clear(folder);
+                self.verify_level(&[folder], draft, outcome)?;
+                if before == claims(draft) {
+                    break;
+                }
+                let parent = self.contracts.parent(folder);
+                next = parent.filter(|parent| done.contains(*parent));
+                if next.is_none() {
+                    later.extend(parent);
+                }
+            }
+        }
+        Ok(later)
+    }
+
+    /// The user does not want this component: its contract stays as it was.
+    fn drop_skipped(folder: &str, draft: &mut Draft, outcome: &mut Verified) {
+        let path = Draft::spec_path(folder);
+        draft.forget(&path);
+        outcome.clear(folder);
+        outcome.held.insert(folder.to_string());
+        outcome
+            .drift
+            .push(format!("{path}: not reviewed: {SKIPPED}"));
     }
 
     pub(super) fn target(&self, folder: &str, draft: &Draft) -> Result<Target<'_>, String> {
@@ -169,6 +241,10 @@ impl Analysis<'_> {
         let mut targets = Vec::new();
         let mut jobs = Vec::new();
         for folder in folders {
+            if self.steer.is_skipped(folder) {
+                Self::drop_skipped(folder, draft, outcome);
+                continue;
+            }
             match self.target(folder, draft) {
                 Ok(target) => {
                     let groups = self.unreviewed(&target)?;
@@ -194,6 +270,10 @@ impl Analysis<'_> {
         }
         self.correct_all(&rejected, draft, outcome)?;
         for target in &targets {
+            if self.steer.is_skipped(target.folder) {
+                Self::drop_skipped(target.folder, draft, outcome);
+                continue;
+            }
             let label = format!("{}: ", target.path);
             let why: Vec<&str> = outcome
                 .drift
@@ -213,11 +293,12 @@ impl Analysis<'_> {
         if self.watch.is_none() {
             return;
         }
-        let before = draft.before(&target.path);
+        let before = self.steer.before(target.folder, draft);
         self.tell(Event::Review {
             folder: target.folder,
             of,
             diff: FixHelpers::file_diff(&target.path, before.as_deref(), &target.document),
+            change: (before, target.document.clone()),
             fixed,
         });
     }
@@ -234,18 +315,16 @@ impl Analysis<'_> {
         draft: &mut Draft,
         outcome: &mut Verified,
     ) -> Result<(), String> {
-        let edits = Self::parallel(self.workers.threads, rejected, |(target, answer)| {
-            Ok(self.corrected(target, answer))
-        })?;
+        let edits = self.spread(
+            rejected,
+            |(target, _)| target.folder,
+            |(target, answer)| Ok(self.corrected(target, answer)),
+        )?;
         let (mut next, mut jobs, mut old) = (Vec::new(), Vec::new(), Vec::new());
         for ((target, answer), edit) in rejected.iter().zip(edits) {
             match edit {
                 Ok(document) => {
-                    let chunks: Vec<&String> = target.part.chunks.iter().collect();
-                    let mut groups = Self::review_groups(&chunks);
-                    if groups.is_empty() {
-                        groups.push(Vec::new());
-                    }
+                    let groups = Self::all_groups(target);
                     let fixed = Target {
                         document,
                         ..(*target).clone()
@@ -279,9 +358,16 @@ impl Analysis<'_> {
         targets: &[Target<'_>],
         jobs: &[Job<'a>],
     ) -> Result<Vec<Answer<'a>>, String> {
-        let results = Self::parallel(self.workers.threads, jobs, |job| {
+        let folder = |job: &Job<'_>| targets.get(job.target).map_or("", |t| t.folder);
+        let results = self.spread(jobs, folder, |job| {
             let target = targets.get(job.target).ok_or("missing review target")?;
-            let result = self.review_batch(&target.context(), &job.chunks);
+            let mut context = target.context();
+            if let Some(note) = self.steer.note(target.folder) {
+                context.push_str(&format!(
+                    "\nThe owner decided this. Report nothing against it; report HIGH when the contract does not follow it: {note}\n"
+                ));
+            }
+            let result = self.review_batch(&context, &job.chunks);
             if result.as_ref().is_ok_and(Vec::is_empty) {
                 self.pass(target, job.chunks.iter().map(|c| Self::range_key(c)))?;
             }

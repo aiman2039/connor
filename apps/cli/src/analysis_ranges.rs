@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::{Analysis, MAX_PROMPT_BYTES};
 use crate::auto::Ask;
 use crate::contracts::{Evidence, hash};
+use crate::init_steer::SKIPPED;
 
 /// Longest accepted text of one field; the prompt asks for much less.
 const MAX_FIELD_BYTES: usize = 16_000;
@@ -100,6 +101,9 @@ impl Analysis<'_> {
             }
             if let Some(reason) = self.stopped() {
                 return Err(reason);
+            }
+            if failed.iter().any(|line| line.contains(SKIPPED)) {
+                return Err(SKIPPED.into());
             }
             Self::lock(&self.trouble.gaps).extend(failed);
         }
