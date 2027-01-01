@@ -201,6 +201,7 @@ impl ChatCommand {
         Out::worktree(header.worktree.as_ref());
         let ran = runtime.block_on(session.run(message.as_deref()));
         runtime.block_on(HookHelpers::end_all_sessions());
+        runtime.block_on(connor_backend::agent::McpTools::stop_all());
         ran?;
         Ok(ExitCode::SUCCESS)
     }

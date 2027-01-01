@@ -43,7 +43,7 @@ impl MemoryCommand {
             }
             MemoryCommands::List { root } => {
                 let root = RootHelpers::resolve(root.as_deref())?;
-                let text = MemoryHelpers::read(&root);
+                let text = MemoryHelpers::read(&root)?;
                 Out::line(text.as_deref().unwrap_or("(no memories)").trim_end());
                 Ok(ExitCode::SUCCESS)
             }

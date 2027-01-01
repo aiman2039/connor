@@ -492,7 +492,7 @@ See what all worktrees of the repo are for, and remove the ones that are done:
 
 - `clean` removes a worktree only when its pull request is merged into the default branch at
   the worktree's commit, and it has no uncommitted changes, no lock, no open thread and no
-  process that works in it. Branches stay.
+  process that works in it, and no other worktree is in its folder. Branches stay.
 - The pull requests come from `gh`. Without an answer, nothing counts as merged.
 - The preview names the ignored files that go too (`.env`).
 - Only worktrees that Connor made; `--all` includes the others. An entry whose folder is gone
@@ -612,6 +612,10 @@ Start a thread from an issue or a pull request:
   message.
 - The worktree branch is `connor/123-<title-slug>` (`-<id>` is added when the name is
   taken). A pull request's worktree starts from its head commit, fetched from GitHub.
+
+The fetch and the push never ask for a password on the terminal and stop after 10 minutes, so
+sign in first (`gh auth setup-git`, or an SSH key in the agent). `ssh` runs with
+`BatchMode=yes`, unless you set your own `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`.
 
 Connor never opens or merges a pull request by itself: push the branch and open the
 pull request in your own GitHub client. Links are saved in
@@ -999,10 +1003,13 @@ Rule files over `rules.budgetTokens` estimated tokens (default 128000:
 `MEMORY.md` at the repo root holds one line for each thing the agent must keep,
 `connor memory add "<text>"` appends one and `connor memory list` prints them.
 In the TUI, use `/memory add <text>` to append a line and `/memory` or `/memory list` to show the file.
-Every thread of the repo gets the file in its system prompt, as a part that is not a rule
-file: it does not count against the rules budget.
+Every thread of the repo gets the file once in its system prompt, as a part that is not a
+rule file: it does not count against the rules budget, and `/context` can turn it off.
 A CLI thread (an agent CLI with its own prompt) gets it in the `[context]` note
 (`PromptParts::lasting`), so it reads no rules by itself.
+A thread in a worktree uses the file of the checkout that owns the worktree, so it sees a new
+line at once. A file that is over 16 KB, is not text, or is a link out of the repo is not used:
+the thread gets a notice, and `add` leaves the file as it is.
 
 ## Session inspector
 

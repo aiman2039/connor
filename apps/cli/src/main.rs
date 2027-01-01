@@ -523,6 +523,7 @@ impl AcpCommand {
             .map_err(|err| format!("cannot start runtime: {err}"))?;
         let served = runtime.block_on(server.serve_stdio());
         runtime.block_on(HookHelpers::end_all_sessions());
+        runtime.block_on(connor_backend::agent::McpTools::stop_all());
         served.map_err(|err| format!("acp: {err}"))?;
         Ok(ExitCode::SUCCESS)
     }

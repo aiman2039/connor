@@ -1090,7 +1090,7 @@
         "path": "connor_backend::agent::memory::MemoryHelpers",
         "kind": "StaticMethod",
         "name": "read",
-        "signature": "pub fn read(root: &Path) -> Option<String>"
+        "signature": "pub fn read(root: &Path) -> Result<Option<String>, String>"
       },
       {
         "path": "connor_backend::agent::requests",

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use connor_backend::agent::HookHelpers;
+use connor_backend::agent::{HookHelpers, McpTools};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
@@ -163,6 +163,7 @@ impl Ending {
     fn finish_idle(runtime: Runtime, limit: Duration) {
         runtime.block_on(async {
             let _ = tokio::time::timeout(HOOKS_LIMIT, HookHelpers::end_all_sessions()).await;
+            McpTools::stop_all().await;
         });
         // Indexing can still be running on the blocking pool after the UI closes.
         runtime.shutdown_timeout(limit);
@@ -183,6 +184,7 @@ impl Ending {
         };
         let _ = tokio::time::timeout(limit, stopped).await;
         let _ = tokio::time::timeout(HOOKS_LIMIT, HookHelpers::end_all_sessions()).await;
+        McpTools::stop_all().await;
     }
 
     /// The number of the first SIGHUP or SIGTERM. Listens from this call on.

@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{ForgeError, ForgeLink, Gh, ThreadForge, slug};
+use super::{ForgeError, ForgeLink, Gh, GitNetwork, ThreadForge, slug};
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::scope::{GitHelpers, RepoTrust};
 
@@ -189,7 +189,7 @@ impl PrHelpers {
             _ => "origin".to_string(),
         };
         let target = format!("HEAD:refs/heads/{}", input.branch);
-        Self::git(&dir, &["push", "-q", &remote, &target])?;
+        GitNetwork::run(&dir, &["push", "-q", &remote, &target])?;
         if forge.pr.is_some() {
             return Ok(forge);
         }

@@ -712,7 +712,7 @@ impl AgentRunner<'_> {
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items, sections) = self.system_prompt(thread, &wrap);
             if step == 0 {
-                Self::report_context(thread, items, on_event);
+                self.report_context(thread, items, on_event);
             }
             AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
             let wrap = thread.prompt_parts.message_wrap(wrap);

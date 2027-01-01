@@ -186,3 +186,36 @@ fn a_missing_folder_goes_only_when_the_process_of_its_lock_is_gone() {
     assert_eq!(left.worktrees.len(), 2);
     git(&root, &["rev-parse", "--verify", "refs/heads/dead"]);
 }
+
+/// Git ignores the worktrees in a worktree, so its own status is clean.
+#[test]
+fn a_worktree_with_another_worktree_in_it_stays_with_its_uncommitted_work() {
+    let root = git_repo("cleanup-nested");
+    let (_, outer, head) = connors(&root, "outer");
+    let prs = [pr(1, "connor/outer", &head, "merged")];
+    let before = scan(&root, &prs);
+    assert_eq!(find(&before, "outer").keep(false), None, "{before:?}");
+
+    let (_, inner, _) = connors(&outer, "inner");
+    let work = inner.join("work.txt");
+    std::fs::write(&work, "not committed").unwrap();
+    assert_eq!(git(&outer, &["status", "--porcelain"]), "");
+
+    // Made after the scan: the removal looks again.
+    let err = before.remove(find(&before, "outer"), true).unwrap_err();
+    assert!(err.contains("another worktree is in it"), "{err}");
+
+    let after = scan(&root, &prs);
+    assert_eq!(find(&after, "outer").keep(true), Some(Keep::Nested));
+    for worktree in &after.worktrees {
+        after.remove(worktree, true).unwrap_err();
+    }
+    assert_eq!(std::fs::read_to_string(&work).unwrap(), "not committed");
+
+    // Without the inner one it can go.
+    let path = inner.display().to_string();
+    git(&root, &["worktree", "remove", "--force", &path]);
+    let free = scan(&root, &prs);
+    free.remove(find(&free, "outer"), false).unwrap();
+    assert!(!outer.exists());
+}

@@ -11,11 +11,13 @@ mod pr;
 mod start;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::scope::UserState;
+use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
+use crate::scope::{GitHelpers, UserState};
 
 pub(in crate::agent) use branches::BranchPrs;
 pub use gh::Gh;
@@ -26,6 +28,8 @@ pub use start::{ForgeItem, ForgeKind, ForgeRef, ForgeStart};
 
 /// Folder (in the session data folder) with one link file per thread.
 const FORGE_DIR: &str = "forge";
+/// Longest `git fetch` or `git push`: a push also runs the repo's `pre-push` hook.
+const NETWORK_TIMEOUT: Duration = Duration::from_mins(10);
 
 #[derive(Debug, Error)]
 pub enum ForgeError {
@@ -45,6 +49,49 @@ pub enum ForgeError {
         #[source]
         source: std::io::Error,
     },
+}
+
+/// Git commands that talk to a server.
+struct GitNetwork;
+
+impl GitNetwork {
+    /// Runs `git <args>` in `dir`. It never asks on the terminal and has a time limit.
+    fn run(dir: &Path, args: &[&str]) -> Result<(), ForgeError> {
+        Self::run_within(dir, args, NETWORK_TIMEOUT)
+    }
+
+    fn run_within(dir: &Path, args: &[&str], timeout: Duration) -> Result<(), ForgeError> {
+        let name = args.first().copied().unwrap_or_default();
+        let mut argv = vec!["git".to_string()];
+        argv.extend(GitHelpers::args(dir));
+        argv.extend(args.iter().map(ToString::to_string));
+        let output = ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd: dir,
+            stdin: None,
+            env: &GitHelpers::network_env(dir),
+            timeout,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        })
+        .map_err(|err| ForgeError::Git {
+            reason: match err {
+                ProcessError::TimedOut => format!(
+                    "`git {name}` did not finish within {} s; check the network, and that git can sign in without a question",
+                    timeout.as_secs()
+                ),
+                err => format!("cannot run `git {name}`: {err}"),
+            },
+        })?;
+        if !output.status.success() {
+            return Err(ForgeError::Git {
+                reason: format!(
+                    "`git {name}` failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// A GitHub issue or pull request.
@@ -158,5 +205,24 @@ mod tests {
         };
         forge.save(&root, "t1").unwrap();
         assert_eq!(ThreadForge::load(&root, "t1"), forge);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_command_that_waits_ends_at_the_time_limit_with_a_clear_error() {
+        use crate::agent::worktree::tests::{git, git_repo};
+        let root = git_repo("forge-network");
+        // The user's own ssh command stays, and this one never answers.
+        git(&root, &["config", "core.sshCommand", "sleep 60 #"]);
+        git(&root, &["config", "ssh.variant", "ssh"]);
+        let args = ["fetch", "-q", "ssh://host.invalid/r.git", "main"];
+        let start = std::time::Instant::now();
+        let err = GitNetwork::run_within(&root, &args, Duration::from_secs(1)).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(30));
+        let text = err.to_string();
+        assert!(
+            text.contains("`git fetch` did not finish within 1 s"),
+            "{text}"
+        );
     }
 }

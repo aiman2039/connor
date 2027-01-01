@@ -264,7 +264,7 @@ impl PromptParts {
             for path in &context.files {
                 if !all.iter().any(|p| p.is_file() && p.name == *path) {
                     let text = Self::pin_path(root, path).and_then(|_| {
-                        let text = Self::read_pin(root, path)?;
+                        let text = Self::read_pin(&Self::file_root(root, path), path)?;
                         Ok(format!("FILE OF THE USER `{path}`:\n{}", text.trim_end()))
                     });
                     all.push(part(from, Self::file_source(path), path, text));
@@ -282,7 +282,7 @@ impl PromptParts {
                 Err(format!("at most {MAX_PINS} files"))
             } else {
                 path.clone().and_then(|path| {
-                    let text = Self::read_pin(root, &path)?;
+                    let text = Self::read_pin(&Self::file_root(root, &path), &path)?;
                     Ok(format!("PROJECT FILE `{path}`:\n{}", text.trim_end()))
                 })
             };
@@ -293,15 +293,37 @@ impl PromptParts {
         // `prompt.files` do; an agent CLI reads no rules by itself, so it goes with them.
         let source = Self::file_source(MEMORY_FILE);
         if !all.iter().any(|p| p.source == source)
-            && let Some(text) = MemoryHelpers::read(root)
+            && let Some(text) = MemoryHelpers::read(root).transpose()
         {
-            let sent = format!(
-                "REPO MEMORY (`{MEMORY_FILE}`, `connor memory add`):\n{}",
-                text.trim_end()
-            );
-            all.push(part(LastingFrom::Project, source, MEMORY_FILE, Ok(sent)));
+            let sent = text.map(|text| {
+                format!(
+                    "REPO MEMORY (`{MEMORY_FILE}`, `connor memory add`):\n{}",
+                    text.trim_end()
+                )
+            });
+            all.push(part(LastingFrom::Project, source, MEMORY_FILE, sent));
         }
         all
+    }
+
+    /// Where a repo-relative file is read: the memory file comes from the checkout that owns
+    /// the worktree, also when the user or `prompt.files` names it.
+    fn file_root(root: &Path, path: &str) -> PathBuf {
+        if path == MEMORY_FILE {
+            MemoryHelpers::home(root)
+        } else {
+            root.to_path_buf()
+        }
+    }
+
+    /// Why the model does not get the repo's memory file, for a notice; `None` when it gets
+    /// it, there is none, or the user turned it off.
+    pub(crate) fn memory_refused(&self, root: &Path) -> Option<String> {
+        if self.off.contains(&Self::file_source(MEMORY_FILE)) {
+            return None;
+        }
+        let why = MemoryHelpers::read(root).err()?;
+        Some(format!("the repo memory is not used: {why}"))
     }
 
     /// The path of a file the user pins: repo-relative inside the repo; `/…`, `~/…` and
@@ -380,7 +402,7 @@ impl PromptParts {
 
     /// Reads a file to pin: a regular UTF-8 file, at most [`MAX_PIN_BYTES`]. A repo-relative
     /// path must stay inside the repo (no symlink out of it).
-    pub(super) fn read_pin(root: &Path, path: &str) -> Result<String, String> {
+    pub(in crate::agent) fn read_pin(root: &Path, path: &str) -> Result<String, String> {
         let root = root
             .canonicalize()
             .map_err(|e| format!("cannot read the repo root: {e}"))?;

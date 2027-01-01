@@ -7,8 +7,10 @@ impl AgentRunner<'_> {
     /// Rebuilt before every model call: byte-identical while the rules are unchanged.
     /// When the AGENTS.md chain changed, a one-line note goes into the user turn about to
     /// be sent (never into a sent turn).
-    /// Emits the context receipt and warns when the rules exceed their budget.
+    /// Emits the context receipt and warns when the rules exceed their budget or the memory
+    /// file is refused.
     pub(super) fn report_context(
+        &self,
         thread: &mut AgentThread,
         items: Vec<ContextItem>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
@@ -29,6 +31,9 @@ impl AgentRunner<'_> {
                     ),
                 },
             );
+        }
+        if let Some(text) = thread.prompt_parts.memory_refused(self.workspace_root) {
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         let total_tokens = Self::sent_tokens(&items);
         on_event(AgentEvent::Context {
@@ -175,12 +180,6 @@ impl AgentRunner<'_> {
         }
         for (path, content, _) in &chain {
             parts.push(Part::rule(path, format!("## {path}\n{}", content.trim())));
-        }
-        if let Some(memory) = crate::agent::MemoryHelpers::read(workspace_root) {
-            parts.push(Part::plain(
-                crate::agent::MEMORY_FILE,
-                format!("## {}\n{}", crate::agent::MEMORY_FILE, memory.trim()),
-            ));
         }
         if let Some(statements) =
             crate::spec::StatementPrompt::collect(workspace_root, &thread.scope)

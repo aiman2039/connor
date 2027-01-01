@@ -58,9 +58,35 @@ impl GitHelpers {
             // A `status` in the background must not hold the index lock: a commit of the
             // agent or the user at the same time would fail.
             .env("GIT_OPTIONAL_LOCKS", "0")
+            // A question on the terminal stops a background process group for good.
+            .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(dir)
             .stdin(Stdio::null());
         command
+    }
+
+    /// What a git command that talks to a server needs in its environment, so that it fails
+    /// and does not wait for an answer on the terminal. A user's own ssh command
+    /// (`GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`) stays as it is.
+    pub(crate) fn network_env(dir: &Path) -> Vec<(String, String)> {
+        let own = ["GIT_SSH_COMMAND", "GIT_SSH"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+        let configured = || {
+            let out = Self::output(dir, ["config", "--get", "core.sshCommand"]);
+            out.map_or_default(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        };
+        Self::prompt_free(own, &configured)
+    }
+
+    /// `ssh` is git's own default, and what an untrusted repo gets.
+    fn prompt_free(own_ssh: bool, configured: &dyn Fn() -> String) -> Vec<(String, String)> {
+        let mut env = vec![("GIT_TERMINAL_PROMPT".to_string(), "0".to_string())];
+        if !own_ssh && matches!(configured().as_str(), "" | "ssh") {
+            let ssh = "ssh -o BatchMode=yes".to_string();
+            env.push(("GIT_SSH_COMMAND".to_string(), ssh));
+        }
+        env
     }
 
     /// The arguments that go right after `git`: none in a trusted repo.
@@ -271,6 +297,20 @@ mod tests {
             std::fs::read_to_string(fixture.repo.with_file_name("tree").join("f.txt")).unwrap(),
             "one\n"
         );
+    }
+
+    #[test]
+    fn ssh_asks_nothing_and_the_users_own_ssh_command_stays() {
+        let ssh = |own: bool, configured: &str| {
+            let env = GitHelpers::prompt_free(own, &|| configured.to_string());
+            assert_eq!(env[0], ("GIT_TERMINAL_PROMPT".into(), "0".into()));
+            env.get(1).map(|(_, value)| value.clone())
+        };
+        let batch = Some("ssh -o BatchMode=yes".to_string());
+        assert_eq!(ssh(false, ""), batch);
+        assert_eq!(ssh(false, "ssh"), batch);
+        assert_eq!(ssh(false, "ssh -i key"), None);
+        assert_eq!(ssh(true, ""), None);
     }
 
     #[test]

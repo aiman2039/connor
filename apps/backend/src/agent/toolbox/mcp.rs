@@ -33,6 +33,8 @@ const MCP_PREFIX: &str = "mcp__";
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const CALL_TIMEOUT: Duration = Duration::from_mins(1);
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+/// Time for all servers to end when Connor stops; then they are killed.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 /// A thread with no run for this long gives up its servers.
 const IDLE_AFTER: Duration = Duration::from_mins(30);
 /// The strictest tool-name limit of the model APIs.
@@ -218,6 +220,24 @@ impl McpTools {
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(_, id, _), _| id != thread_id);
         drop(stopped);
+    }
+
+    /// Connor stops: closes every server, all at the same time, and kills those that do not
+    /// end within [`EXIT_TIMEOUT`]. Call it on the runtime, before the process groups end.
+    pub async fn stop_all() {
+        Self::stop_all_where(|_| true).await;
+    }
+
+    /// `stop_all` for the threads `thread_id` accepts, as in `reap_idle_where`.
+    async fn stop_all_where(thread_id: impl Fn(&str) -> bool) {
+        let entries = Self::take_entries(|(_, id), _| thread_id(id));
+        let stops = entries.into_iter().map(async |entry| {
+            let servers = std::mem::take(&mut *entry.servers.lock().await);
+            let stops = servers.into_values().map(McpServer::stop);
+            futures_util::future::join_all(stops).await;
+        });
+        let all = futures_util::future::join_all(stops);
+        let _ = tokio::time::timeout(EXIT_TIMEOUT, all).await;
     }
 
     /// Stops the servers of threads with no run for `idle_after`.
@@ -864,6 +884,25 @@ done
         std::thread::spawn(move || McpTools::stop_thread(id))
             .join()
             .unwrap();
+        assert!(gone(&pid).await, "the server process is gone");
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].state, McpState::Stopped);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stop_all_ends_the_servers_before_it_returns() {
+        let dir = fresh_dir("stop-all");
+        let id = "t-stop-all";
+        let pid_file = pid_server(&dir);
+        let start = || McpStart {
+            workspace_root: &dir,
+            thread_id: id,
+            scope: ".",
+        };
+        drop(McpTools::start(start()).await);
+        let pid = wait_for_pid(&pid_file).await;
+        assert!(alive(&pid), "the server runs");
+        McpTools::stop_all_where(|thread| thread == id).await;
         assert!(gone(&pid).await, "the server process is gone");
         let (servers, _) = McpTools::status(start());
         assert_eq!(servers[0].state, McpState::Stopped);
