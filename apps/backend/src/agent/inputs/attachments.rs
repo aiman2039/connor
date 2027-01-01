@@ -236,7 +236,8 @@ impl AttachmentHelpers {
         match bytes {
             0..1024 => format!("{bytes} B"),
             1024..1_048_576 => format!("{} KB", bytes.div_ceil(1024)),
-            _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+            1_048_576..1_073_741_824 => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+            _ => format!("{:.1} GB", bytes as f64 / 1_073_741_824.0),
         }
     }
 
@@ -612,5 +613,6 @@ pub(crate) mod tests {
         assert!(!AttachmentHelpers::is_image_path("src/main.rs"));
         assert_eq!(AttachmentHelpers::human_size(1500), "2 KB");
         assert_eq!(AttachmentHelpers::human_size(3 * 1_048_576), "3.0 MB");
+        assert_eq!(AttachmentHelpers::human_size(3 << 30), "3.0 GB");
     }
 }

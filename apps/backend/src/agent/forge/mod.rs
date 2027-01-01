@@ -5,6 +5,7 @@
 //! What a thread is linked to is saved in `forge/<thread>.json` of the repo's session
 //! data folder ([`UserState`]).
 
+mod branches;
 mod gh;
 mod pr;
 mod start;
@@ -16,7 +17,10 @@ use thiserror::Error;
 
 use crate::scope::UserState;
 
+pub(in crate::agent) use branches::BranchPrs;
 pub use gh::Gh;
+#[cfg(all(test, unix))]
+pub(in crate::agent) use gh::tests as gh_tests;
 pub use pr::{CreatePr, PrCheck, PrComment, PrDraft, PrHelpers, PrPanel};
 pub use start::{ForgeItem, ForgeKind, ForgeRef, ForgeStart};
 

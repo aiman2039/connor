@@ -5,6 +5,7 @@
 
 pub(in crate::agent) mod actions;
 pub(in crate::agent) mod apply;
+pub(in crate::agent) mod checkouts;
 mod local;
 pub(in crate::agent) mod ports;
 pub(in crate::agent) mod scripts;

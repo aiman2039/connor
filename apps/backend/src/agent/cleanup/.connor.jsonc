@@ -1,0 +1,6 @@
+// cleanup component metadata (JSONC)
+{
+  "title": "cleanup",
+  "oneLiner": "The state, size and removal of the repo's git worktrees.",
+  "status": "draft"
+}

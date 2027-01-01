@@ -471,6 +471,22 @@ Take the work, then remove the worktree (the branch stays):
     connor chat --remove-worktree fae9095922ca
     connor chat --remove-worktree fae9095922ca --force   # discard uncommitted changes
 
+See what all worktrees of the repo are for, and remove the ones that are done:
+
+    connor worktree list                  # pull request, size, uncommitted files, who uses it
+    connor worktree clean                 # a preview; removes nothing
+    connor worktree clean --yes
+    connor worktree clean --builds --yes  # only build folders (`target/`), merged or not
+
+- `clean` removes a worktree only when its pull request is merged into the default branch at
+  the worktree's commit, and it has no uncommitted changes, no lock, no open thread and no
+  process that works in it. Branches stay.
+- The pull requests come from `gh`. Without an answer, nothing counts as merged.
+- The preview names the ignored files that go too (`.env`).
+- Only worktrees that Connor made; `--all` includes the others. An entry whose folder is gone
+  is removed too, unless it is locked by something other than a process that ended.
+- A build folder is an ignored folder with a `CACHEDIR.TAG`.
+
 Or apply it from Connor, with a preview first ("Apply to main checkout"):
 
 - `connor tui`: `/worktree apply [ff|merge|cherry-pick]`.

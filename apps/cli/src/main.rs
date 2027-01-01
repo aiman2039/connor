@@ -30,6 +30,8 @@
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
 //! `usage`: 0 = printed, 2 = could not run.
 //! `state list`: 0 = printed. `state remove`: 0 = removed, 2 = refused or could not run.
+//! `worktree list`: 0 = printed. `worktree clean`: 0 = ok, 2 = one could not be removed, or
+//! could not run.
 //! `doctor`: 0 = healthy (warnings may be left), 1 = a needed capability is missing,
 //! 2 = could not run. It also runs when a settings file is not valid, and reports it.
 //! Every other command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
@@ -63,6 +65,7 @@ mod trace;
 mod trust;
 mod tui;
 mod usage;
+mod worktree;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -97,6 +100,7 @@ use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
 use usage::{UsageArgs, UsageCommand};
+use worktree::{WorktreeCommand, WorktreeCommands};
 
 #[derive(Parser)]
 #[command(
@@ -184,6 +188,10 @@ enum Commands {
     /// its system prompt: add one, or list them.
     #[command(subcommand)]
     Memory(MemoryCommands),
+    /// The repo's git worktrees: list them with their pull request, size and use, or remove
+    /// those whose work is merged.
+    #[command(subcommand)]
+    Worktree(WorktreeCommands),
     /// Report what Connor needs from this machine and repo, with the fix for each
     /// problem: indexers, OS sandbox, git, gh, repo trust, settings, API keys and CLI
     /// instances. Changes nothing. Exits 1 when a needed capability is missing.
@@ -475,6 +483,7 @@ impl Commands {
             Commands::Usage(args) => UsageCommand::execute(&args),
             Commands::State(command) => StateCommand::execute(&command),
             Commands::Memory(command) => MemoryCommand::execute(&command),
+            Commands::Worktree(command) => WorktreeCommand::execute(&command),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
             Commands::Tools(command) => tools::ToolsCommand::execute(&command),
         }

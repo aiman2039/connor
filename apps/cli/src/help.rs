@@ -28,6 +28,7 @@ pub(super) fn overview() -> StyledStr {
   {green}chat       {green:#}Start a chat in one folder
   {green}context    {green:#}Print a component’s context
   {green}memory     {green:#}Add or list repo notes
+  {green}worktree   {green:#}List or clean up Git worktrees
   {green}acp        {green:#}Connect an editor over ACP
 
 {blue}Specs and review{blue:#}
