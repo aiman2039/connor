@@ -92,6 +92,9 @@ impl PermissionView {
             } => {
                 format!("Call MCP tool `{tool}` of server `{server}` with {input}")
             }
+            Approval::Fetch { host, url } => {
+                format!("Read `{url}`? Allow holds for every page of `{host}` in this session")
+            }
             Approval::TurnGate { reason } => format!(
                 "The turn-end gate holds this turn. Allow overrides it; deny sends the model back.\n{reason}"
             ),
@@ -118,6 +121,7 @@ impl PermissionView {
             Approval::Command { .. } => "Allow this command for the session",
             Approval::Unsandboxed { .. } => "Always run this command without the sandbox",
             Approval::Mcp { .. } => "Allow this MCP tool for the session",
+            Approval::Fetch { .. } => "Allow this site for the session",
             Approval::Question { .. } => "Let the agent decide",
         };
         vec![

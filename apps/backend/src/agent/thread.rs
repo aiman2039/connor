@@ -37,6 +37,9 @@ pub struct AgentThread {
     /// MCP tools `(server, tool)` the user allowed for the rest of the thread.
     #[serde(default)]
     pub allowed_mcp_tools: BTreeSet<(String, String)>,
+    /// Hosts the user let `web_fetch` read for the rest of the thread (`permissions: ask`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub allowed_web_hosts: BTreeSet<String>,
     /// The scope before the first "allow always" on a write widened it; `None` = never
     /// widened. Revoking every path grant restores it.
     #[serde(default)]
@@ -177,6 +180,7 @@ impl AgentThread {
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             allowed_mcp_tools: BTreeSet::new(),
+            allowed_web_hosts: BTreeSet::new(),
             base_scope: None,
             scope_grants: BTreeSet::new(),
             rules_digest: None,

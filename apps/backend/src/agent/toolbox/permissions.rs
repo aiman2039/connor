@@ -70,14 +70,12 @@ impl PermissionMode {
                 Approval::Command { argv } | Approval::Unsandboxed { argv, .. } => {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
                 }
-                Approval::Mcp { .. } => true,
+                Approval::Mcp { .. } | Approval::Fetch { .. } => true,
                 Approval::Write { path, reason } => {
-                    matches!(
-                        std::path::Path::new(path)
-                            .file_name()
-                            .and_then(|s| s.to_str()),
-                        Some(crate::spec::SPEC_FILE | crate::scope::META_FILE)
-                    ) || reason.contains(OUTSIDE_SCOPE)
+                    let name = path.rsplit('/').next().unwrap_or_default();
+                    name.eq_ignore_ascii_case(crate::spec::SPEC_FILE)
+                        || name.eq_ignore_ascii_case(crate::scope::META_FILE)
+                        || reason.contains(OUTSIDE_SCOPE)
                         || reason.contains(EVIDENCE_TEST)
                 }
                 // Only the user answers a question, also under `permissions: auto`.

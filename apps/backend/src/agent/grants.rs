@@ -20,6 +20,8 @@ pub enum GrantKind {
     Unsandboxed,
     /// An MCP server tool.
     Mcp,
+    /// A host `web_fetch` may read.
+    Web,
 }
 
 impl GrantKind {
@@ -29,6 +31,7 @@ impl GrantKind {
             Self::Command => "command",
             Self::Unsandboxed => "unsandboxed",
             Self::Mcp => "mcp",
+            Self::Web => "web",
         }
     }
 }
@@ -38,7 +41,7 @@ impl GrantKind {
 pub struct Grant {
     pub kind: GrantKind,
     /// The key to revoke it: the folder for a path, the argv as a JSON array for a
-    /// command, `["server","tool"]` for an MCP tool.
+    /// command, `["server","tool"]` for an MCP tool, the host for a web page.
     pub value: String,
     /// For people: `apps/cli`, `cargo test -p x`, `docs: search`.
     pub label: String,
@@ -76,7 +79,8 @@ pub enum GrantError {
 pub struct GrantHelpers;
 
 impl GrantHelpers {
-    /// Every remembered approval: paths, commands, unsandboxed commands, MCP tools.
+    /// Every remembered approval: paths, commands, unsandboxed commands, MCP tools,
+    /// web hosts.
     pub fn list(thread: &AgentThread) -> Vec<Grant> {
         let paths = thread.scope_grants.iter().map(|folder| Grant {
             kind: GrantKind::Path,
@@ -96,10 +100,16 @@ impl GrantHelpers {
             value: Self::json(&[server.as_str(), tool.as_str()]),
             label: format!("{server}: {tool}"),
         });
+        let web = thread.allowed_web_hosts.iter().map(|host| Grant {
+            kind: GrantKind::Web,
+            value: host.clone(),
+            label: host.clone(),
+        });
         paths
             .chain(commands)
             .chain(unsandboxed)
             .chain(mcp)
+            .chain(web)
             .collect()
     }
 
@@ -127,6 +137,9 @@ impl GrantHelpers {
             }
             GrantKind::Unsandboxed => {
                 thread.unsandboxed_commands.remove(&Self::argv(value));
+            }
+            GrantKind::Web => {
+                thread.allowed_web_hosts.remove(value);
             }
             GrantKind::Mcp => {
                 if let [server, tool] = Self::argv(value).as_slice() {
@@ -313,14 +326,24 @@ mod tests {
         t.unsandboxed_commands
             .insert(vec!["npm".into(), "i".into()]);
         t.allowed_mcp_tools.insert(("docs".into(), "search".into()));
+        t.allowed_web_hosts.insert("example.com".into());
         let grants = GrantHelpers::list(&t);
         let labels: Vec<&str> = grants.iter().map(|g| g.label.as_str()).collect();
-        assert_eq!(labels, ["cargo test -p 'a b'", "npm i", "docs: search"]);
+        assert_eq!(
+            labels,
+            [
+                "cargo test -p 'a b'",
+                "npm i",
+                "docs: search",
+                "example.com"
+            ]
+        );
         for grant in &grants {
             GrantHelpers::revoke(&mut t, grant.kind, &grant.value).unwrap();
         }
         assert!(GrantHelpers::list(&t).is_empty());
         assert!(t.allowed_commands.is_empty() && t.allowed_mcp_tools.is_empty());
+        assert!(t.allowed_web_hosts.is_empty());
     }
 
     #[test]

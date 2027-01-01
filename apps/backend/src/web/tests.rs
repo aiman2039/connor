@@ -372,7 +372,114 @@ fn only_public_addresses_pass_the_guard() {
         "::1",
         "fd00::1",
         "::ffff:127.0.0.1",
+        "::",
+        "::7f00:1",
+        "::10.0.0.1",
+        "2002:7f00:1::",
+        "2002:808:808::1",
+        "fec0::1",
+        "feff::1",
     ] {
         assert!(!is_public(blocked.parse().unwrap()), "{blocked}");
     }
+}
+
+#[test]
+fn text_keeps_its_single_newlines_and_its_indentation() {
+    let json = "{\n  \"a\": [\n    1\n  ]\n}";
+    assert_eq!(tidy(json), json);
+    let table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+    assert_eq!(tidy(table), table);
+    let code = "```\nfn f() {\n    g(1,  2);\n}\n```";
+    assert_eq!(tidy(code), code);
+    assert_eq!(tidy("\n\n    a  \r\n\n\n\n\tb\n\n"), "    a\n\n\tb");
+}
+
+const RICH: &str = "<html><body><main>
+    <p>one
+       two</p>
+    <table><thead><tr><th>h1</th><th>h2</th></tr></thead>
+      <tbody><tr><td>a</td><td>b</td></tr></tbody></table>
+    <pre><code>fn f() {
+    g(1,  2);
+}</code></pre>
+    <ul><li>x<ul><li>y</li></ul></li></ul>
+</main></body></html>";
+
+#[test]
+fn a_table_and_a_code_block_of_a_page_keep_their_lines() {
+    let (_, markdown) = extract::html(RICH, WebFormat::Markdown).unwrap();
+    let rows: Vec<&str> = markdown.lines().filter(|l| l.starts_with('|')).collect();
+    assert_eq!(rows.len(), 3, "{markdown}");
+    assert!(markdown.contains(&rows.join("\n")), "{markdown}");
+    assert!(
+        markdown.contains("```\nfn f() {\n    g(1,  2);\n}\n```"),
+        "{markdown}"
+    );
+    let (_, text) = extract::html(RICH, WebFormat::Text).unwrap();
+    assert!(text.contains("one\ntwo"), "{text}");
+    assert!(text.contains("fn f() {\n    g(1,  2);\n}"), "{text}");
+}
+
+#[test]
+fn a_page_nested_too_deep_is_an_error_and_a_page_at_the_limit_is_read() {
+    for format in [WebFormat::Markdown, WebFormat::Text] {
+        for tag in ["div", "b", "ul><li", "blockquote", "span"] {
+            let html = format!("<{tag}>").repeat(MAX_BODY_BYTES / (tag.len() + 2));
+            let err = extract::html(&html, format).unwrap_err();
+            assert!(err.contains("nested deeper"), "{tag}: {err}");
+            // `html`, `body` and the text are levels too.
+            let levels = if tag.contains('>') { 126 } else { 253 };
+            let html = format!("{}deep", format!("<{tag}>").repeat(levels));
+            let (_, text) = extract::html(&html, format).unwrap();
+            assert!(text.contains("deep"), "{tag}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_read_does_not_keep_a_page_in_the_cache_longer() {
+    let page = WebPage {
+        url: "https://example.com/".to_string(),
+        status: 200,
+        content_type: "text/plain".to_string(),
+        title: None,
+        text: "x".to_string(),
+        total_chars: 1,
+        cut: false,
+        redirects: Vec::new(),
+        from_cache: false,
+    };
+    cache_put("ttl", &page);
+    let fetched = Instant::now();
+    let minute = Duration::from_mins(1);
+    assert!(cache_get("ttl", fetched + CACHE_TTL / 2).is_some());
+    assert!(cache_get("ttl", fetched + CACHE_TTL + minute).is_none());
+}
+
+#[tokio::test]
+async fn a_redirect_to_a_host_the_user_did_not_allow_stops() {
+    let page = Server::start(vec![("/page", Reply::ok("text/plain", "other host"))]);
+    let other = format!("http://localhost:{}/page", page.addr.port());
+    let server = Server::start(vec![("/go", Reply::redirect(&other))]);
+    let url = server.url("/go");
+    let mut hosts = BTreeSet::from(["127.0.0.1".to_string()]);
+    let err = WebFetchHelpers::fetch_in(FetchPolicy::local().within(&hosts), &url, WebFormat::Text)
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains(&other) && err.contains("another host"),
+        "{err}"
+    );
+    hosts.insert("localhost".to_string());
+    let read =
+        WebFetchHelpers::fetch_in(FetchPolicy::local().within(&hosts), &url, WebFormat::Text)
+            .await
+            .unwrap();
+    assert_eq!(read.text, "other host");
+    // The page is in the cache now; the hosts still count.
+    hosts.remove("localhost");
+    let cached =
+        WebFetchHelpers::fetch_in(FetchPolicy::local().within(&hosts), &url, WebFormat::Text).await;
+    assert!(cached.is_err(), "{cached:?}");
 }

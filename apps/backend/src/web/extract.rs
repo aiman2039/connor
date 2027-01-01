@@ -4,11 +4,23 @@
 //! scripts are noise and cost tokens. `main`, `article` or `[role=main]` replaces the
 //! `body` when one of them holds text, and the noise elements are taken out before the
 //! text is made.
+//!
+//! The Markdown converter calls itself for each nesting level, and a stack overflow aborts
+//! the process. So a page nested deeper than [`MAX_DEPTH`] is refused while it is parsed,
+//! before any step that depends on the depth; the walks here use no recursion.
 
-use scraper::{ElementRef, Html, Node, Selector};
+use htmd::options::{NestingDepthLimit, Options};
+use html5ever::driver::{self, ParseOpts};
+use html5ever::tendril::TendrilSink;
+use scraper::{ElementRef, Html, HtmlTreeSink, Node, Selector};
 
 use super::{WebFormat, tidy};
 
+/// Levels of nesting a page may have.
+const MAX_DEPTH: usize = 256;
+/// Bytes parsed between two checks of the depth. The parser looks through all open elements
+/// for a new one, so a check only at the end would come after a very slow parse.
+const PARSE_CHUNK: usize = 16 * 1024;
 /// Elements taken out before the text is made: they never hold the page's content.
 const NOISE: &[&str] = &[
     "script", "style", "noscript", "template", "svg", "canvas", "iframe", "form", "button",
@@ -43,17 +55,49 @@ const BLOCK: &[&str] = &[
     "caption",
 ];
 
-/// The `<title>` and the main text of an HTML page in `format`.
-pub(super) fn html(html: &str, format: WebFormat) -> (Option<String>, String) {
-    let mut doc = Html::parse_document(html);
+/// The `<title>` and the main text of an HTML page in `format`; an error for a page nested
+/// deeper than [`MAX_DEPTH`].
+pub(super) fn html(html: &str, format: WebFormat) -> Result<(Option<String>, String), String> {
+    let mut doc = parse(html)?;
     let title = title(&doc);
     detach_noise(&mut doc);
     let root = main(&doc);
     let text = match format {
-        WebFormat::Markdown => blank_lines(&markdown(root)),
-        WebFormat::Text => tidy(&plain(root)),
+        WebFormat::Markdown => markdown(root)?,
+        WebFormat::Text => plain(root),
     };
-    (title, text)
+    Ok((title, tidy(&text)))
+}
+
+/// The page as a tree at most [`MAX_DEPTH`] levels deep.
+fn parse(html: &str) -> Result<Html, String> {
+    let sink = HtmlTreeSink::new(Html::new_document());
+    let mut parser = driver::parse_document(sink, ParseOpts::default());
+    let mut rest = html;
+    while !rest.is_empty() {
+        let (chunk, tail) = rest.split_at(rest.floor_char_boundary(PARSE_CHUNK));
+        parser.process(chunk.into());
+        rest = tail;
+        if too_deep(&parser.tokenizer.sink.sink.0.borrow()) {
+            return Err(depth_error());
+        }
+    }
+    Ok(parser.finish())
+}
+
+fn too_deep(doc: &Html) -> bool {
+    let mut stack = vec![(doc.tree.root(), 0_usize)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > MAX_DEPTH {
+            return true;
+        }
+        stack.extend(node.children().map(|child| (child, depth + 1)));
+    }
+    false
+}
+
+fn depth_error() -> String {
+    format!("has HTML nested deeper than {MAX_DEPTH} levels; web_fetch does not read such a page")
 }
 
 /// The text of the first `<title>`, when it has one.
@@ -108,62 +152,58 @@ fn main(doc: &Html) -> ElementRef<'_> {
         .unwrap_or_else(|| doc.root_element())
 }
 
-/// The element's HTML as Markdown.
-fn markdown(root: ElementRef<'_>) -> String {
-    htmd::HtmlToMarkdown::new()
+/// The element's HTML as Markdown. The converter parses it again, so it checks the depth too.
+fn markdown(root: ElementRef<'_>) -> Result<String, String> {
+    htmd::HtmlToMarkdown::builder()
+        .options(Options {
+            nesting_depth_limit: NestingDepthLimit::Error(MAX_DEPTH),
+            ..Options::default()
+        })
+        .build()
         .convert(root.inner_html())
-        .unwrap_or_default()
+        .map_err(|_| depth_error())
 }
 
-/// The element's text, with a new line around each block element.
+/// The element's text, with a new line around each block element. `pre` keeps its text as it
+/// is; elsewhere the indentation is the layout of the HTML source, not of the page.
 fn plain(root: ElementRef<'_>) -> String {
     let mut out = String::new();
-    walk(root, &mut out);
+    // The nodes still to visit, the next one last, and whether each is in a `pre`. `None`
+    // ends a block element.
+    let mut stack: Vec<_> = root
+        .children()
+        .rev()
+        .map(|child| Some((child, false)))
+        .collect();
+    while let Some(next) = stack.pop() {
+        let Some((node, in_pre)) = next else {
+            out.push('\n');
+            continue;
+        };
+        match node.value() {
+            Node::Text(text) if in_pre => out.push_str(&text.text),
+            Node::Text(text) => push_collapsed(&mut out, &text.text),
+            Node::Element(element) => {
+                let in_pre = in_pre || element.name() == "pre";
+                if BLOCK.contains(&element.name()) {
+                    out.push('\n');
+                    stack.push(None);
+                }
+                stack.extend(node.children().rev().map(|child| Some((child, in_pre))));
+            }
+            _ => {}
+        }
+    }
     out
 }
 
-/// The text of the element's children; a new line around each block element.
-///
-/// `root_element` of an HTML document has no parent, so the walk starts below it.
-fn walk(element: ElementRef<'_>, out: &mut String) {
-    for child in element.children() {
-        if let Node::Text(text) = child.value() {
-            out.push_str(&text.text);
-            continue;
-        }
-        let Some(child) = ElementRef::wrap(child) else {
-            continue;
-        };
-        let block = BLOCK.contains(&child.value().name());
-        if block {
-            out.push('\n');
-        }
-        walk(child, out);
-        if block {
-            out.push('\n');
+/// Adds `text` with each run of spaces and tabs as one space, and none at a line's start.
+fn push_collapsed(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch != ' ' && ch != '\t' {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with([' ', '\n']) {
+            out.push(' ');
         }
     }
-}
-
-/// Blank line runs to one, and the ends trimmed. Markdown keeps its own spacing.
-fn blank_lines(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut blank = false;
-    for line in text.lines() {
-        let line = line.trim_end();
-        if line.is_empty() {
-            blank = true;
-            continue;
-        }
-        if !out.is_empty() {
-            out.push('\n');
-            if blank {
-                out.push('\n');
-            }
-        }
-        blank = false;
-        out.push_str(line);
-        out.push('\n');
-    }
-    out.trim().to_string()
 }

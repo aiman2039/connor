@@ -1013,6 +1013,10 @@ impl Input {
                 ),
                 "always = allow this MCP tool for the thread",
             ),
+            Approval::Fetch { host, url } => (
+                format!("read `{url}`; an allow holds for every page of `{host}` in this thread"),
+                "always = the same as once",
+            ),
             Approval::TurnGate { reason } => (
                 format!(
                     "the turn-end gate holds this turn: {reason}\n  once or always overrides it; deny sends the model back"

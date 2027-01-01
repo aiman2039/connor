@@ -31,7 +31,9 @@ use threads::{
     attention, cli_state, export, fallback, fleet, fork, handoff, history_parts, lifecycle, prune,
     queue, store, usage_report, wake,
 };
-use toolbox::{ask, evidence, jobs, mcp, permissions, proposal, rules, sandbox, todo, tools};
+use toolbox::{
+    ask, evidence, jobs, mcp, permissions, proposal, rules, sandbox, todo, tools, web_tool,
+};
 use worktrees::worktree;
 
 pub use ask::{ASK_TOOL, AskHelpers, QuestionAnswer, QuestionChoice};

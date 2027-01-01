@@ -382,94 +382,115 @@ impl CliScope {
         }
     }
 
-    /// The rules Connor's own write tool applies inside the scope too: a component's
-    /// Only `connor-api.json` always needs approval. An agent
-    /// never changes the owner's review fields, and a change to a test behind a `holds` statement
-    /// asks (checked when the agent sent the new text as a diff; in `auto` it runs). The session data
-    /// in the home folder is never edited.
+    /// The strictest rule of Connor's own write tool for any of `paths`: a refusal, then an
+    /// approval `auto` does not give, then any other approval.
     fn guarded(&self, paths: &[PathBuf], info: &ToolInfo) -> Option<Guarded> {
+        let mut found = None;
         for path in paths {
-            if UserState::holds(&self.root, path) {
-                return Some(Guarded::Refuse(
-                    "writes to Connor's session data are not allowed".to_string(),
-                ));
+            let guarded = self.guarded_path(path, info);
+            match (&found, &guarded) {
+                (_, Some(Guarded::Refuse(_))) => return guarded,
+                (None, _)
+                | (
+                    Some(Guarded::Ask {
+                        protected: false, ..
+                    }),
+                    Some(Guarded::Ask {
+                        protected: true, ..
+                    }),
+                ) => found = guarded,
+                _ => {}
             }
-            // `absolute` resolves links, so one that is left has no target to check.
-            if path.ancestors().any(Path::is_symlink) {
-                return Some(Guarded::Refuse(format!(
-                    "`{}` goes through a link that does not resolve",
+        }
+        found
+    }
+
+    /// The rules Connor's own write tool applies inside the scope too. In `auto`,
+    /// `connor-api.json` and the local settings file still need approval, and component
+    /// specs do not. An agent never changes the owner's review fields, and a change to a test
+    /// behind a `holds` statement asks (checked when the agent sent the new text as a diff; in
+    /// `auto` it runs). The session data in the home folder is never edited. The case of a
+    /// protected name does not count: on a disk that ignores case it is the same file.
+    fn guarded_path(&self, path: &Path, info: &ToolInfo) -> Option<Guarded> {
+        if UserState::holds(&self.root, path) {
+            return Some(Guarded::Refuse(
+                "writes to Connor's session data are not allowed".to_string(),
+            ));
+        }
+        // `absolute` resolves links, so one that is left has no target to check.
+        if path.ancestors().any(Path::is_symlink) {
+            return Some(Guarded::Refuse(format!(
+                "`{}` goes through a link that does not resolve",
+                self.shown(path)
+            )));
+        }
+        // Outside the repo too: a worktree's Git folder is in the main checkout.
+        let inner = path.strip_prefix(&self.root).unwrap_or(path);
+        if let Some(folder) = ToolHelpers::protected_dir(inner) {
+            return Some(Guarded::Refuse(format!(
+                "writes to `{folder}/` are not allowed"
+            )));
+        }
+        if ToolHelpers::local_settings(path) {
+            return Some(Guarded::Ask {
+                reason: format!(
+                    "`{}` holds your settings and worktree scripts (they run unsandboxed); changes need approval",
                     self.shown(path)
-                )));
+                ),
+                protected: true,
+            });
+        }
+        let Ok(rel) = path.strip_prefix(&self.root) else {
+            return None;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let new = info
+            .diffs
+            .iter()
+            .find(|(p, _)| self.absolute(p) == path)
+            .map(|(_, text)| text.as_str());
+        let old = std::fs::read_to_string(path).ok();
+        if name.eq_ignore_ascii_case(META_FILE)
+            && let Some(new) = new
+            && let Some(field) = ScopeHelpers::review_field_changed(old.as_deref(), new)
+        {
+            return Some(Guarded::Refuse(format!(
+                "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component"
+            )));
+        }
+        if name.eq_ignore_ascii_case(META_FILE) || name.eq_ignore_ascii_case(SPEC_FILE) {
+            if self.auto {
+                return None;
             }
-            // Outside the repo too: a worktree's Git folder is in the main checkout.
-            let inner = path.strip_prefix(&self.root).unwrap_or(path);
-            if let Some(folder) = ToolHelpers::protected_dir(inner) {
-                return Some(Guarded::Refuse(format!(
-                    "writes to `{folder}/` are not allowed"
-                )));
-            }
-            if ToolHelpers::local_settings(path) {
+            return Some(Guarded::Ask {
+                reason: format!("`{name}` defines the component; changes need approval"),
+                protected: true,
+            });
+        }
+        if rel.eq_ignore_ascii_case(BASELINE_FILE) {
+            return Some(Guarded::Ask {
+                reason: format!("`{rel}` is the approved public API; changes need approval"),
+                protected: true,
+            });
+        }
+        if let (Some(old), Some(new)) = (old.as_deref(), new) {
+            let changed = EvidenceGuard::changed_statements(&self.root, &rel, old, new);
+            if !changed.is_empty() {
                 return Some(Guarded::Ask {
                     reason: format!(
-                        "`{}` holds your settings and worktree scripts (they run unsandboxed); changes need approval",
-                        self.shown(path)
+                        "`{rel}` holds the test that proves {}; changes need approval",
+                        changed
+                            .iter()
+                            .map(|s| format!("\"{s}\""))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ),
-                    protected: true,
+                    protected: false,
                 });
-            }
-            let Ok(rel) = path.strip_prefix(&self.root) else {
-                continue;
-            };
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or_default();
-            let new = info
-                .diffs
-                .iter()
-                .find(|(p, _)| self.absolute(p) == *path)
-                .map(|(_, text)| text.as_str());
-            let old = std::fs::read_to_string(path).ok();
-            if name == META_FILE
-                && let Some(new) = new
-                && let Some(field) = ScopeHelpers::review_field_changed(old.as_deref(), new)
-            {
-                return Some(Guarded::Refuse(format!(
-                    "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component"
-                )));
-            }
-            if name == META_FILE || name == SPEC_FILE {
-                if self.auto {
-                    // Check the remaining paths for owner fields and other restrictions.
-                    continue;
-                }
-                return Some(Guarded::Ask {
-                    reason: format!("`{name}` defines the component; changes need approval"),
-                    protected: true,
-                });
-            }
-            if rel == BASELINE_FILE {
-                return Some(Guarded::Ask {
-                    reason: format!("`{rel}` is the approved public API; changes need approval"),
-                    protected: true,
-                });
-            }
-            if let (Some(old), Some(new)) = (old.as_deref(), new) {
-                let changed = EvidenceGuard::changed_statements(&self.root, &rel, old, new);
-                if !changed.is_empty() {
-                    return Some(Guarded::Ask {
-                        reason: format!(
-                            "`{rel}` holds the test that proves {}; changes need approval",
-                            changed
-                                .iter()
-                                .map(|s| format!("\"{s}\""))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                        protected: false,
-                    });
-                }
             }
         }
         None
@@ -759,6 +780,70 @@ mod tests {
                 let verdict = judge(link);
                 assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_strictest_path_of_an_edit_decides() {
+        let (repo, _) = scope();
+        let root = repo.canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("a/src")).unwrap();
+        let spec = "```connor\ncomponent a\nholds \"Two stays\"\n  by a.two\n```\n";
+        std::fs::write(root.join("a/.connor.md"), spec).unwrap();
+        let test = root.join("a/src/lib.rs");
+        std::fs::write(&test, "fn two() {}\n").unwrap();
+        let scope = CliScope::new(&root, ".").unwrap().auto_allow(true);
+        let judge = |others: &[&str]| {
+            let paths: Vec<PathBuf> = std::iter::once(test.clone())
+                .chain(others.iter().map(|other| root.join(other)))
+                .collect();
+            let mut edit = info(ToolKind::Edit, &paths);
+            edit.diffs = vec![(test.clone(), "fn two() { x() }\n".to_string())];
+            (scope.judge("c1", &edit), {
+                let asking = scope.clone().auto_allow(false);
+                asking.judge("c1", &edit)
+            })
+        };
+        // The evidence test alone asks only in `ask`.
+        let (auto, asked) = judge(&[]);
+        assert_eq!(auto, Verdict::Allow);
+        let Verdict::Ask(ask) = asked else {
+            panic!("an evidence edit asks in `ask`");
+        };
+        assert!(ask.reason.contains("Two stays"), "{}", ask.reason);
+        // A later protected path still asks in `auto`, and a later refusal wins.
+        for protected in ["connor-api.json", ".connor/settings.local.jsonc"] {
+            let (Verdict::Ask(auto), Verdict::Ask(asked)) = judge(&[protected]) else {
+                panic!("{protected} must ask in both modes");
+            };
+            assert!(auto.reason.contains(protected), "{}", auto.reason);
+            assert_eq!(auto.reason, asked.reason);
+        }
+        let (auto, asked) = judge(&["connor-api.json", ".git/config"]);
+        assert!(matches!(auto, Verdict::Deny(_)), "{auto:?}");
+        assert!(matches!(asked, Verdict::Deny(_)), "{asked:?}");
+    }
+
+    #[test]
+    fn protected_names_count_in_any_case() {
+        let (repo, _) = scope();
+        let root = repo.canonicalize().unwrap();
+        for auto in [false, true] {
+            let scope = CliScope::new(&root, ".").unwrap().auto_allow(auto);
+            let edit = |path: &str| info(ToolKind::Edit, &[root.join(path)]);
+            for path in [".connor/Settings.local.jsonc", "Connor-API.json"] {
+                let verdict = scope.judge("c1", &edit(path));
+                assert!(matches!(verdict, Verdict::Ask(_)), "{path}: {verdict:?}");
+            }
+            let verdict = scope.judge("c1", &edit(".GIT/config"));
+            assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
+            let spec = scope.judge("c1", &edit("a/.Connor.md"));
+            assert_eq!(matches!(spec, Verdict::Ask(_)), !auto, "{spec:?}");
+            let mut meta = edit("a/.Connor.jsonc");
+            let text = "{ \"status\": \"approved\" }".to_string();
+            meta.diffs = vec![(root.join("a/.Connor.jsonc"), text)];
+            let verdict = scope.judge("c1", &meta);
+            assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
         }
     }
 

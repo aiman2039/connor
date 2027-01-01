@@ -27,6 +27,7 @@ use super::thread::{
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use super::turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
+use super::web_tool::WebToolHelpers;
 use super::worktrees::scripts::WorktreeScriptHelpers;
 use crate::config::HarnessConfig;
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelDelta, ModelRequest, StopReason};
@@ -52,7 +53,6 @@ mod thread_tools;
 
 use delegates::DelegateBatch;
 use hook_runs::{HookedCall, JobWait};
-use reads::ReadBatch;
 use spawns::SpawnBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
@@ -464,7 +464,8 @@ impl AgentRunner<'_> {
                 is_error: true,
             });
         }
-        if decision == Decision::AllowAlways {
+        // A host is asked once, so any allow is remembered.
+        if decision == Decision::AllowAlways || matches!(approval, Approval::Fetch { .. }) {
             Self::remember(thread, approval, on_event);
         }
         // The pre-tool hooks already ran before the pause.
@@ -893,7 +894,7 @@ impl AgentRunner<'_> {
         while index < calls.len() {
             let call = &calls[index];
             // Consecutive read-only calls run at the same time.
-            let reads = ReadBatch::len(&calls[index..]);
+            let reads = self.reads(thread, &calls[index..]);
             if reads > 1 {
                 let batch = &calls[index..index + reads];
                 results.extend(self.run_reads(thread, hooks, batch, on_event).await);
@@ -1101,7 +1102,12 @@ impl AgentRunner<'_> {
                     thread_id: &thread.id,
                     jobs: thread.jobs.as_deref(),
                 };
+                let asks = self.asks_to_fetch(thread, &call.name);
                 let work = async {
+                    if asks {
+                        let hosts = &thread.allowed_web_hosts;
+                        return WebToolHelpers::run_asking(&call.input, hosts, gate).await;
+                    }
                     match mcp.execute(&call.name, &call.input, gate).await {
                         Some(outcome) => outcome,
                         None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
@@ -1360,6 +1366,9 @@ impl AgentRunner<'_> {
                 thread
                     .allowed_mcp_tools
                     .insert((server.clone(), tool.clone()));
+            }
+            Approval::Fetch { host, .. } => {
+                thread.allowed_web_hosts.insert(host.clone());
             }
             // A question is answered once; nothing to remember.
             Approval::TurnGate { .. } | Approval::Question { .. } => {}
