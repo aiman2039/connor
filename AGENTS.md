@@ -323,7 +323,7 @@
 ## Agent tools
 
 - Agent tools (#642, docs/agent.md "Tools"): consecutive read-only calls of one model turn
-  (`PARALLEL_TOOLS` in `agent/toolbox/tools.rs`: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `scip_query` without `refresh`;
+  (`PARALLEL_TOOLS` in `agent/toolbox/tools.rs`: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `web_fetch`, `scip_query` without `refresh`;
   a new read-only tool joins there)
   run at the same time (`agent/runner_reads.rs`);
   plan mode, `pre_tool`/`post_tool` hooks and the cancel apply per call, results keep call order.
@@ -333,6 +333,13 @@
   next to `read_file`, `list_dir` and `scip_query` (`agent/toolbox/search.rs`, docs/agent.md "Tools").
   They respect `.gitignore`, skip hidden and build folders (`target`, `node_modules`, `dist`, `__pycache__`), binary and secret (`.env*`) files,
   never follow symlinks, refuse paths outside the repo, cap their results, and run in plan mode.
+- Web fetch tool: `web_fetch { url, format?, offset?, max_chars? }` reads one public web page (`agent/toolbox/web_tool.rs`, docs/agent.md "Tools").
+  The fetching is `apps/backend/src/web` (`WebFetchHelpers::fetch`, `effects net`), so the toolbox stays off the network (`never effect net`):
+  `http`/`https` only, every resolved address public (loopback, private, link-local, carrier-grade NAT and cloud metadata refused),
+  each redirect hop checked again (at most 5), 2 MB of body and 20 s per request, HTML as main-content Markdown or plain text,
+  decoded in its own charset (the header, the `<meta>` or a BOM, any label of the Encoding Standard through `encoding_rs`),
+  other text types as they are, anything else an error that names the type, a 15-minute process cache, and a result that says the text is untrusted data.
+  Read-only: it runs in plan mode and at the same time as other reads, and asks nothing.
 - TypeScript verify commands (#646, docs/agent.md "Tools"): in a trusted repo with an OS sandbox,
   `run_command` runs `tsc --noEmit`, `vitest run` and `eslint` (no `--fix`) without asking:
   the tool itself, `npx --no-install <tool>` or `<dir>/node_modules/.bin/<tool>`, never `npm run`/`npm test`.

@@ -127,6 +127,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `propose_plan` | State the plan as steps with the files each one touches (see [Plan proposal](#plan-proposal)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
+| `web_fetch` | Read one public web page: `url`, `format` (`markdown` default, or `text`), `offset` (characters to skip), `max_chars` (default 20 000, at most 100 000). HTML comes back as its main content (`main`, `article` or `[role=main]`, else `body`) without menus, headers, footers, sidebars, scripts or forms; other text types (plain text, JSON, XML) as they are; any other type (a PDF, an image, an archive) is an error that names the type. `http`/`https` only; every address the host resolves to must be public (loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused), each redirect hop is checked again, at most 5 hops; 2 MB of body and 20 s per request. The body is decoded in its own charset (`encoding_rs`: the header, the `<meta>` or a byte-order mark, any label of the Encoding Standard). The page stays in the process for 15 minutes, so a second read sends nothing. The result says that the text is untrusted data, not instructions. Read-only: it runs in plan mode and at the same time as other reads, and asks nothing. Code: `web/mod.rs` (guard, limits, cache), `web/extract.rs` (HTML to text), `agent/toolbox/web_tool.rs` (the tool). |
 
 `run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
 `cargo clippy`, `cargo build`, `cargo fmt --check`, `connor check`, `git status`,
@@ -155,7 +156,7 @@ a machine without a sandbox, asks. The list is fixed (no setting), in
   mode refuses them, as it refuses `cargo check`.
 
 Consecutive read-only calls in one model turn (`read_file`, `list_dir`, `glob`, `grep`, `load_rules`,
-`scip_query` without `refresh`: `PARALLEL_TOOLS` in
+`web_fetch`, `scip_query` without `refresh`: `PARALLEL_TOOLS` in
 `apps/backend/src/agent/toolbox/tools.rs`) run at the same time, each on its own
 blocking thread. Plan mode, `pre_tool` hooks (in call order, before any of them runs),
 `post_tool` hooks and the cancel still apply to each call, and the results keep call

@@ -16,8 +16,10 @@ include = ["src/**/*", "Cargo.toml", "README.md"]
 agent-client-protocol = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
+encoding_rs = "=0.8.44"
 futures-util = { workspace = true }
 flate2 = "=1.1.11"
+htmd = "=0.8.1"
 ignore = { workspace = true }
 regex = "=1.13.1"
 jsonc-parser = { workspace = true }
@@ -27,6 +29,7 @@ scip = "=0.5.2"
 reqwest = { workspace = true }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
 rmcp = { version = "=3.7.0", default-features = false, features = ["client", "transport-child-process", "server", "transport-streamable-http-server"] }
+scraper = { version = "=0.29.0", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 shlex = "=2.0.1"
@@ -46,6 +49,7 @@ tree-sitter-python = "0.25.0"
 tree-sitter-rust = "0.24.0"
 tree-sitter-typescript = "0.23.2"
 uuid = { workspace = true }
+url = { workspace = true }
 varisat = "=0.2.2"
 which = { workspace = true }
 zip = { version = "=9.5.1", default-features = false, features = ["deflate"] }

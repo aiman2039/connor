@@ -1,0 +1,8 @@
+// Web fetch metadata (JSONC)
+{
+  "title": "web",
+  "oneLiner": "Reads one public web page as Markdown or plain text, with address, size and time limits.",
+  "paragraph": "Fetches one http/https page: public addresses only (loopback, private, link-local, carrier-grade NAT and cloud metadata refused, each redirect hop checked again, at most 5 hops), 2 MB of body and 20 s per request, decoded in its own charset (header, `<meta>` or BOM, any label of the Encoding Standard), HTML as its main content in Markdown or plain text, other text types as they are, a 15-minute process cache. The tool that calls it is `agent/toolbox/web_tool.rs`.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "web::tests"]}]
+}
