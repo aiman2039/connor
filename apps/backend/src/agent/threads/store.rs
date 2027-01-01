@@ -871,6 +871,8 @@ impl ThreadStore {
             if let Err(err) = thread.run.apply(RunEvent::Interrupted) {
                 tracing::warn!("cannot close the run of thread {id}: {err}");
             }
+            // The run ended: no item stays `in_progress`.
+            crate::agent::TodoHelpers::rest(&mut thread.todos);
             thread.note(&AgentEvent::Notice {
                 text: format!(
                     "the saved request cannot be answered ({reason}): its run ended as interrupted"

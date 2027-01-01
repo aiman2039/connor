@@ -223,9 +223,10 @@ sends the full list and replaces the old one (at most 50 items of 300 characters
 needs no approval, also runs in plan mode, and is saved on the thread. Each change is an
 `AgentEvent::Todo { items }`. The TUI shows the current step above the message (an item
 `in_progress` only, and only while a run goes on); `connor chat` prints it; ACP shows it
-as a thought. A run that ends (not a paused one), a `!cmd` run and a turn of a CLI thread
-lower an item the model left `in_progress` to `pending` (`AgentEvent::Todo`), and so
-does the start of the next message: no saved thread keeps a step that does not run.
+as a thought. A run that ends (not a paused one), a `!cmd` run, a turn of a CLI thread, a
+run that crashed, a cancelled child and a fork lower an item left `in_progress` to
+`pending` (`AgentEvent::Todo`), and so does the start of a message or CLI turn: no saved
+thread keeps a step that does not run.
 
 A CLI thread gets the same `todo` tool from the turn's MCP server (beside
 `delegate` and `propose_plan`). The last list of a turn is saved on the thread when the
