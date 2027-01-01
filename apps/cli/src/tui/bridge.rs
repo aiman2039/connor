@@ -10,7 +10,7 @@ use connor_backend::agent::cli_delegate::{
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, ProposalHelpers,
     RunCancel, RunEnd, RunLimits, ScopePack, ThreadHeader, ThreadHost, ThreadOrigin, ThreadSaver,
-    ThreadStore, TodoItem,
+    ThreadStore, TodoHelpers, TodoItem,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason, SystemHost};
@@ -388,10 +388,16 @@ impl Bridge {
                 thread.proposal.clone_from(&proposal);
                 let _ = tx.send(BridgeMsg::Event(AgentEvent::Proposal { proposal }));
             }
-            // The turn's `todo` calls: the last list is the thread's checklist.
+            // The turn's `todo` calls: the last list is the thread's checklist. The turn
+            // ended, so no item stays `in_progress`.
             let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let mut changed = listed.is_some();
             if let Some(items) = listed {
                 thread.todos.clone_from(&items);
+            }
+            changed |= TodoHelpers::rest(&mut thread.todos);
+            if changed {
+                let items = thread.todos.clone();
                 let _ = tx.send(BridgeMsg::Event(AgentEvent::Todo { items }));
             }
             let result = end

@@ -894,13 +894,13 @@ impl Render {
         }
     }
 
-    /// `Step 2 of 3` and its text; `None` without steps or when all are done.
+    /// `Step 2 of 3` and its text; `None` when no item is `in_progress`: a list of
+    /// `pending` and `done` items is not a step the run is at.
     fn step(app: &App) -> Option<(String, String)> {
         let at = app
             .todos
             .iter()
-            .position(|i| i.status == TodoStatus::InProgress)
-            .or_else(|| app.todos.iter().position(|i| i.status != TodoStatus::Done))?;
+            .position(|i| i.status == TodoStatus::InProgress)?;
         let text = app.todos.get(at)?.text.clone();
         Some((format!("Step {} of {}", at + 1, app.todos.len()), text))
     }
@@ -1698,10 +1698,17 @@ mod tests {
         let text = screen(&app);
         assert!(text.contains("Stopping after this step"), "{text}");
         assert!(!text.contains("Step 3"), "{text}");
+        // An item `pending` is not a step the run is at: only `in_progress` is.
+        app.status.cancelling = false;
+        app.todos[2].status = TodoStatus::Pending;
+        let text = screen(&app);
+        assert!(text.contains(" Working"), "{text}");
+        assert!(!text.contains("Step "), "{text}");
         // A step left in progress by a run that ended is not shown when no run goes on.
         app.status.running = false;
         app.todos[1].status = TodoStatus::InProgress;
-        assert!(!screen(&app).contains("Step 2"), "{text}");
+        let text = screen(&app);
+        assert!(!text.contains("Step 2"), "{text}");
     }
 
     #[test]

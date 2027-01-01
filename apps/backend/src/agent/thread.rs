@@ -7,7 +7,7 @@ use super::cancel::RunCancel;
 use super::proposal::PlanProposal;
 use super::run_phase::{IllegalTransition, RunEvent, RunMachine, RunPhase, RunPhaseView};
 use super::threads::turn::Turn;
-use super::todo::{TodoItem, TodoStatus};
+use super::todo::{TodoHelpers, TodoItem, TodoStatus};
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
 use crate::llm::{ContentBlock, ImageRef, Message, RateLimit, Role, StopReason, Usage};
@@ -319,6 +319,8 @@ impl AgentThread {
                 self.run.apply(RunEvent::Send)?;
             }
             self.run.apply(RunEvent::Interrupted)?;
+            // The run ended: no item stays `in_progress`.
+            TodoHelpers::rest(&mut self.todos);
         }
         self.note(&AgentEvent::Notice {
             text: format!("error: {reason}"),

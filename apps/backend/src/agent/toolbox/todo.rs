@@ -52,7 +52,7 @@ impl TodoHelpers {
     pub fn spec() -> ToolSpec {
         ToolSpec {
             name: "todo".to_string(),
-            description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when it is finished. The user sees the list.".to_string(),
+            description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when you finish it. Mark the last item `done` (or clear the list) before your turn ends: a run that ends lowers an item left `in_progress` back to `pending`. The user sees the list.".to_string(),
             input_schema: json!({ "type": "object", "properties": {
                 "items": { "type": "array", "items": { "type": "object", "properties": {
                     "text": { "type": "string" },
@@ -60,6 +60,19 @@ impl TodoHelpers {
                     "required": ["text", "status"], "additionalProperties": false } } },
                 "required": ["items"], "additionalProperties": false }),
         }
+    }
+
+    /// A run that ended has no item `in_progress`: the model works on an item only
+    /// while its run goes on. Returns `true` when an item changed.
+    pub fn rest(items: &mut [TodoItem]) -> bool {
+        let mut changed = false;
+        for item in items.iter_mut() {
+            if item.status == TodoStatus::InProgress {
+                item.status = TodoStatus::Pending;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// The new list from a `todo` call: item texts trimmed, empty texts refused.
@@ -114,6 +127,25 @@ impl TodoHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rest_lowers_only_the_item_in_progress() {
+        let item = |text: &str, status| TodoItem {
+            text: text.to_string(),
+            status,
+        };
+        let mut items = vec![
+            item("read", TodoStatus::Done),
+            item("fix", TodoStatus::InProgress),
+            item("test", TodoStatus::Pending),
+        ];
+        assert!(TodoHelpers::rest(&mut items));
+        assert_eq!(
+            items.iter().map(|i| i.status).collect::<Vec<_>>(),
+            [TodoStatus::Done, TodoStatus::Pending, TodoStatus::Pending]
+        );
+        assert!(!TodoHelpers::rest(&mut items));
+    }
 
     #[test]
     fn parse_trims_and_checks_items() {

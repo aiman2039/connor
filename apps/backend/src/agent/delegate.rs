@@ -30,6 +30,7 @@ use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadSaver, ThreadSt
 use super::thread::{
     AgentEvent, AgentThread, ChildProgress, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
 };
+use super::todo::TodoHelpers;
 use super::tools::{Approval, ToolContext, ToolHelpers};
 use crate::llm::{ContentBlock, Role, StopReason};
 
@@ -313,6 +314,8 @@ impl AgentRunner<'_> {
                 continue;
             }
             open.extend(thread.drop_pending(&format!("not run: {CANCELLED}")));
+            // The child's run ends here, so no item stays `in_progress`.
+            TodoHelpers::rest(&mut thread.todos);
             if let Err(err) = store.save(&mut thread, saved) {
                 tracing::warn!("cannot save cancelled thread {id}: {err}");
             }

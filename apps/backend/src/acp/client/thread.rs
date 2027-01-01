@@ -21,7 +21,7 @@ use super::lasting::LastingNote;
 use super::{CliError, CliEvent, CliInbox, CliMcp, CliScope, CliTurn, CliTurnEnd};
 use crate::agent::{
     AgentEvent, AgentThread, AttachmentStore, CliStates, GateInput, GateVerdict, PermissionMode,
-    RunCancel, RunEvent, ThreadHeader, TurnGateHelpers, WorktreeHelpers,
+    RunCancel, RunEvent, ThreadHeader, TodoHelpers, TurnGateHelpers, WorktreeHelpers,
 };
 use crate::llm::{
     ContentBlock, ImageRef, InstanceHost, Message, ProviderInstances, RateLimit, Role,
@@ -188,6 +188,12 @@ impl CliThreadTurn<'_> {
         };
         let baseline = Gate::baseline(self.thread_root).await;
         self.thread.rate_limit = None;
+        // A saved list of an older version or an interrupted run: the turn starts, so an
+        // item left `in_progress` is `pending` again until the agent marks one.
+        if TodoHelpers::rest(&mut self.thread.todos) {
+            let items = self.thread.todos.clone();
+            let _ = events.send(CliEvent::Agent(AgentEvent::Todo { items }));
+        }
         self.thread.run.start(false);
         self.thread
             .run

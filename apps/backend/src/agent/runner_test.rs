@@ -2969,6 +2969,125 @@ async fn todo_tool_replaces_the_list_and_reports_it() {
     assert!(tool_results(&f.thread.messages[6])[0].1);
 }
 
+#[tokio::test]
+async fn a_todo_item_left_in_progress_is_pending_when_the_run_ends() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [
+                { "text": "read", "status": "done" },
+                { "text": "fix", "status": "in_progress" },
+            ] }),
+        ),
+        text("done"),
+    ]);
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    assert_eq!(
+        f.thread.todos[1].status,
+        crate::agent::TodoStatus::Pending,
+        "the run ended: no item is in progress"
+    );
+    let last = f.events.iter().rev().find_map(|event| match event {
+        AgentEvent::Todo { items } => Some(items.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        last.expect("the UI hears the lowered list")[1].status,
+        crate::agent::TodoStatus::Pending
+    );
+}
+
+#[tokio::test]
+async fn a_paused_run_keeps_its_todo_item_in_progress() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [{ "text": "write", "status": "in_progress" }] }),
+        ),
+        call(
+            "c2",
+            "write_file",
+            json!({ "path": "b/new.txt", "content": "x" }),
+        ),
+        text("written"),
+    ]);
+    assert!(matches!(f.send("write b").await, RunEnd::Paused(_)));
+    assert_eq!(
+        f.thread.todos[0].status,
+        crate::agent::TodoStatus::InProgress,
+        "a run that waits still works on its step"
+    );
+    assert_eq!(
+        f.resume(Decision::Deny).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
+async fn a_command_run_lowers_a_stale_todo_item() {
+    let mut f = Fixture::new(Vec::new());
+    f.thread.todos = vec![crate::agent::TodoItem {
+        text: "read".to_string(),
+        status: crate::agent::TodoStatus::InProgress,
+    }];
+    assert_eq!(
+        f.command(&["ls", "a"]).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
+async fn a_gate_override_lowers_the_todo_item_of_the_run() {
+    let mut f = Fixture::new(vec![
+        call(
+            "c1",
+            "todo",
+            json!({ "items": [{ "text": "add", "status": "in_progress" }] }),
+        ),
+        write_manifest(),
+        text("done"),
+        text("still done"),
+    ]);
+    gated_repo(&f);
+    assert!(matches!(
+        f.send("add a package").await,
+        RunEnd::Paused(Approval::TurnGate { .. })
+    ));
+    assert_eq!(
+        f.thread.todos[0].status,
+        crate::agent::TodoStatus::InProgress
+    );
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+}
+
+#[tokio::test]
+async fn a_todo_item_in_progress_in_a_saved_thread_is_pending_on_its_next_run() {
+    let mut f = Fixture::new(vec![text("ok")]);
+    f.thread.todos = vec![crate::agent::TodoItem {
+        text: "read".to_string(),
+        status: crate::agent::TodoStatus::InProgress,
+    }];
+    assert_eq!(f.send("go on").await, RunEnd::Done(StopReason::EndTurn));
+    assert_eq!(f.thread.todos[0].status, crate::agent::TodoStatus::Pending);
+    let told: Vec<usize> = f
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Todo { items } => Some(items.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [1], "the UI hears the lowered list at the start");
+}
+
 impl Fixture {
     async fn command(&mut self, argv: &[&str]) -> RunEnd {
         let runner = runner(&self.client, &self.root, &self.config);

@@ -11,7 +11,7 @@ use std::time::Duration;
 use clap::Parser as _;
 use connor_backend::agent::{
     Approval, CliStates, NewQueued, QueuedFrom, ThreadQueue, ThreadRunStatus, ThreadStore,
-    ThreadSummary, UsageReport,
+    ThreadSummary, TodoStatus, UsageReport,
 };
 use connor_backend::llm::{
     CatalogCache, CliQuotas, DefaultProvider, ModelSettings, PriceTable, Provider,
@@ -691,6 +691,44 @@ async fn delegate_inner() {
         text.contains(&format!("[delegated] thread `{child}` on `a/c`: done")),
         "{text}"
     );
+}
+
+/// #1026: a CLI turn that ends with an item `in_progress` leaves it `pending` on the saved
+/// thread and in the TUI.
+#[test]
+fn a_cli_turn_lowers_a_stale_todo_item_at_its_end() {
+    let dir = config_dir("todo");
+    let instances = json!({ "fake": instance(&dir, "claude", "todo") });
+    run_inner(&dir, "todo_inner", &instances, &[]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn todo_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    type_line(&mut c, "list the work");
+    let id = open_id(&c);
+    ended(&mut c).await;
+    let text = said(&c);
+    assert!(
+        text.contains("todo error=false todo list saved (0 of 2 done)"),
+        "{text}"
+    );
+    let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+    let items: Vec<(&str, TodoStatus)> = thread
+        .todos
+        .iter()
+        .map(|item| (item.text.as_str(), item.status))
+        .collect();
+    assert_eq!(
+        items,
+        [("read", TodoStatus::Pending), ("fix", TodoStatus::Pending)]
+    );
+    let shown: Vec<TodoStatus> = c.app.todos.iter().map(|item| item.status).collect();
+    assert_eq!(shown, [TodoStatus::Pending, TodoStatus::Pending]);
 }
 
 /// #783: a lead on a CLI instance gets the lead tools over its turn's MCP server. Its CLI

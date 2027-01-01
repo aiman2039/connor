@@ -307,7 +307,8 @@ async fn todo_tool_updates_the_checklist_and_reopening_keeps_it() {
     type_line(&mut c, "plan it");
     settle(&mut c).await;
     assert_eq!(c.app.todos.len(), 2);
-    assert_eq!(c.app.todos[1].status, TodoStatus::InProgress);
+    // The run ended: the item it left `in_progress` is no step that still runs.
+    assert_eq!(c.app.todos[1].status, TodoStatus::Pending);
     assert_eq!(saved_thread(&root, &c).todos, c.app.todos);
 
     // Ctrl+O shows each step, then what the tools printed, then the short view again.
