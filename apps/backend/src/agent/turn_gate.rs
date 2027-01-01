@@ -4,7 +4,8 @@
 //! sources (an index error, sources that changed during the check) never counts as a pass.
 //!
 //! "New" is against the findings of the same check run before the turn's first call that
-//! can change files. `CONNOR_TURN_GATE=off` turns the gate off.
+//! can change files. The gate is off by default, because the check can start slow indexers;
+//! `CONNOR_TURN_GATE=on` turns it on.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use super::toolbox::scip_tool::SCIP_TOOL;
 use super::tools::ToolHelpers;
 use super::worktree::WorktreeHelpers;
 use crate::check::{CheckHelpers, CheckMode, CheckOptions, CheckReport, Diagnostic};
-use crate::config::EnvFlag;
+use crate::config::LayeredSettings;
 use crate::scip::ScipIndex;
 use crate::scope::RepoTrust;
 
@@ -59,7 +60,7 @@ pub enum GateVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GateState {
     On,
-    /// `CONNOR_TURN_GATE=off`.
+    /// `CONNOR_TURN_GATE` is not `on` (the default).
     OffByEnv,
     /// The repo is not trusted, so no check code may run.
     Untrusted,
@@ -90,7 +91,7 @@ impl GateState {
     pub fn off_reason(self) -> Option<&'static str> {
         match self {
             Self::On => None,
-            Self::OffByEnv => Some("CONNOR_TURN_GATE=off"),
+            Self::OffByEnv => Some("off by default; CONNOR_TURN_GATE=on turns it on"),
             Self::Untrusted => Some("repo not trusted"),
             Self::NoComponents => Some("no components"),
         }
@@ -115,16 +116,23 @@ pub struct TurnGateView {
 pub struct TurnGateHelpers;
 
 impl TurnGateHelpers {
-    /// Off when `CONNOR_TURN_GATE=off`, the repo is not trusted (no check code may run),
-    /// or it has no components. The folder walk runs only when the first two pass.
+    /// Off unless `CONNOR_TURN_GATE=on`, and when the repo is not trusted (no check code
+    /// may run) or has no components. The folder walk runs only when the first two pass.
     pub fn state(workspace_root: &Path) -> GateState {
-        let env_off = EnvFlag::off("CONNOR_TURN_GATE");
+        // This crate's unit tests cover the gate, so it is on there without the variable.
+        let env_off = LayeredSettings::var("CONNOR_TURN_GATE")
+            .map_or(!cfg!(test), |value| !Self::turns_on(&value));
         let trusted = RepoTrust::is_trusted(workspace_root);
         let has_components = env_off
             || !trusted
             || CheckHelpers::layout(workspace_root)
                 .is_ok_and(|layout| !layout.components.is_empty());
         GateState::decide(env_off, trusted, has_components)
+    }
+
+    /// Only `on` turns the gate on, in any case and with spaces around it.
+    fn turns_on(value: &str) -> bool {
+        value.trim().eq_ignore_ascii_case("on")
     }
 
     /// True for a call that can change files: everything plan mode does not let through,

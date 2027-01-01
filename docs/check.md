@@ -760,6 +760,7 @@ install command; it does not install the hook.
 
 ### Is the turn-end gate on?
 
-The agent's turn-end gate is off when `CONNOR_TURN_GATE=off`, when the repo is not trusted,
-or when the repo has no components. The thread status (`/status`) has
+The agent's turn-end gate is off by default, because the check can start slow indexers. Set
+`CONNOR_TURN_GATE=on` to turn it on. It stays off when the repo is not trusted or has no
+components. To check before each push instead, run `connor hooks install`. The thread status (`/status`) has
 `turnGate: { on, reason }`, and the bottom line of `connor tui` says that checks are off.
