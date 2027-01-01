@@ -25,8 +25,10 @@ use crate::tui::queue::QueueLines;
 use crate::tui::sheet::{SheetHelpers, SheetItem, SheetKind, SheetLines, SheetRow};
 use crate::tui::state::{App, Focus, Overlay, PickKind, Status};
 
-/// The top bar and the workspace row.
-const TOP: usize = 2;
+/// The top bar.
+const TOP: usize = 1;
+/// The workspace row and the keys, at the bottom.
+const FOOT: usize = 2;
 /// Rows the view keeps above a panel.
 const MIN_BODY: usize = 3;
 /// Rows of the `/` menu, with the one that counts the rest.
@@ -35,7 +37,7 @@ const MENU_ROWS: usize = 8;
 const MENTION_ROWS: usize = 8;
 /// Rows a long message takes at most.
 const INPUT_ROWS: usize = 6;
-/// Below this height the blank row above the bottom line goes away.
+/// Below this height the blank row above the workspace row goes away.
 const ROOMY: usize = 20;
 /// Below this width the tabs get short.
 const NARROW: usize = 80;
@@ -65,8 +67,8 @@ impl Render {
         let area = frame.area();
         let (width, height) = (usize::from(area.width), usize::from(area.height));
         let dock = Self::dock(app, width, height);
-        let room = height.saturating_sub(TOP + dock.lines.len() + 1);
-        let mut lines = vec![Self::top(app, width), Self::workspace(&app.status, width)];
+        let room = height.saturating_sub(TOP + dock.lines.len() + FOOT);
+        let mut lines = vec![Self::top(app, width)];
         let mut body = Self::body(app, width, room);
         body.truncate(room);
         body.resize(room, Line::raw(""));
@@ -78,14 +80,16 @@ impl Render {
             LineHelpers::wrap(&text, width.saturating_sub(2))
         });
         match message {
-            // A long message takes the blank row too.
-            Some(rows) if rows.len() > 1 && height >= ROOMY => {
-                lines.pop();
+            // A long message takes the workspace row too.
+            Some(rows) if rows.len() > 1 => {
                 let rest = rows[1..].join(" ");
                 let rest = LineHelpers::cut(&rest, width.saturating_sub(2));
                 lines.extend([&rows[0], &rest].map(|l| Line::styled(format!(" {l}"), WAITS)));
             }
-            _ => lines.push(Self::bottom(app, width)),
+            _ => lines.extend([
+                Self::workspace(&app.status, width),
+                Self::bottom(app, width),
+            ]),
         }
         let whole = Rect {
             height: area.height,
@@ -124,12 +128,19 @@ impl Render {
     pub fn body_height(app: &App) -> usize {
         let (width, height) = Self::size(app);
         let (width, height) = (usize::from(width), usize::from(height));
-        height.saturating_sub(TOP + Self::dock(app, width, height).lines.len() + 1)
+        height.saturating_sub(TOP + Self::dock(app, width, height).lines.len() + FOOT)
     }
 
-    // ----- the top bar -----
-
+    /// Where the agent works: the folder, the branch, and whether it is a worktree. A
+    /// narrow terminal drops the last one.
     fn workspace(status: &Status, width: usize) -> Line<'static> {
+        let kind = match (&status.branch, status.worktree) {
+            (None, _) => "",
+            _ if width < NARROW => "",
+            (_, true) => "  worktree",
+            (_, false) => "  main checkout",
+        };
+        let width = width.saturating_sub(kind.len());
         let branch = status.branch.as_deref().unwrap_or_default();
         let gap = if branch.is_empty() { "" } else { "  ⎇ " };
         let space = width.saturating_sub(1 + Span::raw(gap).width());
@@ -157,8 +168,11 @@ impl Render {
         Line::from(vec![
             Span::styled(format!(" {path}"), CODE),
             Span::styled(format!("{gap}{}", tail(branch, remaining)), ACCENT),
+            Span::styled(kind, DIM),
         ])
     }
+
+    // ----- the top bar -----
 
     fn top(app: &App, width: usize) -> Line<'static> {
         let files = app.changes.files.len();
@@ -521,7 +535,11 @@ impl Render {
         let mut dock = match app.focus() {
             Focus::Choice(panel) | Focus::Request(panel) => {
                 // A short screen (a phone with its keyboard) is all for the question.
-                let keep = if height >= ROOMY { MIN_BODY + 2 } else { 1 };
+                let keep = if height >= ROOMY {
+                    MIN_BODY + 1 + FOOT
+                } else {
+                    FOOT
+                };
                 let room = height.saturating_sub(TOP + keep);
                 Dock {
                     lines: PanelView::lines(panel, width, room),
@@ -569,8 +587,8 @@ impl Render {
     fn composer(app: &App, width: usize, height: usize) -> Dock {
         let mut lines = if app.menu_open() {
             let mut lines = Self::progress(app, width);
-            // The two rules, the message, the blank row and the keys.
-            let room = height.saturating_sub(TOP + MIN_BODY + lines.len() + 5);
+            // The two rules, the message and the blank row.
+            let room = height.saturating_sub(TOP + MIN_BODY + lines.len() + 4 + FOOT);
             lines.push(Self::rule(width, &["commands".to_string()], DIM));
             lines.extend(Self::menu(app, width, room.clamp(1, MENU_ROWS)));
             lines
@@ -1281,11 +1299,24 @@ mod tests {
         app.status.directory = "/long/working/directory".into();
         app.status.branch = Some("feature/long-branch".into());
         let rows = sized(&app, 32, 24);
-        shows(&rows[1], &["…", "directory", "branch"]);
-        shows(
-            &sized(&app, 96, 24)[1],
-            &["/long/working/directory", "feature/long-branch"],
+        shows(&rows[22], &["…", "directory", "branch"]);
+        assert!(!rows[22].contains("checkout"), "{rows:#?}");
+        let row = |app: &App| sized(app, 96, 24)[22].clone();
+        assert_eq!(
+            row(&app),
+            " /long/working/directory  ⎇ feature/long-branch  main checkout"
         );
+        app.status.worktree = true;
+        assert!(row(&app).ends_with("feature/long-branch  worktree"));
+        app.status.directory = "/long".repeat(40);
+        let long = row(&app);
+        shows(&long, &[" …", "feature/long-branch  worktree"]);
+        app.status.branch = None;
+        assert!(!row(&app).contains("worktree"), "not a Git checkout");
+        // A short terminal keeps the row; a long message takes it.
+        shows(&sized(&app, 96, 12)[10], &["/long"]);
+        app.flash = Some("word ".repeat(30));
+        shows(&sized(&app, 96, 12)[10], &["word"]);
     }
 
     fn screen(app: &App) -> String {
@@ -1417,10 +1448,10 @@ mod tests {
             rows[0].ends_with("Chat   Changes 2   Fleet: 1 waiting"),
             "{rows:#?}"
         );
-        assert_eq!(rows[2], " add a flag");
-        assert_eq!(rows[4], " Edited b/x.txt  +3 −1");
-        assert_eq!(rows[6], " Added the flag.");
-        assert_eq!(rows[25], " › Message Connor");
+        assert_eq!(rows[1], " add a flag");
+        assert_eq!(rows[3], " Edited b/x.txt  +3 −1");
+        assert_eq!(rows[5], " Added the flag.");
+        assert_eq!(rows[24], " › Message Connor");
         assert!(
             rows[27].starts_with(" Enter send   / menu   Tab changes   ? keys"),
             "{rows:#?}"
@@ -1451,22 +1482,22 @@ mod tests {
         for width in [40, 60, 96] {
             let rows = sized(&app, width, 24);
             assert!(
-                rows[20].starts_with("─ Claude (CLI) → opus → high ─"),
+                rows[19].starts_with("─ Claude (CLI) → opus → high ─"),
                 "{rows:#?}"
             );
-            assert_eq!(rows[20].chars().count(), usize::from(width));
+            assert_eq!(rows[19].chars().count(), usize::from(width));
         }
         // Little room: the model gives way, and the marks stay.
         app.status.plan = true;
         set(&mut app, &["Anthropic", "claude-opus-5-5", "high"]);
         let rows = sized(&app, 60, 24);
-        assert!(rows[20].starts_with("─ Anthropic → c"), "{rows:#?}");
-        assert!(rows[20].contains("… → high "), "{rows:#?}");
+        assert!(rows[19].starts_with("─ Anthropic → c"), "{rows:#?}");
+        assert!(rows[19].contains("… → high "), "{rows:#?}");
         assert!(
-            rows[20].ends_with("plan mode, Shift+Tab ends it ─"),
+            rows[19].ends_with("plan mode, Shift+Tab ends it ─"),
             "{rows:#?}"
         );
-        assert_eq!(rows[20].chars().count(), 60);
+        assert_eq!(rows[19].chars().count(), 60);
     }
 
     #[test]
@@ -1821,12 +1852,12 @@ mod tests {
         app.overlay = Some(Overlay::new("Findings", lines).with_picks(PickKind::Findings, items));
         let rows = sized(&app, 60, 24);
         assert_eq!(
-            (rows[2].as_str(), rows[4].as_str()),
+            (rows[1].as_str(), rows[3].as_str()),
             (" Findings", " › line 0")
         );
         app.move_cursor(20);
         let rows = sized(&app, 60, 24);
-        assert_eq!(rows[2], " Findings");
+        assert_eq!(rows[1], " Findings");
         assert!(rows.contains(&" › line 40".to_string()), "{rows:#?}");
         assert!(rows.contains(&"   line 41".to_string()), "{rows:#?}");
         app.overlay = Some(Overlay::new(
@@ -1835,11 +1866,11 @@ mod tests {
         ));
         app.move_cursor(3);
         let rows = sized(&app, 20, 24);
-        assert_eq!(rows[4], "     a long line");
+        assert_eq!(rows[3], "     a long line");
         app.move_cursor(99);
         let rows = sized(&app, 20, 24);
         assert!(
-            !rows[21].is_empty(),
+            !rows[20].is_empty(),
             "the end stays at the bottom: {rows:#?}"
         );
     }

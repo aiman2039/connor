@@ -63,7 +63,9 @@ the same agent loop and thread store as `connor chat`. It has three views at ful
   filter, Enter opens, `/` shows what else can be done with it. A lead shows its
   [workers](#a-lead-and-its-workers) under it.
 
-The top bar names the thread, the views and how many threads wait for you. The bottom line
+The top bar names the thread, the views and how many threads wait for you. The row above the
+keys says where the agent works: the directory, the Git branch, and `worktree` or `main
+checkout` (not below 80 columns). A message of two rows covers it for a moment. The bottom line
 shows the keys that work now and, at the right, the thread's tokens (`↑` sent, cached ones
 too, `↓` received), the average output speed (`tok/s`), the size of the last
 call and the estimated cost. A narrow terminal drops them in that order, so the cost stays

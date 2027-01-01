@@ -188,6 +188,7 @@ impl Controller {
         let dir = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
         self.app.status.directory = dir.display().to_string();
         self.app.status.branch = crate::tui::system::git_branch(dir);
+        self.app.status.worktree = crate::tui::system::is_linked_worktree(dir);
     }
 
     /// Reads the thread list now, for a change made here.
@@ -387,6 +388,7 @@ impl Controller {
         let common = Status {
             directory: gate_root.display().to_string(),
             branch: self.app.status.branch.clone(),
+            worktree: self.app.status.worktree,
             gate_off,
             permission,
             compact_at: self.effective_compact_at(),
