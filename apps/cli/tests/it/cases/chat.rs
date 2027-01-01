@@ -312,8 +312,15 @@ fn fork_copies_the_thread_to_a_new_id_and_continues() {
     let store = connor_backend::agent::ThreadStore::new(&dir);
     let (header, thread, _) = store.load(&fork).unwrap();
     assert_eq!(header.origin.parent(), Some(source.as_str()));
-    assert_eq!((header.goal.as_str(), thread.goal.as_str()), ("say hi", "say hi"));
-    assert_eq!(thread.messages.len(), 4, "the copy keeps the source history");
+    assert_eq!(
+        (header.goal.as_str(), thread.goal.as_str()),
+        ("say hi", "say hi")
+    );
+    assert_eq!(
+        thread.messages.len(),
+        4,
+        "the copy keeps the source history"
+    );
     let (_, original, _) = store.load(&source).unwrap();
     assert_eq!(original.messages.len(), 2, "the source thread is unchanged");
 }

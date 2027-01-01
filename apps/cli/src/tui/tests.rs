@@ -189,7 +189,6 @@ async fn one_turn_with_a_permission_prompt() {
             .entries
             .contains(&Entry::Assistant("done".into()))
     );
-
 }
 
 fn type_text(c: &mut Controller, text: &str) {

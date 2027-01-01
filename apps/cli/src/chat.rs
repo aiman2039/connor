@@ -407,9 +407,7 @@ impl ChatCommand {
         })?;
         let worktree = Self::fork_worktree(root, &id, source_header.worktree.as_ref())?;
         let header = ThreadHeader {
-            title: source_header
-                .label()
-                .map(|label| format!("{label} (fork)")),
+            title: source_header.label().map(|label| format!("{label} (fork)")),
             id,
             goal: thread.goal.clone(),
             created_ms: std::time::SystemTime::now()
