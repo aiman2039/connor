@@ -8,12 +8,13 @@ use connor_backend::agent::cli_delegate::{
     DELEGATE_WAIT, DelegateServer, ProposedPlan, TurnDelegates,
 };
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, ProposalHelpers,
-    RunCancel, RunEnd, RunLimits, ScopePack, ThreadHeader, ThreadHost, ThreadOrigin, ThreadSaver,
-    ThreadStore, TodoHelpers, TodoItem,
+    AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, HookHelpers,
+    PermissionMode, ProposalHelpers, RunCancel, RunEnd, RunLimits, ScopePack, ThreadHeader,
+    ThreadHost, ThreadOrigin, ThreadSaver, ThreadStore, TodoHelpers, TodoItem,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason, SystemHost};
+use connor_backend::scope::HookEntry;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, oneshot};
@@ -99,6 +100,22 @@ pub struct CliRunInput {
 
 type Submission = (AgentThread, String, OpenRun);
 
+/// What a CLI session takes from the settings when it starts.
+#[derive(PartialEq)]
+struct SessionRules {
+    permissions: PermissionMode,
+    hooks: Vec<HookEntry>,
+}
+
+impl SessionRules {
+    fn now(run: &CliRunInput) -> Self {
+        Self {
+            permissions: PermissionMode::current(),
+            hooks: HookHelpers::collect(&run.thread_root, &run.thread.scope).0,
+        }
+    }
+}
+
 pub struct ReadyCli {
     pub connected: tokio::sync::watch::Receiver<bool>,
     header: ThreadHeader,
@@ -106,6 +123,7 @@ pub struct ReadyCli {
     plan: bool,
     saved: usize,
     root: PathBuf,
+    rules: SessionRules,
     send: oneshot::Sender<Submission>,
     task: JoinHandle<()>,
 }
@@ -250,12 +268,14 @@ impl Bridge {
             plan: run.thread.plan,
             saved: run.saved,
             root: run.thread_root.clone(),
+            rules: SessionRules::now(&run),
             send,
             task: self.spawn_cli(run, Some((receive, signal)), None),
         }
     }
 
-    /// Use the idle connection only for the same thread, settings and permission scope.
+    /// Use the idle connection only for the same thread, settings, permissions and hooks: the
+    /// user can change them between the start and the first message.
     pub fn start_cli(&self, mut run: CliRunInput, ready: Option<ReadyCli>) {
         let mut held = self.shared.threads.hold_open(run.cancel.clone());
         if let Some(ready) = ready
@@ -264,6 +284,7 @@ impl Bridge {
             && ready.plan == run.thread.plan
             && ready.saved == run.saved
             && ready.root == run.thread_root
+            && ready.rules == SessionRules::now(&run)
         {
             match ready.send.send((run.thread, run.text, held)) {
                 Ok(()) => return self.watch(ready.task),

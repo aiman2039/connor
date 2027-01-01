@@ -1,4 +1,5 @@
-//! Worktree group (#268): diff, worktree. `/run` is in `run_actions.rs`.
+//! Worktree group (#268): diff, worktree. `/run` is in `run_actions.rs`, `/worktree list`
+//! and `/worktree clean` are in `cleanup.rs`.
 
 use connor_backend::agent::{
     ApplyAsk, ApplyConfirm, ApplyMethod, ApplyPreview, ThreadHeader, ThreadWorktree,
@@ -47,7 +48,11 @@ impl Controller {
     fn worktree_action(&mut self, action: &str) -> Result<(), String> {
         let words: Vec<&str> = action.split_whitespace().collect();
         match words.as_slice() {
+            [] if self.open.is_none() => self.list_worktrees(),
             [] => self.show_worktree(),
+            ["list"] => self.list_worktrees(),
+            ["clean", "confirm"] => self.confirm_clean(),
+            ["clean", options @ ..] => self.preview_clean(options),
             ["merge-command"] => self.merge_command(),
             ["remove"] => self.remove_worktree(false),
             ["remove", "--force"] => self.remove_worktree(true),
@@ -58,7 +63,7 @@ impl Controller {
                 self.preview_apply(ApplyMethod::parse(method))
             }
             _ => Err(format!(
-                "unknown `/worktree {action}`; use `/worktree`, `/worktree merge-command`, `/worktree apply [ff|merge|cherry-pick]`, `/worktree apply confirm [--remove]` or `/worktree remove [--force]`"
+                "unknown `/worktree {action}`; use `/worktree`, `/worktree list`, `/worktree clean [--all] [--builds]`, `/worktree merge-command`, `/worktree apply [ff|merge|cherry-pick]`, `/worktree apply confirm [--remove]` or `/worktree remove [--force]`"
             )),
         }
     }

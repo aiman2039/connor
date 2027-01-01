@@ -141,22 +141,18 @@ impl Controller {
             self.app.choice = Some(panel);
             return Ok(());
         }
-        if self.scope() != "." {
+        if self.open.is_some() && self.scope() != "." {
             return Err("Open a root thread for /init --auto --refresh".into());
         }
-        if self.open.is_none() {
-            return Err("Open a root thread first".into());
-        }
         let (agent, options) = Self::auto_options(line)?;
-        let header = self.refresh_agent(&agent)?;
-        let label = format!("EGM · {} {}", header.provider, header.model);
+        let (provider, model, effort) = self.refresh_agent(&agent)?;
+        let label = format!("EGM · {provider} {model}");
         let client = if agent == "thread" {
-            self.init_model(".connor.md")?.0
+            self.thread_model()?.0
         } else {
-            self.client_for(&header)?
+            self.client_on(&provider, effort.as_deref())?
         };
         let root = self.root.clone();
-        let model = header.model;
         let first = format!("{label}\nScanning the main checkout; no model is asked yet…");
         self.auto_task(first, move |stop, progress| {
             let plan = match AutoPlan::scan(&root, options.component.as_deref())? {
@@ -430,11 +426,11 @@ impl Controller {
         }
         let model = match &target.existing {
             None => None,
-            Some(_) => Some(self.init_model(&target.file)?),
+            Some(_) => Some(self.thread_model()?),
         };
         let what = if model.is_some() {
             format!(
-                "Asking the thread's model to improve `{}`… Nothing is written before you confirm.",
+                "Asking the model to improve `{}`… Nothing is written before you confirm.",
                 target.file
             )
         } else {
@@ -466,18 +462,6 @@ impl Controller {
             ],
         ));
         Ok(())
-    }
-
-    /// The open thread's client and model (a refresh asks it).
-    fn init_model(&self, file: &str) -> Result<(Arc<ModelClient>, String), String> {
-        let open = self.open.as_ref().ok_or_else(|| {
-            format!("`{file}` exists; open or start a thread so its model can propose new text")
-        })?;
-        let client = open
-            .client
-            .clone()
-            .map_err(|reason| format!("cannot call the model: {reason}"))?;
-        Ok((client, open.header.model.clone()))
     }
 
     async fn init_work(work: InitWork) -> Result<InitDone, String> {

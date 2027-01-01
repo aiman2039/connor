@@ -27,7 +27,7 @@ Run `connor init --auto --refresh --max-calls 100 --max-rounds 2` for model anal
 By default a run works on the components without a complete contract and on those whose code changed since the evidence in their contract.
 Use `--component FOLDER` for one folder, or `--all` to review every contract that has no passed review.
 
-In a root thread in `connor tui`, use `/init --auto --refresh` to preview the main checkout with the thread's model.
+In `connor tui`, use `/init --auto --refresh` in a root thread, or without a thread, to preview the main checkout with the model of the thread or of the next one.
 First Connor scans the code without a model. It shows the components to fill and to review, and the estimated requests.
 Then choose **Run the changed components**, **New components only**, **Review all components** or **Cancel**.
 With `--new` or `--all` the run starts after the scan without this question.

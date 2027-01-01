@@ -102,6 +102,16 @@ const ENTRIES: &[MenuEntry] = &[
         "folder branch base",
     ),
     entry(
+        "worktree list",
+        "All worktrees and their size",
+        "disk space folders",
+    ),
+    entry(
+        "worktree clean",
+        "Remove the merged worktrees",
+        "disk space delete clean up builds",
+    ),
+    entry(
         "worktree remove",
         "Remove this thread's copy",
         "delete folder branch stays",
@@ -296,7 +306,9 @@ impl MenuHelpers {
     fn needs_thread(entry: &MenuEntry) -> bool {
         // Plan mode and the context can be set for the next thread.
         !matches!(entry.line, "plan" | "context")
-            && Self::spec(entry.line).is_some_and(|spec| spec.needs_thread)
+            && Self::spec(entry.line).is_some_and(|spec| {
+                spec.asks_for_thread(entry.line.split_once(' ').map(|(_, rest)| rest))
+            })
     }
 
     /// The catalog's command for a command line.

@@ -15,9 +15,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("restart <name>", ArgKind::Text)])
     .details(
-        "Lists the MCP servers from `.connor.jsonc` `mcp` (root → the thread's scope) with their state: running, starting, stopped (not started yet: servers start with the thread's first run in this process) or failed (with the last start error). Running servers list the tools the model sees. `/mcp restart <name>` stops the server and starts it again from the current config.",
+        "Lists the MCP servers from `.connor.jsonc` `mcp` (root → the thread's scope) with their state: running, starting, stopped (not started yet: servers start with the thread's first run in this process) or failed (with the last start error). Running servers list the tools the model sees. Without a thread it lists the servers a new thread gets. `/mcp restart <name>` stops the server and starts it again from the current config.",
     )
-    .needs_thread()
+    .needs_thread_but(&[""])
     .read_only(),
     CommandSpec::new(
         "hooks",
@@ -25,9 +25,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "List this thread's hooks and the last result of each",
     )
     .details(
-        "Lists the hooks from `.connor.jsonc` `hooks` (root → the thread's scope): event, command, tools filter and the folder that lists it, with the last result in this process (blocked, context, failed or ok), when it ran and a short text.",
+        "Lists the hooks from `.connor.jsonc` `hooks` (root → the thread's scope): event, command, tools filter and the folder that lists it, with the last result in this process (blocked, context, failed or ok), when it ran and a short text. Without a thread it lists the hooks a new thread gets.",
     )
-    .needs_thread()
     .read_only(),
     CommandSpec::new(
         "spec",

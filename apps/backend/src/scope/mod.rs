@@ -410,10 +410,12 @@ pub struct ScopeHelpers;
 impl ScopeHelpers {
     /// True for a file or folder name that holds secrets by convention (`.env*`). The
     /// explorer hides these names, the agent's `read_file` refuses them, and the command
-    /// sandbox denies them (from [`SECRET_NAME_PREFIX`]).
+    /// sandbox denies them (from [`SECRET_NAME_PREFIX`]). The case does not count: on a disk
+    /// that ignores it, `.ENV` is the same file.
     #[must_use]
     pub fn secret_name(name: &str) -> bool {
-        name.starts_with(SECRET_NAME_PREFIX)
+        name.get(..SECRET_NAME_PREFIX.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(SECRET_NAME_PREFIX))
     }
 
     /// Normalizes a relative scope folder (`"."` for root, or `"crates/core"`).
@@ -745,6 +747,33 @@ impl ScopeHelpers {
         ["status", "factsHash", "facts"]
             .into_iter()
             .find(|key| field(&old, key) != field(&new, key))
+    }
+
+    /// Why only the user can allow the change of a `.connor.jsonc` from `old` (`None`: no file
+    /// yet) to `new`: it changes what Connor runs outside the sandbox, or its text cannot be
+    /// checked. `None` for any other change.
+    pub fn meta_needs_user(old: Option<&str>, new: &str) -> Option<String> {
+        use serde_json::Value;
+        let parse = |text: &str| {
+            jsonc_parser::parse_to_serde_value(text, &Default::default())
+                .ok()
+                .flatten()
+                .filter(Value::is_object)
+        };
+        let Some(new) = parse(new) else {
+            return Some("is not a JSON object, so Connor cannot check it".to_string());
+        };
+        let old = old.and_then(parse).unwrap_or(Value::Null);
+        let field = |value: &Value, key: &str| match value.get(key) {
+            Some(Value::Array(items)) if items.is_empty() => Value::Null,
+            Some(Value::Object(items)) if items.is_empty() => Value::Null,
+            Some(value) => value.clone(),
+            None => Value::Null,
+        };
+        ["hooks", "checks", "mcp", "scripts", "copy"]
+            .into_iter()
+            .find(|key| field(&old, key) != field(&new, key))
+            .map(|key| format!("changes `{key}`, which Connor uses outside the sandbox"))
     }
 
     /// `.connor.jsonc` text `raw` without `keys`; comments and layout of the rest are kept.

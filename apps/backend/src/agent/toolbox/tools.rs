@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
-use super::permissions::{EVIDENCE_TEST, OUTSIDE_SCOPE};
+use super::permissions::{EVIDENCE_TEST, OUTSIDE_SCOPE, USER_ONLY};
 use super::proposal::ProposalHelpers;
 use super::rules::{CommandRules, CommandStep};
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
@@ -1082,8 +1082,8 @@ impl ToolHelpers {
             proposed,
         } = *write;
         // Protected names count in any case: on a disk that ignores case they are one file.
-        let first = rel.split('/').next().unwrap_or_default();
-        if let Some(folder) = Self::protected_dir(Path::new(first)) {
+        // A nested repo has its own `.git`.
+        if let Some(folder) = Self::protected_dir(Path::new(rel)) {
             return Err(format!("writes to `{folder}/` are not allowed"));
         }
         if UserState::holds(ctx.workspace_root, path) {
@@ -1112,7 +1112,11 @@ impl ToolHelpers {
                 Self::spec_edit(rel, path, proposed)
             )
         } else if name.eq_ignore_ascii_case(META_FILE) {
-            format!("`{name}` defines the component; changes need approval")
+            let current = std::fs::read_to_string(path).ok();
+            match ScopeHelpers::meta_needs_user(current.as_deref(), proposed) {
+                Some(why) => format!("`{rel}` {why}; {USER_ONLY}"),
+                None => format!("`{name}` defines the component; changes need approval"),
+            }
         } else if rel.eq_ignore_ascii_case(BASELINE_FILE) {
             format!("`{rel}` is the approved public API; changes need approval")
         } else if rel.eq_ignore_ascii_case(crate::config::LOCAL_FILE) {
@@ -1551,6 +1555,40 @@ pub(crate) mod tests {
         let added = "fn one() {}\nfn two() {}\nfn one() {}\nfn three() {}\n";
         let out = run(&root, "a", "write_file", write(added)).await;
         assert!(!matches!(out, ToolOutcome::NeedsApproval(_)), "{out:?}");
+    }
+
+    #[tokio::test]
+    async fn a_change_to_what_connor_runs_asks_in_auto_and_a_nested_git_folder_is_refused() {
+        let root = repo();
+        let write = async |path: &str, content: &str| {
+            let input = json!({ "path": path, "content": content });
+            run(&root, ".", "write_file", input).await
+        };
+        let auto = crate::agent::PermissionMode::Auto;
+        for (content, runs_in_auto) in [
+            (r#"{ "title": "A" }"#, true),
+            (r#"{ "title": "A", "hooks": [] }"#, true),
+            (
+                r#"{ "hooks": [{ "event": "stop", "command": ["x"] }] }"#,
+                false,
+            ),
+            (r#"{ "checks": [{ "command": ["x"] }] }"#, false),
+            (r#"{ "mcp": { "x": { "command": ["x"] } } }"#, false),
+            (r#"{ "scripts": { "setup": "x" } }"#, false),
+            (r#"{ "copy": [".env"] }"#, false),
+            (r#"{ "hooks": "#, false),
+        ] {
+            let out = write("a/new/.connor.jsonc", content).await;
+            let ToolOutcome::NeedsApproval(approval) = &out else {
+                panic!("{content}: {out:?}");
+            };
+            assert_eq!(auto.allows(approval), runs_in_auto, "{content}");
+        }
+        let out = write("a/vendor/.git/hooks/pre-commit", "x").await;
+        assert!(
+            matches!(&out, ToolOutcome::Done { is_error: true, .. }),
+            "{out:?}"
+        );
     }
 
     #[tokio::test]

@@ -199,3 +199,37 @@ fn init_is_in_the_setup_group() {
     assert!(!spec.read_only);
     assert_eq!(spec.usage(), "/init [component] [--refresh]");
 }
+
+#[test]
+fn only_the_actions_on_a_thread_need_one() {
+    let asks = |line: &str| {
+        let (name, arg) = line.split_once(' ').unwrap_or((line, ""));
+        CommandHelpers::find(name)
+            .unwrap()
+            .asks_for_thread(Some(arg))
+    };
+    for free in [
+        "worktree",
+        "worktree list",
+        "worktree clean --builds",
+        "run",
+        "mcp",
+        "hooks",
+        "scope",
+        "review HEAD",
+        "init",
+    ] {
+        assert!(!asks(free), "/{free}");
+    }
+    for bound in [
+        "worktree remove",
+        "worktree apply",
+        "run dev",
+        "mcp restart docs",
+        "scope revoke 1",
+        "review",
+        "diff",
+    ] {
+        assert!(asks(bound), "/{bound}");
+    }
+}

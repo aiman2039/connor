@@ -209,12 +209,14 @@ impl Controller {
         if self.review.review.is_some() {
             return Err("a review is already running".to_string());
         }
-        let open = self.open.as_ref().ok_or("`/review` needs an open thread")?;
         let place = self.model_place()?;
-        let (id, thread_root) = (open.header.id.clone(), open.thread_root.clone());
+        // Without a thread: the main checkout.
+        let open = self.open.as_ref();
+        let id = self.review_id();
+        let thread_root = open.map_or_else(|| self.root.clone(), |o| o.thread_root.clone());
         let target = ReviewHelpers::target(TargetInput {
             thread_root: &thread_root,
-            worktree: open.header.worktree.as_ref(),
+            worktree: open.and_then(|o| o.header.worktree.as_ref()),
             base,
         })
         .map_err(|err| err.to_string())?;
@@ -256,10 +258,15 @@ impl Controller {
         let Some((thread, root)) = self.review.review_of.take() else {
             return;
         };
-        let here = self.thread_id().is_ok_and(|open| open == thread);
+        let here = self.review_id() == thread;
         match result {
             Ok(report) => {
-                if !here {
+                if !here && thread.is_empty() {
+                    self.app.transcript.notice(format!(
+                        "review of the main checkout: {} finding(s); `/review send` adds them as context",
+                        report.findings.len()
+                    ));
+                } else if !here {
                     self.app.transcript.notice(format!(
                         "review of thread {thread}: {} finding(s); open it and `/review send` adds them as context",
                         report.findings.len()
@@ -366,9 +373,15 @@ impl Controller {
         }
     }
 
-    /// The open thread's last review.
+    /// The open thread's last review, else the last one made without a thread.
     fn last_review(&self) -> Option<&(ReviewReport, PathBuf)> {
-        self.review.last.get(&self.open.as_ref()?.header.id)
+        let last = &self.review.last;
+        last.get(&self.review_id()).or_else(|| last.get(""))
+    }
+
+    /// Whose review it is: the open thread's id, empty without a thread.
+    fn review_id(&self) -> String {
+        self.open.as_ref().map_or_default(|o| o.header.id.clone())
     }
 
     /// "Send to agent": the last review's note goes with the next message.
@@ -853,15 +866,8 @@ impl Controller {
     }
 
     fn model_place(&self) -> Result<ModelPlace, String> {
-        let open = self.open.as_ref().ok_or("open a thread first")?;
-        let client = open
-            .client
-            .clone()
-            .map_err(|reason| format!("cannot call the model: {reason}"))?;
-        Ok(ModelPlace {
-            client,
-            model: open.header.model.clone(),
-        })
+        let (client, model) = self.thread_model()?;
+        Ok(ModelPlace { client, model })
     }
 
     pub(super) fn overlay_is(&self, title: &str) -> bool {

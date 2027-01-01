@@ -11,11 +11,15 @@ const USAGE: &str = "use `/run`, `/run <name>`, `/run <name> output` or `/run <n
 impl Controller {
     /// `/run [name] [output|stop]`.
     pub(super) fn run_action(&mut self, args: &str) -> Result<(), String> {
-        let header = self
-            .open
-            .as_ref()
-            .map(|o| &o.header)
-            .ok_or_else(|| "open a thread first".to_string())?;
+        let Some(header) = self.open.as_ref().map(|o| &o.header) else {
+            if !args.trim().is_empty() {
+                return Err("run actions run in a thread worktree; open a thread first".to_string());
+            }
+            let mut lines = Self::run_list(&RunActions::list(&self.root));
+            lines.push("Open a thread to start one: it runs in the thread's worktree.".to_string());
+            self.app.overlay = Some(Overlay::new("Run actions", lines));
+            return Ok(());
+        };
         let Some(worktree) = &header.worktree else {
             return Err(
                 "this thread works in place (no worktree); run actions run in a thread worktree"
