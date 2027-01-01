@@ -297,7 +297,8 @@ impl AutoPreview {
             .collect()
     }
 
-    pub(crate) fn apply(self) -> Result<usize, String> {
+    /// Writes every change; after an error, what is not written stays in the preview.
+    pub(crate) fn apply(&mut self) -> Result<usize, String> {
         self.draft.apply_preview()
     }
 
