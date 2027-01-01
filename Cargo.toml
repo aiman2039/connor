@@ -139,6 +139,14 @@ print_stderr = "deny"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Less debug info: faster builds and a smaller `target`. Backtraces keep file and line for
+# workspace code. For a debugger: `CARGO_PROFILE_DEV_DEBUG=2 cargo build`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Decoding the SCIP index dominates `connor check` in a debug build (about 20 s unoptimized).
 [profile.dev.package.scip]
 opt-level = 3

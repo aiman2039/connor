@@ -10,13 +10,15 @@
 - Use established packages first; do not reinvent existing libraries.
 - Do not run tests or lints in the middle of implementation; run them once at the end.
 - Testing: run Rust tests with `cargo nextest run`. It leaves out the tests that start a real indexer; CI runs all with `--profile ci`.
-  Run `cargo nextest run --profile ci --workspace` too when a change touches what they test: `scip/`, `check/`, `api/`, `init/`, `fix/`, the CLI's `auto/`, or their tests and `.config/nextest.toml`.
+  Run `cargo nextest run --profile ci --workspace` only before a push and in CI, never during work: it starts many rust-analyzer processes and is slow.
+  Before a push it is needed when a change touches what they test: `scip/`, `check/`, `api/`, `init/`, `fix/`, the CLI's `auto/`, or their tests and `.config/nextest.toml`.
   Tests that start a real indexer (`rust-analyzer scip`, `scip-typescript`, …), also through `connor check`/`connor init`,
   share the nextest group `indexers` in `.config/nextest.toml` (at most 8 at once).
   A new indexer test must be in the group: put it in a module the overrides already list, or name it `real_index_…` in connor-backend, or add a filter for it (also in `default-filter`).
   To find which tests start an indexer, put a `rust-analyzer` script first on `PATH` that logs `$NEXTEST_TEST_NAME` and runs the real program,
   then check the group with `cargo nextest show-config test-groups`.
-- Before finishing a change, run `cargo run -q -p connor-cli -- check` (or `connor check`); it must exit 0.
+- Run `cargo run -q -p connor-cli -- check` (or `connor check`) only before a commit or push, and in CI; it must exit 0.
+  Do not run it during work or at the end of each turn: it starts rust-analyzer and is slow.
   Declare new cross-component dependencies with `uses` in the ```` ```connor ```` block of the component's `.connor.md`;
   use `allow <code> <target> reason "…" [until YYYY-MM-DD] [issue #N]` only when the exception is intentional and temporary
   (after `until` it expires: the finding returns with the warning C0025;
