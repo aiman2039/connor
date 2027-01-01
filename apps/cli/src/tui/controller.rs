@@ -89,7 +89,8 @@ pub struct ControllerInput {
     pub defaults: NewThreadDefaults,
     pub clients: ClientSource,
     pub max_steps: usize,
-    pub compact_at_tokens: u64,
+    /// The user's choice; `None` = the model's own context window (0 when unknown).
+    pub compact_at: Option<u64>,
 }
 
 /// What to do when the current run ends well, not cancelled (set by `/compact` and
@@ -163,7 +164,7 @@ pub struct Controller {
     reading_pack: bool,
     /// What a blocked thread waits for, by its id and the time it was saved.
     waits: HashMap<String, (u64, String)>,
-    compact_at_tokens: u64,
+    compact_at: Option<u64>,
     bridge: Bridge,
     open: Option<OpenThread>,
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
@@ -245,7 +246,7 @@ impl Controller {
             defaults,
             clients,
             max_steps,
-            compact_at_tokens,
+            compact_at,
         } = input;
         LegacyThreadImport::run(
             &root,
@@ -264,7 +265,7 @@ impl Controller {
             config: config.clone(),
             models: Arc::clone(&models),
             max_steps,
-            compact_at_tokens,
+            compact_at_tokens: compact_at.unwrap_or(0),
             worktree: defaults.worktree,
         }));
         let thread_changes = threads.changes();
@@ -273,7 +274,7 @@ impl Controller {
             root: root.clone(),
             config,
             max_steps,
-            compact_at_tokens,
+            compact_at_tokens: compact_at.unwrap_or(0),
             threads: Arc::clone(&threads),
         });
         let unsaved = Unsaved::new(&root);
@@ -311,7 +312,7 @@ impl Controller {
             draft_parts: PromptParts::default(),
             reading_pack: false,
             waits: HashMap::new(),
-            compact_at_tokens,
+            compact_at,
             bridge,
             open: None,
             cancel: RunCancel::new(),

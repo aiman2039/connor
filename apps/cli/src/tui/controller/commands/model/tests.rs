@@ -23,6 +23,13 @@ fn repo() -> connor_backend::scope::TestRepo {
 
 /// Two replies, each reporting token use.
 fn controller(root: &Path) -> Controller {
+    Controller::new(ControllerInput {
+        compact_at: Some(150_000),
+        ..controller_input(root)
+    })
+}
+
+fn controller_input(root: &Path) -> ControllerInput {
     let reply = |text: &str| ModelResponse {
         message: Message {
             role: Role::Assistant,
@@ -41,7 +48,7 @@ fn controller(root: &Path) -> Controller {
         notices: Vec::new(),
     };
     let client = ModelClient::Scripted(ScriptedClient::new(vec![reply("one"), reply("two")]));
-    Controller::new(ControllerInput {
+    ControllerInput {
         handle: tokio::runtime::Handle::current(),
         root: root.to_path_buf(),
         defaults: NewThreadDefaults {
@@ -53,8 +60,8 @@ fn controller(root: &Path) -> Controller {
         },
         clients: ClientSource::Fixed(Arc::new(client)),
         max_steps: 10,
-        compact_at_tokens: 150_000,
-    })
+        compact_at: None,
+    }
 }
 
 fn submit(c: &mut Controller, line: &str) {
@@ -443,10 +450,51 @@ async fn the_context_window_is_limited_by_the_models_context() {
         last_notice(&c),
         "context window set to 100,000 (model limit 128,000)"
     );
-    assert_eq!(c.compact_at_tokens, 100_000);
+    assert_eq!(c.compact_at, Some(100_000));
     assert_eq!(c.app.status.compact_at, 100_000);
     submit(&mut c, "/window max");
-    assert_eq!(c.compact_at_tokens, 128_000);
+    assert_eq!(c.compact_at, Some(128_000));
+    assert_eq!(c.app.status.compact_at, 128_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_window_set_the_model_limit_is_the_window() {
+    let root = repo();
+    let model = ModelSettings::new(Provider::Anthropic, None, "high")
+        .unwrap()
+        .model;
+    let c = Controller::new(ControllerInput {
+        compact_at: None,
+        ..controller_input(&root)
+    });
+    // Unknown limit: compaction off.
+    assert_eq!(c.effective_compact_at(), 0);
+    assert_eq!(c.app.status.compact_at, 0);
+    // Known limit: the model's window.
+    CatalogCache::new(&root)
+        .save(
+            "anthropic",
+            CatalogEntry {
+                fetched_ms: CatalogCache::now_ms(),
+                models: vec![CatalogModel {
+                    id: model,
+                    name: None,
+                    context: Some(128_000),
+                }],
+                efforts: Vec::new(),
+            },
+        )
+        .unwrap();
+    let mut c = Controller::new(ControllerInput {
+        compact_at: None,
+        ..controller_input(&root)
+    });
+    assert_eq!(c.effective_compact_at(), 128_000);
+    assert_eq!(c.app.status.compact_at, 128_000);
+    // The user's own value wins, limited by the model.
+    submit(&mut c, "/window 100k");
+    assert_eq!(c.compact_at, Some(100_000));
+    assert_eq!(c.app.status.compact_at, 100_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]

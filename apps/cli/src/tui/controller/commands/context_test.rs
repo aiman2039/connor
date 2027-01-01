@@ -46,7 +46,7 @@ fn controller(root: &Path, replies: usize) -> (Controller, Arc<ModelClient>) {
         },
         clients: ClientSource::Fixed(client.clone()),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     });
     (c, client)
 }

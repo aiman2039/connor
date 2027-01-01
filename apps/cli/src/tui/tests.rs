@@ -40,7 +40,7 @@ fn controller(root: &std::path::Path) -> Controller {
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     })
 }
 
@@ -330,7 +330,7 @@ fn scripted_controller(root: &std::path::Path, turns: serde_json::Value) -> Cont
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     })
 }
 

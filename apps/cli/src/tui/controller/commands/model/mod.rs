@@ -878,11 +878,14 @@ impl Controller {
             .and_then(|m| m.context)
     }
 
-    /// The context window the next run uses: the selected value, limited by the model.
+    /// The context window the next run uses: the user's value, limited by the model; by
+    /// default the model's own limit (0, never compact, when it is unknown).
     pub(in crate::tui::controller) fn effective_compact_at(&self) -> u64 {
-        match self.model_context_limit() {
-            Some(limit) if self.compact_at_tokens > limit => limit,
-            _ => self.compact_at_tokens,
+        let limit = self.model_context_limit();
+        match (self.compact_at, limit) {
+            (Some(tokens), Some(limit)) => tokens.min(limit),
+            (Some(tokens), None) => tokens,
+            (None, limit) => limit.unwrap_or(0),
         }
     }
 
@@ -892,14 +895,19 @@ impl Controller {
             return Err("a CLI instance sets its own context window".to_string());
         }
         let compact = self.effective_compact_at();
+        let default = if self.compact_at.is_none() {
+            "; the model's limit, /window sets your own"
+        } else {
+            ""
+        };
         let text = match self.model_context_limit() {
             Some(limit) => format!(
-                "context window {} (model limit {})",
+                "context window {} (model limit {}{default})",
                 StatusLines::tokens(compact),
                 StatusLines::tokens(limit)
             ),
             None => format!(
-                "context window {} (model limit unknown)",
+                "context window {} (model limit unknown{default})",
                 StatusLines::tokens(compact)
             ),
         };
@@ -931,9 +939,10 @@ impl Controller {
                 StatusLines::tokens(limit)
             ));
         }
-        self.compact_at_tokens = tokens;
-        self.bridge.set_compact_at(tokens);
-        self.threads.set_compact_at(tokens);
+        self.compact_at = Some(tokens);
+        let compact = self.effective_compact_at();
+        self.bridge.set_compact_at(compact);
+        self.threads.set_compact_at(compact);
         let notice = if tokens == 0 {
             "automatic compaction off".to_string()
         } else {

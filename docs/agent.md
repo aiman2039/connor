@@ -1138,7 +1138,7 @@ gets no pack.
 ## Compaction and handoff
 
 Once a model call uses more tokens than the context window (`--compact-at`, or `/window` in
-`connor tui`; default 150000; 0 = never), Connor makes the context smaller before the next
+`connor tui`; default: the model's own context window, or never when the catalog has none; 0 = never), Connor makes the context smaller before the next
 call, in two steps. `/window <tokens|max>` saves `context.window` in the user settings and
 refuses a value above the selected model's context window (from the model catalog when the
 provider reports it; a CLI instance sets its own window).

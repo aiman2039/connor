@@ -6,7 +6,6 @@ mod account;
 mod cleanup;
 mod connor;
 mod context;
-mod context_add;
 mod context_edit;
 mod fleet;
 mod history;

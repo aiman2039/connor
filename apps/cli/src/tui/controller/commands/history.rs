@@ -315,7 +315,7 @@ mod tests {
             },
             clients: ClientSource::Fixed(client.clone()),
             max_steps: 10,
-            compact_at_tokens: 0,
+            compact_at: Some(0),
         });
         (c, client)
     }

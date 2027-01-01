@@ -33,7 +33,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[ArgSpec::optional("tokens|max", ArgKind::Text)])
     .details(
-        "The token count at which Connor compacts older turns (default 150000; `off` = never). Accepts `128000`, `128k`, `1m` or `max`; it cannot be above the selected model's context window. Saved in the user settings as `context.window`. A CLI thread's agent sets its own window. Without an argument it shows the current value and the model's limit.",
+        "The token count at which Connor compacts older turns (default: the model's own context window, `off` = never when it is unknown). Accepts `128000`, `128k`, `1m` or `max`; it cannot be above the selected model's context window. Saved in the user settings as `context.window`. A CLI thread's agent sets its own window. Without an argument it shows the current value and the model's limit.",
     )
     .read_only(),
     CommandSpec::new(
