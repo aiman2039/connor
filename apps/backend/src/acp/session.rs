@@ -14,12 +14,13 @@ use tokio::sync::mpsc;
 use super::client::{CliAsk, CliEvent, CliThreadTurn};
 use super::events::{ChunkJoiner, EventMapper};
 use super::models::SessionModels;
-use super::prompt::{PermissionView, PromptText};
+use super::prompt::{PermissionView, PromptInput, PromptText};
 use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, CliStates,
-    DecideInput, Decision, DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd,
-    RunLimits, StoreError, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+    DecideInput, Decision, DisplayHelpers, DisplayItem, NewImage, NewQueued, NewWorktree,
+    QueuedFrom, RunCancel, RunEnd, RunLimits, StoreError, ThreadHeader, ThreadLock, ThreadQueue,
+    ThreadSaver, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, Role, StopReason, SystemHost};
 use crate::scope::{RepoTrust, ScopeHelpers, UserState};
@@ -28,6 +29,10 @@ use crate::scope::{RepoTrust, ScopeHelpers, UserState};
 /// sits outside the lock so `session/cancel` reaches a running prompt.
 pub(super) struct SessionSlot {
     pub cancel: RunCancel,
+    /// The repo root and the thread id, so a prompt that comes while another runs can add
+    /// its message to the thread's queue without the state lock.
+    pub root: PathBuf,
+    pub id: String,
     pub state: tokio::sync::Mutex<SessionState>,
 }
 
@@ -50,8 +55,11 @@ impl SessionSlot {
     pub(super) fn new(mut state: SessionState) -> Self {
         let cancel = RunCancel::new();
         state.thread.cancel = Some(cancel.clone());
+        let (root, id) = (state.root.clone(), state.header.id.clone());
         Self {
             cancel,
+            root,
+            id,
             state: tokio::sync::Mutex::new(state),
         }
     }
@@ -128,7 +136,7 @@ impl SessionHelpers {
         Ok(SessionState {
             thread_root,
             root,
-            saver: ThreadSaver::new(store, 0),
+            saver: ThreadSaver::new(store, 0).steered(),
             _lock,
             header,
             thread,
@@ -177,7 +185,7 @@ impl SessionHelpers {
         Ok(SessionState {
             thread_root,
             root,
-            saver: ThreadSaver::new(store, saved),
+            saver: ThreadSaver::new(store, saved).steered(),
             _lock,
             header,
             thread,
@@ -392,9 +400,54 @@ impl PromptRun<'_> {
         prompt: &[agent_client_protocol::schema::v1::ContentBlock],
     ) -> Result<PromptResponse, Error> {
         let input = PromptText::join(prompt)?;
-        let mut state = self.slot.state.try_lock().map_err(|_| {
-            Error::invalid_request().data(json!("a prompt is already running in this session"))
-        })?;
+        let Ok(mut state) = self.slot.state.try_lock() else {
+            return self.run_while_busy(input).await;
+        };
+        self.run_state(&mut state, &input).await
+    }
+
+    /// A prompt of the editor that comes while this session runs a turn: its text joins the
+    /// thread's queue, which the running turn takes at its next step. The answer waits for
+    /// the end of that turn; a message the turn did not take runs now as a prompt of its own.
+    async fn run_while_busy(&self, input: PromptInput) -> Result<PromptResponse, Error> {
+        if !input.images.is_empty() {
+            return Err(
+                Error::invalid_request().data(json!("a prompt is already running in this session"))
+            );
+        }
+        let store = ThreadStore::new(&self.slot.root);
+        let item = {
+            let queue = ThreadQueue::open(&store);
+            queue
+                .push(
+                    &self.slot.id,
+                    NewQueued::new(input.text.clone(), QueuedFrom::User),
+                )
+                .map_err(|err| Error::internal_error().data(json!(err.to_string())))?
+        };
+        // The lock is free when the running turn has ended.
+        let mut state = self.slot.state.lock().await;
+        let waits = {
+            let queue = ThreadQueue::open(&store);
+            queue
+                .items(&self.slot.id)
+                .is_ok_and(|items| items.iter().any(|q| q.id == item.id))
+        };
+        if !waits {
+            return Ok(PromptResponse::new(AcpStop::EndTurn));
+        }
+        {
+            let queue = ThreadQueue::open(&store);
+            let _ = queue.remove(&self.slot.id, item.id);
+        }
+        self.run_state(&mut state, &input).await
+    }
+
+    async fn run_state(
+        &self,
+        state: &mut SessionState,
+        input: &PromptInput,
+    ) -> Result<PromptResponse, Error> {
         self.slot.cancel.reset();
         let mut stream = UpdateStream {
             cx: self.cx.clone(),
@@ -402,19 +455,19 @@ impl PromptRun<'_> {
             mapper: EventMapper::new(state.thread_root.clone(), true),
             joiner: ChunkJoiner::default(),
         };
-        Self::announce(&mut state, &mut stream);
+        Self::announce(state, &mut stream);
         if CliStates::instance_of(&state.header.provider).is_some() {
-            Self::attach_images(&mut state, &input.images)?;
-            return self.run_cli(&mut state, &input.text, &mut stream).await;
+            Self::attach_images(state, &input.images)?;
+            return self.run_cli(state, &input.text, &mut stream).await;
         }
         self.shared.client()?;
-        self.settle_pending(&mut state, &mut stream).await?;
+        self.settle_pending(state, &mut stream).await?;
         let end = if self.slot.cancelled() {
             RunEnd::Cancelled
         } else {
-            Self::attach_images(&mut state, &input.images)?;
-            let first = self.send(&mut state, &input.text, &mut stream).await?;
-            self.settle(&mut state, &mut stream, first).await?
+            Self::attach_images(state, &input.images)?;
+            let first = self.send(state, &input.text, &mut stream).await?;
+            self.settle(state, &mut stream, first).await?
         };
         Ok(PromptResponse::new(self.stop_reason(&end, &mut stream)))
     }
@@ -436,7 +489,9 @@ impl PromptRun<'_> {
             cancel: Some(&self.slot.cancel),
             host: &SystemHost,
             mcp: None,
-            background: false,
+            // The editor's messages reach the turn during a tool call, and the turn stays
+            // open while a command the agent moved to the background runs.
+            background: true,
         }
         .run(events);
         let show = async {

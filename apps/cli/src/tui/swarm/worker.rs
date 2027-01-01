@@ -312,34 +312,21 @@ impl LeadTotal {
         counts.join(", ")
     }
 
-    /// The used and allowed money and CLI runs, the longest text first.
+    /// The used money and CLI runs, the longest text first.
     fn used(&self) -> [String; 3] {
         let LeadBudget {
             spent,
-            cost_cap,
             cli_runs,
             cli_cap,
         } = &self.budget;
         let spent = CostEstimate::dollars(*spent);
-        let cap = cost_cap.map(|cap| {
-            let usd = cap as f64 / 1_000_000.0;
-            if cap % 1_000_000 == 0 {
-                format!("${usd:.0}")
-            } else {
-                format!("${usd:.2}")
-            }
-        });
-        let (long, short) = cap.map_or_else(
-            || (format!("{spent}, no cost cap"), spent.clone()),
-            |cap| (format!("{spent} of {cap}"), format!("{spent}/{cap}")),
-        );
         if *cli_runs == 0 {
-            return [long, short.clone(), short];
+            return [spent.clone(), spent.clone(), spent];
         }
         [
-            format!("{long}, {cli_runs} of {cli_cap} CLI runs"),
-            format!("{short}, CLI {cli_runs}/{cli_cap}"),
-            short,
+            format!("{spent}, {cli_runs} of {cli_cap} CLI runs"),
+            format!("{spent}, CLI {cli_runs}/{cli_cap}"),
+            spent,
         ]
     }
 
@@ -375,14 +362,9 @@ impl LeadTotal {
         let used = right.chars().count();
         let left = LineHelpers::cut(left, room.saturating_sub(used + GAP));
         let gap = room.saturating_sub(left.chars().count() + used);
-        let over = self
-            .budget
-            .cost_cap
-            .is_some_and(|cap| self.budget.spent >= cap);
-        let style = if over { BAD } else { DIM };
         Line::from(vec![
             Span::styled(format!("{start}{left}{}", " ".repeat(gap)), DIM),
-            Span::styled(right.clone(), style),
+            Span::styled(right.clone(), DIM),
         ])
     }
 }

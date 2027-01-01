@@ -3,7 +3,7 @@
 
 use super::Controller;
 use crate::tui::history::{HistorySearch, Recall};
-use connor_backend::agent::{LeadWake, NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
+use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue, ThreadStore};
 
 use crate::tui::queue::{QueueLines, RunOutcome};
 
@@ -84,14 +84,14 @@ impl Controller {
         Ok(item.id)
     }
 
-    /// After a run: a run that ended done starts the first queued message; a pause, a
-    /// cancel or an error keeps the queue for the user.
+    /// After a run: a run that ended starts the first queued message, unless it waits for a
+    /// permission decision or the user stopped it.
     pub(super) fn after_run(&mut self, outcome: RunOutcome) {
         self.reload_queue();
         if self.app.queue.is_empty() {
             return;
         }
-        if outcome != RunOutcome::Ended {
+        if !outcome.drains() {
             if outcome == RunOutcome::Stopped {
                 let own = self.app.run_reads_messages()
                     && self.app.queue.iter().all(|q| q.from == QueuedFrom::User);
@@ -107,28 +107,9 @@ impl Controller {
             }
             return;
         }
-        if !self.wake_within_cap() {
-            self.app.transcript.notice(
-                "the wake note waits: the cost cap of this lead's threads is reached (/queue send starts it, /queue drop 1 drops it)".to_string(),
-            );
-            return;
-        }
         if let Err(reason) = self.send_first_queued() {
             self.app.transcript.notice(reason);
         }
-    }
-
-    /// False when the first queued message is a wake note (#780) and the children of the
-    /// open lead spent the cost cap.
-    fn wake_within_cap(&self) -> bool {
-        let (Some(first), Some(open)) = (self.app.queue.first(), self.open.as_ref()) else {
-            return true;
-        };
-        first.from != QueuedFrom::Wake
-            || self
-                .store
-                .summaries()
-                .is_ok_and(|rows| LeadWake::within_cap(&rows, &open.header.id))
     }
 
     /// Takes the first queued message off the queue and sends it.

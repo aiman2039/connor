@@ -1127,12 +1127,15 @@ impl Controller {
         }
     }
 
-    /// How the run ended, for the queue: a cancelled run never sends the queue.
+    /// How the run ended, for the queue: only a pause for an approval and a cancel of the
+    /// user keep the queue.
     fn outcome(result: &Result<RunEnd, String>, cancelled: bool) -> RunOutcome {
         match result {
             Ok(RunEnd::Paused(_)) => RunOutcome::Paused,
-            Ok(RunEnd::Done(_) | RunEnd::StepLimit) if !cancelled => RunOutcome::Ended,
-            _ => RunOutcome::Stopped,
+            Ok(RunEnd::Cancelled) => RunOutcome::Stopped,
+            _ if cancelled => RunOutcome::Stopped,
+            Ok(RunEnd::Done(_) | RunEnd::StepLimit) => RunOutcome::Ended,
+            _ => RunOutcome::Failed,
         }
     }
 

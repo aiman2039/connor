@@ -132,29 +132,17 @@ fn a_run_ends_a_child_when_it_is_done_failed_or_stopped_not_when_it_waits() {
 }
 
 #[test]
-fn a_wake_waits_for_the_user_after_an_interrupted_wait_a_kept_queue_or_the_cost_cap() {
+fn a_wake_waits_for_the_user_after_an_interrupted_wait_or_a_kept_queue() {
     let dir = crate::scope::TestRepo::new("wake-ready");
     let store = store(&dir);
-    let rows = store.summaries().unwrap();
     LeadWake::set(&store, "lead", true).unwrap();
-    assert!(
-        !LeadWake::ready(&store, "lead", &rows).unwrap(),
-        "no note yet"
-    );
+    assert!(!LeadWake::ready(&store, "lead").unwrap(), "no note yet");
     LeadWake::child_ended(&store, "k1", &ChildEnd::Done).unwrap();
-    assert!(LeadWake::ready(&store, "lead", &rows).unwrap());
-
-    // The children spent the cap (default 10 USD).
-    let mut spent = rows.clone();
-    for row in spent.iter_mut().filter(|r| r.header.id == "k1") {
-        row.cost.micro_usd = Some(11_000_000);
-    }
-    assert!(!LeadWake::within_cap(&spent, "lead"));
-    assert!(!LeadWake::ready(&store, "lead", &spent).unwrap());
+    assert!(LeadWake::ready(&store, "lead").unwrap());
 
     // The switch is off again.
     LeadWake::set(&store, "lead", false).unwrap();
-    assert!(!LeadWake::ready(&store, "lead", &rows).unwrap());
+    assert!(!LeadWake::ready(&store, "lead").unwrap());
     LeadWake::set(&store, "lead", true).unwrap();
 
     // A restart stopped the lead inside `wait_threads`: Resume is the user's.
@@ -168,11 +156,11 @@ fn a_wake_waits_for_the_user_after_an_interrupted_wait_a_kept_queue_or_the_cost_
         timeout_secs: 1,
     });
     store.save(&mut thread, saved).unwrap();
-    assert!(!LeadWake::ready(&store, "lead", &rows).unwrap());
+    assert!(!LeadWake::ready(&store, "lead").unwrap());
     let (_, mut thread, saved) = store.load("lead").unwrap();
     thread.parked_wait = None;
     store.save(&mut thread, saved).unwrap();
-    assert!(LeadWake::ready(&store, "lead", &rows).unwrap());
+    assert!(LeadWake::ready(&store, "lead").unwrap());
 
     // A message the user kept waits before the note.
     let queue = ThreadQueue::open(&store);
@@ -190,5 +178,5 @@ fn a_wake_waits_for_the_user_after_an_interrupted_wait_a_kept_queue_or_the_cost_
         )
         .unwrap();
     drop(queue);
-    assert!(!LeadWake::ready(&store, "lead", &rows).unwrap());
+    assert!(!LeadWake::ready(&store, "lead").unwrap());
 }

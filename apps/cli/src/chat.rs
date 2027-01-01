@@ -167,7 +167,7 @@ impl ChatCommand {
             },
             root: &root,
             thread_root,
-            saver: ThreadSaver::new(store, saved),
+            saver: ThreadSaver::new(store, saved).steered(),
             _lock: lock,
             header: header.clone(),
             thread,

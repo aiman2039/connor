@@ -164,9 +164,9 @@ When the agent has answered but a command or sub-agent of its still runs, the st
 says "In the background: …": write as usual, the agent answers and the work goes on; Esc
 stops the work (docs/agent.md "Background work").
 `/queue add <text>` always waits for the end of the run.
-When a run ends done, the first message that still waits starts the next run. A request
-for your permission holds the queue until you answer; a cancel, a hook
-block or an error keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
+When a run ends, the first message that still waits starts the next run: after a done run,
+a hook block and an error too. A request for your permission holds the queue until you
+answer; a cancel keeps it for you. `/queue` lists it (a lead's or the CLI's messages are
 labelled; a lead's wake notes show as `wake: N threads ended`, #780, see
 docs/agent.md "Lead threads"), `/queue send` starts the first message now, `/queue drop <n>` drops one,
 `/queue clear` drops all. History: in memory and in `~/.connor/repos/<repo>/tui-history.jsonl`
@@ -186,8 +186,8 @@ total line and one row for each thread that it started:
      done       docs             Added the page …    9m ago
 ```
 
-- **Total:** the workers by state, the estimated cost and `threads.costCap`, and the CLI runs
-  used of `threads.cliRuns`. The text is red when the cost cap is reached.
+- **Total:** the workers by state, the estimated cost, and the CLI runs used of
+  `threads.cliRuns`.
 - **Row:** the state (`needs you`, `error`, `stalled`, `working`, `stopped`, `done`, `idle`),
   the component, what the worker does now with the count of its to-do list, the speed, the
   cost, and the changed files. A worker that stopped shows its last reply.
@@ -234,7 +234,7 @@ task: Show the limit.
 - **`after: N`** (one worker): the worker starts from the last commit of worker N, when N is done
   and has no uncommitted changes. Else the lead's details say what it waits for.
 - **`mode: plan only`:** the worker reads and plans, and changes nothing.
-- **Limits:** 5 workers at once, the cost cap and the CLI run cap of a lead apply.
+- **Limits:** 5 workers at once and the CLI run cap of a lead apply.
 - **After a restart** no worker starts by itself: use "Start the workers that wait" in the lead's
   `/` menu. Stopping the lead's threads also keeps the waiting ones from starting.
 

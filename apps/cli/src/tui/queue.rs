@@ -12,8 +12,18 @@ pub enum RunOutcome {
     Ended,
     /// Waits for a permission decision; the queue waits too.
     Paused,
-    /// Cancelled, blocked by a hook, or failed: the queue is kept for the user.
+    /// The user cancelled: the queue is kept for the user.
     Stopped,
+    /// A hook blocked the message or the run failed: the first queued message starts,
+    /// as after a run that finished.
+    Failed,
+}
+
+impl RunOutcome {
+    /// True when the first queued message starts after this run.
+    pub fn drains(self) -> bool {
+        matches!(self, Self::Ended | Self::Failed)
+    }
 }
 
 pub struct QueueLines;
@@ -41,9 +51,9 @@ impl QueueLines {
             return "nothing is queued".to_string();
         }
         let when = if steers {
-            "a run reads your messages after its step; the others start when it ends done"
+            "a run reads your messages after its step; the others start when it ends"
         } else {
-            "the first starts when a run ends done"
+            "the first starts when a run ends"
         };
         let mut out = format!("queued ({}; {when}):", items.len());
         for (n, item) in items.iter().enumerate() {
@@ -83,7 +93,7 @@ mod tests {
         ];
         assert_eq!(
             QueueLines::list(&items, false),
-            "queued (4; the first starts when a run ends done):\n1. run tests\n2. lead lead-1: use the new API\n3. cli: ping\n4. wake: 2 thread(s) ended"
+            "queued (4; the first starts when a run ends):\n1. run tests\n2. lead lead-1: use the new API\n3. cli: ping\n4. wake: 2 thread(s) ended"
         );
     }
 }

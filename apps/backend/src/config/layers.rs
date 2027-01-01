@@ -44,7 +44,7 @@ const USER_TEMPLATE: &str = r#"// Your Connor settings, for every repo. Remove `
   // "notify": true,
   // "steps": "short", // the agent's steps in the chat: "each" (one line each), "full"
   // "worktrees": true,
-  // "threads": { "costCap": 10, "cliRuns": 10 } // of one lead: USD, and CLI runs
+  // "threads": { "cliRuns": 10 } // runs of CLI children of one lead
 }
 "#;
 pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
@@ -64,7 +64,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 15] = [
+pub const SETTING_KEYS: [SettingKey; 14] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -155,13 +155,6 @@ pub const SETTING_KEYS: [SettingKey; 15] = [
         default: "128000",
         personal: false,
         user_only: false,
-    },
-    SettingKey {
-        key: "threads.costCap",
-        env: "CONNOR_THREADS_COST_CAP",
-        default: "10",
-        personal: true,
-        user_only: true,
     },
     SettingKey {
         key: "threads.cliRuns",

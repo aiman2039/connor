@@ -30,11 +30,6 @@ pub(super) const WAIT_MAX_SECS: u64 = 900;
 const READ_CHARS: usize = 8_000;
 /// Most replies `read_thread` gives (`last`).
 const READ_MAX_REPLIES: u64 = 5;
-/// The variable of the `threads.costCap` setting: USD the children of one lead may spend
-/// (estimated) before `spawn_thread` and `prompt_thread` are refused; `off` = no cap.
-pub(super) const COST_CAP_ENV: &str = "CONNOR_THREADS_COST_CAP";
-/// The cap when nothing sets it, in USD.
-const COST_CAP_DEFAULT_USD: f64 = 10.0;
 /// The variable of the `threads.cliRuns` setting (#783): runs of children on CLI instances
 /// one lead may start (`spawn_thread` and `prompt_thread` together).
 pub(super) const CLI_RUNS_ENV: &str = "CONNOR_THREADS_CLI_RUNS";
@@ -86,20 +81,17 @@ struct OptionsInput<'a> {
     /// The model the managed settings lock (`model.name`), if any.
     locked_model: Option<&'a str>,
     children: &'a [&'a ThreadSummary],
-    cap: Option<u64>,
     /// CLI child runs used and the cap (#783); `None` = the host runs no CLI threads.
     cli_runs: Option<(u32, u32)>,
     /// The lead is in plan mode.
     plan: bool,
 }
 
-/// What the threads of one lead used of the user's caps.
+/// What the threads of one lead used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeadBudget {
     /// Estimated, in millionths of a US dollar; a thread without a price counts 0.
     pub spent: u64,
-    /// `None` = no cap.
-    pub cost_cap: Option<u64>,
     /// Runs of threads on CLI instances, which report no tokens.
     pub cli_runs: u32,
     pub cli_cap: u32,
@@ -121,7 +113,7 @@ impl ThreadTools {
         vec![
             spec(
                 "spawn_thread",
-                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), or from the last commit of your thread `from` (dependent work: that thread must not be working, and its uncommitted changes are not carried), your model unless you name another `provider` / `model` (see `thread_options`), and runs in the background: the call returns its id at once. `plan: true` starts a read-only thread (plan mode, for good: no writes, no unlisted commands), for research or review; in plan mode you can start only those. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; active children that write must not overlap. Refused once your threads spent the user's cost cap; each run of a thread on a CLI instance (`cli:<id>`) counts toward the user's cap of CLI runs.",
+                "Start a new thread on a component (a folder with `.connor.jsonc` inside your scope or equal to it). It gets its own git worktree and branch from your branch's last commit (your uncommitted changes are not in it), or from the last commit of your thread `from` (dependent work: that thread must not be working, and its uncommitted changes are not carried), your model unless you name another `provider` / `model` (see `thread_options`), and runs in the background: the call returns its id at once. `plan: true` starts a read-only thread (plan mode, for good: no writes, no unlisted commands), for research or review; in plan mode you can start only those. Its permission requests go to the user, not to you. At most 5 children work at once and 10 calls per turn; several `spawn_thread` calls of one message start at the same time, on any component (each child has its own worktree). Each run of a thread on a CLI instance (`cli:<id>`) counts toward the user's cap of CLI runs.",
                 json!({ "type": "object", "properties": {
                     "component": { "type": "string", "description": "Repo-relative component folder" },
                     "goal": { "type": "string", "description": "One line: what the thread must reach" },
@@ -164,7 +156,7 @@ impl ThreadTools {
             ),
             spec(
                 "thread_options",
-                "List what `spawn_thread` accepts now: the providers and models you may pick for a thread, the ones refused and why (a managed lock, no key, the CLI run cap), how many more threads may work at once, your threads' spend against the user's cost cap, and their CLI runs against the user's CLI run cap.",
+                "List what `spawn_thread` accepts now: the providers and models you may pick for a thread, the ones refused and why (a managed lock, no key, the CLI run cap), how many more threads may work at once, your threads' spend, and their CLI runs against the user's CLI run cap.",
                 json!({ "type": "object", "properties": {}, "additionalProperties": false }),
             ),
             spec(
@@ -198,11 +190,7 @@ impl ThreadTools {
             .map_or_else(|| row.status.name(), RunOutcome::label)
     }
 
-    fn overlap(a: &str, b: &str) -> bool {
-        a == "." || b == "." || DelegateBatch::overlap(a, b)
-    }
-
-    fn children<'r>(rows: &'r [ThreadSummary], lead: &str) -> Vec<&'r ThreadSummary> {
+    pub(super) fn children<'r>(rows: &'r [ThreadSummary], lead: &str) -> Vec<&'r ThreadSummary> {
         rows.iter()
             .filter(|r| matches!(&r.header.origin, ThreadOrigin::Spawned { parent, .. } if parent == lead))
             .collect()
@@ -234,81 +222,25 @@ impl ThreadTools {
             .ok_or_else(|| format!("missing string argument `{key}`"))
     }
 
-    fn working_budget(children: &[&ThreadSummary], except: Option<&str>) -> Result<(), String> {
+    pub(super) fn working_budget(
+        children: &[&ThreadSummary],
+        except: Option<&str>,
+    ) -> Result<(), String> {
         let running = children
             .iter()
             .filter(|r| Some(r.header.id.as_str()) != except && r.runs())
             .count();
         if running >= SPAWN_MAX_WORKING {
-            return Err(format!(
-                "{running} of your threads work or wait for approval (at most {SPAWN_MAX_WORKING}); call `wait_threads` and start more when some are done"
-            ));
+            return Err(Self::working_refusal(running));
         }
         Ok(())
     }
 
-    fn no_overlap(
-        children: &[&ThreadSummary],
-        readers: &[String],
-        component: &str,
-        except: Option<&str>,
-    ) -> Result<(), String> {
-        if let Some(other) = children.iter().find(|r| {
-            Some(r.header.id.as_str()) != except
-                && !readers.contains(&r.header.id)
-                && r.runs()
-                && r.scope
-                    .as_deref()
-                    .is_some_and(|scope| Self::overlap(scope, component))
-        }) {
-            return Err(format!(
-                "`{component}` overlaps thread `{}` on `{}` ({}); wait for it, or pick a component that does not contain it and is not inside it",
-                other.header.id,
-                other.scope.as_deref().unwrap_or("?"),
-                other.status.name()
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn cost_cap(value: Option<&str>) -> Option<u64> {
-        let usd = match value.map(str::trim) {
-            None | Some("") => COST_CAP_DEFAULT_USD,
-            Some("off") => return None,
-            Some(raw) => match raw.parse::<f64>() {
-                Ok(usd) if usd.is_finite() && usd > 0.0 => usd,
-                _ => {
-                    tracing::warn!(
-                        "`threads.costCap` = `{raw}` is not a positive number of USD; using {COST_CAP_DEFAULT_USD}"
-                    );
-                    COST_CAP_DEFAULT_USD
-                }
-            },
-        };
-        Some((usd * 1_000_000.0) as u64)
-    }
-
-    fn spent(children: &[&ThreadSummary]) -> u64 {
-        children.iter().filter_map(|r| r.cost.micro_usd).sum()
-    }
-
-    fn usd(micro: u64) -> String {
-        format!("${:.2}", micro as f64 / 1_000_000.0)
-    }
-
-    fn cost_budget(children: &[&ThreadSummary], cap: Option<u64>) -> Result<(), String> {
-        let Some(cap) = cap else {
-            return Ok(());
-        };
-        let spent = Self::spent(children);
-        if spent >= cap {
-            return Err(format!(
-                "cost cap reached: your threads spent about {} of the user's cap of {} (`threads.costCap` in ~/.connor/settings.jsonc or {COST_CAP_ENV}); finish with the threads you have, and tell the user",
-                Self::usd(spent),
-                Self::usd(cap)
-            ));
-        }
-        Ok(())
+    /// Why a child cannot start: how many threads of the lead work or wait for approval.
+    pub(super) fn working_refusal(running: usize) -> String {
+        format!(
+            "{running} of your threads work or wait for approval (at most {SPAWN_MAX_WORKING}); call `wait_threads` and start more when some are done"
+        )
     }
 
     /// The CLI run cap (#783) from the setting's value: unset = the default. A value that
@@ -326,13 +258,17 @@ impl ThreadTools {
     }
 
     /// The user's CLI run cap of this process.
-    fn cli_runs_cap() -> u32 {
+    pub(super) fn cli_runs_cap() -> u32 {
         Self::cli_run_cap(LayeredSettings::var(CLI_RUNS_ENV).as_deref())
     }
 
-    /// The user's cost cap of this process (micro-USD); `None` = off.
-    fn cost_cap_now() -> Option<u64> {
-        Self::cost_cap(LayeredSettings::var(COST_CAP_ENV).as_deref())
+    /// The estimated spend of `children`, in millionths of a US dollar.
+    fn spent(children: &[&ThreadSummary]) -> u64 {
+        children.iter().filter_map(|r| r.cost.micro_usd).sum()
+    }
+
+    fn usd(micro: u64) -> String {
+        format!("${:.2}", micro as f64 / 1_000_000.0)
     }
 
     fn is_cli(provider: &str) -> bool {
@@ -371,21 +307,6 @@ impl ThreadTools {
             return Err(reason);
         }
         Ok(Some(choice))
-    }
-
-    /// The working and blocked children that are read-only (`plan: true`, #782): they write nothing,
-    /// so they overlap nothing.
-    fn readers(store: &ThreadStore, children: &[&ThreadSummary]) -> Vec<String> {
-        children
-            .iter()
-            .filter(|r| r.runs())
-            .filter(|r| {
-                store
-                    .load(&r.header.id)
-                    .is_ok_and(|(_, t, _)| t.plan_locked)
-            })
-            .map(|r| r.header.id.clone())
-            .collect()
     }
 
     /// The branch a `spawn_thread { from }` starts from (#782): a child of this lead
@@ -508,20 +429,10 @@ impl ThreadTools {
             SPAWN_MAX_WORKING.saturating_sub(running)
         ));
         let spent = Self::spent(input.children);
-        lines.push(match input.cap {
-            Some(cap) if spent >= cap => format!(
-                "cost cap reached: your threads spent about {} of the user's cap of {}; `spawn_thread` and `prompt_thread` are refused",
-                Self::usd(spent),
-                Self::usd(cap)
-            ),
-            Some(cap) => format!(
-                "spent by your threads: about {} of the user's cap of {} ({} left)",
-                Self::usd(spent),
-                Self::usd(cap),
-                Self::usd(cap - spent)
-            ),
-            None => format!("spent by your threads: about {} (no cost cap)", Self::usd(spent)),
-        });
+        lines.push(format!(
+            "spent by your threads: about {} (estimates)",
+            Self::usd(spent)
+        ));
         let unpriced = input
             .children
             .iter()
@@ -817,12 +728,7 @@ impl LeadCall<'_> {
             ));
         }
         self.turn_budget()?;
-        ThreadTools::cost_budget(&children, ThreadTools::cost_cap_now())?;
         ThreadTools::working_budget(&children, None)?;
-        if !plan {
-            let readers = ThreadTools::readers(&self.store(), &children);
-            ThreadTools::no_overlap(&children, &readers, &component, None)?;
-        }
         let from_branch = match &from {
             Some(from) => Some(ThreadTools::from_branch(&children, from)?),
             None => header.worktree.as_ref().map(|wt| wt.branch.clone()),
@@ -924,7 +830,6 @@ impl LeadCall<'_> {
             ));
         }
         self.turn_budget()?;
-        ThreadTools::cost_budget(&children, ThreadTools::cost_cap_now())?;
         if matches!(
             child.status,
             ThreadRunStatus::Working | ThreadRunStatus::Blocked
@@ -962,12 +867,6 @@ impl LeadCall<'_> {
             };
         }
         ThreadTools::working_budget(&children, Some(&id))?;
-        let readers = ThreadTools::readers(&store, &children);
-        if let Some(scope) = child.scope.as_deref()
-            && !store.load(&id).is_ok_and(|(_, t, _)| t.plan_locked)
-        {
-            ThreadTools::no_overlap(&children, &readers, scope, Some(&id))?;
-        }
         let counted = self.take_cli_run(&child.header.provider)?;
         host.prompt(&id, self.call_id, prompt)
             .await
@@ -1107,13 +1006,7 @@ impl LeadCall<'_> {
             .map(|row| ThreadTools::line(&store, self.host, row))
             .collect();
         let spent = ThreadTools::usd(ThreadTools::spent(&all));
-        lines.push(match ThreadTools::cost_cap_now() {
-            Some(cap) => format!(
-                "spent by your threads: about {spent} of the user's cap of {}",
-                ThreadTools::usd(cap)
-            ),
-            None => format!("spent by your threads: about {spent} (no cost cap)"),
-        });
+        lines.push(format!("spent by your threads: about {spent} (estimates)"));
         let cli_runs = self.cli_runs_used();
         if cli_runs > 0 {
             lines.push(format!(
@@ -1145,7 +1038,6 @@ impl LeadCall<'_> {
             settings,
             locked_model,
             children: &children,
-            cap: ThreadTools::cost_cap_now(),
             cli_runs: self
                 .host
                 .runs_cli()
@@ -1249,7 +1141,7 @@ pub const NOTHING_TO_WAIT: &str = "none of your threads is working; nothing to w
 
 impl AgentRunner<'_> {
     /// The lead call of `call` on `thread`, or why the thread tools do not run here.
-    fn lead_call<'c>(
+    pub(super) fn lead_call<'c>(
         &'c self,
         thread: &'c AgentThread,
         call: &'c ToolCall,
@@ -1273,28 +1165,14 @@ impl AgentRunner<'_> {
         })
     }
 
-    /// The user's cost cap of this process (micro-USD); `None` = off. Lead tools
-    /// ([`LeadCall`]) read the same value.
-    pub fn cost_cap() -> Option<u64> {
-        ThreadTools::cost_cap_now()
-    }
-
     /// What the threads of `lead` (in the thread list `rows` of the repo `root`) used, and
-    /// the user's caps.
+    /// the user's CLI run cap.
     pub fn lead_budget(root: &Path, rows: &[ThreadSummary], lead: &str) -> LeadBudget {
         LeadBudget {
             spent: ThreadTools::spent(&ThreadTools::children(rows, lead)),
-            cost_cap: Self::cost_cap(),
             cli_runs: CliStates::new(root).cli_runs(lead),
             cli_cap: ThreadTools::cli_runs_cap(),
         }
-    }
-
-    /// True once the children of `lead` (in the thread list `rows`) spent the user's cost
-    /// cap: `spawn_thread` and `prompt_thread` are refused, and wake on child done (#780)
-    /// does not start a lead run.
-    pub fn cost_cap_reached(rows: &[ThreadSummary], lead: &str) -> bool {
-        ThreadTools::cost_budget(&ThreadTools::children(rows, lead), Self::cost_cap()).is_err()
     }
 
     /// The lead's tools when this thread is a lead, else none.

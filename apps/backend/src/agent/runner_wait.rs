@@ -1,5 +1,6 @@
 //! A lead's `wait_threads`: the wait in the call, the saved wait, and the user's Resume.
-//! A message of the user ends the wait at once; the threads go on.
+//! A message of the user does not end the wait: the run takes it at its next step, with
+//! the result.
 
 use super::*;
 
@@ -127,32 +128,16 @@ impl AgentRunner<'_> {
                 threads,
             });
         };
-        let settled = LeadCall::wait_on(
+        // A message of the user does not end the wait: the run takes it at its next step,
+        // with the result (`take_messages`).
+        LeadCall::wait_on(
             host,
             self.workspace_root,
             &wait,
             thread.cancel.as_ref(),
             &mut on_waiting,
-        );
-        let message = async {
-            match self.saver {
-                Some(saver) => saver.message_waits(thread).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            biased;
-            result = settled => result,
-            () = message => {
-                let rows = host.rows()?;
-                let watched: Vec<&ThreadSummary> = rows
-                    .iter()
-                    .filter(|r| wait.ids.contains(&r.header.id))
-                    .collect();
-                let head = "wait ended: the user sent a message, which follows; your threads go on";
-                Ok(LeadCall::wait_report(host, self.workspace_root, &watched, head))
-            }
-        }
+        )
+        .await
     }
 
     /// The saved wait of a lead whose run stopped inside `wait_threads` (a restart): the

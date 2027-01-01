@@ -495,8 +495,9 @@ impl TuiThreads {
                     cancel: Some(&cancel),
                     host: &SystemHost,
                     mcp: server.as_ref().map(|s| &s.mcp),
-                    // The lead waits for the end of this run.
-                    background: false,
+                    // The user's messages reach the child during a tool call, and the turn
+                    // stays open while a command it moved to the background runs.
+                    background: true,
                 }
                 .run(events_tx);
                 let forward = {
@@ -648,11 +649,15 @@ impl TuiThreads {
         true
     }
 
-    /// True when the next queued message may start after a run that ended so. Not once the
-    /// user stopped the child: a stop that comes as the run ends would else cancel the
-    /// next message.
+    /// True when the next queued message may start after a run that ended so: every end
+    /// but a pause for an approval and a stop of the user. Not once the user stopped the
+    /// child: a stop that comes as the run ends would else cancel the next message.
     fn drains<E>(end: &Result<RunEnd, E>, cancel: &RunCancel) -> bool {
-        !cancel.is_cancelled() && matches!(end, Ok(end) if ThreadQueue::drains_after(end))
+        !cancel.is_cancelled()
+            && match end {
+                Ok(RunEnd::Paused(_) | RunEnd::Cancelled) => false,
+                Ok(_) | Err(_) => true,
+            }
     }
 
     /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
