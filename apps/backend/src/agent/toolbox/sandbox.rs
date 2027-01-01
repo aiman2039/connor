@@ -210,15 +210,21 @@ impl Sandbox {
     /// error: other programs print "Operation not permitted" for their own reasons. A line
     /// about a secret file does not count: that refusal is the policy, so the user is not
     /// asked to run the command without the sandbox.
+    ///
+    /// Some programs print only the kind of the error, `PermissionDenied`. It counts for
+    /// Seatbelt, but not beside "Permission denied": that is a file mode, not the sandbox.
     pub fn blocked_write(self, output: &str) -> bool {
-        let error = match self {
-            Self::Seatbelt => "Operation not permitted",
-            Self::Bubblewrap => "Read-only file system",
-            Self::None => return false,
+        let refused = |line: &str| match self {
+            Self::Seatbelt => {
+                line.contains("Operation not permitted")
+                    || (line.contains("PermissionDenied") && !line.contains("Permission denied"))
+            }
+            Self::Bubblewrap => line.contains("Read-only file system"),
+            Self::None => false,
         };
         output
             .lines()
-            .any(|line| line.contains(error) && !Self::names_secret(line))
+            .any(|line| refused(line) && !Self::names_secret(line))
     }
 
     fn names_secret(line: &str) -> bool {
@@ -544,6 +550,20 @@ mod tests {
         assert!(Sandbox::Bubblewrap.blocked_write(erofs));
         assert!(!Sandbox::Bubblewrap.blocked_write(eperm));
         assert!(!Sandbox::None.blocked_write(eperm));
+    }
+
+    #[test]
+    fn a_bare_permission_denied_kind_is_a_blocked_write() {
+        let kind = "not checked: .: PermissionDenied";
+        assert!(Sandbox::Seatbelt.blocked_write(kind));
+        assert!(!Sandbox::Bubblewrap.blocked_write(kind));
+        for line in [
+            "Os { code: 13, kind: PermissionDenied, message: \"Permission denied\" }",
+            "cat: a: Permission denied",
+            "open .env: PermissionDenied",
+        ] {
+            assert!(!Sandbox::Seatbelt.blocked_write(line), "{line}");
+        }
     }
 
     #[test]
