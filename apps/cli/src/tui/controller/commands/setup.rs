@@ -269,7 +269,7 @@ impl Controller {
         );
     }
 
-    /// Esc in the list of components: back to the whole preview.
+    /// Shows the whole preview again: after Esc in the list of components or a failed write.
     pub(in crate::tui::controller) fn show_init_preview(&mut self) {
         if let InitState::Preview(preview) = &self.init {
             let (view, panel) = Self::auto_window(preview);
@@ -664,13 +664,20 @@ impl Controller {
     /// "Write it" under the `/init` proposal.
     pub(in crate::tui::controller) fn write_proposal(&mut self) -> Result<(), String> {
         let proposal = match std::mem::take(&mut self.init) {
-            InitState::Preview(preview) => {
+            InitState::Preview(mut preview) => {
                 let follow = if preview.setup {
                     " Repeat /init --auto --refresh to analyze the new components."
                 } else {
                     ""
                 };
-                let count = preview.apply()?;
+                let count = match preview.apply() {
+                    Ok(count) => count,
+                    Err(err) => {
+                        self.init = InitState::Preview(preview);
+                        self.show_init_preview();
+                        return Err(err);
+                    }
+                };
                 self.app.transcript.notice(format!(
                     "/init wrote {count} files in the main checkout.{follow}"
                 ));

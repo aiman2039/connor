@@ -314,6 +314,52 @@ async fn esc_in_the_component_list_and_a_failed_write_keep_the_preview() {
     assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_apply_of_all_changes_keeps_what_is_not_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = repo();
+    let mut c = controller(&root, json!([]));
+    let (a, b) = (root.join("a/.connor.md"), root.join("b/.connor.md"));
+    let before = std::fs::read_to_string(&a).unwrap();
+    let mut draft = Draft::new(&root, true);
+    draft.write("a/.connor.md", "new a\n").unwrap();
+    draft.write("b/.connor.md", "new b\n").unwrap();
+    c.init = InitState::Preview(AutoPreview::of_draft(draft));
+    c.show_init_preview();
+    let flash = |c: &Controller| c.app.flash.clone().unwrap_or_default();
+    let shown = |c: &Controller| c.app.overlay.as_ref().unwrap().lines.join("\n");
+
+    // A file changed since the preview: nothing is written and both changes stay.
+    std::fs::write(&a, "owner edit").unwrap();
+    c.choose("Apply changes").unwrap();
+    assert!(flash(&c).contains("changed since preview"), "{}", flash(&c));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "owner edit");
+    let view = shown(&c);
+    assert!(view.contains("+new a") && view.contains("+new b"), "{view}");
+
+    // The second write fails: the first file is written, and only the second change stays.
+    std::fs::write(&a, before).unwrap();
+    let mode = |mode| {
+        let to = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(root.join("b"), to).unwrap();
+    };
+    mode(0o555);
+    c.choose("Apply changes").unwrap();
+    mode(0o755);
+    assert!(flash(&c).contains("Wrote 1 files"), "{}", flash(&c));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "new a\n");
+    let view = shown(&c);
+    assert!(
+        !view.contains("+new a") && view.contains("+new b"),
+        "{view}"
+    );
+
+    c.choose("Apply changes").unwrap();
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "new b\n");
+    assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_run_of_the_old_thread_starts_while_a_new_one_is_set_up() {
     let dir = connor_backend::scope::TestRepo::new("tui-starting").canonical();

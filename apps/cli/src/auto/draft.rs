@@ -81,7 +81,7 @@ impl Draft {
             .get(&path)
             .cloned()
             .ok_or_else(|| format!("{folder} has no change"))?;
-        let one = Self {
+        let mut one = Self {
             root: self.root.clone(),
             dry_run: self.dry_run,
             changes: BTreeMap::from([(path.clone(), change)]),
@@ -191,8 +191,9 @@ impl Draft {
         }
     }
 
-    /// Check every target before writing the first file.
-    pub fn apply_preview(self) -> Result<usize, String> {
+    /// Checks every target before it writes the first file. A change leaves the draft when its
+    /// file is written, so after an error the rest can be tried again.
+    pub fn apply_preview(&mut self) -> Result<usize, String> {
         for (path, change) in &self.changes {
             let mut full = self.root.clone();
             for part in Path::new(path).components() {
@@ -210,14 +211,20 @@ impl Draft {
                 Err(e) => return Err(format!("{path}: {e}")),
             };
             if current != change.before {
-                return Err(format!("{path} changed since preview. Run /init again."));
+                return Err(format!(
+                    "{path} changed since preview. Restore it, or drop the changes and run /init again."
+                ));
             }
         }
-        for (index, (path, change)) in self.changes.iter().enumerate() {
-            AtomicFile::write(&self.root.join(path), change.after.as_bytes())
-                .map_err(|e| format!("Wrote {index} files before {path} failed: {e}"))?;
+        let mut count = 0;
+        while let Some(entry) = self.changes.first_entry() {
+            let path = entry.key();
+            AtomicFile::write(&self.root.join(path), entry.get().after.as_bytes())
+                .map_err(|e| format!("Wrote {count} files before {path} failed: {e}"))?;
+            entry.remove();
+            count += 1;
         }
-        Ok(self.changes.len())
+        Ok(count)
     }
 
     /// The changed files, sorted.

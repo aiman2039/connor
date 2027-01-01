@@ -55,7 +55,7 @@ The TUI shows progress and reviews the final contracts before it offers the diff
 When a review rejects prose, the model makes small corrections, and all source ranges of the component are reviewed again with the new text. The correction stays only when all of them pass.
 A correction never changes the checked block or a generated section. What is not corrected shows as drift, most severe first.
 Choose **Apply changes** to write the displayed files, **Apply one component…** to write one contract, or **Drop changes** to discard them.
-Esc in the list of components goes back to the whole preview. A contract that could not be written stays in the preview.
+Esc in the list of components goes back to the whole preview. A file that could not be written stays in the preview, also after **Apply changes**, so you can try again.
 The TUI saves range analyses and successful final reviews in `.connor-state/`. A review is skipped for each range that this contract already passed. Line numbers do not count, so an edit above a range does not repeat its review.
 Use `--instance ID` for a configured CLI provider.
 This sends eligible source, tests, documentation and manifests to the provider.
