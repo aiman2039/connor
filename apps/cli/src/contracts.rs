@@ -677,13 +677,21 @@ impl Contracts {
             };
             draft.write(&path, &new)?;
         }
-        if refresh && gaps.is_empty() {
+        // `update_child` reads the child's contract as it is now, so a gap elsewhere does not
+        // matter: only a child without valid evidence stops the update, with a message.
+        if refresh {
             for (parent, child) in &self.ancestors {
+                let path = Draft::spec_path(parent);
                 if held.contains(child) {
+                    let _ = writeln!(log, "{path}: not updated, {child} did not pass its review");
                     break;
                 }
-                let path = Draft::spec_path(parent);
-                let Some(old) = draft.read(&path) else { break };
+                let Some(old) = draft.read(&path) else {
+                    let reason = format!("missing {path}: no child evidence updated in it");
+                    let _ = writeln!(log, "{reason}");
+                    gaps.push(reason);
+                    break;
+                };
                 let updated = draft.read(&Draft::spec_path(child)).and_then(|text| {
                     Self::update_child(ChildUpdate {
                         parent: &old,

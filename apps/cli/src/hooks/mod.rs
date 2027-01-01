@@ -30,6 +30,16 @@ pub enum HooksCommands {
     },
 }
 
+impl HooksCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Install(args) => args.root.as_deref(),
+            Self::Uninstall { root } => root.as_deref(),
+        }
+    }
+}
+
 #[derive(clap::Args)]
 pub struct InstallArgs {
     /// Run the check before each commit instead of each push.

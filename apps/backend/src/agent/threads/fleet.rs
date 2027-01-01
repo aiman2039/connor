@@ -285,7 +285,13 @@ impl FleetPlan {
             self.workers.get(after - 1).map_or("", |w| &w.component)
         );
         let Some(row) = Self::thread(rows, lead, after) else {
-            return Some(format!("waits for {name}"));
+            return Some(if self.is_lost(rows, lead, after) {
+                format!(
+                    "{name} was deleted; the lead's / menu starts this one without it, or cancels it"
+                )
+            } else {
+                format!("waits for {name}")
+            });
         };
         match (row.status, row.ended) {
             (ThreadRunStatus::Working | ThreadRunStatus::Blocked, _) | (_, None) => {
@@ -311,6 +317,46 @@ impl FleetPlan {
                 format!("{}: {why}", worker.component)
             })
             .collect()
+    }
+
+    /// Worker `number` started and its thread is deleted.
+    fn is_lost(&self, rows: &[ThreadSummary], lead: &str, number: usize) -> bool {
+        self.workers.get(number - 1).is_some_and(|w| w.started)
+            && Self::thread(rows, lead, number).is_none()
+    }
+
+    /// The workers that wait for a deleted one: only the user can end that wait, with
+    /// [`Self::start_without`] or [`Self::cancel_waiting`].
+    pub fn stuck(&self, rows: &[ThreadSummary], lead: &str) -> Vec<usize> {
+        self.pending(rows, lead)
+            .filter(|(_, worker)| {
+                worker
+                    .after
+                    .is_some_and(|after| self.is_lost(rows, lead, after))
+            })
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// The workers `stuck` no longer wait: they start from the commit of the lead.
+    pub fn start_without(&mut self, stuck: &[usize]) {
+        for number in stuck {
+            if let Some(worker) = self.workers.get_mut(number - 1) {
+                worker.after = None;
+            }
+        }
+    }
+
+    /// The workers `stuck`, and the ones that wait for them, never start.
+    pub fn cancel_waiting(&mut self, stuck: &[usize]) {
+        let cancelled: Vec<usize> = (1..=self.workers.len())
+            .filter(|number| {
+                stuck.contains(number) || self.before(*number).iter().any(|n| stuck.contains(n))
+            })
+            .collect();
+        for number in cancelled {
+            self.mark_started(number);
+        }
     }
 
     fn pending<'p>(
@@ -505,5 +551,29 @@ mod tests {
             None,
             "a deleted worker stays gone"
         );
+    }
+
+    #[test]
+    fn a_worker_that_waits_for_a_deleted_one_starts_without_it_or_is_cancelled() {
+        let dir = repo();
+        let text = format!("{TEXT}\n## Worker 8\ncomponent: a\nafter: 7\ntask: Check it.\n");
+        let mut plan = FleetPlan::parse(&text).unwrap();
+        assert!(plan.stuck(&[], "lead").is_empty(), "nothing started yet");
+        plan.mark_started(1);
+        let done = row(1, ThreadRunStatus::Done, Some(RunOutcome::Done));
+        assert!(plan.stuck(&[done], "lead").is_empty());
+        let waiting = plan.waiting(Some(&dir), &[], "lead");
+        assert!(
+            waiting[0].contains("worker 1 (a) was deleted"),
+            "{waiting:?}"
+        );
+        let stuck = plan.stuck(&[], "lead");
+        assert_eq!(stuck, [2]);
+        let mut without = plan.clone();
+        without.start_without(&stuck);
+        assert_eq!(without.next(&dir, &[], "lead").unwrap().number, 2);
+        plan.cancel_waiting(&stuck);
+        assert!(plan.waiting(None, &[], "lead").is_empty());
+        assert_eq!(plan.next(&dir, &[], "lead"), None);
     }
 }

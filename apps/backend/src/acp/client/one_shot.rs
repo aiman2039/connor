@@ -33,7 +33,7 @@ impl CliOneShot {
     pub fn new(launch: CliLaunch) -> Self {
         let mut launch = launch;
         if launch.driver == crate::llm::InstanceDriver::CursorCli {
-            launch.argv.insert(1, "--trust".to_string());
+            launch.trust_cursor();
             launch.mode = "ask".to_string();
         }
         Self {
@@ -163,6 +163,29 @@ mod tests {
 
     use super::*;
     use crate::llm::InstanceDriver;
+
+    #[test]
+    fn cursors_trust_option_goes_to_the_agent_and_not_to_a_wrapper() {
+        let argv = |words: &[&str]| {
+            let launch = CliLaunch {
+                instance: "cursor".to_string(),
+                driver: InstanceDriver::CursorCli,
+                argv: words.iter().map(ToString::to_string).collect(),
+                env: BTreeMap::new(),
+                mode: "agent".to_string(),
+                model: None,
+                preferred_models: Vec::new(),
+                effort: None,
+            };
+            CliOneShot::new(launch).launch.argv.join(" ")
+        };
+        assert_eq!(argv(&["cursor-agent", "acp"]), "cursor-agent --trust acp");
+        assert_eq!(
+            argv(&["env", "X=1", "cursor-agent", "acp"]),
+            "env X=1 cursor-agent --trust acp"
+        );
+        assert_eq!(argv(&["my-cursor"]), "my-cursor --trust");
+    }
 
     #[tokio::test]
     async fn an_ask_that_does_not_end_in_time_is_an_error_and_never_an_answer() {

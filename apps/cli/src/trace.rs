@@ -52,6 +52,15 @@ pub enum TraceCommands {
     },
 }
 
+impl TraceCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Import { root, .. } | Self::Verify { root, .. } => root.as_deref(),
+        }
+    }
+}
+
 pub struct TraceCommand;
 
 impl TraceCommand {

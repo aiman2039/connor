@@ -550,6 +550,93 @@ async fn an_attached_image_goes_with_the_prompt() {
     }
 }
 
+/// A server that a worker leaves open keeps its turn only for a while, and the lead's
+/// messages join the turn meanwhile.
+#[tokio::test]
+async fn a_worker_hears_its_lead_during_background_work_and_ends_when_it_is_quiet() {
+    use connor_backend::acp::client::CliInbox;
+    use connor_backend::agent::{NewQueued, QueuedFrom, ThreadQueue};
+
+    let repo = repo("worker");
+    let store = ThreadStore::new(&repo.root);
+    let header = ThreadHeader {
+        title: None,
+        id: "worker1".to_string(),
+        goal: String::new(),
+        provider: "cli:fake".to_string(),
+        model: "claude-cli".to_string(),
+        effort: None,
+        created_ms: 1,
+        origin: ThreadOrigin::Spawned {
+            parent: "lead".to_string(),
+            call: "s1".to_string(),
+        },
+        worktree: None,
+        archived: false,
+        orchestrate: false,
+        wake_on_child_done: false,
+        prompted_by_call: None,
+    };
+    let thread = AgentThread::new(header.id.clone(), "a".to_string(), String::new());
+    store.create(&header, &thread).unwrap();
+    let message = NewQueued {
+        lead: Some("lead".to_string()),
+        call: Some("p1".to_string()),
+        ..NewQueued::new("how is it?", QueuedFrom::Lead)
+    };
+    ThreadQueue::open(&store).push("worker1", message).unwrap();
+    let inbox = CliInbox::new(&repo.root, "worker1").for_worker(std::time::Duration::from_secs(1));
+    let scope = CliScope::new(&repo.root, "a").unwrap();
+    let launch = launch("background");
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let cancel = RunCancel::new();
+    let run = CliTurn {
+        launch: &launch,
+        scope: &scope,
+        resume: None,
+        prompt: "go",
+        images: &[],
+        cancel: Some(&cancel),
+        quota_root: None,
+        mcp: None,
+        inbox: Some(&inbox),
+        background: true,
+    }
+    .run(tx);
+    let collect = async {
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            if let CliEvent::Agent(event) = event {
+                events.push(event);
+            }
+        }
+        events
+    };
+    let (end, events) = tokio::time::timeout(std::time::Duration::from_secs(40), async {
+        tokio::join!(run, collect)
+    })
+    .await
+    .expect("the turn ends by itself");
+    assert!(!end.unwrap().cancelled);
+    let said = messages(&events).join("\n");
+    assert!(said.contains("heard: how is it?"), "{said}");
+    assert!(
+        ThreadQueue::open(&store)
+            .items("worker1")
+            .unwrap()
+            .is_empty()
+    );
+    let saved = store.header("worker1").unwrap();
+    assert_eq!(saved.prompted_by_call.as_deref(), Some("p1"));
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Notice { text }
+            if text.contains("stopped in the background: `npm test` (no activity for"))),
+        "{events:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_missing_adapter_is_a_start_error() {
     let repo = repo("missing");

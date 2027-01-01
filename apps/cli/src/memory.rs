@@ -1,7 +1,7 @@
 //! `connor memory add|list`: the repo's memory file (`MEMORY.md` at the repo root), one line
 //! per thing the agent must keep. It is in the system prompt of every thread of the repo.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Subcommand;
@@ -28,6 +28,15 @@ pub(crate) enum MemoryCommands {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+}
+
+impl MemoryCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Add { root, .. } | Self::List { root } => root.as_deref(),
+        }
+    }
 }
 
 pub(crate) struct MemoryCommand;

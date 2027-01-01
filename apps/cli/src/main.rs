@@ -432,17 +432,9 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(EXIT_FAILURE);
     };
-    let settings_root = match &command {
-        Commands::Chat(args) => args.root.clone(),
-        Commands::Tui(args) => args.root.clone(),
-        Commands::Context(args) => args.root.clone(),
-        Commands::Usage(args) => args.root.clone(),
-        Commands::Doctor(args) => args.root.clone(),
-        _ => None,
-    };
     // `doctor` reports a settings file that is not valid; it does not stop on it.
     let lenient = matches!(command, Commands::Doctor(_));
-    let loaded = ConfigCommand::init(settings_root.as_deref());
+    let loaded = ConfigCommand::init(command.root());
     let result = loaded
         .or_else(|err| lenient.then_some(()).ok_or(err))
         .and_then(|()| {
@@ -456,7 +448,43 @@ fn main() -> ExitCode {
     })
 }
 
+impl SpecCommands {
+    fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Mermaid { root, .. } | Self::Migrate { root } | Self::Replay { root, .. } => {
+                root.as_deref()
+            }
+        }
+    }
+}
+
 impl Commands {
+    /// `--root`: the settings of that repo apply, not those of the current folder. Every
+    /// command is named, so a new one cannot forget it.
+    fn root(&self) -> Option<&Path> {
+        match self {
+            // `--explain` prints a page and reads no repo.
+            Commands::Check(args) if args.explain.is_some() => None,
+            Commands::Check(args) => args.root.as_deref(),
+            Commands::Chat(args) => args.root.as_deref(),
+            Commands::Tui(args) => args.root.as_deref(),
+            Commands::Context(args) => args.root.as_deref(),
+            Commands::Init(args) => args.root.as_deref(),
+            Commands::Spec(command) => command.root(),
+            Commands::Api(command) => command.root(),
+            Commands::Trace(command) => command.root(),
+            Commands::Approve(args) => args.root.as_deref(),
+            Commands::Hooks(command) => command.root(),
+            Commands::Config(command) => command.root(),
+            Commands::Usage(args) => args.root.as_deref(),
+            Commands::Tools(command) => command.root(),
+            Commands::Memory(command) => command.root(),
+            Commands::Worktree(command) => command.root(),
+            Commands::Doctor(args) => args.root.as_deref(),
+            Commands::Acp(_) | Commands::Providers | Commands::State(_) => None,
+        }
+    }
+
     fn run(self) -> Result<ExitCode, String> {
         match self {
             Commands::Config(command) => ConfigCommand::execute(&command),

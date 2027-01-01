@@ -174,6 +174,16 @@ impl Controller {
                 ThreadAct::ResumeFleet,
             ));
         }
+        if self.fleet_stuck(&id) {
+            options.push(option(
+                "Start what waits for a deleted worker",
+                ThreadAct::FleetWithout,
+            ));
+            options.push(option(
+                "Cancel what waits for a deleted worker",
+                ThreadAct::FleetCancel,
+            ));
+        }
         if matches!(swarm, Some(SwarmRow::Lead(_)))
             && let Some(header) = header.as_ref().filter(|h| h.orchestrate)
         {
@@ -270,6 +280,8 @@ impl Controller {
                 self.resume_fleet(id);
                 Ok(())
             }
+            ThreadAct::FleetWithout => self.end_fleet_wait(id, true),
+            ThreadAct::FleetCancel => self.end_fleet_wait(id, false),
             ThreadAct::AskStopChildren => self.ask_stop(id, false),
             ThreadAct::AskStopTree => self.ask_stop(id, true),
             ThreadAct::StopChildren => {

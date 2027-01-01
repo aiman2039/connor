@@ -10,19 +10,21 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use connor_backend::acp::client::{CliEvent, CliThreadTurn};
 use connor_backend::agent::cli_delegate::{
     DELEGATE_WAIT, DelegateServer, ProposedPlan, TurnDelegates,
 };
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, Approval, ChildEnd, CliStates, DecideInput, Decision, HostFuture,
-    LeadWake, ModelFallback, NewQueued, NewWorktree, ProposalHelpers, QueueOutcome, QueuedFrom,
-    RunCancel, RunEnd, RunLimits, SpawnedThread, ThreadHeader, ThreadHost, ThreadLock,
-    ThreadOrigin, ThreadQueue, ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore,
-    ThreadSummary, TodoHelpers, TodoItem, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, ChildEnd, CliStates, DecideInput, Decision,
+    DeleteInput, HostFuture, LeadWake, ModelFallback, NewQueued, NewWorktree, ProposalHelpers,
+    QueueOutcome, QueuedFrom, RunCancel, RunEnd, RunLimits, RunOutcome, SpawnedThread,
+    ThreadHeader, ThreadHost, ThreadLifecycle, ThreadLock, ThreadOrigin, ThreadQueue,
+    ThreadRunStatus, ThreadSaver, ThreadSpawn, ThreadStore, ThreadSummary, TodoHelpers, TodoItem,
+    WorktreeHelpers,
 };
 use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{ApiAccount, ModelPool, ProviderInstances, SystemHost};
@@ -69,6 +71,10 @@ struct HostRuns {
     /// The run of the open thread, which the bridge runs.
     open: Mutex<Option<RunCancel>>,
     signal: watch::Sender<u64>,
+    /// Connor ends: no run starts any more. Written while `runs` is locked.
+    closing: AtomicBool,
+    /// Children whose last run could not be saved, and when (ms): the log does not say so.
+    unsaved: Mutex<HashMap<String, u64>>,
     /// Leads with wake on child done (#780) whose child ended here: when their wake may
     /// start (the end plus `LeadWake::SETTLE`, so children that end close together join).
     wakes: Mutex<HashMap<String, Instant>>,
@@ -85,6 +91,29 @@ impl HostRuns {
 
     fn open(&self) -> MutexGuard<'_, Option<RunCancel>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts the run of child `id` on the list. Refused once Connor ends: nothing would stop
+    /// that run.
+    fn begin(&self, id: &str, run: ChildRun) -> Result<(), String> {
+        let mut runs = self.lock();
+        self.open_for_runs()?;
+        runs.insert(id.to_string(), run);
+        drop(runs);
+        self.unsaved().remove(id);
+        self.bump();
+        Ok(())
+    }
+
+    fn open_for_runs(&self) -> Result<(), String> {
+        if self.closing.load(Ordering::SeqCst) {
+            return Err("Connor is quitting and starts nothing new".to_string());
+        }
+        Ok(())
+    }
+
+    fn unsaved(&self) -> MutexGuard<'_, HashMap<String, u64>> {
+        self.unsaved.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn bump(&self) {
@@ -140,6 +169,8 @@ impl TuiThreads {
                 asks: Mutex::default(),
                 open: Mutex::default(),
                 signal: watch::Sender::new(0),
+                closing: AtomicBool::new(false),
+                unsaved: Mutex::default(),
                 wakes: Mutex::default(),
             }),
         }
@@ -175,8 +206,16 @@ impl TuiThreads {
     pub fn mark(&self, rows: &mut [ThreadSummary]) {
         let runs = self.runs.lock();
         let asks = self.runs.asks();
+        let unsaved = self.runs.unsaved();
         let now = Instant::now();
         for row in rows {
+            if unsaved
+                .get(&row.header.id)
+                .is_some_and(|at| row.last_ms <= *at)
+            {
+                row.status = ThreadRunStatus::Error;
+                row.ended = Some(RunOutcome::Failed);
+            }
             if let Some(run) = runs.get(&row.header.id) {
                 row.interrupted_wait = false;
                 if asks.contains_key(&row.header.id) {
@@ -201,6 +240,7 @@ impl TuiThreads {
     /// The user's message to the child `id`, which is not open here. A run that goes on, or
     /// a request that waits, keeps it in the child's queue; else a run starts with it.
     pub fn message(&self, id: &str, text: &str) -> Result<QueueOutcome, String> {
+        self.runs.open_for_runs()?;
         let store = self.store();
         let header = store.header(id).map_err(|err| err.to_string())?;
         // Held until the message is in: a run that ends now takes it or is off the list.
@@ -244,10 +284,11 @@ impl TuiThreads {
         stopped
     }
 
-    /// Quitting: cancels every child run here (each saves when it stops). A CLI turn that
+    /// Quitting: no run starts from now on, and every child run here is cancelled (each saves when it stops). A CLI turn that
     /// waits for the user's answer is denied, so its agent can end the turn.
     pub fn stop_all(&self) {
         let runs = self.runs.lock();
+        self.runs.closing.store(true, Ordering::SeqCst);
         for (id, run) in runs.iter() {
             drop(self.runs.take_ask(id));
             run.cancel.cancel();
@@ -325,15 +366,14 @@ impl TuiThreads {
         let cancel = RunCancel::new();
         thread.cancel = Some(cancel.clone());
         let beat = Arc::new(Mutex::new(WorkerBeat::new(Instant::now())));
-        self.runs.lock().insert(
-            header.id.clone(),
+        self.runs.begin(
+            &header.id,
             ChildRun {
                 lead,
                 cancel: cancel.clone(),
                 beat: Arc::clone(&beat),
             },
-        );
-        self.runs.bump();
+        )?;
         let runs = Arc::clone(&self.runs);
         let task_id = header.id.clone();
         let task_beat = Arc::clone(&beat);
@@ -382,10 +422,11 @@ impl TuiThreads {
                         Box::pin(runner.decide(input, &mut on_event)).await
                     }
                 };
-                let _ = saver.save(&mut thread);
+                let end =
+                    Self::save_end(&saver, &mut thread, end.map_err(|e| e.to_string()), &runs);
                 let drains = Self::drains(&end, &cancel);
                 ended = ChildEnd::of(&end);
-                match Self::next_queued(&root, &header.id, drains, lock, &runs) {
+                match Self::next_queued(&root, &mut thread, drains, lock, &runs) {
                     Some((next, text)) => {
                         lock = next;
                         job = ChildJob::Send(text);
@@ -425,15 +466,14 @@ impl TuiThreads {
         let cancel = RunCancel::new();
         thread.cancel = Some(cancel.clone());
         let beat = Arc::new(Mutex::new(WorkerBeat::new(Instant::now())));
-        self.runs.lock().insert(
-            header.id.clone(),
+        self.runs.begin(
+            &header.id,
             ChildRun {
                 lead,
                 cancel: cancel.clone(),
                 beat: Arc::clone(&beat),
             },
-        );
-        self.runs.bump();
+        )?;
         let task_id = header.id.clone();
         let task_beat = Arc::clone(&beat);
         let host = self.host();
@@ -575,10 +615,10 @@ impl TuiThreads {
                         Err(err.to_string())
                     }
                 };
-                let _ = saver.save(&mut thread);
+                let result = Self::save_end(&saver, &mut thread, result, &runs);
                 let drains = Self::drains(&result, &cancel);
                 ended = ChildEnd::of(&result);
-                match Self::next_queued(&root, &id, drains, lock, &runs) {
+                match Self::next_queued(&root, &mut thread, drains, lock, &runs) {
                     Some((next, next_text)) => {
                         lock = next;
                         text = next_text;
@@ -637,9 +677,12 @@ impl TuiThreads {
         // When this fails, the list still shows an error: the log has a run without an end.
         if lock.is_ok()
             && let Ok((_, mut thread, saved)) = store.load(id)
-            && thread.close_crashed(reason).is_ok()
         {
-            let _ = store.save(&mut thread, saved);
+            // A queue file that cannot be read stays as it is: nothing of it is lost.
+            let _ = ThreadQueue::open(&store).settle(&mut thread);
+            if thread.close_crashed(reason).is_ok() {
+                let _ = store.save(&mut thread, saved);
+            }
         }
         let mut map = runs.lock();
         if !ours(&map) {
@@ -649,6 +692,24 @@ impl TuiThreads {
         drop(map);
         runs.drop_ask(id);
         true
+    }
+
+    /// Saves the thread of a run that ended so. A save that fails is the end of the run: an
+    /// error, so the queue is kept and the lead hears of it.
+    fn save_end(
+        saver: &ThreadSaver,
+        thread: &mut AgentThread,
+        end: Result<RunEnd, String>,
+        runs: &HostRuns,
+    ) -> Result<RunEnd, String> {
+        let Err(err) = saver.save(thread) else {
+            return end;
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        runs.unsaved().insert(thread.id.clone(), now);
+        Err(format!("cannot save the thread: {err}"))
     }
 
     /// True when the next queued message may start after a run that ended so: every end
@@ -701,18 +762,28 @@ impl TuiThreads {
     /// lock ends while the queue is held, so a message queued now starts a new run.
     fn next_queued(
         root: &std::path::Path,
-        id: &str,
+        thread: &mut AgentThread,
         drains: bool,
         lock: ThreadLock,
         runs: &HostRuns,
     ) -> Option<(ThreadLock, String)> {
         let store = ThreadStore::new(root);
         let queue = ThreadQueue::open(&store);
-        let next = if drains {
-            queue.take_first(id).ok().flatten()
-        } else {
-            None
-        };
+        // The file keeps the message that starts until the run saved the thread with it.
+        let next = queue
+            .settle(thread)
+            .and_then(|()| {
+                // A lead's wake notes wait for the user after too many in a row.
+                if drains && !queue.wakes_spent(&thread.id)? {
+                    queue.start_first(thread)
+                } else {
+                    Ok(None)
+                }
+            })
+            // A queue file that cannot be read stays as it is, and its thread says so when
+            // it is open.
+            .unwrap_or_default();
+        let id = thread.id.as_str();
         let Some(item) = next else {
             // Off the list before the lock ends, so a new run never sees both.
             runs.lock().remove(id);
@@ -808,6 +879,7 @@ impl TuiThreads {
     }
 
     async fn start(&self, mut spawn: ThreadSpawn) -> Result<SpawnedThread, String> {
+        self.runs.open_for_runs()?;
         self.choose_model(&mut spawn)?;
         let ThreadSpawn {
             mut header,
@@ -839,11 +911,24 @@ impl TuiThreads {
             branch: header.worktree.as_ref().map(|wt| wt.branch.clone()),
             model: format!("{}/{}", header.provider, header.model),
         };
-        self.launch(lock, header, ChildJob::Send(prompt))?;
+        if let Err(mut reason) = self.launch(lock, header, ChildJob::Send(prompt)) {
+            // Connor quit meanwhile: a thread without a run would count as started.
+            if self.runs.open_for_runs().is_err()
+                && let Err(err) = ThreadLifecycle::delete(DeleteInput {
+                    root: &self.input.root,
+                    id: &spawned.id,
+                    force: true,
+                })
+            {
+                reason = format!("{reason}; the unused thread {} is left: {err}", spawned.id);
+            }
+            return Err(reason);
+        }
         Ok(spawned)
     }
 
     fn follow_up(&self, id: &str, call: &str, prompt: String) -> Result<(), String> {
+        self.runs.open_for_runs()?;
         let store = self.store();
         // A run that started since the lead looked (here, the user, another process) keeps it.
         let lock = store
@@ -864,6 +949,7 @@ impl TuiThreads {
     /// A lead's prompt for a busy child (#781): queued, or started at once when the child
     /// has no run anywhere, nothing queued and no request waiting for the user.
     fn enqueue(&self, id: &str, call: &str, prompt: String) -> Result<QueueOutcome, String> {
+        self.runs.open_for_runs()?;
         let store = self.store();
         let header = store.header(id).map_err(|err| err.to_string())?;
         let new = NewQueued {
@@ -1115,6 +1201,97 @@ mod tests {
         let (_, thread, _) = store.load("kid").unwrap();
         let said = format!("{:?}", thread.notices);
         assert!(said.contains("a fault in Connor"), "{said}");
+    }
+
+    /// A saved child `kid` of `lead`.
+    fn saved_kid(host: &TuiThreads) -> (ThreadHeader, AgentThread, usize) {
+        let store = host.store();
+        let origin = ThreadOrigin::Spawned {
+            parent: "lead".to_string(),
+            call: "s1".to_string(),
+        };
+        let header = row("kid", origin).header;
+        let thread = AgentThread::new("kid".into(), ".".into(), "g".into());
+        store.create(&header, &thread).unwrap();
+        store.load("kid").unwrap()
+    }
+
+    #[tokio::test]
+    async fn no_child_starts_once_connor_quits() {
+        let (_repo, host) = host();
+        let (header, thread, _) = saved_kid(&host);
+        host.stop_all();
+        let lock = host.store().lock("kid").unwrap();
+        let err = host
+            .launch(lock, header.clone(), ChildJob::Send("go".to_string()))
+            .unwrap_err();
+        assert!(err.contains("quitting"), "{err}");
+        assert!(host.idle());
+        assert!(host.message("kid", "go").is_err());
+        let spawn = ThreadSpawn {
+            header: ThreadHeader {
+                id: "late".to_string(),
+                ..header
+            },
+            model: None,
+            thread,
+            prompt: "do".to_string(),
+            from_branch: None,
+        };
+        assert!(host.start(spawn).await.is_err());
+        assert!(host.store().header("late").is_err(), "no thread is left");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_that_cannot_be_saved_ends_with_an_error_and_keeps_its_queue() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_repo, host) = host();
+        let (_, mut thread, saved) = saved_kid(&host);
+        let store = host.store();
+        ThreadQueue::open(&store)
+            .push("kid", NewQueued::new("next", QueuedFrom::Lead))
+            .unwrap();
+        let log = connor_backend::scope::UserState::dir(&host.input.root).join("threads/kid.jsonl");
+        let mode = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&log, mode).unwrap();
+        };
+        mode(0o444);
+        let saver = ThreadSaver::new(host.store(), saved);
+        let done = Ok(RunEnd::Done(connor_backend::llm::StopReason::EndTurn));
+        let end = TuiThreads::save_end(&saver, &mut thread, done, &host.runs);
+        mode(0o644);
+        assert!(end.as_ref().unwrap_err().contains("cannot save the thread"));
+        assert!(!TuiThreads::drains(&end, &RunCancel::new()));
+        let lock = store.lock("kid").unwrap();
+        let next = TuiThreads::next_queued(&host.input.root, &mut thread, false, lock, &host.runs);
+        assert!(next.is_none());
+        assert_eq!(ThreadQueue::open(&store).items("kid").unwrap().len(), 1);
+        let kid = host.rows().unwrap().remove(0);
+        assert_eq!(kid.status, ThreadRunStatus::Error);
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_stays_in_the_file_until_the_run_that_has_it_is_saved() {
+        let (_repo, host) = host();
+        let (_, mut thread, saved) = saved_kid(&host);
+        let store = host.store();
+        ThreadQueue::open(&store)
+            .push("kid", NewQueued::new("do more", QueuedFrom::User))
+            .unwrap();
+        let root = &host.input.root;
+        let lock = store.lock("kid").unwrap();
+        let (lock, text) =
+            TuiThreads::next_queued(root, &mut thread, true, lock, &host.runs).unwrap();
+        assert_eq!(text, "do more");
+        let file = connor_backend::scope::UserState::dir(root).join("threads/kid.queue.json");
+        let in_file = || std::fs::read_to_string(&file).unwrap().contains("do more");
+        assert!(in_file(), "a crash now does not lose it");
+        store.save(&mut thread, saved).unwrap();
+        assert!(TuiThreads::next_queued(root, &mut thread, true, lock, &host.runs).is_none());
+        assert!(!in_file(), "and it does not run again");
     }
 
     #[tokio::test]

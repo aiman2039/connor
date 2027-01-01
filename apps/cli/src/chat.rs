@@ -82,7 +82,7 @@ pub struct ChatArgs {
     /// instance runs its agent CLI instead of Connor's own loop (`--resume <thread>`
     /// continues it in the agent's session); an API instance runs Connor's loop on that
     /// account's own key (with `--model`).
-    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "issue", "list", "diff", "remove_worktree", "fork"])]
+    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "list", "diff", "remove_worktree", "fork"])]
     instance: Option<String>,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
     #[arg(long, hide = true)]
@@ -118,7 +118,22 @@ impl ChatCommand {
         let instance = Self::instance(args)?;
         let cli_instance = instance.is_some() && Self::api_instance(instance.as_deref()).is_none();
         let source = args.resume.as_deref().or(args.fork.as_deref());
-        if cli_instance || Self::is_cli_thread(&store, source) {
+        let cli_source = Self::is_cli_thread(&store, source);
+        if cli_source && (args.llm.provider.is_some() || args.llm.model.is_some()) {
+            return Err("the thread runs on a CLI instance, which has its own model: `--provider` and `--model` do not apply; leave them out".to_string());
+        }
+        if cli_instance && args.issue.is_some() {
+            let id = instance.as_deref().unwrap_or_default();
+            if ModelHelpers::instances()?.get(id).is_none() {
+                return Err(format!(
+                    "no instance `{id}`; `connor providers` lists the configured ones"
+                ));
+            }
+            return Err(format!(
+                "`--issue` does not work on the CLI instance `{id}`; use an API model (`--provider`), or `/issue` in `connor tui`"
+            ));
+        }
+        if cli_instance || cli_source {
             let message = args
                 .message
                 .as_deref()
@@ -306,22 +321,23 @@ impl ChatCommand {
     ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize, Option<String>), String> {
         if let Some(id) = &args.resume {
             let lock = store.lock(id).map_err(|err| err.to_string())?;
-            let (from, mut thread, mut saved) = store.load(id).map_err(|err| err.to_string())?;
-            let header = Self::switch_model(args, store, from.clone())?;
-            // Another provider gets the history handoff (#544).
-            let handoff = HandoffHelpers::switch(root, &from, &header, &mut thread)
-                .map_err(|err| err.to_string())?;
-            if handoff.is_some() {
-                saved = store
-                    .save(&mut thread, saved)
-                    .map_err(|err| err.to_string())?;
-            }
+            let loaded = store.load(id).map_err(|err| err.to_string())?;
+            let (header, thread, saved, handoff) = Self::move_thread(args, store, root, loaded)?;
             return Ok((lock, header, thread, saved, handoff));
         }
         if let Some(id) = &args.fork {
-            let (header, thread, saved) = Self::fork_thread(store, root, id)?;
-            let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
-            return Ok((lock, header, thread, saved, None));
+            // A model that cannot run must not leave a copy.
+            let (source, ..) = store.load(id).map_err(|err| err.to_string())?;
+            let target = Self::switched(args, source.clone())?;
+            if target.provider != source.provider
+                && let Some(account) = ApiAccount::parse(&target.provider)
+            {
+                Self::require_key(args, &account)?;
+            }
+            let forked = Self::fork_thread(store, root, id)?;
+            let lock = store.lock(&forked.0.id).map_err(|err| err.to_string())?;
+            let (header, thread, saved, handoff) = Self::move_thread(args, store, root, forked)?;
+            return Ok((lock, header, thread, saved, handoff));
         }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
@@ -477,12 +493,30 @@ impl ChatCommand {
         ModelHelpers::require_account_key(account)
     }
 
-    /// `--resume` with `--provider` or `--model`: the thread runs on that model from now on.
-    fn switch_model(
+    /// `--resume` or `--fork` with `--provider` or `--model`: the thread runs on that model
+    /// from now on. Another provider gets the history handoff (#544), whose notice is last.
+    fn move_thread(
         args: &ChatArgs,
         store: &ThreadStore,
-        header: ThreadHeader,
-    ) -> Result<ThreadHeader, String> {
+        root: &Path,
+        (from, mut thread, mut saved): (ThreadHeader, AgentThread, usize),
+    ) -> Result<(ThreadHeader, AgentThread, usize, Option<String>), String> {
+        let header = Self::switched(args, from.clone())?;
+        if header != from {
+            store.set_header(&header).map_err(|err| err.to_string())?;
+        }
+        let handoff = HandoffHelpers::switch(root, &from, &header, &mut thread)
+            .map_err(|err| err.to_string())?;
+        if handoff.is_some() {
+            saved = store
+                .save(&mut thread, saved)
+                .map_err(|err| err.to_string())?;
+        }
+        Ok((header, thread, saved, handoff))
+    }
+
+    /// `header` with the model that `--provider` and `--model` name. Writes nothing.
+    fn switched(args: &ChatArgs, header: ThreadHeader) -> Result<ThreadHeader, String> {
         if args.llm.provider.is_none() && args.llm.model.is_none() {
             return Ok(header);
         }
@@ -502,13 +536,11 @@ impl ChatCommand {
         let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);
         let settings = ModelSettings::new(account.provider, model, &effort)
             .map_err(|err| format!("{err} (use --model)"))?;
-        let header = ThreadHeader {
+        Ok(ThreadHeader {
             provider: account.label(),
             model: settings.model,
             ..header
-        };
-        store.set_header(&header).map_err(|err| err.to_string())?;
-        Ok(header)
+        })
     }
 
     /// A client that answers with the turns of a script file (`--scripted`, tests): a

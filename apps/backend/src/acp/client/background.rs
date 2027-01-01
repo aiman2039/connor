@@ -85,6 +85,11 @@ impl BackgroundWork {
         self.turn.is_some()
     }
 
+    /// The last news of the agent or its work.
+    pub fn last_news(&self) -> Instant {
+        self.last
+    }
+
     /// When the agent counts as done, if nothing comes until then.
     pub fn quiet_at(&self) -> Instant {
         self.last + if self.untold { QUIET_UNTOLD } else { QUIET }

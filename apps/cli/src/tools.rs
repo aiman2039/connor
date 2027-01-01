@@ -58,6 +58,16 @@ pub enum ToolsCommands {
     },
 }
 
+impl ToolsCommands {
+    /// `--root`, whose settings the command reads.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Install { root, .. } => root.as_deref(),
+            Self::List | Self::Bundle { .. } => None,
+        }
+    }
+}
+
 pub struct ToolsCommand;
 
 impl ToolsCommand {

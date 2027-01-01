@@ -182,6 +182,8 @@ pub struct Controller {
     /// `/worktree list` and `/worktree clean` on a worker.
     cleanup: commands::CleanupJobs,
     init: commands::InitState,
+    /// What other `/init` runs left for the user.
+    init_aside: Vec<commands::InitState>,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
     fleet: commands::FleetJobs,
@@ -321,6 +323,7 @@ impl Controller {
             mcp_restart: None,
             cleanup: commands::CleanupJobs::default(),
             init: commands::InitState::default(),
+            init_aside: Vec::new(),
             review: commands::ReviewJobs::default(),
             fleet: commands::FleetJobs::default(),
             lists,
@@ -729,7 +732,7 @@ impl Controller {
             Action::Redraw => self.redraw = true,
             Action::Suspend => self.request_suspend(),
             Action::Stash => self.stash_draft(),
-            Action::EscapeEmpty => {}
+            Action::RecentClose => self.app.recent_cursor = None,
             Action::MentionUp => self.move_mention(-1),
             Action::MentionDown => self.move_mention(1),
             Action::MentionPick => self.pick_mention(),
@@ -899,6 +902,12 @@ impl Controller {
         if self.app.telling() {
             return self.tell(&text);
         }
+        self.user_acted();
+        self.send_text(text)
+    }
+
+    /// Sends `text`, of the user or from the queue.
+    fn send_text(&mut self, text: String) -> Result<(), String> {
         if self.app.status.running || self.app.request.is_some() {
             return self.queue_message(&text).map(|_| ());
         }
@@ -1087,6 +1096,10 @@ impl Controller {
                 Ok(next) => saved = next,
                 Err(err) => self.app.transcript.notice(err.to_string()),
             }
+        }
+        if let Err(err) = connor_backend::agent::ThreadQueue::open(&self.store).settle(&mut thread)
+        {
+            self.app.transcript.notice(err.to_string());
         }
         // The thread's own counts (compaction and pruning change the context size).
         self.app.transcript.tokens = TokenUse::of(&thread);

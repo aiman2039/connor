@@ -104,6 +104,10 @@ pub enum ThreadAct {
     ResumeWait,
     /// Starts the workers of its fleet that did not start before Connor ended.
     ResumeFleet,
+    /// The workers of its fleet that wait for a deleted one start without it.
+    FleetWithout,
+    /// They never start.
+    FleetCancel,
     /// Whether this lead goes on by itself when a thread it started ends (#780).
     Wake(bool),
     /// Asks before it stops one worker of a lead.

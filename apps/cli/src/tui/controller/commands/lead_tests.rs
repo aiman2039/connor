@@ -726,6 +726,50 @@ async fn a_new_fleet_starts_only_after_the_user_confirms_and_in_order() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_waits_for_a_deleted_one_starts_or_ends_by_the_users_choice() {
+    let dir = repo(None);
+    let turns = json!([{ "content": [{ "type": "text", "text": "ready" }], "stop": "end_turn" }]);
+    let mut c = controller(&dir, turns);
+    c.new_thread(Some("Ship it")).unwrap();
+    let lead = c.open.as_ref().unwrap().header.id.clone();
+    let text = "# Goal\nShip it\n\n## Worker 1\ncomponent: b\ntask: Do b\n\n## Worker 2\ncomponent: c\nafter: 1\ntask: Do c\n";
+    let mut plan = connor_backend::agent::FleetPlan::parse(text).unwrap();
+    plan.mark_started(1);
+    let menu = |c: &mut Controller| {
+        plan.save(&c.store, &lead).unwrap();
+        c.refresh_threads();
+        c.show_view(crate::tui::keys::View::Threads);
+        c.app.select_thread(&lead);
+        c.thread_menu();
+        let menu = c.app.choice.take().unwrap();
+        assert!(
+            menu.body
+                .iter()
+                .any(|line| format!("{line:?}").contains("was deleted")),
+            "{:?}",
+            menu.body
+        );
+        menu
+    };
+    let act = |menu: &crate::tui::panel::Panel, label: &str| {
+        let option = menu.options.iter().find(|o| o.label.starts_with(label));
+        option.unwrap().act.clone()
+    };
+    let cancel = menu(&mut c);
+    c.run_act(act(&cancel, "Cancel what waits")).unwrap();
+    assert!(!c.fleet_paused(&lead) && !c.fleet_stuck(&lead));
+    assert!(children(&dir, &lead).is_empty());
+
+    let start = menu(&mut c);
+    c.run_act(act(&start, "Start what waits")).unwrap();
+    until(&mut c, "worker 2 is there", |c| {
+        !c.fleet.busy() && c.threads.running() == 0 && !children(&c.root, &lead).is_empty()
+    })
+    .await;
+    assert!(!c.fleet_stuck(&lead));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_goal_alone_gets_workers_from_the_model_and_starts_nothing() {
     let dir = repo(None);
     let draft = json!({ "workers": [{ "component": "b", "task": "Do b" }] }).to_string();
@@ -774,4 +818,44 @@ async fn after_a_restart_the_workers_that_wait_start_only_when_the_user_says_so(
         !c.fleet.busy() && c.threads.running() == 0 && !children(&c.root, &lead).is_empty()
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lead_waits_for_the_user_after_ten_wakes_in_a_row() {
+    use connor_backend::agent::{MAX_WAKES, NewQueued, QueuedFrom, ThreadQueue};
+    let root = repo(None);
+    let text = |t: &str| json!({ "content": [{ "type": "text", "text": t }], "stop": "end_turn" });
+    let mut c = controller(
+        &root,
+        json!([text("first"), text("yours"), text("the note")]),
+    );
+    type_line(&mut c, "/new");
+    type_line(&mut c, "go");
+    settle(&mut c).await;
+    let lead = open_id(&c);
+    c.set_wake(&lead, true).unwrap();
+    let store = ThreadStore::new(&root);
+    let wake = || NewQueued::new("[wake on child done]\n- a child ended", QueuedFrom::Wake);
+    for _ in 0..MAX_WAKES {
+        let open = c.open.as_mut().unwrap();
+        let thread = open.run.thread_mut().unwrap();
+        ThreadQueue::open(&store).push(&lead, wake()).unwrap();
+        ThreadQueue::open(&store).start_first(thread).unwrap();
+        // Its run is over and saved.
+        open.saved = store.save(thread, open.saved).unwrap();
+        ThreadQueue::open(&store).settle(thread).unwrap();
+    }
+    ThreadQueue::open(&store).push(&lead, wake()).unwrap();
+    c.wake_lead(&lead);
+    assert!(!c.app.status.running);
+    assert_eq!(c.app.queue.len(), 1, "the note is kept");
+    assert_eq!(user_texts(&root, &lead), ["go"]);
+
+    // The user's message runs, and then the kept note.
+    type_line(&mut c, "go on");
+    until(&mut c, "the note started", |c| {
+        !c.app.status.running && user_texts(&root, &lead).len() == 3
+    })
+    .await;
+    assert!(c.app.queue.is_empty());
 }

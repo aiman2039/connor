@@ -28,8 +28,8 @@ pub use start::{ForgeItem, ForgeKind, ForgeRef, ForgeStart};
 
 /// Folder (in the session data folder) with one link file per thread.
 const FORGE_DIR: &str = "forge";
-/// Longest `git fetch` or `git push`: a push also runs the repo's `pre-push` hook.
-const NETWORK_TIMEOUT: Duration = Duration::from_mins(10);
+/// Longest `git fetch`, `git push` or `git commit`: they also run the repo's hooks.
+const GIT_TIMEOUT: Duration = Duration::from_mins(10);
 
 #[derive(Debug, Error)]
 pub enum ForgeError {
@@ -51,17 +51,23 @@ pub enum ForgeError {
     },
 }
 
-/// Git commands that talk to a server.
-struct GitNetwork;
+/// Git commands that can wait for something outside git: a server, a hook, or the program
+/// that signs a commit.
+struct GitWaits;
 
-impl GitNetwork {
+impl GitWaits {
     /// Runs `git <args>` in `dir`. It never asks on the terminal and has a time limit.
     fn run(dir: &Path, args: &[&str]) -> Result<(), ForgeError> {
-        Self::run_within(dir, args, NETWORK_TIMEOUT)
+        Self::run_within(dir, args, GIT_TIMEOUT)
     }
 
     fn run_within(dir: &Path, args: &[&str], timeout: Duration) -> Result<(), ForgeError> {
         let name = args.first().copied().unwrap_or_default();
+        let advice = if name == "commit" {
+            "check the repo's commit hooks, and that git can sign a commit without a question on the terminal"
+        } else {
+            "check the network, and that git can sign in without a question"
+        };
         let mut argv = vec!["git".to_string()];
         argv.extend(GitHelpers::args(dir));
         argv.extend(args.iter().map(ToString::to_string));
@@ -76,7 +82,7 @@ impl GitNetwork {
         .map_err(|err| ForgeError::Git {
             reason: match err {
                 ProcessError::TimedOut => format!(
-                    "`git {name}` did not finish within {} s; check the network, and that git can sign in without a question",
+                    "`git {name}` did not finish within {} s; {advice}",
                     timeout.as_secs()
                 ),
                 err => format!("cannot run `git {name}`: {err}"),
@@ -217,12 +223,36 @@ mod tests {
         git(&root, &["config", "ssh.variant", "ssh"]);
         let args = ["fetch", "-q", "ssh://host.invalid/r.git", "main"];
         let start = std::time::Instant::now();
-        let err = GitNetwork::run_within(&root, &args, Duration::from_secs(1)).unwrap_err();
+        let err = GitWaits::run_within(&root, &args, Duration::from_secs(1)).unwrap_err();
         assert!(start.elapsed() < Duration::from_secs(30));
         let text = err.to_string();
         assert!(
             text.contains("`git fetch` did not finish within 1 s"),
             "{text}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_commit_whose_signing_waits_ends_at_the_time_limit() {
+        use crate::agent::worktree::tests::{git, git_repo};
+        use std::os::unix::fs::PermissionsExt;
+        let root = git_repo("forge-commit");
+        let signer = root.join("signer.sh");
+        std::fs::write(&signer, "#!/bin/sh\nsleep 60\n").unwrap();
+        std::fs::set_permissions(&signer, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(&root, &["config", "commit.gpgsign", "true"]);
+        git(
+            &root,
+            &["config", "gpg.program", &signer.display().to_string()],
+        );
+        git(&root, &["add", "-A"]);
+        let start = std::time::Instant::now();
+        let args = ["commit", "-q", "-m", "x"];
+        let err = GitWaits::run_within(&root, &args, Duration::from_secs(1)).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(30));
+        let text = err.to_string();
+        assert!(text.contains("`git commit` did not finish"), "{text}");
+        assert!(text.contains("sign a commit"), "{text}");
     }
 }

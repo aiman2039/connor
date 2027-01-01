@@ -267,6 +267,20 @@ pub struct CliLaunch {
     pub effort: Option<String>,
 }
 
+impl CliLaunch {
+    /// Adds Cursor's `--trust`, an option of the agent: it stands before the `acp` word, so a
+    /// wrapper (`env X=1 cursor-agent acp`) does not get it. Without that word it is last.
+    pub(crate) fn trust_cursor(&mut self) {
+        let at = self
+            .argv
+            .iter()
+            .rposition(|word| word == "acp")
+            .filter(|at| *at > 0)
+            .unwrap_or(self.argv.len());
+        self.argv.insert(at, "--trust".to_string());
+    }
+}
+
 /// An API instance from the file: one more account of `provider`. Holds the name of the
 /// key's variable, never the key.
 #[derive(Clone, Debug, PartialEq, Eq)]

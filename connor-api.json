@@ -438,6 +438,12 @@
       },
       {
         "path": "connor_backend::acp::client::steer::CliInbox",
+        "kind": "Method",
+        "name": "for_worker",
+        "signature": "pub fn for_worker(self, idle: Duration) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::client::steer::CliInbox",
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(workspace_root: &Path, id: &str) -> Self"
@@ -953,6 +959,12 @@
         "kind": "EnumMember",
         "name": "Unsandboxed",
         "signature": "Unsandboxed"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "EnumMember",
+        "name": "Web",
+        "signature": "Web"
       },
       {
         "path": "connor_backend::agent::grants::GrantKind",
@@ -2967,6 +2979,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "allowed_web_hosts",
+        "signature": "pub allowed_web_hosts: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "base_scope",
         "signature": "pub base_scope: Option<String>"
       },
@@ -4061,6 +4079,248 @@
         "kind": "Field",
         "name": "reason",
         "signature": "pub reason: Option<String>"
+      }
+    ],
+    "apps/backend/src/agent/cleanup": [
+      {
+        "path": "connor_backend::agent::cleanup",
+        "kind": "Enum",
+        "name": "Keep",
+        "signature": "pub enum Keep"
+      },
+      {
+        "path": "connor_backend::agent::cleanup",
+        "kind": "Enum",
+        "name": "PrState",
+        "signature": "pub enum PrState"
+      },
+      {
+        "path": "connor_backend::agent::cleanup",
+        "kind": "Struct",
+        "name": "Cleanup",
+        "signature": "pub struct Cleanup"
+      },
+      {
+        "path": "connor_backend::agent::cleanup",
+        "kind": "Struct",
+        "name": "TrackedWorktree",
+        "signature": "pub struct TrackedWorktree"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "Field",
+        "name": "gh_error",
+        "signature": "pub gh_error: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "Field",
+        "name": "main",
+        "signature": "pub main: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "Field",
+        "name": "worktrees",
+        "signature": "pub worktrees: Vec<TrackedWorktree, Global>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, worktree: &TrackedWorktree, all: bool) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "Method",
+        "name": "remove_builds",
+        "signature": "pub fn remove_builds(&self, worktree: &TrackedWorktree, all: bool) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Cleanup",
+        "kind": "StaticMethod",
+        "name": "scan",
+        "signature": "pub fn scan(root: &Path) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Detached",
+        "signature": "Detached"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Foreign",
+        "signature": "Foreign"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "InUse",
+        "signature": "InUse"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Locked",
+        "signature": "Locked"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Nested",
+        "signature": "Nested"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "NotMerged",
+        "signature": "NotMerged"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Uncommitted",
+        "signature": "Uncommitted"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "EnumMember",
+        "name": "Unreadable",
+        "signature": "Unreadable"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::Keep",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "Closed",
+        "signature": "Closed(u64)"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "Merged",
+        "signature": "Merged(u64)"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "MergedOther",
+        "signature": "MergedOther(u64)"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "NoPr",
+        "signature": "NoPr"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open(u64)"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "EnumMember",
+        "name": "Unknown",
+        "signature": "Unknown"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::PrState",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "build_bytes",
+        "signature": "pub build_bytes: Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "builds",
+        "signature": "pub builds: Vec<PathBuf, Global>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "checkout",
+        "signature": "pub checkout: Checkout"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "dead_lock",
+        "signature": "pub dead_lock: bool"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "ignored",
+        "signature": "pub ignored: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "in_use",
+        "signature": "pub in_use: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "lost_branch",
+        "signature": "pub lost_branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "missing",
+        "signature": "pub missing: bool"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "nested",
+        "signature": "pub nested: Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "pr",
+        "signature": "pub pr: PrState"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Method",
+        "name": "keep",
+        "signature": "pub fn keep(&self, all: bool) -> Option<Keep>"
+      },
+      {
+        "path": "connor_backend::agent::cleanup::TrackedWorktree",
+        "kind": "Method",
+        "name": "keep_builds",
+        "signature": "pub fn keep_builds(&self, all: bool) -> Option<Keep>"
       }
     ],
     "apps/backend/src/agent/cli_delegate": [
@@ -6435,6 +6695,12 @@
       {
         "path": "connor_backend::agent::threads::fleet::FleetPlan",
         "kind": "Method",
+        "name": "cancel_waiting",
+        "signature": "pub fn cancel_waiting(&mut self, stuck: &[usize])"
+      },
+      {
+        "path": "connor_backend::agent::threads::fleet::FleetPlan",
+        "kind": "Method",
         "name": "check",
         "signature": "pub fn check(&mut self, root: &Path, scope: &str) -> Result<(), String>"
       },
@@ -6461,6 +6727,18 @@
         "kind": "Method",
         "name": "save",
         "signature": "pub fn save(&self, store: &ThreadStore, lead: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fleet::FleetPlan",
+        "kind": "Method",
+        "name": "start_without",
+        "signature": "pub fn start_without(&mut self, stuck: &[usize])"
+      },
+      {
+        "path": "connor_backend::agent::threads::fleet::FleetPlan",
+        "kind": "Method",
+        "name": "stuck",
+        "signature": "pub fn stuck(&self, rows: &[ThreadSummary], lead: &str) -> Vec<usize>"
       },
       {
         "path": "connor_backend::agent::threads::fleet::FleetPlan",
@@ -6599,6 +6877,12 @@
         "kind": "Struct",
         "name": "HandoffHelpers",
         "signature": "pub struct HandoffHelpers"
+      },
+      {
+        "path": "connor_backend::agent::threads::handoff::HandoffHelpers",
+        "kind": "StaticMethod",
+        "name": "seed_cli_fork",
+        "signature": "pub fn seed_cli_fork(thread: &mut AgentThread) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::threads::handoff::HandoffHelpers",
@@ -6842,6 +7126,12 @@
       },
       {
         "path": "connor_backend::agent::threads::queue",
+        "kind": "Constant",
+        "name": "MAX_WAKES",
+        "signature": "pub const MAX_WAKES: u32"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue",
         "kind": "Enum",
         "name": "QueuedFrom",
         "signature": "pub enum QueuedFrom"
@@ -6975,6 +7265,12 @@
       {
         "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
         "kind": "Method",
+        "name": "not_started",
+        "signature": "pub fn not_started(&self, thread: &mut AgentThread, item: u64) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
         "name": "push",
         "signature": "pub fn push(&self, id: &str, new: NewQueued) -> Result<QueuedMessage, StoreError>"
       },
@@ -6999,8 +7295,32 @@
       {
         "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
         "kind": "Method",
+        "name": "settle",
+        "signature": "pub fn settle(&self, thread: &mut AgentThread) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "start_first",
+        "signature": "pub fn start_first(&self, thread: &mut AgentThread) -> Result<Option<QueuedMessage>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
         "name": "take_first",
         "signature": "pub fn take_first(&self, id: &str) -> Result<Option<QueuedMessage>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "user_acted",
+        "signature": "pub fn user_acted(&self, id: &str) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
+        "kind": "Method",
+        "name": "wakes_spent",
+        "signature": "pub fn wakes_spent(&self, id: &str) -> Result<bool, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::queue::ThreadQueue<'s>",
@@ -7985,6 +8305,12 @@
       {
         "path": "connor_backend::agent::toolbox::mcp::McpTools",
         "kind": "StaticMethod",
+        "name": "stop_all",
+        "signature": "pub async fn stop_all()"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
         "name": "stop_thread",
         "signature": "pub fn stop_thread(thread_id: &str)"
       },
@@ -8681,6 +9007,12 @@
       {
         "path": "connor_backend::agent::toolbox::tools::Approval",
         "kind": "EnumMember",
+        "name": "Fetch",
+        "signature": "Fetch"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
         "name": "Mcp",
         "signature": "Mcp"
       },
@@ -8713,6 +9045,18 @@
         "kind": "Field",
         "name": "argv",
         "signature": "pub argv: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Fetch",
+        "kind": "Field",
+        "name": "host",
+        "signature": "pub host: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Fetch",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::Approval::Mcp",
@@ -9279,6 +9623,84 @@
         "kind": "StaticMethod",
         "name": "apply_preview",
         "signature": "pub fn apply_preview(ask: ApplyAsk<'_>) -> Result<ApplyPreview, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts",
+        "kind": "Struct",
+        "name": "Checkout",
+        "signature": "pub struct Checkout"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts",
+        "kind": "Struct",
+        "name": "CheckoutStatus",
+        "signature": "pub struct CheckoutStatus"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Field",
+        "name": "head",
+        "signature": "pub head: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Field",
+        "name": "locked",
+        "signature": "pub locked: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Method",
+        "name": "is_connors",
+        "signature": "pub fn is_connors(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, main: &Path) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Method",
+        "name": "status",
+        "signature": "pub fn status(&self) -> Result<CheckoutStatus, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "Method",
+        "name": "unlock",
+        "signature": "pub fn unlock(&self, main: &Path) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::Checkout",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(root: &Path) -> Result<(PathBuf, Vec<Self>), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::CheckoutStatus",
+        "kind": "Field",
+        "name": "ignored",
+        "signature": "pub ignored: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::checkouts::CheckoutStatus",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
       },
       {
         "path": "connor_backend::agent::worktrees::scripts",
@@ -12560,6 +12982,12 @@
       },
       {
         "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "without_thread",
+        "signature": "pub without_thread: &'static [&'static str]"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
         "kind": "Method",
         "name": "aliases",
         "signature": "pub const fn aliases(self, aliases: &'static [&'static str]) -> Self"
@@ -12573,6 +13001,12 @@
       {
         "path": "connor_backend::commands::CommandSpec",
         "kind": "Method",
+        "name": "asks_for_thread",
+        "signature": "pub fn asks_for_thread(&self, arg: Option<&str>) -> bool"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
         "name": "details",
         "signature": "pub const fn details(self, details: &'static str) -> Self"
       },
@@ -12581,6 +13015,12 @@
         "kind": "Method",
         "name": "needs_thread",
         "signature": "pub const fn needs_thread(self) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "needs_thread_but",
+        "signature": "pub const fn needs_thread_but(self, actions: &'static [&'static str]) -> Self"
       },
       {
         "path": "connor_backend::commands::CommandSpec",
@@ -15041,6 +15481,12 @@
         "kind": "EnumMember",
         "name": "User",
         "signature": "User"
+      },
+      {
+        "path": "connor_backend::llm::StopReason",
+        "kind": "EnumMember",
+        "name": "ContextFull",
+        "signature": "ContextFull"
       },
       {
         "path": "connor_backend::llm::StopReason",
@@ -20253,6 +20699,12 @@
       {
         "path": "connor_backend::scope::ScopeHelpers",
         "kind": "StaticMethod",
+        "name": "meta_needs_user",
+        "signature": "pub fn meta_needs_user(old: Option<&str>, new: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::scope::ScopeHelpers",
+        "kind": "StaticMethod",
         "name": "normalize_rel_folder",
         "signature": "pub fn normalize_rel_folder(folder: &str) -> String"
       },
@@ -23297,6 +23749,122 @@
         "kind": "StaticMethod",
         "name": "under_home",
         "signature": "pub fn under_home(home: &Path) -> Self"
+      }
+    ],
+    "apps/backend/src/web": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "web",
+        "signature": "pub mod web"
+      },
+      {
+        "path": "connor_backend::web",
+        "kind": "Enum",
+        "name": "WebFormat",
+        "signature": "pub enum WebFormat"
+      },
+      {
+        "path": "connor_backend::web",
+        "kind": "Struct",
+        "name": "WebFetchHelpers",
+        "signature": "pub struct WebFetchHelpers"
+      },
+      {
+        "path": "connor_backend::web",
+        "kind": "Struct",
+        "name": "WebPage",
+        "signature": "pub struct WebPage"
+      },
+      {
+        "path": "connor_backend::web::WebFetchHelpers",
+        "kind": "StaticMethod",
+        "name": "fetch",
+        "signature": "pub async fn fetch(url: &str, format: WebFormat) -> Result<WebPage, String>"
+      },
+      {
+        "path": "connor_backend::web::WebFetchHelpers",
+        "kind": "StaticMethod",
+        "name": "fetch_within",
+        "signature": "pub async fn fetch_within(url: &str, format: WebFormat, hosts: &BTreeSet<String>) -> Result<WebPage, String>"
+      },
+      {
+        "path": "connor_backend::web::WebFetchHelpers",
+        "kind": "StaticMethod",
+        "name": "host",
+        "signature": "pub fn host(url: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::web::WebFormat",
+        "kind": "EnumMember",
+        "name": "Markdown",
+        "signature": "Markdown"
+      },
+      {
+        "path": "connor_backend::web::WebFormat",
+        "kind": "EnumMember",
+        "name": "Text",
+        "signature": "Text"
+      },
+      {
+        "path": "connor_backend::web::WebFormat",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(name: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "content_type",
+        "signature": "pub content_type: String"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "cut",
+        "signature": "pub cut: bool"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "from_cache",
+        "signature": "pub from_cache: bool"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "redirects",
+        "signature": "pub redirects: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: u16"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "total_chars",
+        "signature": "pub total_chars: usize"
+      },
+      {
+        "path": "connor_backend::web::WebPage",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
       }
     ]
   }

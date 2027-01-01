@@ -42,6 +42,8 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 /// The start of the `[context]` note `stop_thread` adds to the child (#779): how
 /// `list_threads` and `read_thread` see that the lead stopped it.
 const STOP_NOTE: &str = "stopped by lead";
+/// Starts the notice of a run that ended while work of its agent went on.
+const BACKGROUND_NOTE: &str = "stopped in the background: ";
 
 /// The lead's tools.
 pub(super) const THREAD_TOOLS: [&str; 7] = [
@@ -170,12 +172,31 @@ impl ThreadTools {
         ]
     }
 
+    /// Why the last run stopped something: the lead's `stop_thread`, or the background work
+    /// that ended with the run.
     fn stopped_note(thread: &AgentThread) -> Option<String> {
-        let notes = thread.pending_context()?;
-        notes
-            .split("\n\n")
-            .find(|note| note.starts_with(STOP_NOTE))
-            .map(|note| note.lines().next().unwrap_or(STOP_NOTE).to_string())
+        let by_lead = thread.pending_context().and_then(|notes| {
+            let note = notes
+                .split("\n\n")
+                .find(|note| note.starts_with(STOP_NOTE))?;
+            Some(note.lines().next().unwrap_or(STOP_NOTE).to_string())
+        });
+        by_lead.or_else(|| {
+            let prompt = thread
+                .messages
+                .iter()
+                .rposition(|m| m.role == crate::llm::Role::User)
+                .map_or(0, |at| thread.compacted_messages + at);
+            let notices = thread.notices.iter().rev();
+            notices
+                .take_while(|notice| notice.at > prompt)
+                .find_map(|notice| match &notice.event {
+                    AgentEvent::Notice { text } if text.starts_with(BACKGROUND_NOTE) => {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                })
+        })
     }
 
     /// What a lead reads for a child: `working` or `blocked` from its row, else how its last
@@ -863,7 +884,7 @@ impl LeadCall<'_> {
                     ))
                 }
                 QueueOutcome::Queued { position } => Ok(format!(
-                    "thread `{id}` is working; your prompt is queued (position {position}) and runs when its current run ends done (not after an error, a cancel or an approval pause). Call `wait_threads` to wait for it and `read_thread` for its reply."
+                    "thread `{id}` is working; your prompt is queued (position {position}) and runs when its current run ends done (not after an error, a cancel or an approval pause), or at once when only background work of it goes on. Call `wait_threads` to wait for it and `read_thread` for its reply."
                 )),
             };
         }

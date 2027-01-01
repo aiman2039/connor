@@ -8,7 +8,8 @@ use std::path::Path;
 
 use connor_backend::check::ComponentSummary;
 use connor_backend::init::{
-    FILL_INSTRUCTIONS, FillAnswer, FillInput, PLACEHOLDER, SectionHelpers, SpecInitHelpers,
+    FILL_INSTRUCTIONS, FillAnswer, FillInput, PLACEHOLDER, SECTION_HEADINGS, SectionHelpers,
+    SpecInitHelpers,
 };
 use connor_backend::scope::{ConnorFolderMeta, ScopeHelpers};
 use connor_backend::spec::{MigrateHelpers, SpecEditor, SpecParser};
@@ -329,7 +330,7 @@ impl Populate<'_> {
         Ask {
             system: SYSTEM.to_string(),
             user,
-            schema: Self::schema(),
+            schema: Self::schema(batch.iter().any(|pending| pending.needs_purpose)),
         }
     }
 
@@ -377,6 +378,14 @@ impl Populate<'_> {
     /// Writes one component's answer; the number of statements it added.
     fn apply(&self, pending: &Pending, item: &Value, draft: &mut Draft) -> Result<usize, String> {
         let answer = FillAnswer::from_value(item)?;
+        let purpose = item
+            .get("purpose")
+            .and_then(Value::as_str)
+            .map_or_default(str::trim);
+        // Without it the contract stays "not filled", and each run asks for all of it again.
+        if pending.needs_purpose && (purpose.is_empty() || purpose == PLACEHOLDER) {
+            return Err("the model gave no purpose".to_string());
+        }
         let filled = SpecInitHelpers::fill(&FillInput {
             workspace_root: self.root,
             folder: &pending.folder,
@@ -386,11 +395,7 @@ impl Populate<'_> {
             answer: &answer,
         })
         .map_err(|reason| format!("the model's text is not usable: {reason}"))?;
-        let purpose = item
-            .get("purpose")
-            .and_then(Value::as_str)
-            .map_or_default(str::trim);
-        let content = if pending.needs_purpose && !purpose.is_empty() {
+        let content = if pending.needs_purpose {
             SpecEditor::set_purpose(&filled.content, &pending.folder, purpose)
                 .unwrap_or(filled.content)
         } else {
@@ -403,9 +408,10 @@ impl Populate<'_> {
         if let Some((prefix, tail)) = pending.base.split_once("```connor")
             && let Some((_, suffix)) = tail.split_once("```")
         {
+            let prefix = Self::owner_text(&pending.base, prefix);
             if !prefix.trim().is_empty() {
                 let title = format!("# {}", pending.title);
-                let notes = prefix.strip_prefix(&title).unwrap_or(prefix).trim();
+                let notes = prefix.strip_prefix(&title).unwrap_or(&prefix).trim();
                 if !notes.is_empty() && notes != PLACEHOLDER {
                     content = format!(
                         "{prefix}\n{}",
@@ -421,6 +427,28 @@ impl Populate<'_> {
         Ok(filled.added_statements.len())
     }
 
+    /// `prefix` (the text of `base` before its block) without the sections of the template,
+    /// which the new text replaces. A file without all of them is the owner's own text.
+    fn owner_text(base: &str, prefix: &str) -> String {
+        if !SectionHelpers::is_filled(base) {
+            return prefix.to_string();
+        }
+        let mut in_template = false;
+        let mut in_code = false;
+        prefix
+            .split_inclusive('\n')
+            .filter(|line| {
+                if line.trim_start().starts_with("```") {
+                    in_code = !in_code;
+                } else if !in_code && (line.starts_with("# ") || line.starts_with("## ")) {
+                    let heading = line.trim_start_matches('#').trim();
+                    in_template = line.starts_with("## ") && SECTION_HEADINGS.contains(&heading);
+                }
+                !in_template
+            })
+            .collect()
+    }
+
     /// The `rules` strings of one answer (the gate screens them).
     fn rules(item: &Value) -> Vec<String> {
         item.get("rules")
@@ -432,13 +460,16 @@ impl Populate<'_> {
             .collect()
     }
 
-    fn schema() -> Value {
+    fn schema(needs_purpose: bool) -> Value {
         let mut item = SpecInitHelpers::answer_schema();
         item["properties"]["component"] = json!({ "type": "string" });
         item["properties"]["purpose"] = json!({ "type": "string" });
         item["properties"]["rules"] = json!({ "type": "array", "items": { "type": "string" } });
         if let Some(required) = item["required"].as_array_mut() {
             required.insert(0, json!("component"));
+            if needs_purpose {
+                required.push(json!("purpose"));
+            }
         }
         json!({
             "type": "object",

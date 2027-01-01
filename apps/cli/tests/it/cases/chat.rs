@@ -323,6 +323,52 @@ fn fork_copies_the_thread_to_a_new_id_and_continues() {
     );
     let (_, original, _) = store.load(&source).unwrap();
     assert_eq!(original.messages.len(), 2, "the source thread is unchanged");
+
+    // `--model` and `--provider` move the copy, never the source.
+    let moved = [
+        "--fork",
+        &source,
+        "--provider",
+        "openai",
+        "--model",
+        "gpt-5-nano",
+        "--scripted",
+        second.to_str().unwrap(),
+        "third",
+    ];
+    let out = chat(&dir, &moved, "");
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.lines().next().unwrap().ends_with("openai gpt-5-nano"),
+        "{text}"
+    );
+    assert!(text.contains("! Moved from anthropic/"), "{text}");
+    let (header, ..) = store.load(&thread_id(&out)).unwrap();
+    assert_eq!(
+        (header.provider.as_str(), header.model.as_str()),
+        ("openai", "gpt-5-nano")
+    );
+    assert_eq!(store.load(&source).unwrap().0.provider, "anthropic");
+
+    // A model that cannot run leaves no copy.
+    let before = store.list().unwrap().len();
+    let out = chat(&dir, &["--fork", &source, "--provider", "openai", "x"], "");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(store.list().unwrap().len(), before);
+
+    // A thread on a CLI instance says that the flags do not apply.
+    let cli = connor_backend::agent::ThreadHeader {
+        id: "cli1".to_string(),
+        provider: "cli:work".to_string(),
+        ..header
+    };
+    let thread = connor_backend::agent::AgentThread::new("cli1".into(), ".".into(), String::new());
+    store.create(&cli, &thread).unwrap();
+    let out = chat(&dir, &["--fork", "cli1", "--model", "gpt-5-nano", "x"], "");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.contains("`--model` do not apply"), "{err}");
 }
 
 #[test]
@@ -705,6 +751,33 @@ fn issue_starts_a_thread_with_the_issue_as_goal_and_first_message() {
         log.contains("Steps: open the login page."),
         "first message: {log}"
     );
+
+    // An API instance takes the issue; a CLI instance says that it does not.
+    let home = connor_backend::scope::TestRepo::home_of(&dir).unwrap();
+    let config = home.join(".connor");
+    std::fs::create_dir_all(&config).unwrap();
+    let instances = serde_json::json!({ "instances": {
+        "team": { "driver": "openrouter-api", "keyEnv": "TEAM_KEY" },
+        "work": { "driver": "claude-cli" }
+    } });
+    std::fs::write(config.join("providers.jsonc"), instances.to_string()).unwrap();
+    let scripted = ["--scripted", file.to_str().unwrap()];
+    let on = |instance: &str| {
+        let args = ["--issue", "#12", "--instance", instance, "--model", "m/x"];
+        chat_env(&dir, &[&args[..], &scripted].concat(), "", &gh_env)
+    };
+    let out = on("team");
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("openrouter:team m/x"), "{text}");
+    let refused = "`--issue` does not work on the CLI instance `work`";
+    let out = on("work");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(refused));
+    let by_default = [gh_env[0], ("CONNOR_PROVIDER", "cli:work")];
+    let out = chat_env(&dir, &["--issue", "#12", "and say why"], "", &by_default);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(refused));
 
     let bad = chat_env(&dir, &["--issue", "nope"], "", &gh_env);
     assert_ne!(bad.status.code(), Some(0));
