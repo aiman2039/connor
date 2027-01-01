@@ -348,7 +348,7 @@ mod tests {
             },
             clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),
             max_steps: 10,
-            compact_at_tokens: 0,
+            compact_at: Some(0),
         })
     }
 

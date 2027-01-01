@@ -91,7 +91,7 @@ pub struct TuiArgs {
     #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
-    /// (0 = never; default: the `context.window` setting).
+    /// (0 = never; default: the model's context window, never when it is unknown).
     #[arg(long)]
     compact_at: Option<u64>,
     /// Run new threads in the main tree instead of their own git worktree and branch.
@@ -139,7 +139,7 @@ impl TuiCommand {
         crate::state::SessionData::prepare(&root);
         let defaults = Self::defaults(args, &root)?;
         let clients = Self::clients(args)?;
-        let compact_at_tokens = Self::compact_at(args)?;
+        let compact_at = Self::compact_at(args)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -150,7 +150,7 @@ impl TuiCommand {
             defaults,
             clients,
             max_steps: args.max_steps,
-            compact_at_tokens,
+            compact_at,
         });
         if let Some(id) = &args.resume {
             controller.open_thread(id)?;
@@ -329,15 +329,17 @@ impl TuiCommand {
         Ok(())
     }
 
-    fn compact_at(args: &TuiArgs) -> Result<u64, String> {
+    /// The user's context window: `--compact-at`, else the `context.window` setting. `None`
+    /// = the model's own window.
+    fn compact_at(args: &TuiArgs) -> Result<Option<u64>, String> {
         if let Some(tokens) = args.compact_at {
-            return Ok(tokens);
+            return Ok(Some(tokens));
         }
-        let raw = LayeredSettings::var("CONNOR_CONTEXT_WINDOW");
-        match raw {
+        match LayeredSettings::var("CONNOR_CONTEXT_WINDOW") {
             Some(raw) => RunLimits::parse_context_window(&raw)
+                .map(Some)
                 .map_err(|err| format!("context.window: {err}")),
-            None => Ok(RunLimits::DEFAULT_COMPACT_AT_TOKENS),
+            None => Ok(None),
         }
     }
 

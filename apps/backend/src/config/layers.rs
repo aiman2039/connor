@@ -55,7 +55,7 @@ const USER_KEY_COMMENTS: [(&str, &[&str]); 12] = [
         "context",
         &[
             "  // Conversation tokens kept before Connor compacts the thread.",
-            "  // \"context\": { \"window\": 150000 },",
+            "  // \"context\": { \"window\": 150000 }, // default: the model's own window",
         ],
     ),
     (
@@ -195,7 +195,7 @@ pub const SETTING_KEYS: [SettingKey; 14] = [
     SettingKey {
         key: "context.window",
         env: "CONNOR_CONTEXT_WINDOW",
-        default: "150000",
+        default: "model",
         personal: true,
         user_only: false,
     },

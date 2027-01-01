@@ -652,20 +652,30 @@ impl Render {
                 cursor: Some((3, top)),
             };
         }
+
+        let shell = Self::is_shell(text);
+        let mark_style = if shell { BAD } else { ACCENT };
         let (rows, (row, column)) =
             Self::input_rows(text, app.input.cursor(), width.saturating_sub(4));
         let skip = (row + 1).saturating_sub(INPUT_ROWS);
         for (at, text) in rows.into_iter().enumerate().skip(skip).take(INPUT_ROWS) {
             let mark = if at == 0 { " › " } else { "   " };
-            lines.push(Line::from(vec![
-                Span::styled(mark, ACCENT),
-                Span::raw(text),
-            ]));
+            let typed = if shell {
+                Span::styled(text, BAD)
+            } else {
+                Span::raw(text)
+            };
+            lines.push(Line::from(vec![Span::styled(mark, mark_style), typed]));
         }
         Dock {
             lines,
             cursor: Some((3 + column, top + row - skip)),
         }
+    }
+
+    /// A line that starts with `!` runs a command in the session, not a message.
+    fn is_shell(text: &str) -> bool {
+        text.trim_start().starts_with('!')
     }
 
     /// The commands in exactly `height` rows, so nothing moves while the user types. The
@@ -1115,6 +1125,9 @@ impl Render {
                 hints(&["Enter queue, then answer", "Esc answer"])
             }
             View::Chat => {
+                if let Some(note) = Self::shell_note(app) {
+                    return (vec![note], BAD);
+                }
                 if let Some(usage) = Self::usage(app) {
                     return (vec![usage], CODE);
                 }
@@ -1160,6 +1173,19 @@ impl Render {
             PickKind::Grants => "Enter forget it",
             PickKind::TerminalSetup => "Enter add it",
         }
+    }
+
+    /// What the bottom line says for a `!` line: it runs a command, not a message.
+    fn shell_note(app: &App) -> Option<String> {
+        let text = app.input.text();
+        if !Self::is_shell(text) {
+            return None;
+        }
+        Some(if text.trim_start().starts_with("!!") {
+            "!! sends a message that starts with !".to_string()
+        } else {
+            "! runs a command: Enter runs it, !! sends !".to_string()
+        })
     }
 
     /// How to go on with the command being typed.
@@ -1573,6 +1599,38 @@ mod tests {
         assert!(!text.contains("Allow this edit"), "{text}");
         app.request.as_mut().unwrap().attention = Attention::Telling;
         assert!(screen(&app).contains("Tell Connor what to do instead"));
+    }
+
+    #[test]
+    fn a_bang_line_is_red_and_the_bottom_line_says_it_runs_a_command() {
+        let mut app = app();
+        app.input.restore("!git status".into());
+        let text = screen(&app);
+        shows(
+            &text,
+            &[
+                "! runs a command: Enter runs it, !! sends !",
+                "› !git status",
+            ],
+        );
+        let mut terminal = Terminal::new(TestBackend::new(96, 28)).unwrap();
+        terminal.draw(|f| Render::draw(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let found = (0..28u16).find_map(|y| {
+            (0..96u16)
+                .find(|x| buffer[(*x, y)].symbol() == "!")
+                .map(|x| (x, y))
+        });
+        assert!(found.is_some(), "the bang is on screen");
+        let (x, y) = found.unwrap_or((0, 0));
+        assert_eq!(buffer[(x, y)].fg, BAD.fg.unwrap(), "the bang line is red");
+        // `!!` sends a message; a plain message keeps its own hints.
+        app.input.restore("!!git".into());
+        shows(&screen(&app), &["!! sends a message that starts with !"]);
+        app.input.restore("hello".into());
+        let text = screen(&app);
+        shows(&text, &["Enter send"]);
+        assert!(!text.contains("runs a command"), "{text}");
     }
 
     #[test]

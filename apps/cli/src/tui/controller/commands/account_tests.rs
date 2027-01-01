@@ -59,7 +59,7 @@ fn controller(root: &Path, worktree: bool) -> Controller {
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),
         max_steps: 10,
-        compact_at_tokens: 0,
+        compact_at: Some(0),
     })
 }
 

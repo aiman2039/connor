@@ -39,7 +39,7 @@ When a thread opens it prints the thread id, scope, model, worktree and a contex
     ≡ context ~225 tokens: instructions 119, ...
 
 Other options: `--goal`, `--provider`, `--model`, `--effort`, `--max-steps` (default: no
-limit; 0 = no limit), `--compact-at` (default 150000), `--no-worktree`, `--root`. `--resume <id>` without a
+limit; 0 = no limit), `--compact-at` (default: the model's own context window, never when unknown), `--no-worktree`, `--root`. `--resume <id>` without a
 message answers a pending approval. See [agent.md](agent.md).
 
 ## `connor tui`
