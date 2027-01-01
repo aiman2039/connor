@@ -303,11 +303,29 @@ fn the_first_start_makes_a_settings_file_that_sets_nothing() {
         keys.filter(|key| settings.resolve(key, &no_env).value.is_some())
             .count()
     };
+    let set_keys = |settings: &LayeredSettings| -> Vec<&str> {
+        let keys = SETTING_KEYS.iter();
+        keys.filter(|key| settings.resolve(key, &no_env).value.is_some())
+            .map(|key| key.key)
+            .collect()
+    };
     assert_eq!(set(&settings), 0);
-    // Each example is a real setting.
-    std::fs::write(&path, made.replace("  // ", "  ")).unwrap();
+    // Each example is a real setting, and every key has one.
+    let examples: Vec<String> = made
+        .lines()
+        .filter(|line| line.trim_start().starts_with("// \""))
+        .map(|line| line.replacen("// ", "", 1))
+        .collect();
+    assert_eq!(examples.len(), USER_KEY_COMMENTS.len(), "{made}");
+    for (key, _) in USER_KEY_COMMENTS {
+        assert!(
+            made.contains(&format!("// \"{key}\"")),
+            "{key} has no example in {made}"
+        );
+    }
+    std::fs::write(&path, format!("{{\n{}\n}}\n", examples.join("\n"))).unwrap();
     let settings = LayeredSettings::load(Some(&home), &home).unwrap();
-    assert_eq!(set(&settings), 7);
+    assert_eq!(set(&settings), 12, "{:?}", set_keys(&settings));
     // A file that exists stays.
     std::fs::write(&path, "{}").unwrap();
     assert!(!LayeredSettings::create_user_file(&home).unwrap());
@@ -356,6 +374,130 @@ fn saving_user_values_keeps_the_rest_of_the_file() {
     std::fs::write(&path, "{ nope").unwrap();
     assert!(save(&[("model.effort", Some("max"))]).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ nope");
+}
+
+#[test]
+fn updating_the_user_file_adds_missing_keys_as_comments_only() {
+    let home = crate::scope::TestRepo::new("settings-update");
+    let path = home.join(USER_FILE);
+    // No file: it makes the whole template; a second time adds nothing.
+    assert!(LayeredSettings::update_user_file(&home).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), user_template());
+    assert!(!LayeredSettings::update_user_file(&home).unwrap());
+}
+
+#[test]
+fn updating_the_user_file_keeps_every_byte_and_value_of_the_user() {
+    let home = crate::scope::TestRepo::new("settings-keep");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    let path = home.join(USER_FILE);
+    let old = "// my settings\n{\n  // \"notify\": true,\n  \"model\": { \"provider\": \"openai\" }, // mine\n  \"mystery\": { \"a\": [1, 2, { \"b\": \"}\" }] }\n}\n";
+    std::fs::write(&path, old).unwrap();
+    assert!(LayeredSettings::update_user_file(&home).unwrap());
+    let new = std::fs::read_to_string(&path).unwrap();
+    let value = |text: &str| jsonc_parser::parse_to_serde_value(text, &Default::default());
+    // Same values: no value the user set changed.
+    assert_eq!(value(&new).unwrap(), value(old).unwrap());
+    assert!(new.contains("\"mystery\"") && new.contains("// mine"));
+    // Without the added lines the new text is the old text, byte for byte.
+    let added: Vec<&str> = USER_KEY_COMMENTS
+        .iter()
+        .filter(|(key, _)| !["model", "notify", "mystery"].contains(key))
+        .flat_map(|(_, lines)| lines.iter().copied())
+        .collect();
+    let kept: Vec<&str> = new.lines().filter(|line| !added.contains(line)).collect();
+    assert_eq!(format!("{}\n", kept.join("\n")), old);
+    // The keys it has, as a value or as a comment, are not added again.
+    assert_eq!(new.matches("\"notify\"").count(), 1, "{new}");
+    assert_eq!(new.matches("\"model\"").count(), 1, "{new}");
+    for key in ["context", "steps", "mcp"] {
+        assert!(new.contains(&format!("// \"{key}\"")), "{key} in {new}");
+    }
+    assert!(!new.contains("\"mystery\"\""));
+    // It sets nothing new, and the value the user set is still there.
+    let settings = LayeredSettings::load(Some(&home), &home).unwrap();
+    assert_eq!(
+        settings
+            .resolve(key("model.provider"), &no_env)
+            .value
+            .as_deref(),
+        Some("openai")
+    );
+    assert_eq!(settings.resolve(key("steps"), &no_env).value, None);
+    // A second run changes nothing.
+    assert!(!LayeredSettings::update_user_file(&home).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
+}
+
+#[test]
+fn updating_the_user_file_leaves_a_broken_or_odd_file_alone() {
+    for text in [
+        "{ nope",
+        "[1, 2]",
+        "// only a comment\n",
+        "",
+        "{ \"a\": 1 } trailing",
+    ] {
+        let home = crate::scope::TestRepo::new("settings-broken");
+        std::fs::create_dir_all(home.join(".connor")).unwrap();
+        let path = home.join(USER_FILE);
+        std::fs::write(&path, text).unwrap();
+        assert!(!LayeredSettings::update_user_file(&home).unwrap(), "{text}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
+fn updating_the_user_file_handles_braces_in_strings_and_no_last_newline() {
+    let home = crate::scope::TestRepo::new("settings-braces");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    let path = home.join(USER_FILE);
+    let old = "{\"a\":\"}\", \"b\": { \"c\": \"}{\" } }";
+    std::fs::write(&path, old).unwrap();
+    assert!(LayeredSettings::update_user_file(&home).unwrap());
+    let new = std::fs::read_to_string(&path).unwrap();
+    let value = |text: &str| jsonc_parser::parse_to_serde_value(text, &Default::default());
+    assert_eq!(value(&new).unwrap(), value(old).unwrap());
+    let body = old.strip_suffix('}').unwrap();
+    assert!(
+        new.starts_with(body) && new.trim_end().ends_with('}'),
+        "{new}"
+    );
+    assert!(new.contains("// \"steps\": \"short\","), "{new}");
+    assert!(!LayeredSettings::update_user_file(&home).unwrap());
+    for old in [
+        "{\n  \"a\": 1 // }\n}\n",
+        "{\n  \"a\": 1 /* } */\n}\n// } after\n",
+    ] {
+        std::fs::write(&path, old).unwrap();
+        assert!(LayeredSettings::update_user_file(&home).unwrap(), "{old}");
+        let new = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(value(&new).unwrap(), value(old).unwrap(), "{new}");
+        let tail = &old[old.rfind("\n}\n").unwrap()..];
+        assert!(new.ends_with(tail), "{new}");
+        assert!(new.contains("// \"steps\": \"short\","), "{new}");
+        assert!(!LayeredSettings::update_user_file(&home).unwrap());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn updating_a_linked_user_file_keeps_the_link() {
+    let home = crate::scope::TestRepo::new("settings-link");
+    let dotted = home.join("dotfiles");
+    std::fs::create_dir_all(&dotted).unwrap();
+    let real = dotted.join("connor-settings.jsonc");
+    let old = "{\n  \"notify\": false\n}";
+    std::fs::write(&real, old).unwrap();
+    let link = home.join(USER_FILE);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(LayeredSettings::update_user_file(&home).unwrap());
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    let new = std::fs::read_to_string(&real).unwrap();
+    let value = |text: &str| jsonc_parser::parse_to_serde_value(text, &Default::default());
+    assert_eq!(value(&new).unwrap(), value(old).unwrap());
+    assert!(new.contains("// \"steps\": \"short\","), "{new}");
 }
 
 #[test]
