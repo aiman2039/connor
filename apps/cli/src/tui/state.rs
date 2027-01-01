@@ -39,6 +39,8 @@ pub struct Status {
     pub scope: String,
     pub directory: String,
     pub branch: Option<String>,
+    /// The directory is in a linked Git worktree, not the main checkout.
+    pub worktree: bool,
     pub thread_id: Option<String>,
     /// The thread's name; empty without a thread.
     pub title: String,

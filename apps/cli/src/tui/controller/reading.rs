@@ -8,7 +8,7 @@ use connor_backend::agent::{ThreadStore, ThreadSummary, ThreadWorktree, Worktree
 
 use super::Controller;
 use crate::tui::diff::{ChangedFile, Changes, DiffHelpers, DiffKind, DiffLine};
-use crate::tui::system::git_branch;
+use crate::tui::system::{git_branch, is_linked_worktree};
 
 /// One read at a time; a request during it starts one more after it.
 struct Read<T> {
@@ -57,7 +57,8 @@ impl<T: Send + 'static> Read<T> {
 pub(super) struct Reading {
     /// With the id of the thread they belong to.
     changes: Read<(String, Changes)>,
-    branch: Read<(PathBuf, Option<String>)>,
+    /// The folder, its branch, and whether it is a linked worktree.
+    branch: Read<(PathBuf, Option<String>, bool)>,
     /// The folder of the branch in the status.
     branch_of: PathBuf,
     list: Read<Vec<ThreadSummary>>,
@@ -91,10 +92,11 @@ impl Controller {
         }
         if let Some((result, again)) = self.reading.branch.take() {
             ended = true;
-            if let Some((dir, branch)) = result
+            if let Some((dir, branch, worktree)) = result
                 && dir == self.work_dir()
             {
                 self.app.status.branch = branch;
+                self.app.status.worktree = worktree;
             }
             if again {
                 self.reread_branch();
@@ -127,7 +129,8 @@ impl Controller {
         }
         self.reading.branch.start(self.bridge.handle(), move || {
             let branch = git_branch(&dir);
-            (dir, branch)
+            let worktree = is_linked_worktree(&dir);
+            (dir, branch, worktree)
         });
     }
 
