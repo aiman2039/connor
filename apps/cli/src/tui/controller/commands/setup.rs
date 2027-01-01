@@ -8,41 +8,32 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Instant;
 
 use connor_backend::commands::{CustomCommand, CustomCommands, ParsedCommand};
 use connor_backend::init::{
     ApplyProposal, InitTarget, RefreshInput, SpecInitHelpers, SpecProposal,
 };
-use connor_backend::llm::{JsonAskInput, ModelClient, RateLimit, StructuredHelpers};
+use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 use connor_backend::scip::ScipIndex;
 
 use super::Controller;
 use crate::analysis::{DEFAULT_WORKERS, MAX_WORKERS};
-use crate::init_preview::{
-    AutoPlan, AutoPreview, AutoWork, Phase, PlanRun, PreviewOptions, RunProgress, Scanned,
-};
+use crate::init_preview::{AutoPlan, AutoPreview, AutoWork, PlanRun, PreviewOptions, Scanned};
+use crate::init_run::RunControl;
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
-use crate::tui::view::render::Render;
 
 pub(in crate::tui) const INIT_TITLE: &str = "Init";
 
-/// The cells of the progress bar.
-const BAR_CELLS: usize = 24;
-
-/// What a repository preview does now: `text` first, then how far its run is.
-#[derive(Clone)]
-pub struct InitProgress {
-    text: String,
-    run: Option<RunProgress>,
-}
-
 /// What a finished `/init` task found.
 pub enum InitDone {
-    Created { file: String, content: String },
+    Created {
+        file: String,
+        content: String,
+    },
     Proposal(SpecProposal),
-    Progress(Box<InitProgress>),
+    /// The model starts; the work goes on.
+    Started(RunControl),
     Planned(Box<AutoRun>),
     Preview(AutoPreview),
 }
@@ -66,6 +57,7 @@ pub struct AutoRun {
     label: String,
     plan: Box<AutoPlan>,
     client: Arc<ModelClient>,
+    provider: String,
     model: String,
     options: PreviewOptions,
 }
@@ -75,29 +67,25 @@ impl AutoRun {
         self,
         work: AutoWork,
         stop: tokio::sync::watch::Sender<()>,
-        progress: &(dyn Fn(InitProgress) + Sync),
+        started: impl FnOnce(RunControl),
     ) -> Result<InitDone, String> {
         let Self {
-            label,
             plan,
             client,
+            provider,
             model,
             options,
+            ..
         } = self;
         let run = PlanRun {
             client,
+            provider,
             model,
             options,
             work,
             stop,
         };
-        plan.run(run, |run| {
-            progress(InitProgress {
-                text: label.clone(),
-                run: Some(run),
-            });
-        })
-        .map(InitDone::Preview)
+        plan.run(run, started).map(InitDone::Preview)
     }
 }
 
@@ -105,9 +93,12 @@ pub struct InitTask {
     result: Receiver<Result<InitDone, String>>,
     /// The only receiver, for a repository preview: dropping it (`/init --stop`, or the end
     /// of the UI) cancels all its requests.
-    preview: Option<tokio::sync::watch::Receiver<()>>,
-    /// The last progress.
-    progress: InitProgress,
+    pub(super) preview: Option<tokio::sync::watch::Receiver<()>>,
+    /// What the window says until the run starts, and who does the work.
+    text: String,
+    pub(super) runs_on: String,
+    /// Dropped after `preview`: a paused run then goes on and finds that it is cancelled.
+    pub(super) run: Option<RunControl>,
 }
 
 /// What the background task needs.
@@ -144,7 +135,7 @@ impl Controller {
             if task.preview.is_none() {
                 return Err("An /init is already running".into());
             }
-            self.app.overlay = Some(Self::progress_window(&task.progress));
+            self.app.overlay = Some(Self::progress_window(task));
             return Ok(());
         }
         // Options start a new run; without them, what waits shows again.
@@ -170,15 +161,20 @@ impl Controller {
         }
         let (agent, options) = Self::auto_options(line)?;
         let (provider, model, effort) = self.refresh_agent(&agent)?;
-        let label = format!("EGM · {provider} {model}");
+        let label = [Some(provider.as_str()), Some(&model), effort.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" → ");
         let client = if agent == "thread" {
             self.thread_model()?.0
         } else {
             self.client_on(&provider, effort.as_deref())?
         };
         let root = self.root.clone();
-        let first = format!("{label}\nScanning the main checkout; no model is asked yet…");
-        self.auto_task(first, move |stop, progress| {
+        let first = "Scanning the main checkout; no model is asked yet…";
+        self.auto_task(label.clone(), first, move |stop, started| {
             let plan = match AutoPlan::scan(&root, options.component.as_deref())? {
                 Scanned::Setup(preview) => return Ok(InitDone::Preview(preview)),
                 Scanned::Plan(plan) => plan,
@@ -187,11 +183,12 @@ impl Controller {
                 label,
                 plan,
                 client,
+                provider,
                 model,
                 options,
             };
             match run.options.work {
-                Some(work) => run.start(work, stop, progress),
+                Some(work) => run.start(work, stop, started),
                 None => Ok(InitDone::Planned(Box::new(run))),
             }
         });
@@ -201,10 +198,11 @@ impl Controller {
     /// Runs `work` in the background and shows its progress in the window.
     fn auto_task(
         &mut self,
-        text: String,
+        runs_on: String,
+        text: &str,
         work: impl FnOnce(
             tokio::sync::watch::Sender<()>,
-            &(dyn Fn(InitProgress) + Sync),
+            &dyn Fn(RunControl),
         ) -> Result<InitDone, String>
         + Send
         + 'static,
@@ -212,30 +210,33 @@ impl Controller {
         let (tx, rx) = std::sync::mpsc::channel();
         let (stop, lifetime) = tokio::sync::watch::channel(());
         self.bridge.handle().spawn_blocking(move || {
-            let result = work(stop, &|progress| {
-                let _ = tx.send(Ok(InitDone::Progress(Box::new(progress))));
+            let result = work(stop, &|run| {
+                let _ = tx.send(Ok(InitDone::Started(run)));
             });
             let _ = tx.send(result);
         });
-        let progress = InitProgress { text, run: None };
-        self.app.overlay = Some(Self::progress_window(&progress));
+        let task = InitTask {
+            result: rx,
+            preview: Some(lifetime),
+            text: text.to_string(),
+            runs_on,
+            run: None,
+        };
+        self.app.overlay = Some(Self::progress_window(&task));
         self.set_init_aside();
         // A new run of the repository replaces what the last one left.
         self.init_aside
             .retain(|waiting| matches!(waiting, InitState::Proposed(_)));
-        self.init = InitState::Asking(InitTask {
-            result: rx,
-            preview: Some(lifetime),
-            progress,
-        });
+        self.init = InitState::Asking(task);
     }
 
     /// The choice under the scan: what the model works on.
     pub(in crate::tui::controller) fn run_init_plan(&mut self, work: AutoWork) {
         match std::mem::take(&mut self.init) {
             InitState::Planned(run) => {
-                let first = format!("{}\nStarting…", run.label);
-                self.auto_task(first, move |stop, progress| run.start(work, stop, progress));
+                self.auto_task(run.label.clone(), "Starting…", move |stop, started| {
+                    run.start(work, stop, started)
+                });
             }
             other => self.init = other,
         }
@@ -374,78 +375,24 @@ impl Controller {
         Ok((agent, options))
     }
 
-    fn progress_window(progress: &InitProgress) -> Overlay {
-        let mut lines: Vec<String> = progress.text.lines().map(str::to_owned).collect();
-        if let Some(run) = &progress.run {
-            lines.extend(Self::run_lines(run, Instant::now()));
+    fn progress_window(task: &InitTask) -> Overlay {
+        if let Some(run) = &task.run {
+            return Self::run_window(task.runs_on.clone(), run.progress());
         }
-        lines.extend(
-            [
-                "",
-                "No file changes before you apply the preview.",
-                "Esc hides this, and the work goes on.",
-                "/init --stop ends it; the next run asks only what is left.",
-            ]
-            .map(str::to_owned),
-        );
-        Overlay::new(INIT_TITLE, lines)
-    }
-
-    /// How far the run is, in lines that stay whole on a narrow screen.
-    fn run_lines(run: &RunProgress, now: Instant) -> Vec<String> {
-        let limit = run
-            .max_calls
-            .map_or_default(|n| format!(" · at most {n} requests"));
-        let ended = run.answered + run.failed;
-        let cells = (ended * BAR_CELLS)
-            .checked_div(run.estimate)
-            .unwrap_or_default()
-            .min(BAR_CELLS);
-        let left = run.left(now).map_or_default(|left| {
-            let ms = u64::try_from(left.as_millis()).unwrap_or(u64::MAX);
-            format!(" · about {} left", RateLimit::span(ms))
-        });
-        let mut lines = vec![
-            format!(
-                "{} components · {} workers{limit}",
-                run.components(),
-                run.workers
-            ),
-            format!(
-                "{}{}  {ended} of ~{} requests",
-                "█".repeat(cells),
-                "░".repeat(BAR_CELLS - cells),
-                run.estimate
-            ),
-            format!("{}{left}", Render::clock(run.elapsed(now).as_secs())),
+        let lines = [
+            &task.runs_on,
+            &task.text,
+            "",
+            "No file changes before you apply the preview.",
+            "Esc hides this, and the work goes on.",
+            "/init --stop ends it; the next run asks only what is left.",
         ];
-        let reached: Vec<String> = [
-            (Phase::Draft, "drafted"),
-            (Phase::Review, "in review"),
-            (Phase::Correct, "corrected"),
-        ]
-        .into_iter()
-        .filter_map(|(phase, name)| {
-            let count = run.reached(phase);
-            (count > 0).then(|| format!("{count} {name}"))
-        })
-        .collect();
-        if !reached.is_empty() {
-            lines.push(format!("Components: {}", reached.join(" · ")));
-        }
-        if run.failed > 0 {
-            lines.push(format!("Failed requests: {}", run.failed));
-        }
-        if let Some((count, phase, target)) = run.open() {
-            let target: String = target.chars().take(140).collect();
-            lines.push(format!("Now {count} open: {} {target}", phase.name()));
-        }
-        lines
+        Overlay::new(INIT_TITLE, lines.map(str::to_owned).to_vec())
     }
 
     /// `/init --stop`: the open model requests end, and no more start. Finished analyses
     /// stay saved for the next run.
-    fn stop_init(&mut self) -> Result<(), String> {
+    pub(super) fn stop_init(&mut self) -> Result<(), String> {
         match &self.init {
             InitState::Asking(task) if task.preview.is_some() => {}
             InitState::Asking(_) => {
@@ -455,6 +402,7 @@ impl Controller {
         }
         // Drops the receiver that keeps the requests alive.
         self.init = InitState::Idle;
+        self.app.init_run = None;
         if self.overlay_is(INIT_TITLE) {
             self.app.overlay = None;
         }
@@ -495,7 +443,11 @@ impl Controller {
     // ----- /init -----
 
     fn start_init(&mut self, component: Option<&str>) -> Result<(), String> {
-        if matches!(self.init, InitState::Asking(_)) {
+        if let InitState::Asking(task) = &self.init {
+            if component.is_none() && task.preview.is_some() {
+                self.app.overlay = Some(Self::progress_window(task));
+                return Ok(());
+            }
             return Err("an /init is already running".to_string());
         }
         let target = SpecInitHelpers::target(&self.root, &self.scope(), component)
@@ -538,10 +490,9 @@ impl Controller {
         self.init = InitState::Asking(InitTask {
             result: rx,
             preview: None,
-            progress: InitProgress {
-                text: String::new(),
-                run: None,
-            },
+            text: String::new(),
+            runs_on: String::new(),
+            run: None,
         });
         self.app.overlay = Some(Overlay::new(
             INIT_TITLE,
@@ -640,18 +591,10 @@ impl Controller {
         };
         let result = loop {
             match task.result.try_recv() {
-                Ok(Ok(InitDone::Progress(progress))) => task.progress = *progress,
+                Ok(Ok(InitDone::Started(run))) => task.run = Some(run),
                 Ok(result) => break result,
                 Err(TryRecvError::Empty) => {
-                    // Also without news: the time goes on.
-                    if task.preview.is_some()
-                        && let Some(view) = &self.app.overlay
-                        && view.title == INIT_TITLE
-                    {
-                        let scroll = view.scroll;
-                        let window = Self::progress_window(&task.progress);
-                        self.app.overlay = Some(Overlay { scroll, ..window });
-                    }
+                    self.show_init_run();
                     return;
                 }
                 Err(TryRecvError::Disconnected) => {
@@ -660,9 +603,10 @@ impl Controller {
             }
         };
         self.init = InitState::Idle;
+        self.end_init_run();
         let waiting = matches!(self.app.focus(), Focus::Overlay) && self.overlay_is(INIT_TITLE);
         match result {
-            Ok(InitDone::Progress(_)) => {}
+            Ok(InitDone::Started(_)) => {}
             Ok(InitDone::Planned(run)) => {
                 if waiting {
                     let (view, panel) = Self::plan_window(&run);

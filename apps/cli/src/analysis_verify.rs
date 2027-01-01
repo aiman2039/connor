@@ -2,9 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use connor_backend::fix::FixHelpers;
+
 use super::Analysis;
 use crate::auto::Draft;
 use crate::contracts::{Contracts, Evidence, hash};
+use crate::init_run::Event;
 
 /// Child claims in one review request.
 const MAX_CHILD_BYTES: usize = 60_000;
@@ -95,6 +98,9 @@ impl Analysis<'_> {
             return Ok(outcome);
         }
         let mut levels: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+        for folder in skipped {
+            self.tell(Event::Skipped { folder, why: None });
+        }
         for folder in self
             .contracts
             .parts
@@ -166,6 +172,7 @@ impl Analysis<'_> {
             match self.target(folder, draft) {
                 Ok(target) => {
                     let groups = self.unreviewed(&target)?;
+                    self.review_starts(&target, groups.len(), draft, false);
                     jobs.extend(Self::jobs(targets.len(), groups));
                     targets.push(target);
                 }
@@ -185,7 +192,34 @@ impl Analysis<'_> {
                 outcome.hold(target, "owner review needed", &answer.issues);
             }
         }
-        self.correct_all(&rejected, draft, outcome)
+        self.correct_all(&rejected, draft, outcome)?;
+        for target in &targets {
+            let label = format!("{}: ", target.path);
+            let why: Vec<&str> = outcome
+                .drift
+                .iter()
+                .filter_map(|line| line.strip_prefix(&label))
+                .collect();
+            if !why.is_empty() {
+                let folder = target.folder;
+                self.tell(Event::Held { folder, why });
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells that the review of a contract starts, with what the run changes in it.
+    fn review_starts(&self, target: &Target<'_>, of: usize, draft: &Draft, fixed: bool) {
+        if self.watch.is_none() {
+            return;
+        }
+        let before = draft.before(&target.path);
+        self.tell(Event::Review {
+            folder: target.folder,
+            of,
+            diff: FixHelpers::file_diff(&target.path, before.as_deref(), &target.document),
+            fixed,
+        });
     }
 
     fn jobs(target: usize, groups: Vec<Vec<&String>>) -> impl Iterator<Item = Job<'_>> {
@@ -200,7 +234,7 @@ impl Analysis<'_> {
         draft: &mut Draft,
         outcome: &mut Verified,
     ) -> Result<(), String> {
-        let edits = Self::parallel(self.workers.limit, rejected, |(target, answer)| {
+        let edits = Self::parallel(self.workers.threads, rejected, |(target, answer)| {
             Ok(self.corrected(target, answer))
         })?;
         let (mut next, mut jobs, mut old) = (Vec::new(), Vec::new(), Vec::new());
@@ -212,11 +246,13 @@ impl Analysis<'_> {
                     if groups.is_empty() {
                         groups.push(Vec::new());
                     }
-                    jobs.extend(Self::jobs(next.len(), groups));
-                    next.push(Target {
+                    let fixed = Target {
                         document,
                         ..(*target).clone()
-                    });
+                    };
+                    self.review_starts(&fixed, groups.len(), draft, true);
+                    jobs.extend(Self::jobs(next.len(), groups));
+                    next.push(fixed);
                     old.push((*target, answer));
                 }
                 Err(reason) => {
@@ -243,12 +279,16 @@ impl Analysis<'_> {
         targets: &[Target<'_>],
         jobs: &[Job<'a>],
     ) -> Result<Vec<Answer<'a>>, String> {
-        let results = Self::parallel(self.workers.limit, jobs, |job| {
+        let results = Self::parallel(self.workers.threads, jobs, |job| {
             let target = targets.get(job.target).ok_or("missing review target")?;
             let result = self.review_batch(&target.context(), &job.chunks);
             if result.as_ref().is_ok_and(Vec::is_empty) {
                 self.pass(target, job.chunks.iter().map(|c| Self::range_key(c)))?;
             }
+            self.tell(Event::Reviewed {
+                folder: target.folder,
+                result: &result,
+            });
             Ok(result)
         })?;
         let mut answers: Vec<Answer<'a>> = targets.iter().map(|_| Answer::default()).collect();

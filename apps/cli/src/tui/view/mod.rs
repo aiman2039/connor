@@ -4,6 +4,7 @@
 mod budget;
 mod editor_view;
 mod fold;
+mod init_run_view;
 pub mod laid;
 pub mod lines;
 pub mod palette;

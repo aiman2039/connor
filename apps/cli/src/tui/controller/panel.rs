@@ -124,6 +124,7 @@ impl Controller {
                 self.run_init_plan(work);
                 Ok(())
             }
+            PanelAct::InitRun(act) => self.init_run_act(act),
             PanelAct::PickInit => {
                 self.pick_init_component();
                 Ok(())

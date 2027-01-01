@@ -9,6 +9,7 @@ mod context;
 mod context_edit;
 mod fleet;
 mod history;
+mod init_run;
 mod input;
 mod inspect;
 mod mode;

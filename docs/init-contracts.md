@@ -44,12 +44,25 @@ With `--new` or `--all` the run starts after the scan without this question.
 
 `connor init --auto` has the same options, except `--agent`.
 A parent whose own code also changed keeps its old evidence with `--new`, so the next run still reviews it.
-Esc hides the progress window and the work goes on, also when you open another thread. Repeat `/init --auto --refresh` to see the progress, the plan or the finished preview.
+While the run goes on, its window shows the time, about how long the rest takes, the tokens and the estimated cost, and one row for each component. An agent CLI does not tell tokens, so the window shows no cost for it.
+The rows are in groups: **Needs you**, **Working**, **Ready to apply**, **Waiting** and **Skipped**. The four marks of a row are its steps read, write, review and fix: `●` done, `◐` now, `○` open, `✕` failed, `·` not needed.
+The details of the chosen component show its steps, what the review says, the last error and the change of its contract. From 100 columns they are next to the list.
+
+| Key | Effect |
+|---|---|
+| ↑ ↓ | choose a component |
+| Enter | the details in the whole window; ↑ ↓ PgUp PgDn scroll, Esc goes back |
+| Space | pause or go on; open requests end, and no new one starts |
+| + − | one worker more or less, from 1 to 16 |
+| / | the run menu: pause, workers, stop |
+| Esc | hide the window; the work goes on, also when you open another thread |
+
+While the window is hidden, one line above the message shows how far the run is. `/init` shows the window again. Repeat `/init --auto --refresh` to see the plan or the finished preview.
 `/init --stop` cancels the run: open requests end, no contract is written, and the finished work stays saved for the next run.
 The preview sends source text to the selected model. There is no default call limit.
 Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
 Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API model.
-The progress bar counts answered requests against the estimate; corrections and retries can go past it. The window also shows the time, about how long the rest takes, the components in each step and failed requests. Files without indexed definitions still get source review and appear as warnings.
+The progress bar counts requests that ended against the estimate; retries can go past it. Files without indexed definitions still get source review and appear as warnings.
 If components need setup, apply that preview first and repeat the command.
 The TUI shows progress and reviews the final contracts before it offers the diff.
 When a review rejects prose, the model makes small corrections, and all source ranges of the component are reviewed again with the new text. The correction stays only when all of them pass.

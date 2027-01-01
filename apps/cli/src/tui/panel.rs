@@ -77,6 +77,8 @@ pub enum PanelAct {
     DropProposal,
     /// Runs the scanned `/init --auto --refresh`.
     RunInit(crate::init_preview::AutoWork),
+    /// Something done with the `/init` run.
+    InitRun(super::init_run::RunAct),
     /// Asks which component of the `/init` preview to write.
     PickInit,
     ApplyInit(String),

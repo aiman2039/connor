@@ -1,0 +1,6 @@
+// init_run component metadata (JSONC), written by `connor init`
+{
+  "title": "init run",
+  "oneLiner": "The window of an `/init --auto --refresh` run: its components, what each one does, and its keys.",
+  "status": "draft"
+}
