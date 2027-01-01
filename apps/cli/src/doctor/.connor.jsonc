@@ -1,0 +1,6 @@
+// doctor component metadata (JSONC), written by `connor init`
+{
+  "title": "doctor",
+  "oneLiner": "`connor doctor`: what Connor needs from this machine and repo, with the fix for each problem.",
+  "status": "draft"
+}
