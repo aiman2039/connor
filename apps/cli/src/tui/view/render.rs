@@ -1888,7 +1888,7 @@ mod tests {
         app.status.permission = "auto".into();
         let text = sized(&app, 60, 24).join(" ");
         assert!(!text.contains("asks before"), "{text}");
-        assert!(text.contains("without asking"), "{text}");
+        assert!(text.contains("It can also edit other files"), "{text}");
         app.move_recent(1);
         shows(
             &sized(&app, 60, 24).join("\n"),

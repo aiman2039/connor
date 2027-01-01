@@ -1278,15 +1278,15 @@ mod tests {
         let (_, mut thread, saved) = saved_kid(&host);
         let store = host.store();
         ThreadQueue::open(&store)
-            .push("kid", NewQueued::new("next", QueuedFrom::User))
+            .push("kid", NewQueued::new("do more", QueuedFrom::User))
             .unwrap();
         let root = &host.input.root;
         let lock = store.lock("kid").unwrap();
         let (lock, text) =
             TuiThreads::next_queued(root, &mut thread, true, lock, &host.runs).unwrap();
-        assert_eq!(text, "next");
+        assert_eq!(text, "do more");
         let file = connor_backend::scope::UserState::dir(root).join("threads/kid.queue.json");
-        let in_file = || std::fs::read_to_string(&file).unwrap().contains("next\"");
+        let in_file = || std::fs::read_to_string(&file).unwrap().contains("do more");
         assert!(in_file(), "a crash now does not lose it");
         store.save(&mut thread, saved).unwrap();
         assert!(TuiThreads::next_queued(root, &mut thread, true, lock, &host.runs).is_none());

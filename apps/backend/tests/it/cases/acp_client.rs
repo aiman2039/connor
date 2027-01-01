@@ -589,13 +589,14 @@ async fn a_worker_hears_its_lead_during_background_work_and_ends_when_it_is_quie
     let scope = CliScope::new(&repo.root, "a").unwrap();
     let launch = launch("background");
     let (tx, mut rx) = mpsc::unbounded_channel();
+    let cancel = RunCancel::new();
     let run = CliTurn {
         launch: &launch,
         scope: &scope,
         resume: None,
         prompt: "go",
         images: &[],
-        cancel: None,
+        cancel: Some(&cancel),
         quota_root: None,
         mcp: None,
         inbox: Some(&inbox),
