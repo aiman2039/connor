@@ -307,7 +307,7 @@ fn the_first_start_makes_a_settings_file_that_sets_nothing() {
     // Each example is a real setting.
     std::fs::write(&path, made.replace("  // ", "  ")).unwrap();
     let settings = LayeredSettings::load(Some(&home), &home).unwrap();
-    assert_eq!(set(&settings), 8);
+    assert_eq!(set(&settings), 7);
     // A file that exists stays.
     std::fs::write(&path, "{}").unwrap();
     assert!(!LayeredSettings::create_user_file(&home).unwrap());

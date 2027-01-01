@@ -1,0 +1,6 @@
+// api component metadata (JSONC), written by `connor init`
+{
+  "title": "api",
+  "oneLiner": "`connor api`: the public API baseline, its drift, and the Rust semver check.",
+  "status": "draft"
+}

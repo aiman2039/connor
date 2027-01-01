@@ -1,0 +1,6 @@
+// render component metadata (JSONC), written by `connor init`
+{
+  "title": "render",
+  "oneLiner": "Renders `connor check` findings as text, JSON and SARIF.",
+  "status": "draft"
+}

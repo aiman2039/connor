@@ -1,0 +1,6 @@
+// hooks component metadata (JSONC), written by `connor init`
+{
+  "title": "hooks",
+  "oneLiner": "`connor hooks`: installs or removes the marked git hook that runs `connor check`.",
+  "status": "draft"
+}
