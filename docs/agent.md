@@ -1340,9 +1340,9 @@ first source that sets it, highest first:
 4. repo-shared `.connor.jsonc` at the repo root (committed);
 5. user `~/.connor/settings.jsonc` (the first `connor tui` or `connor chat` makes it, with
    examples as comments). `connor init` and each `connor tui`, `connor chat`, `connor usage`,
-   `connor worktree` and `connor spec replay` start add the comments of the keys the file does
-   not have yet, as values nor as comments; they never change, move or remove a line that is
-   there, and a file that does not parse is left alone;
+   `connor worktree` and `connor spec replay` start bring the comments of each key up to
+   date: missing ones are added, and old ones that Connor wrote are replaced. Your values and
+   your own comments stay, and a file that does not parse is left alone;
 6. the built-in default.
 
 | Key | Variable | Default | In `.connor.jsonc` |

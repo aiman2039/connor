@@ -402,14 +402,15 @@ fn updating_the_user_file_keeps_every_byte_and_value_of_the_user() {
     // Without the added lines the new text is the old text, byte for byte.
     let added: Vec<&str> = USER_KEY_COMMENTS
         .iter()
-        .filter(|(key, _)| !["model", "notify", "mystery"].contains(key))
         .flat_map(|(_, lines)| lines.iter().copied())
         .collect();
     let kept: Vec<&str> = new.lines().filter(|line| !added.contains(line)).collect();
-    assert_eq!(format!("{}\n", kept.join("\n")), old);
-    // The keys it has, as a value or as a comment, are not added again.
+    assert_eq!(
+        format!("{}\n", kept.join("\n")),
+        old.replace("  // \"notify\": true,\n", "")
+    );
+    // The bare example got its description; it is not there twice.
     assert_eq!(new.matches("\"notify\"").count(), 1, "{new}");
-    assert_eq!(new.matches("\"model\"").count(), 1, "{new}");
     for key in ["context", "steps", "mcp"] {
         assert!(new.contains(&format!("// \"{key}\"")), "{key} in {new}");
     }
@@ -427,6 +428,58 @@ fn updating_the_user_file_keeps_every_byte_and_value_of_the_user() {
     // A second run changes nothing.
     assert!(!LayeredSettings::update_user_file(&home).unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
+}
+
+#[test]
+fn updating_the_user_file_replaces_old_connor_comments() {
+    let block = |key: &str| {
+        let (_, lines) = USER_KEY_COMMENTS.iter().find(|(k, _)| *k == key).unwrap();
+        format!("{}\n", lines.join("\n"))
+    };
+    // The template of 0.1.1, a saved model, and an old `context` comment after its value.
+    let old = r#"{
+  // "model": { "provider": "anthropic", "effort": "high" },
+  // "permissions": "auto", // "ask": stop before each call that needs approval
+  // "notify": "blocked", my own
+  // "threads": { "costCap": 10, "cliRuns": 10 } // of one lead: USD, and CLI runs
+  // the fast one
+  "model": {
+    // "steps": "short",
+    "provider": "openai"
+  },
+  "context": { "window": "500000" }
+  // Conversation tokens kept before Connor compacts the thread.
+  // "context": { "window": 150000 },
+}
+"#;
+    let new = LayeredSettings::updated_user_text(old).unwrap();
+    assert!(!new.contains("costCap"), "{new}");
+    for (key, _) in USER_KEY_COMMENTS {
+        assert_eq!(new.matches(&block(key)).count(), 1, "{key} in {new}");
+    }
+    for part in [
+        format!(
+            "{}  // the fast one\n  \"model\": {{\n    // \"steps\"",
+            block("model")
+        ),
+        format!(
+            "{}  \"context\": {{ \"window\": \"500000\" }}\n",
+            block("context")
+        ),
+        format!("{}  // \"notify\": \"blocked\", my own\n", block("notify")),
+    ] {
+        assert!(new.contains(&part), "{part} in {new}");
+    }
+    assert_eq!(LayeredSettings::updated_user_text(&new), None);
+    // Windows line ends, and lines in a block comment, which are the user's.
+    let odd = "{\r\n  // \"notify\": true,\r\n  /*\n  // \"steps\": \"short\",\n  */\r\n}\r\n";
+    let new = LayeredSettings::updated_user_text(odd).unwrap();
+    assert!(
+        new.contains("/*\n  // \"steps\": \"short\",\n  */"),
+        "{new}"
+    );
+    assert_eq!(new.matches("\"notify\"").count(), 1, "{new}");
+    assert_eq!(LayeredSettings::updated_user_text(&new), None);
 }
 
 #[test]
