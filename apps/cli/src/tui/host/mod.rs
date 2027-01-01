@@ -652,14 +652,11 @@ impl TuiThreads {
     }
 
     /// True when the next queued message may start after a run that ended so: every end
-    /// but a pause for an approval and a stop of the user. Not once the user stopped the
+    /// but a pause for an approval, a stop of the user and an error (the next message would
+    /// fail too; the kept queue shows when the child opens). Not once the user stopped the
     /// child: a stop that comes as the run ends would else cancel the next message.
     fn drains<E>(end: &Result<RunEnd, E>, cancel: &RunCancel) -> bool {
-        !cancel.is_cancelled()
-            && match end {
-                Ok(RunEnd::Paused(_) | RunEnd::Cancelled) => false,
-                Ok(_) | Err(_) => true,
-            }
+        !cancel.is_cancelled() && end.as_ref().is_ok_and(ThreadQueue::drains_after)
     }
 
     /// Is the wake of lead `lead` due (#780)? A child of it ended here at least
@@ -1043,6 +1040,15 @@ mod tests {
         assert!(TuiThreads::drains(&done, &cancel));
         cancel.cancel();
         assert!(!TuiThreads::drains(&done, &cancel));
+    }
+
+    #[test]
+    fn a_child_keeps_its_queue_after_an_error_and_drains_it_after_a_hook_block() {
+        let cancel = RunCancel::new();
+        let failed: Result<RunEnd, String> = Err("no network".to_string());
+        assert!(!TuiThreads::drains(&failed, &cancel));
+        let blocked: Result<RunEnd, String> = Ok(RunEnd::Blocked("hook".to_string()));
+        assert!(TuiThreads::drains(&blocked, &cancel));
     }
 
     #[tokio::test(flavor = "multi_thread")]

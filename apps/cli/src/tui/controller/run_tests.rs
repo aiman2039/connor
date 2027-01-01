@@ -139,3 +139,49 @@ async fn a_quit_starts_no_wake_run_and_no_message() {
     assert!(c.app.status.running);
     settle(&mut c).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_error_keeps_the_queue_and_says_how_to_go_on() {
+    let root = repo();
+    // No scripted reply is left, so each model call fails.
+    let mut c = controller(&root, json!([]));
+    type_line(&mut c, "first");
+    type_line(&mut c, "second");
+    type_line(&mut c, "third");
+    settle(&mut c).await;
+    let texts: Vec<_> = c.app.queue.iter().map(|q| q.text.as_str()).collect();
+    assert_eq!(texts, ["second", "third"]);
+    let said = format!("{:?}", c.app.transcript.entries);
+    assert_eq!(said.matches("no responses left").count(), 1, "{said}");
+    assert!(
+        said.contains("2 queued message(s) kept after the error"),
+        "{said}"
+    );
+    assert!(said.contains("/queue send"), "{said}");
+
+    // The cause is repaired: the queue goes on.
+    let turns = serde_json::from_value(json!([reply("two"), reply("three")])).unwrap();
+    c.open.as_mut().unwrap().client = Ok(Arc::new(TuiCommand::scripted(turns)));
+    type_line(&mut c, "/queue send");
+    settle(&mut c).await;
+    assert!(c.app.queue.is_empty());
+    let said = format!("{:?}", c.app.transcript.entries);
+    assert!(said.contains("two") && said.contains("three"), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_block_starts_the_next_queued_message() {
+    let root = repo();
+    let hook = r#"case "$(cat)" in *secret*) echo no >&2; exit 2;; esac"#;
+    let meta = json!({ "title": "A", "oneLiner": "a", "hooks": [
+        { "event": "user_prompt_submit", "command": ["sh", "-c", hook] } ] });
+    std::fs::write(root.join("a/.connor.jsonc"), meta.to_string()).unwrap();
+    let mut c = controller(&root, json!([reply("went on")]));
+    type_line(&mut c, "my secret");
+    type_line(&mut c, "go on");
+    settle(&mut c).await;
+    assert!(c.app.queue.is_empty());
+    let said = format!("{:?}", c.app.transcript.entries);
+    assert!(said.contains("stopped: no"), "{said}");
+    assert!(said.contains("went on"), "{said}");
+}

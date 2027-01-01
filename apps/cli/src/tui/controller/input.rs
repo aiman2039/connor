@@ -85,14 +85,14 @@ impl Controller {
     }
 
     /// After a run: a run that ended starts the first queued message, unless it waits for a
-    /// permission decision or the user stopped it.
+    /// permission decision, the user stopped it or it failed.
     pub(super) fn after_run(&mut self, outcome: RunOutcome) {
         self.reload_queue();
         if self.app.queue.is_empty() {
             return;
         }
         if !outcome.drains() {
-            if outcome == RunOutcome::Stopped {
+            if outcome != RunOutcome::Paused {
                 let own = self.app.run_reads_messages()
                     && self.app.queue.iter().all(|q| q.from == QueuedFrom::User);
                 let next = if own {
@@ -100,8 +100,13 @@ impl Controller {
                 } else {
                     "/queue send starts the first"
                 };
+                let after = if outcome == RunOutcome::Failed {
+                    " after the error"
+                } else {
+                    ""
+                };
                 self.app.transcript.notice(format!(
-                    "{} queued message(s) kept: {next}; /queue drop <n> drops one",
+                    "{} queued message(s) kept{after}: {next}; /queue drop <n> drops one",
                     self.app.queue.len()
                 ));
             }

@@ -14,15 +14,17 @@ pub enum RunOutcome {
     Paused,
     /// The user cancelled: the queue is kept for the user.
     Stopped,
-    /// A hook blocked the message or the run failed: the first queued message starts,
-    /// as after a run that finished.
+    /// A hook blocked the message: the first queued message starts.
+    Blocked,
+    /// The run failed (a bad key, no network): the next message would fail too, so the
+    /// queue is kept for the user.
     Failed,
 }
 
 impl RunOutcome {
     /// True when the first queued message starts after this run.
     pub fn drains(self) -> bool {
-        matches!(self, Self::Ended | Self::Failed)
+        matches!(self, Self::Ended | Self::Blocked)
     }
 }
 

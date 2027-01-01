@@ -1122,15 +1122,16 @@ impl Controller {
         }
     }
 
-    /// How the run ended, for the queue: only a pause for an approval and a cancel of the
-    /// user keep the queue.
+    /// How the run ended, for the queue: a pause for an approval, a cancel of the user and
+    /// an error keep the queue.
     fn outcome(result: &Result<RunEnd, String>, cancelled: bool) -> RunOutcome {
         match result {
             Ok(RunEnd::Paused(_)) => RunOutcome::Paused,
             Ok(RunEnd::Cancelled) => RunOutcome::Stopped,
             _ if cancelled => RunOutcome::Stopped,
             Ok(RunEnd::Done(_) | RunEnd::StepLimit) => RunOutcome::Ended,
-            _ => RunOutcome::Failed,
+            Ok(RunEnd::Blocked(_)) => RunOutcome::Blocked,
+            Err(_) => RunOutcome::Failed,
         }
     }
 
