@@ -398,3 +398,22 @@ async fn a_paused_submit_stays_with_its_thread() {
     assert!(!text.contains("Your answers would add"), "{text}");
     assert!(!root.join("a/.connor.md").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_without_a_thread_reads_the_main_checkout_and_goes_to_the_next_thread() {
+    let root = repo();
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let findings = json!({ "findings": [
+        { "file": "a/f.txt", "line": 2, "severity": "low", "title": "Typo", "detail": "two?" }
+    ]});
+    let mut c = controller(&root, vec![reply(&findings)]);
+    type_line(&mut c, "/review HEAD");
+    wait_for(&mut c, PickKind::ReviewFindings, |_| true)
+        .await
+        .unwrap();
+    assert!(overlay_text(&c).contains("Typo"), "{}", overlay_text(&c));
+    assert!(c.open.is_none());
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/new");
+    assert!(c.last_review().is_some());
+}

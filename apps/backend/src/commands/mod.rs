@@ -159,8 +159,11 @@ pub struct CommandSpec {
     pub details: &'static str,
     pub group: CommandGroup,
     pub surfaces: Surfaces,
-    /// Needs an open thread.
+    /// Needs an open thread, except for the actions in `without_thread`.
     pub needs_thread: bool,
+    /// The actions (first word of the argument) that need no thread: `""` is the bare
+    /// command, `*` any argument.
+    pub without_thread: &'static [&'static str],
     /// Does not change a thread, so it also runs while a run is in progress.
     pub read_only: bool,
 }
@@ -177,6 +180,7 @@ impl CommandSpec {
             group,
             surfaces: Surfaces { tui: true },
             needs_thread: false,
+            without_thread: &[],
             read_only: false,
         }
     }
@@ -198,6 +202,25 @@ impl CommandSpec {
             needs_thread: true,
             ..self
         }
+    }
+
+    /// Needs an open thread, except for these actions (see [`Self::without_thread`]).
+    pub const fn needs_thread_but(self, actions: &'static [&'static str]) -> Self {
+        Self {
+            needs_thread: true,
+            without_thread: actions,
+            ..self
+        }
+    }
+
+    /// True when the command with this argument needs an open thread.
+    pub fn asks_for_thread(&self, arg: Option<&str>) -> bool {
+        let action = arg.and_then(|a| a.split_whitespace().next()).unwrap_or("");
+        self.needs_thread
+            && !self
+                .without_thread
+                .iter()
+                .any(|free| *free == action || (*free == "*" && !action.is_empty()))
     }
 
     pub const fn read_only(self) -> Self {

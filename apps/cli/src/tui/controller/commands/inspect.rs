@@ -33,7 +33,8 @@ pub struct McpRestart {
     rx: Receiver<Result<McpServerState, String>>,
 }
 
-/// The open thread's id, root and scope, for the MCP and hooks views.
+/// The id, root and scope of the open thread, or of the next one (no id, the main
+/// checkout), for the MCP and hooks views.
 struct ThreadPlace {
     id: String,
     root: std::path::PathBuf,
@@ -110,7 +111,7 @@ impl Controller {
     // ----- /mcp -----
 
     fn show_mcp(&mut self) -> Result<(), String> {
-        let place = self.thread_place("/mcp")?;
+        let place = self.thread_place();
         let (servers, notes) = McpTools::status(McpStart {
             workspace_root: &place.root,
             thread_id: &place.id,
@@ -168,7 +169,10 @@ impl Controller {
         if self.mcp_restart.is_some() {
             return Err("an MCP restart is already running".to_string());
         }
-        let place = self.thread_place("/mcp restart")?;
+        if self.open.is_none() {
+            return Err("`/mcp restart` needs an open thread".to_string());
+        }
+        let place = self.thread_place();
         let (configs, _) = McpTools::collect(&place.root, &place.scope);
         if !configs.contains_key(name) {
             let known: Vec<&str> = configs.keys().map(String::as_str).collect();
@@ -209,7 +213,7 @@ impl Controller {
     // ----- /hooks -----
 
     fn show_hooks(&mut self) -> Result<(), String> {
-        let place = self.thread_place("/hooks")?;
+        let place = self.thread_place();
         let (hooks, notes) = HookHelpers::list(&place.root, &place.scope);
         let lines = Self::hook_lines(&hooks, &notes, &place.scope, Self::now_ms());
         self.app.overlay = Some(Overlay::new("Hooks", lines));
@@ -512,16 +516,16 @@ impl Controller {
 
     // ----- helpers -----
 
-    fn thread_place(&self, command: &str) -> Result<ThreadPlace, String> {
-        let open = self
-            .open
-            .as_ref()
-            .ok_or_else(|| format!("`{command}` needs an open thread"))?;
-        Ok(ThreadPlace {
-            id: open.header.id.clone(),
-            root: open.thread_root.clone(),
+    fn thread_place(&self) -> ThreadPlace {
+        let (id, root) = self.open.as_ref().map_or_else(
+            || (String::new(), self.root.clone()),
+            |open| (open.header.id.clone(), open.thread_root.clone()),
+        );
+        ThreadPlace {
+            id,
+            root,
             scope: self.scope(),
-        })
+        }
     }
 
     /// `restart docs` → (`restart`, `docs`).

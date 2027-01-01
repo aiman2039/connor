@@ -18,6 +18,8 @@ pub(super) const OUTSIDE_SCOPE: &str = "is outside the active scope";
 
 /// How a write that changes a test behind a `holds` statement is named in its approval text.
 pub(super) const EVIDENCE_TEST: &str = "holds the test that proves";
+/// In the reason of a component file write that `auto` does not allow.
+pub(super) const USER_ONLY: &str = "only you can allow this";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PermissionMode {
@@ -57,8 +59,9 @@ impl PermissionMode {
     }
 
     /// `true` when `approval` runs without asking: in `Auto`, a command no `ask` rule
-    /// matches (also its unsandboxed escalation), an MCP tool call, an out-of-scope
-    /// write, a component spec edit or a change to a test behind a claim.
+    /// matches, an MCP tool call, an out-of-scope write, a component spec edit or a change
+    /// to a test behind a claim. A command leaves the sandbox only when an `allow` rule
+    /// matches it, and a change to what a `.connor.jsonc` runs always asks.
     pub fn allows(self, approval: &Approval) -> bool {
         self.allows_with(approval, CommandRules::current)
     }
@@ -67,14 +70,20 @@ impl PermissionMode {
     fn allows_with(self, approval: &Approval, rules: impl FnOnce() -> CommandRules) -> bool {
         self == Self::Auto
             && match approval {
-                Approval::Command { argv } | Approval::Unsandboxed { argv, .. } => {
+                Approval::Command { argv } => {
                     rules().decide(argv).map(|hit| hit.action) != Some(RuleAction::Ask)
+                }
+                // The output decides that the sandbox stopped a command, and a command
+                // can print what it wants.
+                Approval::Unsandboxed { argv, .. } => {
+                    rules().decide(argv).map(|hit| hit.action) == Some(RuleAction::Allow)
                 }
                 Approval::Mcp { .. } | Approval::Fetch { .. } => true,
                 Approval::Write { path, reason } => {
                     let name = path.rsplit('/').next().unwrap_or_default();
                     name.eq_ignore_ascii_case(crate::spec::SPEC_FILE)
                         || name.eq_ignore_ascii_case(crate::scope::META_FILE)
+                            && !reason.contains(USER_ONLY)
                         || reason.contains(OUTSIDE_SCOPE)
                         || reason.contains(EVIDENCE_TEST)
                 }
@@ -128,7 +137,12 @@ mod tests {
         };
         let auto = PermissionMode::Auto;
         assert!(auto.allows(&command) && auto.allows(&mcp) && auto.allows(&outside));
-        assert!(auto.allows(&unsandboxed));
+        assert!(!auto.allows(&unsandboxed));
+        let hooks = Approval::Write {
+            path: ".connor.jsonc".to_string(),
+            reason: format!("changes `hooks`; {USER_ONLY}"),
+        };
+        assert!(!auto.allows(&hooks));
         let test = write("`a/t.rs` holds the test that proves a statement; changes need approval");
         assert!(auto.allows(&test) && !PermissionMode::Ask.allows(&test));
         assert!(!PermissionMode::Ask.allows(&unsandboxed));
@@ -159,12 +173,16 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_rule_keeps_a_command_asking_in_auto() {
+    fn an_ask_rule_keeps_a_command_asking_in_auto_and_only_an_allow_rule_leaves_the_sandbox() {
+        let rule = |prefix: &str, action| CommandRule {
+            prefix: prefix.to_string(),
+            action,
+        };
         let rules = || {
-            CommandRules::new(vec![CommandRule {
-                prefix: "git push".to_string(),
-                action: RuleAction::Ask,
-            }])
+            CommandRules::new(vec![
+                rule("git push", RuleAction::Ask),
+                rule("npm ci", RuleAction::Allow),
+            ])
         };
         let command = |words: &[&str]| Approval::Command {
             argv: words.iter().map(|w| (*w).to_string()).collect(),
@@ -172,10 +190,12 @@ mod tests {
         let auto = PermissionMode::Auto;
         assert!(!auto.allows_with(&command(&["git", "push", "origin"]), rules));
         assert!(auto.allows_with(&command(&["git", "fetch"]), rules));
-        let unsandboxed = Approval::Unsandboxed {
-            argv: vec!["git".to_string(), "push".to_string(), "origin".to_string()],
-            output: String::new(),
+        let unsandboxed = |words: &[&str]| Approval::Unsandboxed {
+            argv: words.iter().map(|w| (*w).to_string()).collect(),
+            output: "Operation not permitted".to_string(),
         };
-        assert!(!auto.allows_with(&unsandboxed, rules));
+        assert!(!auto.allows_with(&unsandboxed(&["git", "push", "origin"]), rules));
+        assert!(!auto.allows_with(&unsandboxed(&["git", "fetch"]), rules));
+        assert!(auto.allows_with(&unsandboxed(&["npm", "ci"]), rules));
     }
 }

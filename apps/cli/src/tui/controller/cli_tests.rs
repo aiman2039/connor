@@ -1014,3 +1014,34 @@ async fn structured_inner() {
     let queue = QueueStore::new(&root).load(&open_id(&c)).unwrap();
     assert_eq!(queue.last_reply(), Some("Plan ready"));
 }
+
+/// The session that waits for the first message has the hooks of its start: a change of them
+/// before that message starts another session.
+#[test]
+fn a_change_of_the_hooks_before_the_first_message_starts_a_new_session() {
+    let dir = config_dir("rules");
+    let fake = instance(&dir, "claude-fake", "options-model");
+    let env = [("CONNOR_TRUST_REPO", "1")];
+    run_inner(&dir, "rules_inner", &json!({ "fake": fake }), &env);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_inner() {
+    if !TestChild::is_child() {
+        return;
+    }
+    let root = repo();
+    let mut c = controller(&root, "fake");
+    c.prepare_cli();
+    until(&mut c, "the session is ready", |c| {
+        c.app.startup.as_ref().is_some_and(|s| s.ready())
+    })
+    .await;
+    let marker = root.join("a/session.pid");
+    let first = std::fs::read_to_string(&marker).unwrap();
+    let hooks = json!({ "hooks": [{ "event": "pre_tool", "command": ["true"] }] });
+    std::fs::write(root.join("a/.connor.jsonc"), hooks.to_string()).unwrap();
+    type_line(&mut c, "go");
+    ended(&mut c).await;
+    assert_ne!(std::fs::read_to_string(marker).unwrap(), first);
+}

@@ -63,18 +63,20 @@ impl WorktreeCommand {
                     // The archive scripts run only in a trusted repo.
                     TrustGate::ensure(&root)?;
                 }
-                let plan = Plan {
+                let plan = CleanPlan {
                     cleanup: &Cleanup::scan(&root)?,
                     all,
                     builds,
                 };
                 Out::line(plan.preview(yes).trim_end());
-                Ok(if yes { plan.run() } else { ExitCode::SUCCESS })
+                let done = !yes || plan.run(&mut |line| Out::line(&line));
+                // 2 when one could not be removed; the others still go.
+                Ok(ExitCode::from(if done { 0 } else { EXIT_FAILURE }))
             }
         }
     }
 
-    fn table(cleanup: &Cleanup) -> String {
+    pub(crate) fn table(cleanup: &Cleanup) -> String {
         let mut rows: Vec<&TrackedWorktree> = cleanup.worktrees.iter().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.bytes));
         let mut text = Self::gh_warning(cleanup);
@@ -158,14 +160,14 @@ impl WorktreeCommand {
     }
 }
 
-/// One `connor worktree clean`.
-struct Plan<'a> {
-    cleanup: &'a Cleanup,
-    all: bool,
-    builds: bool,
+/// One `connor worktree clean`, or `/worktree clean` in the terminal UI.
+pub(crate) struct CleanPlan<'a> {
+    pub(crate) cleanup: &'a Cleanup,
+    pub(crate) all: bool,
+    pub(crate) builds: bool,
 }
 
-impl Plan<'_> {
+impl CleanPlan<'_> {
     fn keep(&self, row: &TrackedWorktree) -> Option<Keep> {
         if self.builds {
             row.keep_builds(self.all)
@@ -183,7 +185,7 @@ impl Plan<'_> {
     }
 
     /// The worktrees it changes, biggest first.
-    fn chosen(&self) -> Vec<&TrackedWorktree> {
+    pub(crate) fn chosen(&self) -> Vec<&TrackedWorktree> {
         let mut rows: Vec<&TrackedWorktree> = self
             .cleanup
             .worktrees
@@ -195,6 +197,19 @@ impl Plan<'_> {
     }
 
     fn preview(&self, yes: bool) -> String {
+        let mut text = self.text(yes);
+        if !yes && !self.chosen().is_empty() {
+            text.push_str("Nothing was removed. Add --yes to do it.");
+            if !self.builds {
+                text.push_str(" Branches stay.");
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    /// What it removes (`yes`: now) and how many it keeps, and why.
+    pub(crate) fn text(&self, yes: bool) -> String {
         let rows = self.chosen();
         let mut text = if self.builds {
             String::new()
@@ -259,19 +274,12 @@ impl Plan<'_> {
         for (why, count) in kept {
             text.push_str(&format!("Keeps {count}: {}\n", why.label()));
         }
-        if !yes && !rows.is_empty() {
-            text.push_str("Nothing was removed. Add --yes to do it.");
-            if !self.builds {
-                text.push_str(" Branches stay.");
-            }
-            text.push('\n');
-        }
         text
     }
 
-    /// Exit code 2 when one could not be removed; the others still go.
-    fn run(&self) -> ExitCode {
-        let mut code = ExitCode::SUCCESS;
+    /// Removes them and tells `say` about each; `false` when one could not be removed.
+    pub(crate) fn run(&self, say: &mut dyn FnMut(String)) -> bool {
+        let mut all = true;
         for row in self.chosen() {
             let done = if self.builds {
                 self.cleanup.remove_builds(row, self.all)
@@ -280,13 +288,13 @@ impl Plan<'_> {
             };
             let folder = WorktreeCommand::folder(&self.cleanup.main, row);
             match done {
-                Ok(()) => Out::line(&format!("removed  {folder}")),
+                Ok(()) => say(format!("removed  {folder}")),
                 Err(err) => {
-                    Out::line(&format!("kept     {folder}: {err}"));
-                    code = ExitCode::from(EXIT_FAILURE);
+                    say(format!("kept     {folder}: {err}"));
+                    all = false;
                 }
             }
         }
-        code
+        all
     }
 }

@@ -726,3 +726,26 @@ async fn feedback_shows_counts_and_latest_records() {
     assert!(text.contains("a → b (calls)"), "{text}");
     assert!(text.contains("thread t1"), "{text}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hooks_mcp_and_run_show_what_the_next_thread_gets() {
+    let root = repo();
+    let mut c = controller(&root);
+    type_line(&mut c, "/hooks");
+    let text = overlay_text(&c);
+    assert!(text.contains("1 hook(s) for scope `a/x`"), "{text}");
+    type_line(&mut c, "/mcp");
+    let text = overlay_text(&c);
+    assert!(text.contains("  docs  not started"), "{text}");
+    type_line(&mut c, "/run");
+    let text = overlay_text(&c);
+    assert!(text.contains("Open a thread to start one"), "{text}");
+    for line in ["/mcp restart docs", "/run dev", "/diff"] {
+        c.app.flash = None;
+        type_line(&mut c, line);
+        let flash = c.app.flash.clone().unwrap_or_default();
+        assert!(flash.contains("thread"), "{line}: {flash}");
+        c.app.input.take();
+    }
+    assert!(c.open.is_none());
+}

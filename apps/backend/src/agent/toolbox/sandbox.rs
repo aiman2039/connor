@@ -334,7 +334,10 @@ impl WritePolicy {
             })
             .build()
             .flatten()
-            .filter(|entry| entry.file_name() == META_FILE || entry.file_name() == SPEC_FILE)
+            .filter(|entry| {
+                let name = entry.file_name();
+                name.eq_ignore_ascii_case(META_FILE) || name.eq_ignore_ascii_case(SPEC_FILE)
+            })
             .map(ignore::DirEntry::into_path)
             .collect();
         for file in [BASELINE_FILE, LOCAL_FILE] {
@@ -453,7 +456,7 @@ impl WritePolicy {
     /// does not free its `.env`. A repo inside a secret-named folder is matched below its
     /// root only: otherwise each of its files would match.
     fn secret_regex(&self) -> String {
-        let name = format!("{}[^/]*(/.*)?$", Self::regex_escape(SECRET_NAME_PREFIX));
+        let name = format!("{}[^/]*(/.*)?$", Self::any_case(SECRET_NAME_PREFIX));
         let roots = self.secret_roots();
         if !roots.iter().any(|root| Self::has_secret_part(root)) {
             return format!("^/(.*/)?{name}");
@@ -474,8 +477,8 @@ impl WritePolicy {
         let specs = format!(
             "^{}/(.*/)?({}|{})$",
             Self::regex_escape(&root),
-            Self::regex_escape(META_FILE),
-            Self::regex_escape(SPEC_FILE)
+            Self::any_case(META_FILE),
+            Self::any_case(SPEC_FILE)
         );
         let path = |name: &str| Sandbox::quote(&format!("{root}/{name}"));
         let scratch: Vec<String> = SCRATCH_DIRS
@@ -515,6 +518,19 @@ impl WritePolicy {
             Sandbox::quote(&hooks.display().to_string()),
             Sandbox::quote(&config.display().to_string())
         )
+    }
+
+    /// A regex for `text` in any case: on a disk that ignores it the names are one file.
+    fn any_case(text: &str) -> String {
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_alphabetic() {
+                    format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
+                } else {
+                    Self::regex_escape(&c.to_string())
+                }
+            })
+            .collect()
     }
 
     fn regex_escape(text: &str) -> String {
@@ -582,10 +598,14 @@ mod tests {
     #[test]
     fn seatbelt_secret_regex_follows_the_read_file_rule() {
         let open = policy(Path::new("/w/repo"), &[]).secret_regex();
-        assert_eq!(open, "^/(.*/)?\\.env[^/]*(/.*)?$");
+        assert_eq!(open, "^/(.*/)?\\.[eE][nN][vV][^/]*(/.*)?$");
         let inside = policy(Path::new("/w/.envs/repo"), &[]).secret_regex();
-        assert_eq!(inside, "^(/w/\\.envs/repo)/(.*/)?\\.env[^/]*(/.*)?$");
+        assert_eq!(
+            inside,
+            "^(/w/\\.envs/repo)/(.*/)?\\.[eE][nN][vV][^/]*(/.*)?$"
+        );
         assert!(ScopeHelpers::secret_name(SECRET_NAME_PREFIX));
+        assert!(ScopeHelpers::secret_name(".ENV.local") && !ScopeHelpers::secret_name(".en"));
     }
 
     #[test]

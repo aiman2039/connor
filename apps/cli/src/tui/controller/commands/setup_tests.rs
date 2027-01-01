@@ -130,6 +130,7 @@ fn users(c: &Controller) -> Vec<String> {
 async fn repository_refresh_requires_root_and_confirms_exact_preview() {
     let dir = connor_backend::scope::TestRepo::new("tui-refresh").canonical();
     let mut scoped = controller(&dir, json!([]));
+    scoped.new_thread(None).unwrap();
     type_line(&mut scoped, "/init --auto --refresh");
     assert!(
         scoped
@@ -532,21 +533,10 @@ async fn init_refresh_shows_a_diff_and_writes_only_when_told() {
         .to_string();
     let mut c = controller(&root, json!([reply(&answer), reply(&answer)]));
 
-    // Without a thread there is no model to ask.
+    // Without a thread the model of the next one answers. Dropping the proposal leaves the
+    // file.
     type_line(&mut c, "/init");
-    assert!(
-        c.app
-            .flash
-            .as_deref()
-            .is_some_and(|f| f.contains("open or start a thread")),
-        "{:?}",
-        c.app.flash
-    );
-    c.app.input.take();
-    type_line(&mut c, "/new spec work");
-
-    // Dropping the proposal leaves the file.
-    type_line(&mut c, "/init");
+    assert!(c.open.is_none());
     wait_init(&mut c).await;
     let view = c.app.overlay.as_ref().unwrap();
     assert_eq!(view.title, INIT_TITLE);
