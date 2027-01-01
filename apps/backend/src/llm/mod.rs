@@ -227,6 +227,8 @@ pub enum StopReason {
     EndTurn,
     ToolUse,
     MaxTokens,
+    /// The reply filled the model's context window and was cut off.
+    ContextFull,
     /// The provider declined. The text explains why when the provider gives one.
     Refusal(String),
 }

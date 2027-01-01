@@ -222,6 +222,14 @@ impl Controller {
     /// Esc: a confirmation goes away; a request waits while the user does something else.
     pub(super) fn panel_close(&mut self) {
         if let Some(panel) = self.app.choice.take() {
+            if panel
+                .options
+                .iter()
+                .any(|o| matches!(o.act, PanelAct::ApplyInit(_)))
+            {
+                self.show_init_preview();
+                return;
+            }
             if panel.window {
                 self.app.overlay = None;
                 if panel

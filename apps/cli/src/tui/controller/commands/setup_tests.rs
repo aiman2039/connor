@@ -9,6 +9,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
 use super::{INIT_TITLE, InitState};
+use crate::auto::Draft;
+use crate::init_preview::AutoPreview;
 use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use crate::tui::keys::KeyMap;
 use crate::tui::transcript::Entry;
@@ -260,6 +262,56 @@ async fn a_refresh_checks_its_options_stops_and_keeps_its_preview() {
     type_line(&mut c, "/init --auto --refresh");
     c.choose("Apply changes").unwrap();
     assert!(dir.join(".connor.md").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_in_the_component_list_and_a_failed_write_keep_the_preview() {
+    let root = repo();
+    let mut c = controller(&root, json!([]));
+    let mut draft = Draft::new(&root, true);
+    draft.write("a/.connor.md", "new a\n").unwrap();
+    draft.write("b/.connor.md", "new b\n").unwrap();
+    c.init = InitState::Preview(AutoPreview::of_draft(draft));
+    c.show_init_preview();
+    c.choose("Apply one component").unwrap();
+    assert_eq!(
+        c.app.choice.as_ref().unwrap().title,
+        "Apply which component?"
+    );
+
+    press(&mut c, KeyCode::Esc);
+    let back = c.app.choice.as_ref().unwrap();
+    assert!(
+        back.title.starts_with("Apply these changes"),
+        "{}",
+        back.title
+    );
+    let shown = c.app.overlay.as_ref().unwrap().lines.join("\n");
+    assert!(
+        shown.contains("+new a") && shown.contains("+new b"),
+        "{shown}"
+    );
+
+    // The file changed since the preview: the write fails and both changes stay.
+    let spec = root.join("a/.connor.md");
+    std::fs::write(&spec, "owner edit").unwrap();
+    c.choose("Apply one component").unwrap();
+    c.choose("a").unwrap();
+    assert!(
+        c.app
+            .flash
+            .as_deref()
+            .is_some_and(|f| f.contains("changed since preview"))
+    );
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), "owner edit");
+    std::fs::write(&spec, A_SPEC).unwrap();
+    c.choose("Apply one component").unwrap();
+    c.choose("a").unwrap();
+    assert_eq!(std::fs::read_to_string(&spec).unwrap(), "new a\n");
+
+    // Esc in the preview itself still drops it.
+    press(&mut c, KeyCode::Esc);
+    assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

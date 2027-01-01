@@ -900,6 +900,7 @@ impl Render {
             AgentEvent::Done { stop } => match stop {
                 StopReason::EndTurn | StopReason::ToolUse => {}
                 StopReason::MaxTokens => Out::line("! stopped: the replies kept reaching the model's output limit"),
+                StopReason::ContextFull => Out::line("! stopped: the model's context window is full"),
                 StopReason::Refusal(why) => Out::line(&format!("! declined: {why}")),
             },
             AgentEvent::StepLimit { steps } => Out::line(&format!(

@@ -57,9 +57,10 @@ use spawns::SpawnBatch;
 use thread_tools::ThreadTools;
 pub use thread_tools::{LeadBudget, LeadCall, NOTHING_TO_WAIT};
 
-/// Replies in a row that may reach the model's output limit before the run ends.
+/// Replies in a row that may be cut off before the run ends.
 const MAX_CUTS: usize = 5;
 pub(super) const CUT_NOTE: &str = "[Connor] Your reply reached the model's output limit and was cut off; tool calls in it did not run. Go on from there. Use smaller steps, for example several small edits instead of one large file.";
+pub(super) const FULL_NOTE: &str = "[Connor] Your reply filled the context window and was cut off; tool calls in it did not run. Earlier messages were summarized to make room. Go on from there.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -780,7 +781,10 @@ impl AgentRunner<'_> {
                 thread.scope_pack.as_ref(),
             );
             let mut message = response.message;
-            if response.stop == StopReason::MaxTokens {
+            if matches!(
+                response.stop,
+                StopReason::MaxTokens | StopReason::ContextFull
+            ) {
                 Self::drop_cut_parts(&mut message);
                 if !message.content.is_empty() {
                     thread.messages.push(message);
@@ -788,13 +792,11 @@ impl AgentRunner<'_> {
                 Self::close_unanswered(thread, &calls, &response.stop);
                 cuts += 1;
                 if cuts <= MAX_CUTS {
-                    // First the notice: a reopened thread shows it right after the reply.
-                    let text = "the reply reached the model's output limit; it goes on".to_string();
-                    Self::emit(thread, on_event, AgentEvent::Notice { text });
-                    thread.push_user_blocks(vec![ContentBlock::Text {
-                        text: CUT_NOTE.to_string(),
-                    }]);
-                    continue;
+                    match self.after_cut(thread, &response.stop, on_event).await {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(err) => return Self::model_failed(thread, err, on_event),
+                    }
                 }
                 Self::emit(
                     thread,

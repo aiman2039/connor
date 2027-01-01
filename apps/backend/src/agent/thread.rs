@@ -1165,7 +1165,10 @@ impl AgentEvent {
             | Self::Notice { .. }
             | Self::Check { .. }
             | Self::StepLimit { .. } => true,
-            Self::Done { stop } => matches!(stop, StopReason::MaxTokens | StopReason::Refusal(_)),
+            Self::Done { stop } => matches!(
+                stop,
+                StopReason::MaxTokens | StopReason::ContextFull | StopReason::Refusal(_)
+            ),
             Self::Message { .. }
             | Self::UserMessage { .. }
             | Self::MessageDelta { .. }

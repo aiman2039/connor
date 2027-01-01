@@ -262,6 +262,15 @@ pub(crate) struct AutoPreview {
 }
 
 impl AutoPreview {
+    #[cfg(test)]
+    pub(crate) fn of_draft(draft: Draft) -> Self {
+        Self {
+            draft,
+            setup: false,
+            summary: "2 model requests".into(),
+        }
+    }
+
     fn gitignore(init: &InitPlan, draft: &mut Draft) -> Result<(), String> {
         if init.gitignore.is_empty() {
             return Ok(());
@@ -294,10 +303,7 @@ impl AutoPreview {
 
     /// Writes one component's contract; the other changes stay in the preview.
     pub(crate) fn apply_one(&mut self, folder: &str) -> Result<usize, String> {
-        self.draft
-            .take(folder)
-            .ok_or_else(|| format!("{folder} has no change"))?
-            .apply_preview()
+        self.draft.apply_one(folder)
     }
 }
 

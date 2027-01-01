@@ -516,7 +516,7 @@ impl PromptRun<'_> {
             AcpStop::Cancelled
         } else {
             match end.stop {
-                StopReason::MaxTokens => AcpStop::MaxTokens,
+                StopReason::MaxTokens | StopReason::ContextFull => AcpStop::MaxTokens,
                 StopReason::Refusal(_) => AcpStop::Refusal,
                 StopReason::EndTurn | StopReason::ToolUse => AcpStop::EndTurn,
             }
@@ -716,7 +716,7 @@ impl PromptRun<'_> {
             return AcpStop::Cancelled;
         }
         match end {
-            RunEnd::Done(StopReason::MaxTokens) => AcpStop::MaxTokens,
+            RunEnd::Done(StopReason::MaxTokens | StopReason::ContextFull) => AcpStop::MaxTokens,
             RunEnd::Done(StopReason::Refusal(_)) => AcpStop::Refusal,
             RunEnd::StepLimit => AcpStop::MaxTurnRequests,
             RunEnd::Cancelled => AcpStop::Cancelled,

@@ -1126,6 +1126,11 @@ The thread saves where the turn starts, and which tools it called and files it w
 the steps that a cut removed (`agent/threads/turn.rs`), so limits and checks still count
 them. Older logs have no such record: Connor then looks for your latest message.
 
+A reply that fills the model's own context window (Anthropic stop reason
+`model_context_window_exceeded`) is cut off. Connor then compacts at the same cut, whatever
+`--compact-at` says, and the run goes on. With nothing to compact the run ends with
+"stopped: the model's context window is full". At most 5 cut-off replies in a row go on.
+
 `/compact` uses the same cut: at the latest prompt, else inside the turn. Pruned results
 and the cut are saved: the thread log is append-only, so the state record keeps the
 changed messages and Connor applies them on load.
