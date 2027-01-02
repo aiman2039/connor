@@ -18,8 +18,11 @@ use connor_backend::scip::ScipIndex;
 
 use super::Controller;
 use crate::analysis::{DEFAULT_WORKERS, MAX_WORKERS};
-use crate::init_preview::{AutoPlan, AutoPreview, AutoWork, PlanRun, PreviewOptions, Scanned};
+use crate::init_preview::{
+    Applied, AutoPlan, AutoPreview, AutoWork, PlanRun, PreviewOptions, Scanned,
+};
 use crate::init_run::RunControl;
+use crate::tui::init_run::RunBrief;
 use crate::tui::panel::{Panel, PanelAct, PanelOption};
 use crate::tui::state::{Focus, Overlay};
 
@@ -124,10 +127,18 @@ impl Controller {
             "init" if cmd.arg(1).is_some() || cmd.arg(0).is_some_and(|a| a.starts_with("--")) => {
                 Err("Use /init [component], /init --auto --refresh or /init --stop".into())
             }
+            "init" if cmd.arg(0).is_none() && self.show_result() => Ok(()),
             "init" => self.start_init(cmd.arg(0)),
             "terminal-setup" => self.show_terminal_setup(),
             _ => Err(Self::not_wired(cmd)),
         }
+    }
+
+    /// Plain `/init` shows the finished run that waits; `false`: none waits.
+    fn show_result(&mut self) -> bool {
+        let shows = matches!(self.init, InitState::Preview(_));
+        self.show_init_preview();
+        shows
     }
 
     fn start_auto_refresh(&mut self, line: &str) -> Result<(), String> {
@@ -169,6 +180,8 @@ impl Controller {
         };
         let root = self.root.clone();
         let first = "Scanning the main checkout; no model is asked yet…";
+        // With the work chosen there is no question: all of it runs in the background.
+        let asks = options.work.is_none();
         self.auto_task(label.clone(), first, move |stop, started| {
             let plan = match AutoPlan::scan(&root, options.component.as_deref())? {
                 Scanned::Setup(preview) => return Ok(InitDone::Preview(preview)),
@@ -187,6 +200,9 @@ impl Controller {
                 None => Ok(InitDone::Planned(Box::new(run))),
             }
         });
+        if !asks {
+            self.hide_init();
+        }
         Ok(())
     }
 
@@ -235,6 +251,15 @@ impl Controller {
         self.init = InitState::Asking(task);
     }
 
+    /// The work goes on behind the chat.
+    fn hide_init(&mut self) {
+        self.app.overlay = None;
+        self.app.transcript.notice(
+            "/init works in the background. Go on with your work: a notice comes when it is done. /init shows it, /init --stop ends it."
+                .to_string(),
+        );
+    }
+
     /// The choice under the scan: what the model works on.
     pub(in crate::tui::controller) fn run_init_plan(&mut self, work: AutoWork) {
         match std::mem::take(&mut self.init) {
@@ -242,6 +267,7 @@ impl Controller {
                 self.auto_task(run.label.clone(), "Starting…", move |stop, started| {
                     run.start(work, stop, started)
                 });
+                self.hide_init();
             }
             other => self.init = other,
         }
@@ -253,13 +279,9 @@ impl Controller {
         lines.extend(plan.summary().lines().map(str::to_owned));
         let mut options = Vec::new();
         for (name, asks, work) in [
-            (
-                "Run the changed components",
-                &plan.changed,
-                AutoWork::Changed,
-            ),
-            ("New components only", &plan.new, AutoWork::New),
-            ("Review all components", &plan.all, AutoWork::All),
+            ("Run in the background", &plan.changed, AutoWork::Changed),
+            ("Only the new components", &plan.new, AutoWork::New),
+            ("All, also the unchanged ones", &plan.all, AutoWork::All),
         ] {
             if asks.requests > 0 {
                 options.push(
@@ -388,8 +410,8 @@ impl Controller {
             &task.runs_on,
             &task.text,
             "",
-            "No file changes before you apply the preview.",
-            "Esc hides this, and the work goes on.",
+            "No file changes before you apply the result.",
+            "Esc goes back to the chat, and the work goes on.",
             "/init --stop ends it; the next run asks only what is left.",
         ];
         Overlay::new(INIT_TITLE, lines.map(str::to_owned).to_vec())
@@ -424,23 +446,39 @@ impl Controller {
     }
 
     fn auto_window(preview: &AutoPreview) -> (Overlay, Panel) {
-        let mut lines = preview
-            .summary
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        if !preview.setup {
+            lines.extend(preview.headline().lines().map(str::to_owned));
+            lines.push(String::new());
+        }
+        lines.extend(preview.summary.lines().map(str::to_owned));
         lines.extend(preview.diff().lines().map(str::to_string));
         let view = Overlay {
             diff: true,
             ..Overlay::new(INIT_TITLE, lines)
         };
-        let mut options = vec![
-            PanelOption::new("Drop changes", PanelAct::DropProposal),
-            PanelOption::new("Apply changes", PanelAct::WriteProposal),
-        ];
+        let (all, open) = preview.counts();
+        let detail = match open {
+            _ if preview.setup => String::new(),
+            0 => format!("{all} contracts"),
+            n => format!("{all} contracts; you accept the open points of {n}"),
+        };
+        let mut options =
+            vec![PanelOption::new("Apply all", PanelAct::WriteProposal).detail(detail)];
+        if open > 0 && open < all {
+            let detail = format!("{}; the next run works on the others again", all - open);
+            options.push(
+                PanelOption::new(
+                    "Apply only those without open points",
+                    PanelAct::WritePassed,
+                )
+                .detail(detail),
+            );
+        }
         if !preview.setup && preview.components().len() > 1 {
             options.push(PanelOption::new("Apply one component…", PanelAct::PickInit));
         }
+        options.push(PanelOption::new("Drop changes", PanelAct::DropProposal));
         let panel = Panel::menu(
             "Apply these changes to the main checkout?".to_string(),
             vec![],
@@ -525,7 +563,7 @@ impl Controller {
                 )
             }
             InitState::Planned(_) | InitState::Preview(_) => {
-                "The /init preview still waits: /init --auto --refresh shows it".to_string()
+                "The /init result still waits: /init --auto --refresh shows it".to_string()
             }
         };
         self.app.transcript.notice(again);
@@ -596,7 +634,13 @@ impl Controller {
     /// Shows a finished `/init`: in its window while that is still open, else as a notice,
     /// so it never takes the keys from what the user does now. Called on every tick.
     pub(in crate::tui::controller) fn poll_init(&mut self) {
+        if let InitState::Preview(preview) = &self.init {
+            self.app.init_run = Some(RunBrief::done(preview.counts()));
+        }
         let InitState::Asking(task) = &mut self.init else {
+            if !matches!(self.init, InitState::Preview(_)) {
+                self.app.init_run = None;
+            }
             return;
         };
         let result = loop {
@@ -644,9 +688,10 @@ impl Controller {
                     self.app.overlay = Some(view);
                     self.app.choice = Some(panel.unasked());
                 } else {
-                    self.app.transcript.notice(
-                        "The /init preview is ready: /init --auto --refresh shows it.".to_string(),
-                    );
+                    self.app.transcript.notice(format!(
+                        "/init is done. {} /init shows the result: Apply all writes it.",
+                        preview.headline()
+                    ));
                 }
                 self.init = InitState::Preview(preview);
             }
@@ -741,16 +786,24 @@ impl Controller {
                 } else {
                     ""
                 };
-                let count = match preview.apply() {
-                    Ok(count) => count,
+                let Applied { files, stale } = match preview.apply() {
+                    Ok(applied) => applied,
                     Err(err) => {
                         self.init = InitState::Preview(preview);
                         self.show_init_preview();
                         return Err(err);
                     }
                 };
+                self.app.init_run = None;
+                let kept = match stale.as_slice() {
+                    [] => String::new(),
+                    files => format!(
+                        " These changed since the run started and stay as they are: {}. The next run works on them.",
+                        files.join(", ")
+                    ),
+                };
                 self.app.transcript.notice(format!(
-                    "/init wrote {count} files in the main checkout.{follow}"
+                    "/init wrote {files} files in the main checkout.{kept}{follow}"
                 ));
                 return Ok(());
             }
@@ -779,13 +832,33 @@ impl Controller {
         Ok(())
     }
 
-    /// "Drop it", or Esc, under the `/init` proposal.
+    /// "Apply only those without open points" under the result of a run.
+    pub(in crate::tui::controller) fn write_passed(&mut self) -> Result<(), String> {
+        if let InitState::Preview(preview) = &mut self.init {
+            preview.drop_open();
+        }
+        self.write_proposal()
+    }
+
+    /// Esc under the `/init` proposal drops it. The result of a run stays: it took long.
+    pub(in crate::tui::controller) fn leave_proposal(&mut self) {
+        if matches!(self.init, InitState::Preview(_)) {
+            self.app
+                .transcript
+                .notice("The /init result waits: /init shows it again.".to_string());
+        } else {
+            self.drop_proposal();
+        }
+    }
+
+    /// "Drop it" under the `/init` proposal.
     pub(in crate::tui::controller) fn drop_proposal(&mut self) {
         if matches!(
             self.init,
             InitState::Proposed(_) | InitState::Planned(_) | InitState::Preview(..)
         ) {
             self.init = InitState::Idle;
+            self.app.init_run = None;
         }
     }
 

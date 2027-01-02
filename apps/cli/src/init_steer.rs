@@ -2,7 +2,7 @@
 //! for the model, and contracts that are already written.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use connor_backend::llm::ModelClient;
 
@@ -21,19 +21,16 @@ struct Wishes {
     again: BTreeSet<String>,
     /// The text written during the run, by component.
     applied: BTreeMap<String, String>,
-    /// The user decides nothing more.
-    finish: bool,
     model: Option<(Arc<ModelClient>, String)>,
 }
 
-/// The default has no user: nothing waits and nothing changes.
+/// The default has no user: nothing changes.
 #[derive(Default)]
 pub(crate) struct Steer {
     /// The component of each source range, by the label of the range.
     pub(crate) ranges: HashMap<String, String>,
     user: bool,
     wishes: Mutex<Wishes>,
-    changed: Condvar,
 }
 
 impl Steer {
@@ -52,7 +49,6 @@ impl Steer {
 
     fn change(&self, change: impl FnOnce(&mut Wishes)) {
         change(&mut self.wishes());
-        self.changed.notify_all();
     }
 
     // ----- what the user does -----
@@ -86,10 +82,6 @@ impl Steer {
         self.change(|w| {
             w.applied.insert(folder.to_string(), text.to_string());
         });
-    }
-
-    pub(crate) fn finish(&self) {
-        self.change(|w| w.finish = true);
     }
 
     pub(crate) fn use_model(&self, client: Arc<ModelClient>, model: String) {
@@ -147,15 +139,7 @@ impl Steer {
         now
     }
 
-    /// Waits for the user; `false` when they decide nothing more.
-    pub(crate) fn wait(&self, done: &BTreeSet<String>) -> bool {
-        let wishes = self
-            .changed
-            .wait_while(self.wishes(), |w| !w.finish && w.again.is_disjoint(done))
-            .unwrap_or_else(PoisonError::into_inner);
-        !wishes.finish
-    }
-
+    /// True when a user sees the open issues before anything is written.
     pub(crate) fn has_user(&self) -> bool {
         self.user
     }

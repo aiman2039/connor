@@ -119,7 +119,7 @@ fn each_request_moves_the_step_of_its_component() {
 }
 
 #[test]
-fn a_rejected_contract_is_ready_after_its_correction_passes_or_needs_the_user() {
+fn a_rejected_contract_is_ready_after_its_correction_passes_or_has_open_points() {
     use Mark::{Done, Failed, NotNeeded};
     let mut run = RunProgress::sample(3, 12, Duration::from_secs(100));
     let review = |run: &mut RunProgress, folder, of, fixed| {
@@ -167,7 +167,7 @@ fn a_rejected_contract_is_ready_after_its_correction_passes_or_needs_the_user() 
         folder: "c2",
         why: vec!["owner review needed: HIGH a.rs: wrong"],
     });
-    assert_eq!(run.group("c2"), Group::NeedsYou);
+    assert_eq!(run.group("c2"), Group::OpenPoints);
     assert_eq!(run.row("c2").unwrap().issues, ["HIGH a.rs: wrong"]);
     assert_eq!(marks(&run, "c2"), [Done, Done, Failed, Done]);
 

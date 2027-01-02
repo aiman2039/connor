@@ -11,7 +11,7 @@ fn press(view: &mut RunView, code: KeyCode) -> Did {
     view.handle(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
 }
 
-/// `c1` needs the user, `c2` is ready, `c3` is in review, the others wait.
+/// `c1` has an open point, `c2` is ready, `c3` is in review, the others wait.
 pub(in crate::tui) fn run() -> RunProgress {
     let mut run = RunProgress::sample(47, 400, Duration::from_secs(750));
     run.used(1_900_000, 100_000);
@@ -72,11 +72,6 @@ fn keys_change_the_run_and_open_the_details() {
     ] {
         assert_eq!(press(&mut view, KeyCode::Char(key)), Did::Act(act));
     }
-    let mut done = run();
-    done.see(&init_run::Event::Waits(true));
-    let mut waiting = RunView::new(String::new(), done);
-    let space = press(&mut waiting, KeyCode::Char(' '));
-    assert_eq!(space, Did::Act(RunAct::Finish), "nothing is left to pause");
     assert_eq!(press(&mut view, KeyCode::Char('x')), Did::Nothing);
     let menu = RunAct::Component("c1".into());
     assert_eq!(press(&mut view, KeyCode::Enter), Did::Act(menu));

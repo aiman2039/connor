@@ -120,6 +120,7 @@ impl Controller {
                 Ok(())
             }
             PanelAct::WriteProposal => self.write_proposal(),
+            PanelAct::WritePassed => self.write_passed(),
             PanelAct::RunInit(work) => {
                 self.run_init_plan(work);
                 Ok(())
@@ -246,7 +247,7 @@ impl Controller {
                     .iter()
                     .any(|o| o.act == PanelAct::DropProposal)
                 {
-                    self.drop_proposal();
+                    self.leave_proposal();
                 }
             }
             return;

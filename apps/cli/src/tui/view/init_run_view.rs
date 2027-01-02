@@ -70,9 +70,7 @@ impl InitRunView<'_> {
 
     /// The state and the time; the model at the right when it fits.
     fn title(&self, width: usize, now: Instant) -> Line<'static> {
-        let (state, label) = if self.0.run.waits() {
-            (" Needs you ", WAITS_LABEL)
-        } else if self.0.run.paused() {
+        let (state, label) = if self.0.run.paused() {
             (" Paused ", WAITS_LABEL)
         } else {
             (" Running ", OPEN_LABEL)
@@ -137,9 +135,7 @@ impl InitRunView<'_> {
             n => format!("{n} workers"),
         };
         parts.push((0, workers, Style::new()));
-        if run.waits() {
-            parts.push((1, "nothing else to do".to_string(), WAITS));
-        } else if run.paused() {
+        if run.paused() {
             let open = match run.open() {
                 0 => "nothing open".to_string(),
                 n => format!("{n} still open"),
@@ -195,7 +191,7 @@ impl InitRunView<'_> {
         let mut folders = Vec::new();
         for (group, rows) in self.0.run.groups() {
             let style = match group {
-                Group::NeedsYou => WAITS,
+                Group::OpenPoints => WAITS,
                 Group::Working => ACCENT,
                 Group::Ready | Group::Applied => GOOD,
                 Group::Waiting | Group::Skipped => DIM,
@@ -283,10 +279,10 @@ impl InitRunView<'_> {
             return (String::new(), DIM);
         };
         match group {
-            Group::NeedsYou => {
+            Group::OpenPoints => {
                 let text = match row.issues.len() {
-                    1 => "1 claim rejected".to_string(),
-                    n => format!("{n} claims rejected"),
+                    1 => "1 open point".to_string(),
+                    n => format!("{n} open points"),
                 };
                 (text, WAITS)
             }
@@ -417,15 +413,15 @@ impl InitRunView<'_> {
 
     fn sentence(&self, folder: &str, row: &Row, now: Instant) -> String {
         match self.0.run.group(folder) {
-            Group::NeedsYou => {
-                "The review rejected claims that the model did not correct. Enter: try again, give a note, or skip it.".into()
+            Group::OpenPoints => {
+                "The model did not solve all review points. You can apply the contract with the others at the end.".into()
             }
             Group::Working => self.0.run.now(folder).map_or_default(|(phase, since)| {
                 let time = Render::clock(now.saturating_duration_since(since).as_secs());
                 format!("The model works on the step \"{}\" since {time}.", phase.name())
             }),
             Group::Ready if row.issues.is_empty() => "The review passed.".into(),
-            Group::Ready => "The model corrected the text, and the review passed.".into(),
+            Group::Ready => "The review points are solved.".into(),
             Group::Applied => {
                 "Written to the main checkout. Its evidence comes with the preview at the end.".into()
             }
@@ -466,18 +462,20 @@ impl InitRunView<'_> {
 }
 
 impl InitRunView<'_> {
-    /// `◐ Init 177 of ~397 requests · about 16 min left  2 need you     /init shows it`
+    /// `◐ Init 177 of ~397 requests · about 16 min left  2 with open points     /init shows it`
     pub fn brief(run: RunBrief, width: usize) -> Line<'static> {
         let RunBrief {
             ended,
             estimate,
             left_ms,
-            need_you,
+            open_points,
             paused,
-            waits,
+            ready,
         } = run;
         let left = left_ms.map(RateLimit::span);
-        let (mark, style) = if paused || waits {
+        let (mark, style) = if ready.is_some() {
+            ("●", GOOD)
+        } else if paused {
             ("‖", WAITS)
         } else {
             ("◐", ACCENT)
@@ -488,10 +486,9 @@ impl InitRunView<'_> {
                 (Some(left), _) => format!(" · about {left} left"),
                 (None, _) => String::new(),
             };
-            let need = match need_you {
+            let need = match open_points {
                 0 => String::new(),
-                1 => "  1 needs you".to_string(),
-                n => format!("  {n} need you"),
+                n => format!("  {n} with open points"),
             };
             (format!(" Init {ended} of ~{estimate} requests{left}"), need)
         };
@@ -501,18 +498,19 @@ impl InitRunView<'_> {
                 (Some(left), _) => format!(" · {left}"),
                 (None, _) => String::new(),
             };
-            let need = if need_you > 0 {
-                format!("  {need_you} !")
+            let need = if open_points > 0 {
+                format!("  {open_points} !")
             } else {
                 String::new()
             };
             (format!(" Init {ended}/{estimate}{left}"), need)
         };
-        let (long, short) = if waits {
-            let text = " Init is done and waits for you".to_string();
-            ((text, long.1), (" Init waits".to_string(), short.1))
-        } else {
-            (long, short)
+        let (long, short) = match ready {
+            Some(n) => (
+                (format!(" Init is done · {n} to apply"), long.1),
+                (format!(" Init done · {n}"), short.1),
+            ),
+            None => (long, short),
         };
         let show = "/init shows it";
         let cells = |(text, need): &(String, String)| {

@@ -359,10 +359,15 @@ impl Analysis<'_> {
             user: format!("{context}\nSource:\n{}", source.join("\n")),
             schema: json!({"type":"object","properties":{"issues":{"type":"array","items":{"type":"string"}}},"required":["issues"],"additionalProperties":false}),
         };
-        self.call_twice(&ask, |answer| {
+        let mut issues: Vec<String> = self.call_twice(&ask, |answer| {
             serde_json::from_value(answer["issues"].clone())
                 .map_err(|_| "invalid independent review".to_string())
-        })
+        })?;
+        if !self.strict {
+            // A review always finds something small: that must not reject a contract.
+            issues.retain(|issue| !issue.trim_start().starts_with("LOW"));
+        }
+        Ok(issues)
     }
 
     fn review(&self, context: &str, chunks: &[&String]) -> Result<Vec<String>, String> {

@@ -29,8 +29,10 @@ Use `--component FOLDER` for one folder, or `--all` to review every contract tha
 
 In `connor tui`, use `/init --auto --refresh` in a root thread, or without a thread, to preview the main checkout with the model of the thread or of the next one.
 First Connor scans the code without a model. It shows the components to fill and to review, and the estimated requests.
-Then choose **Run the changed components**, **New components only**, **Review all components** or **Cancel**.
+Then choose **Run in the background**, **Only the new components**, **All, also the unchanged ones** or **Cancel**.
 With `--new` or `--all` the run starts after the scan without this question.
+The run works in the background and you can go on with your prompts. It never waits for you. One line above the message shows how far it is, and a notice comes when it is done.
+Then `/init` shows the result: **Apply all**, **Apply only those without open points**, **Apply one component…** or **Drop changes**. Esc goes back to the chat and keeps the result until you quit Connor.
 
 | Option | Effect |
 |---|---|
@@ -45,7 +47,7 @@ With `--new` or `--all` the run starts after the scan without this question.
 `connor init --auto` has the same options, except `--agent`.
 A parent whose own code also changed keeps its old evidence with `--new`, so the next run still reviews it.
 While the run goes on, its window shows the time, about how long the rest takes, the tokens and the estimated cost, and one row for each component. An agent CLI does not tell tokens, so the window shows no cost for it.
-The rows are in groups: **Needs you**, **Working**, **Ready to apply**, **Waiting**, **Applied** and **Skipped**. The four marks of a row are its steps read, write, review and fix: `●` done, `◐` now, `○` open, `✕` failed, `·` not needed.
+The rows are in groups: **Open points**, **Working**, **Ready to apply**, **Waiting**, **Applied** and **Skipped**. The four marks of a row are its steps read, write, review and fix: `●` done, `◐` now, `○` open, `✕` failed, `·` not needed.
 The details of the chosen component show its steps, what the review says, the last error and the change of its contract. From 100 columns they are next to the list.
 
 | Key | Effect |
@@ -56,12 +58,12 @@ The details of the chosen component show its steps, what the review says, the la
 | Space | pause or go on; open requests end, and no new one starts |
 | + − | one worker more or less, from 1 to 16 |
 | / | the run menu: pause, apply all that are ready, workers, limits, model, stop |
-| Esc | hide the window; the work goes on, also when you open another thread |
+| Esc | back to the chat; the work goes on, also when you open another thread |
 
 Enter on a component:
 
 - **Apply it now** writes a contract that is ready; the run goes on. Its evidence comes with the preview at the end. A file that changed since is not overwritten.
-- **Try again** reviews a contract again that did not pass, and corrects it if needed. **Try again with a note…** also gives your words to the review and the correction: say what is right, or what to change.
+- **Try again**, while the run goes on, reviews a contract with open points again, and corrects it if needed. **Try again with a note…** also gives your words to the review and the correction: say what is right, or what to change.
 - **Add a note for the model…** is for a component that is not finished; its next requests have the note.
 - **Do it next** puts it before the others of the same step. Inner components still come before their parents.
 - **Skip it** leaves its contract as it was. The next run asks again.
@@ -72,9 +74,10 @@ The run menu:
 - **Limit the cost…** pauses the run at an estimated cost. Open requests can go a little past it. Going on removes the limit. An agent CLI has no cost, so the option is not there.
 - **Change the model…** is for the next requests: `provider/model`, `cli:<id>` or `thread`.
 
-When all work is done and a contract still needs you, the run waits for you. Try it again, give a note or skip it, or press Space to end the run and see the preview.
+An open point is a review issue that the model did not solve in two corrections. The contract keeps the text with the least severe issues, and the result lists them.
+**Apply all** also accepts the open points: these contracts get new evidence, so the next run does not start over on them. With **Apply only those without open points** the next run works on the others again.
 
-While the window is hidden, one line above the message shows how far the run is. `/init` shows the window again. Repeat `/init --auto --refresh` to see the plan or the finished preview.
+`/init` shows the window of the run again.
 `/init --stop` cancels the run: open requests end, no contract is written, and the finished work stays saved for the next run.
 The preview sends source text to the selected model. There is no default call limit.
 Use `/init --auto --refresh --agent cli:codex --max-calls 1600` to set a limit and select a configured CLI instance for this run.
@@ -82,10 +85,10 @@ Use `--agent thread` for the current thread or `--agent openai/gpt-5` for an API
 The progress bar counts requests that ended against the estimate; retries can go past it. Files without indexed definitions still get source review and appear as warnings.
 If components need setup, apply that preview first and repeat the command.
 The TUI shows progress and reviews the final contracts before it offers the diff.
-When a review rejects prose, the model makes small corrections, and all source ranges of the component are reviewed again with the new text. The correction stays only when all of them pass.
+When a review rejects prose, the model makes small corrections, and all source ranges of the component are reviewed again with the new text, at most two times.
+`LOW` issues do not reject a contract, and an issue that the source contradicts is dropped. `--strict` has neither rule.
 A correction never changes the checked block or a generated section. What is not corrected shows as drift, most severe first.
-Choose **Apply changes** to write the displayed files, **Apply one component…** to write one contract, or **Drop changes** to discard them.
-Esc in the list of components goes back to the whole preview. A file that could not be written stays in the preview, also after **Apply changes**, so you can try again.
+Esc in the list of components goes back to the whole preview. A file that could not be written stays in the result, so you can try again. **Apply all** leaves out a file that changed since the run started and names it.
 The TUI saves range analyses and successful final reviews in `.connor-state/`. A review is skipped for each range that this contract already passed. Line numbers do not count, so an edit above a range does not repeat its review.
 Use `--instance ID` for a configured CLI provider.
 This sends eligible source, tests, documentation and manifests to the provider.
@@ -114,5 +117,5 @@ Connor reviews the final Markdown after rule selection and repair before it save
 The parent review includes direct child claims and owner notes.
 Children are reviewed first. A parent is reviewed again only when the text of a child contract changes, not when only its evidence changes.
 The first run after this change reviews older checkpoints again. A rejected document stays on disk for owner review.
-Drift that the model could not correct requires an owner decision.
+Drift that the model could not correct requires an owner decision. `connor init --auto` in a shell keeps the old evidence of these contracts.
 Only the owner can run `connor approve`.

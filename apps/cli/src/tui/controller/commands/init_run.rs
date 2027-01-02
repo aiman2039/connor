@@ -38,7 +38,6 @@ impl Controller {
             return;
         };
         let brief = RunBrief::of(&run);
-        let waited = self.app.init_run.is_some_and(|old| old.waits);
         self.app.init_run = Some(brief);
         if let Some(view) = &mut self.app.overlay
             && view.title == INIT_TITLE
@@ -47,14 +46,6 @@ impl Controller {
                 Some(window) => window.update(&task.runs_on, run),
                 None => *view = Self::run_window(task.runs_on.clone(), run),
             }
-        } else if brief.waits && !waited {
-            let text = match brief.need_you {
-                1 => "1 contract needs you".to_string(),
-                n => format!("{n} contracts need you"),
-            };
-            self.app.transcript.notice(format!(
-                "/init is done, but {text}: /init shows them, and Space there ends the run."
-            ));
         }
     }
 
@@ -129,12 +120,17 @@ impl Controller {
             RunAct::First(folder) => run.first(&folder),
             RunAct::Again(folder) => run.again(&folder),
             RunAct::Skip(folder) => run.skip(&folder),
-            RunAct::Finish => run.finish(),
             RunAct::Apply(folder) => done = run.apply(&folder),
             RunAct::ApplyAll => {
                 let now = run.poll();
                 let ready = now.groups().remove(&Group::Ready).unwrap_or_default();
-                done = ready.into_iter().try_for_each(|folder| run.apply(folder));
+                let failed: Vec<String> = ready
+                    .into_iter()
+                    .filter_map(|folder| run.apply(folder).err())
+                    .collect();
+                if !failed.is_empty() {
+                    done = Err(failed.join(" "));
+                }
             }
             RunAct::Menu => self.app.choice = Some(Self::run_menu(&run.poll())),
             RunAct::Component(folder) => {
@@ -224,7 +220,7 @@ impl Controller {
                 "writes this contract; the run goes on",
             ));
         }
-        if matches!(group, Group::NeedsYou | Group::Skipped) && reviewed {
+        if matches!(group, Group::OpenPoints | Group::Skipped) && reviewed {
             options.push(Self::option(
                 "Try again",
                 RunAct::Again(name.clone()),
@@ -267,13 +263,7 @@ impl Controller {
 
     fn run_menu(run: &RunProgress) -> Panel {
         let option = Self::option;
-        let mut options = vec![if run.waits() {
-            option(
-                "End the run and show the preview",
-                RunAct::Finish,
-                "what needs you stays as it is",
-            )
-        } else if run.paused() {
+        let mut options = vec![if run.paused() {
             option("Go on", RunAct::Pause, "sends requests again")
         } else {
             let detail = "open requests end, no new one starts";

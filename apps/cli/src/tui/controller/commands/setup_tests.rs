@@ -144,9 +144,11 @@ async fn repository_refresh_requires_root_and_confirms_exact_preview() {
     c.defaults.scope = ".".into();
     type_line(&mut c, "/new refresh");
     let spec = dir.join(".connor.md");
-    for action in ["Drop changes", "stale", "Apply changes"] {
+    for action in ["Drop changes", "stale", "Apply all"] {
         type_line(&mut c, "/init --auto --refresh --all");
+        assert!(c.app.overlay.is_none(), "it works behind the chat");
         wait_init(&mut c).await;
+        type_line(&mut c, "/init");
         assert!(
             matches!(c.init, InitState::Preview(..)),
             "{:?} {:?}",
@@ -170,9 +172,10 @@ async fn repository_refresh_requires_root_and_confirms_exact_preview() {
             assert!(!dir.join(".connor.jsonc").exists());
             std::fs::remove_file(&spec).unwrap();
             c.app.choice = None;
+            c.drop_proposal();
         } else {
             c.choose(action).unwrap();
-            assert_eq!(spec.exists(), action == "Apply changes");
+            assert_eq!(spec.exists(), action == "Apply all");
         }
     }
 }
@@ -203,8 +206,10 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
         plan.contains("1 to fill") && plan.contains("~3 requests"),
         "{plan}"
     );
-    c.choose("Run the changed components").unwrap();
+    c.choose("Run in the background").unwrap();
+    assert!(c.app.overlay.is_none() && c.app.choice.is_none());
     wait_init(&mut c).await;
+    type_line(&mut c, "/init");
     let shown = c.app.overlay.as_ref().map(|view| view.lines.join("\n"));
     let said = format!("{shown:?} {:?}", notices(&c));
     assert!(said.contains("model call budget exhausted"), "{said}");
@@ -216,8 +221,16 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
         "/init --auto --refresh --agent thread --max-calls 4",
     );
     wait_init(&mut c).await;
-    c.choose("Run the changed components").unwrap();
+    c.choose("Run in the background").unwrap();
     wait_init(&mut c).await;
+    assert!(
+        notices(&c)
+            .iter()
+            .any(|n| n.contains("1 contract is ready to apply")),
+        "{:?}",
+        notices(&c)
+    );
+    type_line(&mut c, "/init");
     assert_eq!(std::fs::read_to_string(&spec).unwrap(), before);
     assert!(
         matches!(c.init, InitState::Preview(..)),
@@ -232,7 +245,7 @@ async fn auto_refresh_reviews_the_model_draft_before_applying() {
             && diff.contains("run.sh: no indexed definitions"),
         "{diff}"
     );
-    c.choose("Apply changes").unwrap();
+    c.choose("Apply all").unwrap();
     let saved = std::fs::read_to_string(&spec).unwrap();
     assert!(saved.contains("Example overview.") && saved.contains("<!-- connor:evidence "));
 }
@@ -261,7 +274,7 @@ async fn a_refresh_checks_its_options_stops_and_keeps_its_preview() {
     wait_init(&mut c).await;
     assert!(matches!(c.init, InitState::Preview(_)), "{:?}", notices(&c));
     type_line(&mut c, "/init --auto --refresh");
-    c.choose("Apply changes").unwrap();
+    c.choose("Apply all").unwrap();
     assert!(dir.join(".connor.md").exists());
 }
 
@@ -310,9 +323,37 @@ async fn esc_in_the_component_list_and_a_failed_write_keep_the_preview() {
     c.choose("a").unwrap();
     assert_eq!(std::fs::read_to_string(&spec).unwrap(), "new a\n");
 
-    // Esc in the preview itself still drops it.
+    // Esc in the preview itself goes back to the chat and keeps it.
     press(&mut c, KeyCode::Esc);
+    assert!(matches!(c.init, InitState::Preview(_)) && c.app.overlay.is_none());
+    type_line(&mut c, "/init");
+    c.choose("Drop changes").unwrap();
     assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_answer_applies_all_contracts_or_only_those_without_open_points() {
+    for (answer, a_written) in [
+        ("Apply all", true),
+        ("Apply only those without open points", false),
+    ] {
+        let root = repo();
+        let mut c = controller(&root, json!([]));
+        let mut draft = Draft::new(&root, true);
+        draft.write("a/.connor.md", "new a\n").unwrap();
+        draft.write("b/.connor.md", "new b\n").unwrap();
+        c.init = InitState::Preview(AutoPreview::of_draft(draft).with_open("a"));
+        c.poll_init();
+        assert!(c.app.init_run.is_some_and(|run| run.ready == Some(2)));
+        type_line(&mut c, "/init");
+        let first = c.app.overlay.as_ref().unwrap().lines[0].clone();
+        assert_eq!(first, "2 contracts are ready to apply, 1 with open points.");
+        c.choose(answer).unwrap();
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+        assert_eq!(read("a/.connor.md") == "new a\n", a_written, "{answer}");
+        assert_eq!(read("b/.connor.md"), "new b\n");
+        assert!(matches!(c.init, InitState::Idle) && c.app.init_run.is_none());
+    }
 }
 
 #[cfg(unix)]
@@ -322,7 +363,6 @@ async fn a_failed_apply_of_all_changes_keeps_what_is_not_written() {
     let root = repo();
     let mut c = controller(&root, json!([]));
     let (a, b) = (root.join("a/.connor.md"), root.join("b/.connor.md"));
-    let before = std::fs::read_to_string(&a).unwrap();
     let mut draft = Draft::new(&root, true);
     draft.write("a/.connor.md", "new a\n").unwrap();
     draft.write("b/.connor.md", "new b\n").unwrap();
@@ -331,22 +371,13 @@ async fn a_failed_apply_of_all_changes_keeps_what_is_not_written() {
     let flash = |c: &Controller| c.app.flash.clone().unwrap_or_default();
     let shown = |c: &Controller| c.app.overlay.as_ref().unwrap().lines.join("\n");
 
-    // A file changed since the preview: nothing is written and both changes stay.
-    std::fs::write(&a, "owner edit").unwrap();
-    c.choose("Apply changes").unwrap();
-    assert!(flash(&c).contains("changed since preview"), "{}", flash(&c));
-    assert_eq!(std::fs::read_to_string(&a).unwrap(), "owner edit");
-    let view = shown(&c);
-    assert!(view.contains("+new a") && view.contains("+new b"), "{view}");
-
     // The second write fails: the first file is written, and only the second change stays.
-    std::fs::write(&a, before).unwrap();
     let mode = |mode| {
         let to = std::fs::Permissions::from_mode(mode);
         std::fs::set_permissions(root.join("b"), to).unwrap();
     };
     mode(0o555);
-    c.choose("Apply changes").unwrap();
+    c.choose("Apply all").unwrap();
     mode(0o755);
     assert!(flash(&c).contains("Wrote 1 files"), "{}", flash(&c));
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new a\n");
@@ -356,9 +387,22 @@ async fn a_failed_apply_of_all_changes_keeps_what_is_not_written() {
         "{view}"
     );
 
-    c.choose("Apply changes").unwrap();
+    c.choose("Apply all").unwrap();
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "new b\n");
     assert!(matches!(c.init, InitState::Idle) && c.app.overlay.is_none());
+
+    // A file that changed since the run stays, and does not stop the others.
+    let mut draft = Draft::new(&root, true);
+    draft.write("a/.connor.md", "newer a\n").unwrap();
+    draft.write("b/.connor.md", "newer b\n").unwrap();
+    std::fs::write(&a, "owner edit").unwrap();
+    c.init = InitState::Preview(AutoPreview::of_draft(draft));
+    c.show_init_preview();
+    c.choose("Apply all").unwrap();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "owner edit");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "newer b\n");
+    let said = notices(&c).pop().unwrap();
+    assert!(said.contains("stay as they are: a/.connor.md"), "{said}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -380,11 +424,7 @@ async fn one_component_and_a_repository_preview_wait_side_by_side() {
         notices(&c),
         c.app.flash
     );
-    assert!(
-        notices(&c)
-            .iter()
-            .any(|n| n.contains("preview still waits"))
-    );
+    assert!(notices(&c).iter().any(|n| n.contains("result still waits")));
 
     // A failed write keeps the proposal.
     let spec = root.join("a/.connor.md");
@@ -398,7 +438,7 @@ async fn one_component_and_a_repository_preview_wait_side_by_side() {
     // Each one shows again, and each one can be written.
     type_line(&mut c, "/init --auto --refresh");
     assert!(matches!(c.init, InitState::Preview(_)), "{:?}", c.app.flash);
-    c.choose("Apply changes").unwrap();
+    c.choose("Apply all").unwrap();
     assert_eq!(
         std::fs::read_to_string(root.join("b/.connor.md")).unwrap(),
         "new b\n"
@@ -688,7 +728,7 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
     use std::sync::Arc;
 
     use crate::analysis::Workers;
-    use crate::init_run::{Event as RunEvent, Group, RunProgress, Shared, tests::control};
+    use crate::init_run::{Group, RunProgress, Shared, tests::control};
     use crate::tui::view::render::Render;
 
     let dir = connor_backend::scope::TestRepo::new("tui-init-run").canonical();
@@ -731,7 +771,7 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
             "0 of ~40",
             "Waiting  3",
             "Space pause",
-            "Esc hide",
+            "Esc to chat",
         ] {
             assert!(shown.contains(part), "no {part}:\n{shown}");
         }
@@ -792,16 +832,6 @@ async fn a_run_goes_on_hidden_and_takes_pause_workers_and_stop() {
     assert!(screen(&c, 120).contains("other-model"));
     assert_eq!(progress.lock().max_calls, Some(200));
     assert_eq!(progress.lock().max_cost, Some(40_000_000));
-
-    // Hidden, a run that waits for the user says so once.
-    c.app.overlay = None;
-    progress.lock().see(&RunEvent::Waits(true));
-    c.poll_init();
-    c.poll_init();
-    let said = notices(&c);
-    let waits = said.iter().filter(|n| n.contains("/init is done")).count();
-    assert_eq!(waits, 1, "{said:?}");
-    type_line(&mut c, "/init");
 
     press(&mut c, KeyCode::Char('/'));
     c.choose("Stop the run").unwrap();

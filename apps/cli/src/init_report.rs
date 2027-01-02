@@ -42,9 +42,16 @@ impl AutoReport {
             let unreviewed = analysis.contracts.unreviewed_changes(&outcome.draft);
             verified.held.extend(unreviewed);
         }
-        verified
-            .held
-            .extend(analysis.steer.settle(&mut outcome.draft));
+        let skipped = analysis.steer.settle(&mut outcome.draft);
+        verified.open.retain(|folder| !skipped.contains(folder));
+        verified.held.extend(skipped);
+        if analysis.steer.has_user() {
+            // The user sees the open points before they apply, and applying accepts them: with
+            // new evidence the next run does not start over on these contracts.
+            verified
+                .held
+                .retain(|folder| !verified.open.contains(folder));
+        }
         let input = RenderInput {
             refresh,
             held: &verified.held,
@@ -72,6 +79,11 @@ impl AutoReport {
             unread: analysis.gaps(),
             stopped,
         })
+    }
+
+    /// Components whose issues the model did not solve, and why the run stopped early.
+    pub(crate) fn open(&self) -> (BTreeSet<String>, Option<String>) {
+        (self.verified.open.clone(), self.stopped.clone())
     }
 
     pub(crate) fn incomplete(&self) -> bool {

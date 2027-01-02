@@ -45,8 +45,8 @@ fn the_window_says_how_far_the_run_is_and_what_each_component_does() {
     assert!(wide[2].ends_with("8 workers   8 requests/min   2 failed"));
     let list = wide[4..].join("\n");
     let places = [
-        "Needs you  1",
-        "1 claim rejected",
+        "Open points  1",
+        "1 open point",
         "Working  1",
         "review 1/2",
         "Ready to apply  1",
@@ -76,7 +76,7 @@ fn the_hidden_run_is_one_line() {
     let line = |width| InitRunView::brief(brief, width).to_string();
     let wide = line(100);
     assert!(
-        wide.starts_with(" ◐ Init 100 of ~398 requests · about 38 min left  1 needs you"),
+        wide.starts_with(" ◐ Init 100 of ~398 requests · about 38 min left  1 with open points"),
         "{wide}"
     );
     assert!(wide.ends_with("   /init shows it"), "{wide}");
@@ -85,7 +85,15 @@ fn the_hidden_run_is_one_line() {
         "{}",
         line(60)
     );
+    let done = RunBrief::done((34, 3));
+    let text = InitRunView::brief(done, 100).to_string();
+    assert!(
+        text.starts_with(" ● Init is done · 34 to apply  3 with open points"),
+        "{text}"
+    );
     for width in [40, 60, 80, 120] {
-        assert!(InitRunView::brief(brief, width).width() <= width);
+        for brief in [brief, done] {
+            assert!(InitRunView::brief(brief, width).width() <= width);
+        }
     }
 }
