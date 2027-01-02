@@ -82,7 +82,7 @@ enum End {
 /// Components in the order the user needs to see them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Group {
-    NeedsYou,
+    OpenPoints,
     Working,
     Ready,
     Waiting,
@@ -93,7 +93,7 @@ pub(crate) enum Group {
 impl Group {
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::NeedsYou => "Needs you",
+            Self::OpenPoints => "Open points",
             Self::Working => "Working",
             Self::Ready => "Ready to apply",
             Self::Waiting => "Waiting",
@@ -126,8 +126,6 @@ pub(crate) enum Event<'a> {
         folder: &'a str,
         why: Option<&'a str>,
     },
-    /// All work is done, and contracts wait for the user (or not any more).
-    Waits(bool),
 }
 
 /// One component of the run.
@@ -190,7 +188,6 @@ impl Row {
             return;
         }
         match event {
-            Event::Waits(_) => {}
             Event::Review {
                 of,
                 diff,
@@ -298,8 +295,6 @@ pub(crate) struct RunProgress {
     past: (u64, Option<u64>),
     /// At this cost, in millionths of a dollar, the run pauses.
     pub(crate) max_cost: Option<u64>,
-    /// All work is done, and contracts wait for the user.
-    waits: bool,
 }
 
 impl RunProgress {
@@ -334,7 +329,6 @@ impl RunProgress {
             usage: Usage::default(),
             past: (0, None),
             max_cost: None,
-            waits: false,
         }
     }
 
@@ -414,21 +408,10 @@ impl RunProgress {
     }
 
     pub(crate) fn see(&mut self, event: &Event<'_>) {
-        if let Event::Waits(waits) = event {
-            // The time of the user is not the time of the run.
-            if self.waits != *waits && self.paused() != *waits {
-                self.pause(Instant::now());
-            }
-            self.waits = *waits;
-            return;
-        }
         let (Event::Review { folder, .. }
         | Event::Reviewed { folder, .. }
         | Event::Held { folder, .. }
-        | Event::Skipped { folder, .. }) = event
-        else {
-            return;
-        };
+        | Event::Skipped { folder, .. }) = event;
         if let Event::Review { of, fixed, .. } = event {
             // A parent whose child changed gets a review that the plan did not have.
             if *of == 0 && !self.rows.contains_key(*folder) {
@@ -467,11 +450,6 @@ impl RunProgress {
 
     pub(crate) fn paused(&self) -> bool {
         self.paused_at.is_some()
-    }
-
-    /// All work is done, and contracts wait for the user.
-    pub(crate) fn waits(&self) -> bool {
-        self.waits
     }
 
     /// The run pauses, or paused, because of its cost.
@@ -514,7 +492,7 @@ impl RunProgress {
         }
         match row.and_then(|row| row.end) {
             Some(End::Ready) if row.is_some_and(|row| row.applied) => Group::Applied,
-            Some(End::Held) => Group::NeedsYou,
+            Some(End::Held) => Group::OpenPoints,
             Some(End::Ready) => Group::Ready,
             Some(End::Skipped) => Group::Skipped,
             None => Group::Waiting,
@@ -672,8 +650,7 @@ impl Shared {
     }
 }
 
-/// The user's hold on a run. Without it a paused or waiting run goes on, so that it can
-/// end.
+/// The user's hold on a run. Without it a paused run goes on, so that it can end.
 pub(crate) struct RunControl {
     pub(crate) root: PathBuf,
     pub(crate) progress: Shared,
@@ -701,9 +678,6 @@ impl RunControl {
     /// Sends no new request, or goes on. Open requests end in both cases.
     pub(crate) fn toggle_pause(&self) {
         let mut progress = self.progress.lock();
-        if progress.waits {
-            return;
-        }
         if progress.paused() && progress.over_cost() {
             // The user saw the limit and goes on.
             progress.max_cost = None;
@@ -804,16 +778,10 @@ impl RunControl {
         row.applied = true;
         Ok(())
     }
-
-    /// The user decides nothing more: a run that waits for them ends.
-    pub(crate) fn finish(&self) {
-        self.steer.finish();
-    }
 }
 
 impl Drop for RunControl {
     fn drop(&mut self) {
-        self.steer.finish();
         self.workers.pause(false);
     }
 }

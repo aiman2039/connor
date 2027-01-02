@@ -106,6 +106,8 @@ impl AutoPlan {
             return Ok(Scanned::Setup(AutoPreview {
                 draft,
                 setup: true,
+                open: BTreeSet::new(),
+                stopped: None,
                 summary: "Create the missing components first. Repeat /init --auto --refresh after applying this setup.".into(),
             }));
         }
@@ -198,6 +200,8 @@ impl AutoPlan {
             return Ok(AutoPreview {
                 draft: Draft::new(&self.root, true),
                 setup: false,
+                open: BTreeSet::new(),
+                stopped: None,
                 summary: "No new components".into(),
             });
         }
@@ -265,9 +269,12 @@ impl AutoPlan {
         if component.is_none() {
             AutoPreview::gitignore(&self.init, &mut outcome.draft)?;
         }
+        let (open, stopped) = report.open();
         Ok(AutoPreview {
             draft: outcome.draft,
             setup: false,
+            open,
+            stopped,
             summary,
         })
     }
@@ -278,6 +285,18 @@ pub(crate) struct AutoPreview {
     draft: Draft,
     pub(crate) setup: bool,
     pub(crate) summary: String,
+    /// Components whose review left issues that the model did not solve.
+    open: BTreeSet<String>,
+    /// Why the run ended before all components were done.
+    stopped: Option<String>,
+}
+
+/// What [`AutoPreview::apply`] did.
+#[derive(Debug, Default)]
+pub(crate) struct Applied {
+    pub(crate) files: usize,
+    /// Files that changed since the run started: they stay as they are.
+    pub(crate) stale: Vec<String>,
 }
 
 impl AutoPreview {
@@ -287,6 +306,16 @@ impl AutoPreview {
             draft,
             setup: false,
             summary: "2 model requests".into(),
+            open: BTreeSet::new(),
+            stopped: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_open(self, folder: &str) -> Self {
+        Self {
+            open: BTreeSet::from([folder.to_string()]),
+            ..self
         }
     }
 
@@ -316,9 +345,52 @@ impl AutoPreview {
             .collect()
     }
 
-    /// Writes every change; after an error, what is not written stays in the preview.
-    pub(crate) fn apply(&mut self) -> Result<usize, String> {
-        self.draft.apply_preview()
+    /// The contracts to write, and how many of them have open points.
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        let components = self.components();
+        let open = components.iter().filter(|f| self.open.contains(*f)).count();
+        (components.len(), open)
+    }
+
+    /// The result of the run in one or two lines.
+    pub(crate) fn headline(&self) -> String {
+        if self.setup {
+            return self.summary.clone();
+        }
+        let (all, open) = self.counts();
+        let mut text = match all {
+            1 => "1 contract is ready to apply".to_string(),
+            n => format!("{n} contracts are ready to apply"),
+        };
+        if open > 0 {
+            text.push_str(&format!(", {open} with open points"));
+        }
+        text.push('.');
+        if let Some(reason) = &self.stopped {
+            text.push_str(&format!(
+                "\nThe run stopped early: {reason}. The next run does the rest."
+            ));
+        }
+        text
+    }
+
+    /// Writes every change; after an error, what is not written stays in the preview. One
+    /// contract that changed since does not stop the others; a setup is all or nothing.
+    pub(crate) fn apply(&mut self) -> Result<Applied, String> {
+        let stale = if self.setup {
+            Vec::new()
+        } else {
+            self.draft.drop_stale()
+        };
+        let files = self.draft.apply_preview()?;
+        Ok(Applied { files, stale })
+    }
+
+    /// Leaves out the contracts with open points: the next run works on them again.
+    pub(crate) fn drop_open(&mut self) {
+        for folder in std::mem::take(&mut self.open) {
+            self.draft.forget(&Draft::spec_path(&folder));
+        }
     }
 
     /// Writes one component's contract; the other changes stay in the preview.

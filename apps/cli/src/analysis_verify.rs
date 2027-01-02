@@ -12,8 +12,8 @@ use crate::init_steer::SKIPPED;
 
 /// Child claims in one review request.
 const MAX_CHILD_BYTES: usize = 60_000;
-/// How the line of an issue says that the owner must decide.
-const OWNER: &str = ": owner review needed: ";
+/// Corrections of one contract at most: then its open issues go to the owner.
+const CORRECTIONS: usize = 2;
 
 /// What the review of the final contracts found.
 #[derive(Debug, Default)]
@@ -23,6 +23,8 @@ pub(crate) struct Verified {
     pub(crate) drift: Vec<String>,
     /// Components that did not pass: their old evidence stays, so the next run sees them.
     pub(crate) held: BTreeSet<String>,
+    /// Held components whose review is complete: only the owner can settle the issues.
+    pub(crate) open: BTreeSet<String>,
 }
 
 impl Verified {
@@ -32,11 +34,7 @@ impl Verified {
         self.drift.retain(|line| !line.starts_with(&label));
         self.corrected.retain(|f| f != folder);
         self.held.remove(folder);
-    }
-
-    /// True when a contract waits for a decision of its owner.
-    fn asks_owner(&self) -> bool {
-        self.drift.iter().any(|line| line.contains(OWNER))
+        self.open.remove(folder);
     }
 
     fn hold(&mut self, target: &Target<'_>, label: &str, issues: &[String]) {
@@ -101,6 +99,40 @@ pub(super) struct Answer<'a> {
     unread: Vec<String>,
 }
 
+/// A rejected contract while it is corrected.
+struct Try<'a> {
+    now: Target<'a>,
+    answer: Answer<'a>,
+    /// The text with the least severe issues so far, and these issues.
+    best: (Target<'a>, Vec<String>),
+}
+
+impl<'a> Try<'a> {
+    fn new((target, answer): (Target<'a>, Answer<'a>)) -> Self {
+        Self {
+            best: (target.clone(), answer.issues.clone()),
+            now: target,
+            answer,
+        }
+    }
+
+    /// The review of the text that is there now.
+    fn reviewed(&mut self, answer: Answer<'a>) {
+        self.answer = answer;
+        self.keep_better();
+    }
+
+    fn keep_better(&mut self) {
+        let rank = |issues: &[String]| {
+            let high = issues.iter().filter(|i| i.starts_with("HIGH")).count();
+            (high, issues.len())
+        };
+        if rank(&self.answer.issues) < rank(&self.best.1) {
+            self.best = (self.now.clone(), self.answer.issues.clone());
+        }
+    }
+}
+
 impl Analysis<'_> {
     /// Reviews the contracts whose text, child claims or source changed since their last
     /// passed review: children first, so a parent sees corrected claims.
@@ -145,18 +177,6 @@ impl Analysis<'_> {
                 if claims(draft.before(&path)) != claims(draft.read(&path)) {
                     parents.extend(self.contracts.parent(folder));
                 }
-            }
-        }
-        while self.steer.has_user() && self.stopped().is_none() {
-            self.again(&done, draft, &mut outcome)?;
-            if !outcome.asks_owner() {
-                break;
-            }
-            self.tell(Event::Waits(true));
-            let more = self.steer.wait(&done);
-            self.tell(Event::Waits(false));
-            if !more {
-                break;
             }
         }
         outcome.drift.sort_by_key(|line| {
@@ -260,15 +280,21 @@ impl Analysis<'_> {
         }
         let answers = self.review_jobs(&targets, &jobs)?;
         let mut rejected = Vec::new();
+        let mut unread = Vec::new();
         for (target, answer) in targets.iter().zip(answers) {
             outcome.hold(target, "not reviewed", &answer.unread);
+            if !answer.unread.is_empty() {
+                unread.push(target.folder);
+            }
             if !self.strict && !answer.issues.is_empty() {
-                rejected.push((target, answer));
+                rejected.push((target.clone(), answer));
             } else {
                 outcome.hold(target, "owner review needed", &answer.issues);
             }
         }
-        self.correct_all(&rejected, draft, outcome)?;
+        self.correct_all(rejected, draft, outcome)?;
+        // Nobody can accept what was not read.
+        outcome.open.retain(|f| !unread.contains(&f.as_str()));
         for target in &targets {
             if self.steer.is_skipped(target.folder) {
                 Self::drop_skipped(target.folder, draft, outcome);
@@ -307,48 +333,105 @@ impl Analysis<'_> {
         groups.into_iter().map(move |chunks| Job { target, chunks })
     }
 
-    /// Corrects the prose of rejected contracts. A correction stays only when every range
-    /// passes with it: a range that passed with the old text says nothing about the new one.
-    fn correct_all(
+    /// Corrects the prose of rejected contracts, up to [`CORRECTIONS`] times. After each
+    /// correction every range is reviewed: one that passed with the old text says nothing
+    /// about the new one. What still has issues keeps its best text, and they stay open.
+    fn correct_all<'a>(
         &self,
-        rejected: &[(&Target<'_>, Answer<'_>)],
+        rejected: Vec<(Target<'a>, Answer<'a>)>,
         draft: &mut Draft,
         outcome: &mut Verified,
     ) -> Result<(), String> {
-        let edits = self.spread(
-            rejected,
-            |(target, _)| target.folder,
-            |(target, answer)| Ok(self.corrected(target, answer)),
-        )?;
-        let (mut next, mut jobs, mut old) = (Vec::new(), Vec::new(), Vec::new());
-        for ((target, answer), edit) in rejected.iter().zip(edits) {
-            match edit {
-                Ok(document) => {
-                    let groups = Self::all_groups(target);
-                    let fixed = Target {
-                        document,
-                        ..(*target).clone()
-                    };
-                    self.review_starts(&fixed, groups.len(), draft, true);
-                    jobs.extend(Self::jobs(next.len(), groups));
-                    next.push(fixed);
-                    old.push((*target, answer));
+        let mut tries: Vec<Try<'a>> = rejected.into_iter().map(Try::new).collect();
+        for _ in 0..self.rounds.clamp(1, CORRECTIONS) {
+            if tries.is_empty() {
+                break;
+            }
+            let fixes = self.spread(
+                &tries,
+                |one| one.now.folder,
+                |one| Ok(self.corrected(&one.now, &one.answer)),
+            )?;
+            let (mut next, mut targets, mut jobs) = (Vec::new(), Vec::new(), Vec::new());
+            for (mut one, fix) in tries.into_iter().zip(fixes) {
+                let fix = match fix {
+                    Ok(fix) => fix,
+                    Err(reason) => {
+                        Self::settle(&one, draft, outcome)?;
+                        outcome.hold(&one.now, "LOW not corrected", &[reason]);
+                        continue;
+                    }
+                };
+                if fix.document == one.now.document {
+                    self.without_edits(one, &fix.wrong, draft, outcome)?;
+                    continue;
                 }
-                Err(reason) => {
-                    outcome.hold(target, "owner review needed", &answer.issues);
-                    outcome.hold(target, "LOW not corrected", &[reason]);
+                one.now.document = fix.document;
+                let groups = Self::all_groups(&one.now);
+                self.review_starts(&one.now, groups.len(), draft, true);
+                jobs.extend(Self::jobs(targets.len(), groups));
+                targets.push(one.now.clone());
+                next.push(one);
+            }
+            tries = Vec::new();
+            for (mut one, answer) in next.into_iter().zip(self.review_jobs(&targets, &jobs)?) {
+                if !answer.unread.is_empty() {
+                    Self::settle(&one, draft, outcome)?;
+                } else if answer.issues.is_empty() {
+                    Self::keep(&one.now, draft, outcome)?;
+                } else {
+                    one.reviewed(answer);
+                    tries.push(one);
                 }
             }
         }
-        let again = self.review_jobs(&next, &jobs)?;
-        for ((target, answer), (before, first)) in next.iter().zip(again).zip(old) {
-            if !answer.issues.is_empty() || !answer.unread.is_empty() {
-                outcome.hold(before, "owner review needed", &first.issues);
-                continue;
-            }
-            draft.write(&target.path, &target.document)?;
+        for one in &tries {
+            Self::settle(one, draft, outcome)?;
+        }
+        Ok(())
+    }
+
+    /// The model changed nothing: the issues that the source contradicts are solved, the
+    /// others stay open.
+    fn without_edits(
+        &self,
+        mut one: Try<'_>,
+        wrong: &BTreeSet<usize>,
+        draft: &mut Draft,
+        outcome: &mut Verified,
+    ) -> Result<(), String> {
+        let mut number = 0;
+        one.answer.issues.retain(|_| {
+            number += 1;
+            !wrong.contains(&number)
+        });
+        if one.answer.issues.is_empty() {
+            let ranges = one.answer.chunks.iter().map(|c| Self::range_key(c));
+            self.pass(&one.now, ranges)?;
+            self.review_starts(&one.now, 0, draft, true);
+            return Self::keep(&one.now, draft, outcome);
+        }
+        one.keep_better();
+        Self::settle(&one, draft, outcome)?;
+        let reason = "the issues need an owner decision".to_string();
+        outcome.hold(&one.now, "LOW not corrected", &[reason]);
+        Ok(())
+    }
+
+    /// The contract passed with this text.
+    fn keep(target: &Target<'_>, draft: &mut Draft, outcome: &mut Verified) -> Result<(), String> {
+        if draft.write(&target.path, &target.document)? {
             outcome.corrected.push(target.folder.to_string());
         }
+        Ok(())
+    }
+
+    /// No more corrections: the best text stays, with its issues open.
+    fn settle(one: &Try<'_>, draft: &mut Draft, outcome: &mut Verified) -> Result<(), String> {
+        let (best, issues) = &one.best;
+        draft.write(&best.path, &best.document)?;
+        outcome.hold(best, "owner review needed", issues);
+        outcome.open.insert(best.folder.to_string());
         Ok(())
     }
 

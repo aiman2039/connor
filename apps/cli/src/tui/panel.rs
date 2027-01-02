@@ -76,6 +76,8 @@ pub enum PanelAct {
     ChangePlan,
     /// Writes the `/init` proposal in the window above.
     WriteProposal,
+    /// Writes the contracts of an `/init` preview that have no open points.
+    WritePassed,
     DropProposal,
     /// Runs the scanned `/init --auto --refresh`.
     RunInit(crate::init_preview::AutoWork),

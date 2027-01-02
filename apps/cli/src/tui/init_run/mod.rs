@@ -29,8 +29,6 @@ pub enum RunAct {
     /// Writes one contract that is ready, or all of them.
     Apply(String),
     ApplyAll,
-    /// The user decides nothing more: the preview comes.
-    Finish,
 }
 
 /// What the run menu asks words for.
@@ -59,10 +57,10 @@ pub struct RunBrief {
     pub ended: usize,
     pub estimate: usize,
     pub left_ms: Option<u64>,
-    pub need_you: usize,
+    pub open_points: usize,
     pub paused: bool,
-    /// All work is done, and contracts wait for the user.
-    pub waits: bool,
+    /// The run is over: the contracts that the user can apply.
+    pub ready: Option<usize>,
 }
 
 impl RunBrief {
@@ -73,9 +71,21 @@ impl RunBrief {
             left_ms: run
                 .left(std::time::Instant::now())
                 .and_then(|left| u64::try_from(left.as_millis()).ok()),
-            need_you: run.groups().get(&Group::NeedsYou).map_or(0, Vec::len),
+            open_points: run.groups().get(&Group::OpenPoints).map_or(0, Vec::len),
             paused: run.paused(),
-            waits: run.waits(),
+            ready: None,
+        }
+    }
+
+    /// The run is over and its result waits.
+    pub fn done((ready, open_points): (usize, usize)) -> Self {
+        Self {
+            ended: 0,
+            estimate: 0,
+            left_ms: None,
+            open_points,
+            paused: false,
+            ready: Some(ready),
         }
     }
 }
@@ -144,16 +154,14 @@ impl RunView {
         let (enter, esc) = if self.details {
             ("↑↓ scroll", "Esc back")
         } else {
-            ("↑↓ choose", "Esc hide")
+            ("↑↓ choose", "Esc to chat")
         };
-        let space = if self.run.waits() {
-            "Space end the run"
-        } else if self.run.paused() {
+        let space = if self.run.paused() {
             "Space go on"
         } else {
             "Space pause"
         };
-        let mut hints = vec![enter, "Enter act on it", space, esc, "/ run menu"];
+        let mut hints = vec![enter, esc, "Enter act on it", space, "/ run menu"];
         if !self.details {
             hints.push("→ details");
         }
@@ -201,7 +209,6 @@ impl RunView {
                 self.details = false;
                 self.scroll = 0;
             }
-            KeyCode::Char(' ') if self.run.waits() => return Did::Act(RunAct::Finish),
             KeyCode::Char(' ') => return Did::Act(RunAct::Pause),
             // The same key without Shift.
             KeyCode::Char('+' | '=') => return Did::Act(RunAct::MoreWorkers),

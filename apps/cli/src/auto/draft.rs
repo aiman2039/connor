@@ -192,6 +192,17 @@ impl Draft {
         }
     }
 
+    /// Takes out the changes of files that are not as they were before the run.
+    pub fn drop_stale(&mut self) -> Vec<String> {
+        let root = &self.root;
+        self.changes
+            .extract_if(.., |path, change| {
+                std::fs::read_to_string(root.join(path)).ok() != change.before
+            })
+            .map(|(path, _)| path)
+            .collect()
+    }
+
     /// Records a file another step already wrote (or, in a dry run, would write).
     pub fn record(&mut self, path: &str, before: Option<String>, after: &str) {
         let before = self.changes.remove(path).map_or(before, |c| c.before);

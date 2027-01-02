@@ -311,7 +311,7 @@ fn a_run_tells_how_each_component_ends() {
     assert_eq!(now.group("a"), Group::Ready);
     assert_eq!(now.group("b"), Group::Ready);
     assert_eq!(now.row("b").unwrap().changed(), (1, 1));
-    assert_eq!(now.group("c"), Group::NeedsYou);
+    assert_eq!(now.group("c"), Group::OpenPoints);
     assert!(
         now.row("c")
             .unwrap()
@@ -323,18 +323,17 @@ fn a_run_tells_how_each_component_ends() {
     assert_eq!((now.open(), now.failed), (0, 0));
 }
 
-/// A run of reviews with a user: `model` answers, `act` runs while the run waits.
+/// A run of reviews with a user, who does `act` before it starts.
 fn with_user(
     dir: &TestRepo,
     contracts: &Contracts,
     model: &(dyn JsonAsker + Sync),
-    act: impl FnOnce(&crate::init_run::RunControl) + Send,
+    act: impl FnOnce(&crate::init_run::RunControl),
 ) -> (Draft, super::Verified, crate::init_run::RunProgress) {
     use crate::init_run::tests::control;
     use crate::init_run::{Event, RunProgress, Shared};
-    use std::time::Duration;
 
-    let progress = Shared::new(RunProgress::sample(0, 1, Duration::ZERO));
+    let progress = Shared::new(RunProgress::sample(0, 1, std::time::Duration::ZERO));
     let workers = std::sync::Arc::new(Workers::changeable(2));
     let hold = control(progress.clone(), workers.clone(), dir);
     let watch = |event: Event<'_>| progress.lock().see(&event);
@@ -345,25 +344,15 @@ fn with_user(
         ..analysis(dir, contracts, model)
     };
     let mut draft = Draft::new(dir, true);
-    let verified = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            for _ in 0..500 {
-                if progress.lock().waits() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            act(&hold);
-        });
-        run.verify_saved(&mut draft, &BTreeSet::new()).unwrap()
-    });
+    act(&hold);
+    let verified = run.verify_saved(&mut draft, &BTreeSet::new()).unwrap();
     run.steer.settle(&mut draft);
     let now = progress.lock().clone();
     (draft, verified, now)
 }
 
 #[test]
-fn a_run_waits_for_the_owner_and_a_note_solves_it() {
+fn a_run_ends_with_open_points_and_a_note_solves_them() {
     use crate::init_run::Group;
     let dir = TestRepo::new("analysis-note");
     spec(&dir, "a");
@@ -383,8 +372,11 @@ fn a_run_waits_for_the_owner_and_a_note_solves_it() {
             json!({"issues":[]})
         })
     });
+    let (_, verified, run) = with_user(&dir, &contracts, &model, |_| {});
+    assert_eq!(verified.open, BTreeSet::from(["a".to_string()]));
+    assert_eq!(run.group("a"), Group::OpenPoints);
+
     let (draft, verified, run) = with_user(&dir, &contracts, &model, |hold| {
-        assert_eq!(hold.poll().group("a"), Group::NeedsYou);
         hold.note("a", "say once");
     });
     assert!(
@@ -393,37 +385,82 @@ fn a_run_waits_for_the_owner_and_a_note_solves_it() {
             .unwrap()
             .contains("Retries once.")
     );
-    assert!(verified.drift.is_empty() && verified.held.is_empty());
+    assert!(verified.drift.is_empty() && verified.held.is_empty() && verified.open.is_empty());
     assert_eq!(verified.corrected, ["a"]);
     assert_eq!(run.group("a"), Group::Ready);
 }
 
 #[test]
-fn a_skipped_contract_stays_as_it_was_and_ends_the_wait() {
+fn a_skipped_contract_stays_as_it_was() {
     use crate::init_run::Group;
     let dir = TestRepo::new("analysis-skip");
     spec(&dir, "a");
     spec(&dir, "b");
     let contracts = contracts(&[("a", &["a.rs:1-1\none"]), ("b", &["b.rs:1-1\ntwo"])]);
-    let model = Script::new(|ask| {
-        Ok(if ask.schema["properties"].get("edits").is_some() {
-            json!({"edits":[]})
-        } else if ask.user.starts_with("Final contract a/") {
-            json!({"issues":["HIGH a.rs: wrong"]})
-        } else {
-            json!({"issues":[]})
-        })
-    });
+    let model = Script::new(|_| Ok(json!({"issues":[]})));
     let (draft, verified, run) = with_user(&dir, &contracts, &model, |hold| hold.skip("a"));
     assert!(draft.changed().is_empty());
     assert!(verified.held.contains("a") && !verified.held.contains("b"));
     assert!(verified.drift[0].contains("You skipped it"));
-    assert_eq!(run.group("a"), Group::Skipped);
     assert_eq!(run.group("b"), Group::Ready);
+}
 
-    // Nothing else: the wait also ends when the user decides nothing.
-    let (_, verified, _) = with_user(&dir, &contracts, &model, |hold| hold.finish());
-    assert!(verified.held.contains("a"));
+/// What a review of [`SPEC`] and its corrections end with. `review` gets the prompt.
+fn corrected(
+    name: &str,
+    rounds: usize,
+    fix: Value,
+    review: impl Fn(&str) -> Value + Sync,
+) -> (String, super::Verified, usize) {
+    let dir = TestRepo::new(name);
+    spec(&dir, "a");
+    let contracts = contracts(&[("a", &["a.rs:1-1\none"])]);
+    let model = Script::new(|ask| {
+        Ok(if ask.schema["properties"].get("edits").is_some() {
+            fix.clone()
+        } else {
+            json!({"issues": review(&ask.user)})
+        })
+    });
+    let run = Analysis {
+        rounds,
+        ..analysis(&dir, &contracts, &model)
+    };
+    let mut draft = Draft::new(&dir, true);
+    let done = run.verify_saved(&mut draft, &BTreeSet::new()).unwrap();
+    (draft.read("a/.connor.md").unwrap(), done, model.count())
+}
+
+#[test]
+fn small_and_wrong_issues_do_not_hold_a_contract() {
+    let none = json!({"edits":[],"wrong":[]});
+    let (_, done, asked) = corrected("analysis-low", 1, none, |_| json!(["LOW a.rs: small"]));
+    assert!(done.held.is_empty() && asked == 1, "{done:?}");
+
+    let wrong = json!({"edits":[],"wrong":[1]});
+    let (text, done, asked) = corrected("analysis-wrong", 1, wrong, |_| json!(["HIGH a.rs: no"]));
+    assert!(done.held.is_empty() && done.drift.is_empty(), "{done:?}");
+    assert_eq!((text.as_str(), asked), (SPEC, 2));
+}
+
+#[test]
+fn a_better_correction_stays_with_its_open_points_and_the_corrections_end() {
+    let fix = json!({"edits":[{"old":"Retries","new":"Retries often,"}],"wrong":[]});
+    let (text, done, asked) = corrected("analysis-better", 9, fix, |user| {
+        if user.contains("often") {
+            json!(["MEDIUM a.rs: how often"])
+        } else {
+            json!(["HIGH a.rs: wrong", "MEDIUM a.rs: more"])
+        }
+    });
+    assert!(text.contains("Retries often, twice."), "{text}");
+    assert_eq!(done.open, BTreeSet::from(["a".to_string()]));
+    assert!(
+        done.drift.iter().all(|line| !line.contains("HIGH")),
+        "{done:?}"
+    );
+    // The review, then two corrections with a review each.
+    assert_eq!(asked, 5);
 }
 
 #[test]
